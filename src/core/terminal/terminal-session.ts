@@ -132,6 +132,12 @@ export class TerminalSession {
       },
       foregroundJob: () => this.#foreground(),
       source: () => this.#reportSource(),
+      agentEnded: (during) => {
+        // Only an observation counts: a prompt mark from a subshell that a live
+        // agent handed the terminal to also drops its records.
+        if (this.#reportSource() === 'agent' || this.#info.endedDuring !== undefined) return;
+        this.#update({ endedDuring: during });
+      },
       reply: () => {
         this.#pty.write(programStatusReply);
       },
@@ -317,8 +323,9 @@ export class TerminalSession {
 
   #exited(exit: TerminalExit): void {
     if (this.#disposed) return;
-    this.#programStatus.programExited();
+    // The status first: a record dropped now is the agent's if its process has exited.
     this.#update({ status: { kind: 'exited', ...exit } satisfies TerminalStatus });
+    this.#programStatus.programExited();
     for (const attached of this.#attached) {
       if (!attached.pending) attached.sink.exit(exit);
     }
@@ -370,6 +377,8 @@ interface ProgramStatusHost {
   readonly foregroundJob: () => ForegroundJob | undefined;
   /** Who a report arriving now comes from. */
   readonly source: () => ReportSource;
+  /** The agent's `working` or `blocked` records were dropped, because its job is gone. */
+  readonly agentEnded: (during: 'working' | 'blocked') => void;
   readonly reply: () => void;
 }
 
@@ -383,7 +392,9 @@ interface ProgramStatusHost {
  * group of its own, does not end them; a report from an unrelated job does.
  * A report is credited to the job that has the terminal when Disnodo parses
  * it, a few milliseconds after the program wrote it. Done and error records
- * stay until replaced, cleared or reset.
+ * stay until replaced, cleared or reset. When the dropped records are the
+ * agent's, the host is told, and decides from the launch process, never from
+ * output, whether the agent's job has ended.
  */
 class ProgramStatus {
   readonly #host: ProgramStatusHost;
@@ -404,7 +415,7 @@ class ProgramStatus {
         let records = this.#records;
         if (job !== undefined && this.#belongsToReporter(job) === false) {
           // An unrelated job reporting means the previous reporter is gone.
-          records = finishedRecords(records);
+          records = this.#finished(records);
           this.#reporter = job;
         }
         this.#set(
@@ -438,11 +449,25 @@ class ProgramStatus {
 
   /** The program that made the unfinished records is gone. */
   programExited(): void {
-    this.#set(finishedRecords(this.#records));
+    this.#set(this.#finished(this.#records));
   }
 
   dispose(): void {
     clearInterval(this.#foregroundCheck);
+  }
+
+  /** `records` without those that ended with their program; the host hears when they were the agent's. */
+  #finished(records: readonly ProgramRecord[]): readonly ProgramRecord[] {
+    const kept = finishedRecords(records);
+    if (kept === records) return records;
+    // Most recently updated last.
+    for (const record of records.toReversed()) {
+      if (record.source === 'agent' && (record.state === 'working' || record.state === 'blocked')) {
+        this.#host.agentEnded(record.state);
+        break;
+      }
+    }
+    return kept;
   }
 
   #set(records: readonly ProgramRecord[]): void {

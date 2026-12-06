@@ -614,6 +614,95 @@ describe('program status', () => {
     }
   });
 
+  it.each([
+    ['working', 'state=working', 'working'],
+    ['blocked', 'state=blocked:kind=permission', 'blocked'],
+  ] as const)(
+    'notices an agent killed while its last report said %s',
+    async (_name, body, during) => {
+      const host = createHost();
+      const info = agentSession(host, `sh -c 'printf "${report(body)}"; sleep 0.4; kill -9 $$'`);
+      const session = host.get(info.id)!;
+      await until(() => host.list()[0]?.programs.length === 1);
+      expect(host.list()[0]?.endedDuring).toBeUndefined();
+      await until(() => host.list()[0]?.endedDuring !== undefined);
+      expect(host.list()[0]?.endedDuring).toBe(during);
+      expect(host.list()[0]?.programs).toEqual([]);
+
+      // Nothing the shell that took over writes brings the agent back or clears this.
+      session.write(`printf '${report('state=done')}${report('state=clear')}'; printf '\\033c'\r`);
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      expect(host.list()[0]?.endedDuring).toBe(during);
+    },
+  );
+
+  it('notices an agent whose job exits normally in the middle of a turn', async () => {
+    const host = createHost();
+    agentSession(host, `sh -c 'printf "${report('state=working')}"; sleep 0.3'`);
+    await until(() => host.list()[0]?.endedDuring === 'working');
+  });
+
+  it('notices an agent session whose terminal process exits in the middle of a turn', async () => {
+    const host = createHost();
+    host.create({
+      workspaceId,
+      cwd: tmpdir(),
+      size,
+      // Not `exec`ed into: the launch process stays until it exits itself.
+      command: {
+        file: '/bin/sh',
+        args: ['-i', '-c', `sh -c 'printf "${report('state=working')}"; sleep 0.3'; true`],
+      },
+      agent: 'claude',
+    });
+    await until(() => host.list()[0]?.status.kind === 'exited');
+    expect(host.list()[0]?.endedDuring).toBe('working');
+  });
+
+  it('does not notice an agent whose turn ended before its job did', async () => {
+    const host = createHost();
+    agentSession(
+      host,
+      `sh -c 'printf "${report('state=working')}${report('state=done')}"; sleep 0.3'`,
+    );
+    await until(() => host.list()[0]?.programs[0]?.state === 'done');
+    await until(() => host.list()[0]?.programs.length === 1);
+    // Past the foreground check, which runs once a second.
+    await new Promise((resolve) => setTimeout(resolve, 1_500));
+    expect(host.list()[0]?.endedDuring).toBeUndefined();
+    expect(host.list()[0]?.programs).toMatchObject([{ state: 'done', source: 'agent' }]);
+  });
+
+  it('ignores a prompt mark printed while the launch process is still alive', async () => {
+    const host = createHost();
+    // A subshell the agent handed the terminal to prints a prompt mark, which drops the agent's records.
+    agentSession(
+      host,
+      `sh -c 'printf "${report('state=working')}"; sleep 0.3; printf "\\033]133;A\\007"; sleep 1.5'`,
+    );
+    await until(() => host.list()[0]?.programs.length === 1);
+    await until(() => host.list()[0]?.programs.length === 0);
+    // The agent's job goes on for a while, then ends with no unfinished record left.
+    await new Promise((resolve) => setTimeout(resolve, 2_500));
+    expect(host.list()[0]?.endedDuring).toBeUndefined();
+  });
+
+  it('does not set it for a program that is not the agent', async () => {
+    const host = createHost();
+    const info = host.create({
+      workspaceId,
+      cwd: tmpdir(),
+      size,
+      command: { file: '/bin/sh', args: [] },
+    });
+    host
+      .get(info.id)!
+      .write(`sh -c 'printf "${report('state=working')}"; sleep 0.3; kill -9 $$'\r`);
+    await until(() => host.list()[0]?.programs.length === 1);
+    await until(() => host.list()[0]?.programs.length === 0);
+    expect(host.list()[0]?.endedDuring).toBeUndefined();
+  });
+
   it('notifies once for a program repeating the same report on every redraw', async () => {
     const host = createHost();
     let changes = 0;
