@@ -5,7 +5,6 @@ import {
   decideSource,
   finishedRecords,
   parseProgramReport,
-  programApp,
   programRecordLimit,
   ProgramStatusProbes,
   withoutSource,
@@ -283,14 +282,6 @@ describe('finishedRecords', () => {
     expect(finishedRecords(records).map((record) => record.id)).toEqual(['a', 'b']);
     const finished = finishedRecords(records);
     expect(finishedRecords(finished)).toBe(finished);
-  });
-});
-
-describe('programApp', () => {
-  it('inherits the app from the nearest ancestor that names one', () => {
-    const records = apply(['state=idle:app=codex', 'state=blocked:id=startup/trust']);
-    expect(programApp(records, 'startup/trust')).toBe('codex');
-    expect(programApp(apply(['state=idle']), '')).toBeUndefined();
   });
 });
 
