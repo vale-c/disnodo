@@ -41,12 +41,19 @@ export interface ProjectInfo {
 /**
  * The workspace's checkout as Git and the filesystem report it. `missing`:
  * Git no longer lists it, or its directory is gone. `incomplete`: a creation
- * was interrupted before Git finished it.
+ * was interrupted before Git finished it. `unknown`: not checked yet, or Git
+ * could not list the project's worktrees.
  */
 export type CheckoutState =
   | { readonly kind: 'ready'; readonly branch: string | null }
   | { readonly kind: 'missing' }
-  | { readonly kind: 'incomplete' };
+  | { readonly kind: 'incomplete' }
+  | { readonly kind: 'unknown' };
+
+/** Whether the checkout was seen gone or half-made, so forgetting the workspace loses nothing. */
+export function isForgettable(checkout: CheckoutState): boolean {
+  return checkout.kind === 'missing' || checkout.kind === 'incomplete';
+}
 
 export interface ProcessExit {
   readonly code: number | null;
@@ -95,6 +102,9 @@ export interface WorkspaceInfo {
   readonly prepared: boolean;
   readonly environment: EnvironmentState;
 }
+
+/** Characters of a workspace's setup and service output kept, in the runtime and in the window. */
+export const outputLimit = 256 * 1024;
 
 /** A slice of a workspace's bounded setup and service output. */
 export interface OutputSlice {

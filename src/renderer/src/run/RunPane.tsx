@@ -392,8 +392,15 @@ function toolbarStatus({
       : { glyph: 'idle', text: 'Not running', label: 'not running' };
   }
   if (workspace.archived) return { glyph: 'idle', text: 'Archived', label: 'archived' };
-  if (workspace.checkout.kind !== 'ready') {
-    return { glyph: 'unknown', text: 'Folder missing', label: 'missing' };
+  switch (workspace.checkout.kind) {
+    case 'missing':
+      return { glyph: 'unknown', text: 'Folder missing', label: 'missing' };
+    case 'incomplete':
+      return { glyph: 'unknown', text: 'Creation interrupted', label: 'interrupted' };
+    case 'unknown':
+      return { glyph: 'unknown', text: 'Not checked yet', label: 'not checked' };
+    case 'ready':
+      break;
   }
   const { glyph } = workspaceStatus(workspace, []);
   if (page) {
