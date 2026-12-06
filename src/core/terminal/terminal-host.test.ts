@@ -446,6 +446,7 @@ describe('terminalEnvironment', () => {
       ELECTRON_RUN_AS_NODE: '1',
       ELECTRON_RENDERER_URL: 'http://localhost:5173',
       DISNODO_USER_DATA_DIR: '/tmp/x',
+      GIT_DIR: '/elsewhere/.git',
       LANG: 'it_IT.UTF-8',
     });
     expect(env).toEqual({

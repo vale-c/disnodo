@@ -1,0 +1,138 @@
+import { OwnedProcess, type ProcessExit } from '../process/owned-process';
+import { copyApprovedFiles, type CopyReport } from './files';
+import type { PortLease } from './leases';
+import { busyPorts } from './ports';
+import type { ApprovedRecipe } from './recipe';
+
+export interface EnvironmentSpec {
+  /** The trusted project checkout that approved files are copied from. */
+  readonly projectRoot: string;
+  /** The workspace's own checkout, where commands run. */
+  readonly workspaceRoot: string;
+  readonly recipe: ApprovedRecipe;
+  readonly lease: PortLease;
+  /** Environment for commands, already free of runtime-specific variables. */
+  readonly baseEnv: Readonly<Record<string, string>>;
+}
+
+export type SetupResult =
+  | { readonly kind: 'ready'; readonly files: CopyReport }
+  | { readonly kind: 'failed'; readonly exit: ProcessExit; readonly output: string }
+  | { readonly kind: 'cancelled' };
+
+export type StartResult =
+  | { readonly kind: 'started' | 'already-running' }
+  | { readonly kind: 'no-run-command' }
+  /** Something else listens on the workspace's ports; it is left alone. */
+  | { readonly kind: 'port-conflict'; readonly ports: readonly number[] };
+
+export type StopResult =
+  | { readonly kind: 'stopped'; readonly escalated: boolean }
+  /** The service's group is gone but its ports are still bound, by a process that escaped it. */
+  | { readonly kind: 'ports-still-bound'; readonly ports: readonly number[] };
+
+/**
+ * One workspace's development environment: explicit, retryable setup and an
+ * idempotently started and stopped service, confined to the workspace's
+ * leased ports.
+ */
+export class WorkspaceEnvironment {
+  readonly #spec: EnvironmentSpec;
+  #service: OwnedProcess | undefined;
+  /** Start and stop run one at a time, so overlapping calls never start two services. */
+  #lifecycle: Promise<unknown> = Promise.resolve();
+
+  constructor(spec: EnvironmentSpec) {
+    this.#spec = spec;
+  }
+
+  get service(): OwnedProcess | undefined {
+    return this.#service?.exit === undefined ? this.#service : undefined;
+  }
+
+  /**
+   * Copies approved files that are not already present, then runs the setup
+   * command to completion. Safe to repeat after a failure or a fix.
+   */
+  async setup(signal?: AbortSignal): Promise<SetupResult> {
+    if (signal?.aborted) return { kind: 'cancelled' };
+    const { projectRoot, workspaceRoot, recipe } = this.#spec;
+    const files = await copyApprovedFiles(projectRoot, workspaceRoot, recipe.files);
+    if (!recipe.setup) return { kind: 'ready', files };
+
+    const setup = await OwnedProcess.start({
+      command: recipe.setup,
+      cwd: workspaceRoot,
+      env: this.#env(),
+    });
+    let cancelling: Promise<unknown> | undefined;
+    const abort = () => {
+      cancelling ??= setup.stop();
+    };
+    signal?.addEventListener('abort', abort, { once: true });
+    try {
+      const exit = await setup.exited;
+      if (signal?.aborted) return { kind: 'cancelled' };
+      return exit.code === 0
+        ? { kind: 'ready', files }
+        : { kind: 'failed', exit, output: setup.output };
+    } finally {
+      signal?.removeEventListener('abort', abort);
+      await cancelling;
+      // Background processes left by setup do not outlive it.
+      if (setup.isGroupAlive()) await setup.stop();
+    }
+  }
+
+  start(): Promise<StartResult> {
+    return this.#serialized(() => this.#start());
+  }
+
+  stop(): Promise<StopResult> {
+    return this.#serialized(() => this.#stop());
+  }
+
+  async #start(): Promise<StartResult> {
+    if (this.service) return { kind: 'already-running' };
+    const { recipe, workspaceRoot, lease } = this.#spec;
+    if (!recipe.run) return { kind: 'no-run-command' };
+    // A service that exited on its own may have left processes in its group.
+    await this.#service?.stop();
+    this.#service = undefined;
+    const busy = await busyPorts(lease.ports);
+    if (busy.length > 0) return { kind: 'port-conflict', ports: busy };
+    this.#service = await OwnedProcess.start({
+      command: recipe.run,
+      cwd: workspaceRoot,
+      env: this.#env(),
+    });
+    return { kind: 'started' };
+  }
+
+  async #stop(): Promise<StopResult> {
+    const service = this.#service;
+    this.#service = undefined;
+    const { escalated } = service ? await service.stop() : { escalated: false };
+    const busy = service ? await busyPorts(this.#spec.lease.ports) : [];
+    return busy.length > 0
+      ? { kind: 'ports-still-bound', ports: busy }
+      : { kind: 'stopped', escalated };
+  }
+
+  #serialized<T>(operation: () => Promise<T>): Promise<T> {
+    const result = this.#lifecycle.then(operation);
+    this.#lifecycle = result.catch(() => undefined);
+    return result;
+  }
+
+  #env(): Record<string, string> {
+    const { baseEnv, lease } = this.#spec;
+    const [first = 0] = lease.ports;
+    return {
+      ...baseEnv,
+      PORT: String(first),
+      DISNODO_PORT_BASE: String(first),
+      DISNODO_PORT_COUNT: String(lease.ports.length),
+    };
+  }
+}
