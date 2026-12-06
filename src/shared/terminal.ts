@@ -1,6 +1,6 @@
 /** Terminal session shapes shared by the core, the desktop layer and the renderer. */
 
-import type { WorkspaceId } from './workspace';
+import type { AgentId, WorkspaceId } from './workspace';
 
 export type TerminalSessionId = string & { readonly __brand: 'TerminalSessionId' };
 
@@ -28,15 +28,30 @@ export type ProgramState =
   | { readonly state: 'blocked'; readonly kind?: BlockedKind; readonly progress?: number };
 
 /**
- * The last report a program made for one record. `id` is '' for the root
- * record and a slash path for child records. Everything here is untrusted
- * program output: a claim, never grounds for acting on the program's behalf.
+ * Who wrote a report: the agent Disnodo started in this session, or anything
+ * else that can write to the terminal, such as `cat` on a crafted file.
  */
-export type ProgramRecord = ProgramState & {
+export type ReportSource = 'agent' | 'unverified';
+
+/**
+ * What a program wrote for one record. `id` is '' for the root record and a
+ * slash path for child records. Everything here is untrusted program output.
+ */
+export type ReportedProgram = ProgramState & {
   readonly id: string;
   readonly app?: string;
   readonly title?: string;
   readonly message?: string;
+};
+
+/**
+ * A report plus what Disnodo saw when it arrived. Records are kept per
+ * `(source, id)`, so a report from one source never replaces another's.
+ */
+export type ProgramRecord = ReportedProgram & {
+  readonly source: ReportSource;
+  /** The job that had the terminal when the report arrived, for example "tail". */
+  readonly reporter?: string;
 };
 
 export interface TerminalSessionInfo {
@@ -48,6 +63,8 @@ export interface TerminalSessionInfo {
   readonly size: TerminalSize;
   readonly status: TerminalStatus;
   readonly createdAt: number;
+  /** The agent Disnodo started this session with. */
+  readonly agent?: AgentId;
   /** What programs in the terminal last reported about themselves, least recent first. */
   readonly programs: readonly ProgramRecord[];
 }
