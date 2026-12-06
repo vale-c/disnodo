@@ -27,7 +27,31 @@ Gate, verified through the UI on a disposable fixture and on a freshly scaffolde
 - After a relaunch or a crash, nothing starts by itself. Workspaces, leases and approvals persist. A worktree deleted outside Disnodo, or a creation interrupted by a crash, shows as such with a safe way out.
 - Feedback for every action appears within 100 ms. Time from create to shell and from start to preview is measured.
 
-**M2: Parallel development and attention.** Multiple workspaces and sessions, independently runnable services, fast switching and persistent context. Compare bounded navigation prototypes (project-first, attention-first or hybrid) using the same representative scenarios; select the simplest coherent design. Implement reliable attention signals and a direct route to actionable context, initially considering a Next Action command. Verify isolation, recovery, status accuracy, focus preservation and resource behavior under concurrency. Never equate agent completion with reviewed work.
+**M2: Parallel development and attention.** Multiple workspaces and sessions, independently runnable services, fast switching and persistent context. Four navigation prototypes ran the same scenarios, and this order was accepted on 2026-12-07. The comparison, its evidence and its limits are in `explorations/m2/README.md` on branch `explore/m2-parallel-attention`. Build in this order:
+
+1. **Status encoding.** In the project and workspace tree M1 already has, every row states activity, need and evidence in fixed places, with a word that names the request. Attention has the levels blocked, ready and claim. A long silence is a state of its own.
+2. **Fixed slots.** A row's position changes only when the user creates, archives or reorders. `Alt 1` to `Alt 9` address slots.
+3. **Durable attention.** Finished and failed records, and requests that were open at quit, survive a relaunch.
+4. **Docket, Next and Back.** The header counts blocked and ready requests. The user pulls Next, in the order blocked, then ready by arrival, then claims. Back returns to the exact workspace, session and caret.
+5. **Peek, after a spike in the real app.** Answer a request beside your own work without leaving it. The spike must show that the keyboard's target is never in doubt with two live terminals, and what the native preview does under a peek. If either fails, steps 1 to 4 are M2.
+
+Do not build an attention-sorted main list, rounds as a mode, a grid of live sessions, a capacity number, approval from the sidebar, or any resolve that Disnodo infers. The exploration's Timetable look is on trial and not adopted: apply it to the real app after step 1, use it for a day, then decide. Verify isolation, recovery, status accuracy, focus preservation and resource behavior under concurrency. Never equate agent completion with reviewed work.
+
+Gate, verified through the UI with fixture agents unless a line says otherwise:
+
+- With eight fixture workspaces, the sidebar's text states each of seven facts that need a person, as the kind of need and what happened, and marks a forged report as a claim.
+- An unselected row reads differently for working, waiting for approval, waiting for an answer, turn ended and unreviewed, failed, stopped without a report, and service down.
+- While a test types 60 characters and eight background events arrive, no row changes position, the terminal's bounds do not change, focus does not move and the typed text is intact.
+- Selecting, peeking at or moving past a workspace leaves its request open. A request closes when the user answers or dismisses it, or when its own program reports that it moved on. A deferred request stays marked, leaves the Next order, and returns to it when no other request is open and after a relaunch.
+- A status report from a process that Disnodo did not start as an agent shows as a claim. It never raises the blocked level, the docket does not count it, and Next reaches it last.
+- After quitting with two unreviewed results and two sessions waiting, nothing reads as working or waiting, and each of the four is still named.
+- After attending, one action restores the workspace, session, caret position and draft text.
+- `Alt n` reaches the same workspace before and after any number of background events.
+- With one workspace and nothing waiting, the window's elements by role and name equal M1's, apart from additions the change names. Approving takes at most 2 interactions.
+- The command, the directory and whether it can be undone are visible before the key that approves.
+- Every text pair in use is at 4.5:1 or more and every glyph at 3:1 or more, in both appearances.
+- If Peek is built: exactly one caret is on screen, typed text reaches the workspace the peek names, the developer's own terminal keeps its size and stays visible, a covered preview is hidden or frozen, and `Esc` returns focus to the earlier caret.
+- Before Peek replaces Next as the main route: in the user's own timed runs, five per model, Peek's median resumption lag is no worse and no input reaches the wrong workspace.
 
 **M3: Verification loop.** Git changed files and readable diff, correct preview, clear process/environment status and available check evidence, retry, external tool integration, safe archive and recovery. Test the inspect/refine loop without losing context; distinguish inspection, review and completion. Use real projects and begin building the ADE in itself as soon as practical.
 
@@ -41,9 +65,9 @@ Maintain a short current checkpoint here: active task, verified outcomes, unveri
 
 ### Checkpoint
 
-**Active:** M1 meets its gate on Linux, with the limits listed below. M0 is complete. Next action: M2, parallel development and attention.
+**Active:** M1 meets its gate on Linux, with the limits listed below. M0 is complete. M2's order and gate are chosen and recorded above. Next action: M2 step 1, the status encoding, once the user starts the milestone.
 
-**Verified (automated, Linux aarch64, headless Electron, 2026-12-06):** build, type-check, lint, format and 142 unit tests (`pnpm check`); 42 end-to-end tests (`pnpm test:e2e`); a packaged build that runs a real shell (`pnpm test:package`); Linux CI. Every end-to-end teardown asserts a clean exit. The M1 gate is covered by `e2e/workspaces.spec.ts` through the window, unless a line says unit test:
+**Verified (automated, Linux aarch64, headless Electron, 2026-12-06):** build, type-check, lint, format and 147 unit tests (`pnpm check`); 42 end-to-end tests (`pnpm test:e2e`); a packaged build that runs a real shell (`pnpm test:package`); Linux CI. Every end-to-end teardown asserts a clean exit. The M1 gate is covered by `e2e/workspaces.spec.ts` through the window, unless a line says unit test:
 
 - Any folder in a repository, a linked worktree included, adds its main worktree once. Other folders are refused, and so are bare and commit-less repositories (unit test).
 - Nothing runs before approval. A recipe changed on disk is refused until it is approved again, and the window then shows the change.
