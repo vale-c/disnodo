@@ -209,16 +209,6 @@ export function finishedRecords(records: readonly ProgramRecord[]): readonly Pro
   return finished.length === records.length ? records : finished;
 }
 
-/** The `app` of a record, inherited from its nearest ancestor that names one. */
-export function programApp(records: readonly ProgramRecord[], id: string): string | undefined {
-  const byId = new Map(records.map((record) => [record.id, record]));
-  for (let path: string | undefined = id; path !== undefined; path = parentId(path)) {
-    const app = byId.get(path)?.app;
-    if (app !== undefined) return app;
-  }
-  return undefined;
-}
-
 const probes = ['\x1b]7501;?\x1b\\', '\x1b]7501;?\x07'];
 
 /**
@@ -260,12 +250,6 @@ function isValidId(id: string): boolean {
   if (id.length > maxIdLength) return false;
   const segments = id.split('/');
   return segments.length <= maxIdDepth && segments.every((segment) => segmentPattern.test(segment));
-}
-
-function parentId(id: string): string | undefined {
-  if (id === '') return undefined;
-  const slash = id.lastIndexOf('/');
-  return slash < 0 ? '' : id.slice(0, slash);
 }
 
 /** Decoded text, undefined when absent, or null when the report must be discarded. */

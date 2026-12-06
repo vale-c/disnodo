@@ -1,23 +1,23 @@
 import { constants } from 'node:fs';
 import { access, stat } from 'node:fs/promises';
 import { delimiter, join } from 'node:path';
-import type { AgentId, AgentInfo } from '@shared/workspace';
+import { agentNames, type AgentId, type AgentInfo } from '@shared/workspace';
 import { shellQuote } from '../process/shell';
 
 /** Agent CLIs Disnodo can start. Each brings its own sign-in and permission model. */
-const agents: Readonly<Record<AgentId, { readonly name: string; readonly command: string }>> = {
-  claude: { name: 'Claude Code', command: 'claude' },
-  codex: { name: 'Codex', command: 'codex' },
+const agentCommands: Readonly<Record<AgentId, string>> = {
+  claude: 'claude',
+  codex: 'codex',
 };
 
 /** The agents whose command is an executable on `env`'s PATH, in a stable order. */
 export async function availableAgents(env: NodeJS.ProcessEnv): Promise<AgentInfo[]> {
   const directories = (env['PATH'] ?? '').split(delimiter).filter(Boolean);
   const found: AgentInfo[] = [];
-  for (const [id, agent] of Object.entries(agents) as [AgentId, (typeof agents)[AgentId]][]) {
+  for (const [id, command] of Object.entries(agentCommands) as [AgentId, string][]) {
     for (const directory of directories) {
-      if (await isExecutable(join(directory, agent.command))) {
-        found.push({ id, name: agent.name });
+      if (await isExecutable(join(directory, command))) {
+        found.push({ id, name: agentNames[id] });
         break;
       }
     }
@@ -35,12 +35,11 @@ export function agentLaunch(
   id: AgentId,
   shell: { readonly file: string; readonly args: readonly string[] },
 ): { file: string; args: string[]; name: string } {
-  const agent = agents[id];
   const reopen = [shell.file, ...shell.args].map(shellQuote).join(' ');
   return {
     file: shell.file,
-    args: [...shell.args, '-i', '-c', `${agent.command}; exec ${reopen}`],
-    name: agent.name,
+    args: [...shell.args, '-i', '-c', `${agentCommands[id]}; exec ${reopen}`],
+    name: agentNames[id],
   };
 }
 
