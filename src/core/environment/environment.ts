@@ -28,7 +28,10 @@ export type StartResult =
 
 export type StopResult =
   | { readonly kind: 'stopped'; readonly escalated: boolean }
-  /** The service's group is gone but its ports are still bound, by a process that escaped it. */
+  /**
+   * The service's group is gone but its ports are still bound, by a process
+   * that escaped it. Every later stop checks again until they are free.
+   */
   | { readonly kind: 'ports-still-bound'; readonly ports: readonly number[] };
 
 /**
@@ -110,7 +113,6 @@ export class WorkspaceEnvironment {
     if (!recipe.run) return { kind: 'no-run-command' };
     // A service that exited on its own may have left processes in its group.
     await this.#service?.stop();
-    this.#service = undefined;
     const busy = await busyPorts(lease.ports);
     if (busy.length > 0) return { kind: 'port-conflict', ports: busy };
     this.#service = await OwnedProcess.start({
@@ -123,12 +125,14 @@ export class WorkspaceEnvironment {
 
   async #stop(): Promise<StopResult> {
     const service = this.#service;
+    if (!service) return { kind: 'stopped', escalated: false };
+    const { escalated } = await service.stop();
+    const busy = await busyPorts(this.#spec.lease.ports);
+    // The service is forgotten only once its ports are free, so a repeated
+    // stop, or a refused start, keeps reporting what still holds them.
+    if (busy.length > 0) return { kind: 'ports-still-bound', ports: busy };
     this.#service = undefined;
-    const { escalated } = service ? await service.stop() : { escalated: false };
-    const busy = service ? await busyPorts(this.#spec.lease.ports) : [];
-    return busy.length > 0
-      ? { kind: 'ports-still-bound', ports: busy }
-      : { kind: 'stopped', escalated };
+    return { kind: 'stopped', escalated };
   }
 
   #serialized<T>(operation: () => Promise<T>): Promise<T> {

@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import type { Server } from 'node:net';
 import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { afterEach, describe, expect, it } from 'vitest';
 import { git } from '../git/git';
 import { openDatabase } from '../storage/database';
@@ -218,6 +219,40 @@ describe('workspace environments', { timeout: 30_000 }, () => {
     expect(await environment.stop()).toEqual({ kind: 'stopped', escalated: false });
     expect(existsSync(join(workspaceRoot, 'setup.marker'))).toBe(true);
     expect(await setup).toMatchObject({ kind: 'ready' });
+  });
+
+  it('keeps reporting ports a stopped service left bound until they are free', async () => {
+    const context = await setUp({ ...fixtureRecipe, run: `"${process.execPath}" escape.mjs` });
+    const { environment, workspaceRoot, lease } = await environmentFor(context, 'workspace-a');
+    // Starts the server in a session of its own, outside the service's process group.
+    await writeFile(
+      join(workspaceRoot, 'escape.mjs'),
+      `import { spawn } from 'node:child_process';
+       import { writeFileSync } from 'node:fs';
+       const server = spawn(process.execPath, ['server.mjs'], { detached: true, stdio: 'ignore' });
+       writeFileSync('escaped.pid', String(server.pid));
+       server.unref();`,
+    );
+    expect(await environment.setup()).toMatchObject({ kind: 'ready' });
+    expect(await environment.start()).toEqual({ kind: 'started' });
+    const port = lease.ports[0]!;
+    await fetchService(port);
+    const escaped = Number(await readFile(join(workspaceRoot, 'escaped.pid'), 'utf8'));
+    const killEscaped = () => {
+      if (isAlive(escaped)) process.kill(escaped, 'SIGTERM');
+    };
+    cleanups.push(killEscaped);
+
+    const stillBound = { kind: 'ports-still-bound', ports: [port] };
+    expect(await environment.stop()).toEqual(stillBound);
+    expect(await environment.stop()).toEqual(stillBound);
+    expect(await environment.start()).toEqual({ kind: 'port-conflict', ports: [port] });
+    expect(await environment.stop()).toEqual(stillBound);
+
+    killEscaped();
+    const deadline = Date.now() + 5_000;
+    while (!(await isPortFree(port)) && Date.now() < deadline) await delay(25);
+    expect(await environment.stop()).toEqual({ kind: 'stopped', escalated: false });
   });
 
   it('preserves staged, unstaged, untracked and ignored files across setup, start and stop', async () => {
