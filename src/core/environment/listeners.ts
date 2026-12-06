@@ -1,0 +1,154 @@
+import { execFile } from 'node:child_process';
+import { readdir, readFile, readlink } from 'node:fs/promises';
+import { promisify } from 'node:util';
+
+/** A TCP port that a process listens on, and the loopback address that reaches it. */
+export interface Listener {
+  readonly port: number;
+  /** '127.0.0.1' or '::1'. */
+  readonly host: string;
+}
+
+/**
+ * The loopback-reachable TCP ports that processes in `group` listen on,
+ * lowest first. A port held by a process outside the group never appears,
+ * so a page found here is the group's own. Linux reads procfs; macOS asks
+ * lsof, which is untested.
+ */
+export async function ownedListeners(group: number): Promise<Listener[]> {
+  const listeners =
+    process.platform === 'linux' ? await procfsListeners(group) : await lsofListeners(group);
+  const byPort = new Map<number, Listener>();
+  // Prefer IPv4 when a port is open on both families.
+  for (const listener of listeners) {
+    const known = byPort.get(listener.port);
+    if (!known || (known.host === '::1' && listener.host === '127.0.0.1')) {
+      byPort.set(listener.port, listener);
+    }
+  }
+  return [...byPort.values()].sort((a, b) => a.port - b.port);
+}
+
+async function procfsListeners(group: number): Promise<Listener[]> {
+  const inodes = new Set<string>();
+  for (const pid of await processesInGroup(group)) {
+    let fds: string[];
+    try {
+      fds = await readdir(`/proc/${pid}/fd`);
+    } catch {
+      continue;
+    }
+    for (const fd of fds) {
+      try {
+        const target = await readlink(`/proc/${pid}/fd/${fd}`);
+        if (target.startsWith('socket:[')) inodes.add(target.slice(8, -1));
+      } catch {
+        // Closed meanwhile.
+      }
+    }
+  }
+  if (inodes.size === 0) return [];
+  const listeners: Listener[] = [];
+  for (const [file, family] of [
+    ['/proc/net/tcp', 4],
+    ['/proc/net/tcp6', 6],
+  ] as const) {
+    let table: string;
+    try {
+      table = await readFile(file, 'utf8');
+    } catch {
+      continue;
+    }
+    for (const socket of parseTcpTable(table, family)) {
+      if (inodes.has(socket.inode)) listeners.push(socket.listener);
+    }
+  }
+  return listeners;
+}
+
+/** PIDs whose process group is `group`, from each /proc/<pid>/stat. */
+async function processesInGroup(group: number): Promise<number[]> {
+  const pids: number[] = [];
+  for (const entry of await readdir('/proc')) {
+    if (!/^\d+$/.test(entry)) continue;
+    try {
+      const stat = await readFile(`/proc/${entry}/stat`, 'utf8');
+      // The command name is in parentheses and may contain anything, spaces included.
+      const fields = stat.slice(stat.lastIndexOf(')') + 2).split(' ');
+      if (Number(fields[2]) === group) pids.push(Number(entry));
+    } catch {
+      // Exited meanwhile.
+    }
+  }
+  return pids;
+}
+
+/**
+ * Listening sockets in a /proc/net/tcp or tcp6 table, with the loopback
+ * address that reaches each. Sockets bound to other addresses are left out.
+ */
+export function parseTcpTable(
+  table: string,
+  family: 4 | 6,
+): { readonly inode: string; readonly listener: Listener }[] {
+  const sockets: { inode: string; listener: Listener }[] = [];
+  for (const line of table.split('\n').slice(1)) {
+    const fields = line.trim().split(/\s+/);
+    const [local, state, inode] = [fields[1], fields[3], fields[9]];
+    // 0A is TCP_LISTEN.
+    if (local === undefined || inode === undefined || state !== '0A') continue;
+    const [address = '', portHex = ''] = local.split(':');
+    const host = loopbackHost(address, family);
+    if (host) sockets.push({ inode, listener: { port: parseInt(portHex, 16), host } });
+  }
+  return sockets;
+}
+
+/** The kernel prints addresses as 32-bit words in host byte order. */
+function loopbackHost(address: string, family: 4 | 6): string | undefined {
+  const any = /^0+$/.test(address);
+  if (family === 4) {
+    if (any || address === '0100007F' || address === '7F000001') return '127.0.0.1';
+    return undefined;
+  }
+  if (any) return '::1';
+  if (
+    address === '00000000000000000000000001000000' ||
+    address === '00000000000000000000000000000001'
+  ) {
+    return '::1';
+  }
+  // IPv4-mapped 127.0.0.1 or 0.0.0.0, as ::ffff:a.b.c.d.
+  if (/^0000000000000000FFFF0000(0100007F|00000000)$/.test(address)) return '127.0.0.1';
+  return undefined;
+}
+
+const execFileAsync = promisify(execFile);
+
+async function lsofListeners(group: number): Promise<Listener[]> {
+  let output: string;
+  try {
+    ({ stdout: output } = await execFileAsync(
+      'lsof',
+      ['-nP', '-a', '-g', String(group), '-iTCP', '-sTCP:LISTEN', '-Fn'],
+      { timeout: 2_000 },
+    ));
+  } catch {
+    // lsof exits 1 when it finds nothing.
+    return [];
+  }
+  const listeners: Listener[] = [];
+  for (const line of output.split('\n')) {
+    const match = /^n(.*):(\d+)$/.exec(line);
+    if (!match) continue;
+    const [, address = '', port = ''] = match;
+    const host =
+      address === '*' || address === '127.0.0.1' || address === '0.0.0.0'
+        ? '127.0.0.1'
+        : address === '[::1]' || address === '[::]'
+          ? '::1'
+          : undefined;
+    if (host) listeners.push({ port: Number(port), host });
+  }
+  return listeners;
+}

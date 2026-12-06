@@ -217,7 +217,12 @@ async function removeClaimed(
   const undo = (args: readonly string[]) =>
     git(args, { cwd: repository, ...(env === undefined ? {} : { env }) });
   const ref = `refs/heads/${branch}`;
-  const checkedOut = parseWorktrees(await undo(['worktree', 'list', '--porcelain', '-z']));
+  const checkedOut = new Map(
+    parseWorktreeList(await undo(['worktree', 'list', '--porcelain', '-z'])).map((entry) => [
+      entry.path,
+      entry.ref,
+    ]),
+  );
   if (checkedOut.get(worktree) === ref) {
     // `git worktree remove` would delete ignored files, which may be someone's work.
     const status = await git(
@@ -249,17 +254,37 @@ async function removeClaimed(
   }
 }
 
-/** Maps each worktree path in `git worktree list --porcelain -z` output to the ref it has checked out, if any. */
-function parseWorktrees(output: string): Map<string, string | undefined> {
-  const worktrees = new Map<string, string | undefined>();
-  let current: string | undefined;
+export interface WorktreeEntry {
+  readonly path: string;
+  /** The full ref checked out, such as refs/heads/main; undefined when detached. */
+  readonly ref: string | undefined;
+  /** The lock reason, '' for a lock without one; undefined when unlocked. */
+  readonly locked: string | undefined;
+  readonly prunable: boolean;
+}
+
+/** Parses `git worktree list --porcelain -z`. */
+export function parseWorktreeList(output: string): WorktreeEntry[] {
+  const entries: WorktreeEntry[] = [];
+  let current: { -readonly [K in keyof WorktreeEntry]: WorktreeEntry[K] } | undefined;
   for (const field of output.split('\0')) {
     if (field.startsWith('worktree ')) {
-      current = field.slice('worktree '.length);
-      worktrees.set(current, undefined);
-    } else if (field.startsWith('branch ') && current !== undefined) {
-      worktrees.set(current, field.slice('branch '.length));
+      current = {
+        path: field.slice('worktree '.length),
+        ref: undefined,
+        locked: undefined,
+        prunable: false,
+      };
+      entries.push(current);
+    } else if (!current) {
+      continue;
+    } else if (field.startsWith('branch ')) {
+      current.ref = field.slice('branch '.length);
+    } else if (field === 'locked' || field.startsWith('locked ')) {
+      current.locked = field.slice('locked '.length);
+    } else if (field === 'prunable' || field.startsWith('prunable ')) {
+      current.prunable = true;
     }
   }
-  return worktrees;
+  return entries;
 }

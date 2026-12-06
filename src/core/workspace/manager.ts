@@ -1,0 +1,460 @@
+import { randomUUID } from 'node:crypto';
+import { rmdir } from 'node:fs/promises';
+import { join } from 'node:path';
+import type { DatabaseSync } from 'node:sqlite';
+import type {
+  CheckoutState,
+  OutputSlice,
+  ProjectId,
+  ProjectInfo,
+  RecipeDraft,
+  RecipeStatus,
+  WorkspaceId,
+  WorkspaceInfo,
+} from '@shared/workspace';
+import {
+  WorkspaceEnvironment,
+  type SetupResult,
+  type StartResult,
+  type StopResult,
+} from '../environment/environment';
+import { PortLeases, type LeaseOptions } from '../environment/leases';
+import {
+  draftOf,
+  readRecipeFile,
+  RecipeApprovals,
+  recipeFromDraft,
+  RecipeConflictError,
+  recipeRevision,
+  saveRecipe,
+  setupFingerprintOf,
+  type ApprovedRecipe,
+  type LoadedRecipe,
+  type RecipeRevision,
+} from '../environment/recipe';
+import { suggestRecipe } from '../environment/suggest';
+import { addWorktree, git } from '../git/git';
+import { childEnvironment } from '../process/environment';
+import { Catalog, type ProjectRecord, type WorkspaceRecord } from './catalog';
+import { WorkspaceError } from './errors';
+import { displayPath, workspaceSlug } from './naming';
+import { currentBase, observeCheckouts, resolveRepository } from './repository';
+
+export interface WorkspaceManagerOptions {
+  readonly db: DatabaseSync;
+  /** New worktrees go to `<workspacesRoot>/<project name>/<workspace slug>`. */
+  readonly workspacesRoot: string;
+  /** The user's login-shell environment, which commands inherit once filtered. */
+  readonly environment: Promise<NodeJS.ProcessEnv>;
+  readonly leases?: LeaseOptions;
+  readonly home?: string;
+}
+
+/** Why a start or setup did not run. */
+export type Refusal =
+  | { readonly kind: 'no-recipe' }
+  /** The recipe on disk is not the version the user approved. */
+  | { readonly kind: 'needs-approval' };
+
+/**
+ * The application core for projects and workspaces. It records what the user
+ * asked for (projects, workspaces, archived or not, approved recipes) and
+ * derives the rest from its source: Git for checkouts, the workspace's
+ * environment for its service. One environment exists per workspace, so its
+ * setup, start and stop are always serialized.
+ */
+export class WorkspaceManager {
+  readonly #catalog: Catalog;
+  readonly #leases: PortLeases;
+  readonly #approvals: RecipeApprovals;
+  readonly #options: WorkspaceManagerOptions;
+  readonly #environments = new Map<WorkspaceId, WorkspaceEnvironment>();
+  readonly #checkouts = new Map<WorkspaceId, CheckoutState>();
+  readonly #changeListeners = new Set<() => void>();
+  readonly #outputListeners = new Set<(id: WorkspaceId) => void>();
+  readonly #commandEnv: Promise<Record<string, string>>;
+
+  constructor(options: WorkspaceManagerOptions) {
+    this.#options = options;
+    this.#catalog = new Catalog(options.db);
+    this.#leases = new PortLeases(options.db, options.leases);
+    this.#approvals = new RecipeApprovals(options.db);
+    this.#commandEnv = options.environment.then(childEnvironment);
+  }
+
+  /**
+   * Reconciles records with the system after a start: releases leases whose
+   * workspace no longer exists and observes every checkout. Nothing starts.
+   */
+  async reconcile(): Promise<void> {
+    this.#leases.reconcile(new Set(this.#catalog.workspaces().map((record) => record.id)));
+    await this.refresh();
+  }
+
+  /** Observes every workspace's checkout again, for example after the window regains focus. */
+  async refresh(): Promise<void> {
+    const records = this.#catalog.workspaces();
+    for (const project of this.#catalog.projects()) {
+      const own = records.filter((record) => record.projectId === project.id);
+      if (own.length === 0) continue;
+      let states: Map<string, CheckoutState>;
+      try {
+        states = await observeCheckouts(
+          project.root,
+          own.map((record) => record.path),
+          await this.#gitEnv(),
+        );
+      } catch {
+        // The project itself is gone or unreadable; its workspaces cannot be checked.
+        states = new Map(own.map((record) => [record.path, { kind: 'missing' }]));
+      }
+      for (const record of own) {
+        this.#checkouts.set(record.id, states.get(record.path) ?? { kind: 'missing' });
+      }
+    }
+    this.#emitChange();
+  }
+
+  async projects(): Promise<ProjectInfo[]> {
+    return Promise.all(this.#catalog.projects().map((project) => this.#projectInfo(project)));
+  }
+
+  /** Adds the repository containing `folder`, or returns it if it is already added. */
+  async addProject(folder: string): Promise<ProjectInfo> {
+    const { root, name } = await resolveRepository(folder, await this.#gitEnv());
+    const project = this.#catalog.addProject({
+      id: randomUUID() as ProjectId,
+      root,
+      name,
+      createdAt: Date.now(),
+    });
+    this.#emitChange();
+    return this.#projectInfo(project);
+  }
+
+  /**
+   * Writes the recipe to the project, if its file is still at `revision`, and
+   * approves exactly what was written: the user authored it here.
+   */
+  async saveRecipe(id: ProjectId, draft: RecipeDraft, revision: RecipeRevision): Promise<void> {
+    const project = this.#project(id);
+    let written: LoadedRecipe;
+    try {
+      written = await saveRecipe(project.root, recipeFromDraft(draft), revision);
+    } catch (error) {
+      if (!(error instanceof RecipeConflictError)) throw error;
+      throw new WorkspaceError(`${error.message}. Review it again.`, { cause: error });
+    }
+    this.#approvals.approve(project.id, written);
+    this.#emitChange();
+  }
+
+  /** Approves the recipe on disk, if it is still the version the user reviewed. */
+  async approveRecipe(id: ProjectId, fingerprint: string): Promise<void> {
+    const project = this.#project(id);
+    const { loaded } = await readRecipeFile(project.root);
+    if (loaded?.fingerprint !== fingerprint) {
+      throw new WorkspaceError(
+        'The recipe changed on disk since you reviewed it. Review it again.',
+      );
+    }
+    this.#approvals.approve(project.id, loaded);
+    this.#emitChange();
+  }
+
+  async workspaces(): Promise<WorkspaceInfo[]> {
+    const fingerprints = new Map<ProjectId, string | null>();
+    for (const project of this.#catalog.projects()) {
+      const recipe = await this.#approvedRecipe(project).catch(() => undefined);
+      fingerprints.set(project.id, recipe ? setupFingerprintOf(recipe) : null);
+    }
+    return this.#catalog
+      .workspaces()
+      .map((record) => this.#workspaceInfo(record, fingerprints.get(record.projectId) ?? null));
+  }
+
+  /**
+   * Creates a workspace as compensable steps: the record, which reserves the
+   * name, branch and path; then its port lease; then its worktree. A failed
+   * step undoes the steps before it. With an approved recipe, setup and the
+   * service then start in the background.
+   */
+  async createWorkspace(projectId: ProjectId, name: string): Promise<WorkspaceInfo> {
+    const project = this.#project(projectId);
+    const trimmed = name.trim();
+    const slug = workspaceSlug(trimmed);
+    if (!slug) throw new WorkspaceError('A workspace name needs at least one letter or digit.');
+    const env = await this.#gitEnv();
+    const baseCommit = (
+      await git(['rev-parse', '--verify', 'HEAD^{commit}'], { cwd: project.root, env })
+    ).trim();
+    const record: WorkspaceRecord = {
+      id: randomUUID() as WorkspaceId,
+      projectId,
+      name: trimmed,
+      branch: slug,
+      path: join(this.#options.workspacesRoot, project.name, slug),
+      baseCommit,
+      createdAt: Date.now(),
+      archivedAt: null,
+      setupFingerprint: null,
+    };
+    try {
+      this.#catalog.insertWorkspace(record);
+    } catch (error) {
+      throw new WorkspaceError(`A workspace named ${slug} already exists in ${project.name}.`, {
+        cause: error,
+      });
+    }
+    try {
+      await this.#leases.allocate(record.id);
+      await addWorktree(project.root, record.path, record.branch, { base: baseCommit, env });
+    } catch (error) {
+      this.#leases.release(record.id);
+      this.#catalog.deleteWorkspace(record.id);
+      const message = error instanceof Error ? error.message : String(error);
+      throw new WorkspaceError(message, { cause: error });
+    }
+    this.#checkouts.set(record.id, { kind: 'ready', branch: record.branch });
+    this.#emitChange();
+    // Preparing and running the new workspace is what the user asked for.
+    void this.start(record.id).catch((error: unknown) => {
+      console.error(`[workspace] ${record.name} did not start`, error);
+    });
+    return this.#workspaceInfo(record, null);
+  }
+
+  /** Runs setup again with the approved recipe. */
+  async setup(id: WorkspaceId): Promise<SetupResult | Refusal> {
+    const { project } = this.#active(id);
+    const recipe = await this.#approvedRecipeOrRefusal(project);
+    if ('kind' in recipe) return recipe;
+    return (await this.#environment(id)).setup(recipe);
+  }
+
+  /**
+   * Starts the service with the recipe as approved now, running setup first
+   * when the workspace was never prepared for this recipe's setup and files.
+   */
+  async start(id: WorkspaceId): Promise<StartResult | Refusal> {
+    const { project, record } = this.#active(id);
+    const recipe = await this.#approvedRecipeOrRefusal(project);
+    if ('kind' in recipe) return recipe;
+    const setupFirst = record.setupFingerprint !== setupFingerprintOf(recipe);
+    return (await this.#environment(id)).start(recipe, { setupFirst });
+  }
+
+  /** Cancels setup, then stops the service. */
+  async stop(id: WorkspaceId): Promise<StopResult> {
+    const environment = this.#environments.get(id);
+    return environment ? environment.stop() : { kind: 'stopped', escalated: false };
+  }
+
+  /**
+   * Stops everything the workspace runs and archives it. The worktree, the
+   * branch and every file in it stay, and so does the lease.
+   */
+  async archive(id: WorkspaceId): Promise<StopResult> {
+    this.#record(id);
+    const stopped = await this.stop(id);
+    this.#environments.delete(id);
+    this.#catalog.setArchived(id, Date.now());
+    this.#emitChange();
+    return stopped;
+  }
+
+  /** Makes an archived workspace active again. Nothing starts. */
+  restore(id: WorkspaceId): void {
+    this.#record(id);
+    this.#catalog.setArchived(id, null);
+    this.#emitChange();
+  }
+
+  /**
+   * Forgets a workspace whose checkout is missing or incomplete. Nothing on
+   * disk is removed, except the workspace's own folder when it is empty.
+   */
+  async forget(id: WorkspaceId): Promise<void> {
+    const record = this.#record(id);
+    const checkout = this.#checkouts.get(id);
+    if (checkout?.kind === 'ready') {
+      throw new WorkspaceError(`${record.name} still has its checkout; archive it instead.`);
+    }
+    await this.stop(id);
+    this.#environments.delete(id);
+    await rmdir(record.path).catch(() => undefined);
+    this.#leases.release(id);
+    this.#catalog.deleteWorkspace(id);
+    this.#checkouts.delete(id);
+    this.#emitChange();
+  }
+
+  output(id: WorkspaceId, since: number): OutputSlice {
+    return this.#environments.get(id)?.output(since) ?? { start: 0, end: 0, text: '' };
+  }
+
+  /** The checkout terminals open in, for an active workspace that has one. */
+  checkoutPath(id: WorkspaceId): string {
+    const record = this.#record(id);
+    if (record.archivedAt !== null) throw new WorkspaceError(`${record.name} is archived.`);
+    if (this.#checkouts.get(id)?.kind !== 'ready') {
+      throw new WorkspaceError(`${record.name} has no checkout at ${record.path}.`);
+    }
+    return record.path;
+  }
+
+  /** The environment commands run with, once the login shell has been read. */
+  commandEnvironment(): Promise<Record<string, string>> {
+    return this.#commandEnv;
+  }
+
+  /** Stops every workspace's setup and service; resolves once all have settled. */
+  async shutdown(): Promise<void> {
+    const environments = [...this.#environments.values()];
+    this.#changeListeners.clear();
+    this.#outputListeners.clear();
+    await Promise.allSettled(environments.map((environment) => environment.stop()));
+  }
+
+  onChange(listener: () => void): () => void {
+    this.#changeListeners.add(listener);
+    return () => this.#changeListeners.delete(listener);
+  }
+
+  onOutput(listener: (id: WorkspaceId) => void): () => void {
+    this.#outputListeners.add(listener);
+    return () => this.#outputListeners.delete(listener);
+  }
+
+  async #environment(id: WorkspaceId): Promise<WorkspaceEnvironment> {
+    const existing = this.#environments.get(id);
+    if (existing) return existing;
+    const record = this.#record(id);
+    const project = this.#project(record.projectId);
+    const lease = await this.#leases.allocate(id);
+    const baseEnv = await this.#commandEnv;
+    // Another call may have created it while this one waited.
+    const raced = this.#environments.get(id);
+    if (raced) return raced;
+    const environment = new WorkspaceEnvironment({
+      projectRoot: project.root,
+      workspaceRoot: record.path,
+      lease,
+      baseEnv,
+      onSetupReady: (recipe) => {
+        this.#catalog.setSetupFingerprint(id, setupFingerprintOf(recipe));
+        this.#emitChange();
+      },
+      onChange: () => {
+        this.#emitChange();
+      },
+      onOutput: () => {
+        for (const listener of this.#outputListeners) listener(id);
+      },
+    });
+    this.#environments.set(id, environment);
+    return environment;
+  }
+
+  async #projectInfo(project: ProjectRecord): Promise<ProjectInfo> {
+    const env = await this.#gitEnv();
+    const [{ recipe, revision }, base] = await Promise.all([
+      this.#recipeStatus(project),
+      currentBase(project.root, env).catch(() => ''),
+    ]);
+    return {
+      id: project.id,
+      name: project.name,
+      displayRoot: displayPath(project.root, this.#options.home),
+      base,
+      recipe,
+      recipeRevision: revision,
+    };
+  }
+
+  async #recipeStatus(
+    project: ProjectRecord,
+  ): Promise<{ recipe: RecipeStatus; revision: RecipeRevision }> {
+    let file: { revision: RecipeRevision; loaded: LoadedRecipe | undefined };
+    try {
+      file = await readRecipeFile(project.root);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      const revision = await recipeRevision(project.root).catch(() => null);
+      return { recipe: { kind: 'invalid', error: message }, revision };
+    }
+    const { revision, loaded } = file;
+    if (!loaded) {
+      const suggestion = await suggestRecipe(project.root, await this.#gitEnv());
+      return { recipe: { kind: 'missing', suggestion }, revision };
+    }
+    const recipe = draftOf(loaded.recipe);
+    if (this.#approvals.approved(project.id, loaded)) {
+      return { recipe: { kind: 'approved', recipe, fingerprint: loaded.fingerprint }, revision };
+    }
+    return {
+      recipe: {
+        kind: 'unapproved',
+        recipe,
+        fingerprint: loaded.fingerprint,
+        changed: this.#approvals.hasAny(project.id),
+      },
+      revision,
+    };
+  }
+
+  async #approvedRecipe(project: ProjectRecord): Promise<ApprovedRecipe | undefined> {
+    const { loaded } = await readRecipeFile(project.root);
+    return loaded && this.#approvals.approved(project.id, loaded);
+  }
+
+  /** Read from disk at every call, so a recipe changed since approval never runs. */
+  async #approvedRecipeOrRefusal(project: ProjectRecord): Promise<ApprovedRecipe | Refusal> {
+    const { loaded } = await readRecipeFile(project.root);
+    if (!loaded) return { kind: 'no-recipe' };
+    return this.#approvals.approved(project.id, loaded) ?? { kind: 'needs-approval' };
+  }
+
+  #workspaceInfo(record: WorkspaceRecord, setupFingerprint: string | null): WorkspaceInfo {
+    return {
+      id: record.id,
+      projectId: record.projectId,
+      name: record.name,
+      branch: record.branch,
+      displayPath: displayPath(record.path, this.#options.home),
+      archived: record.archivedAt !== null,
+      checkout: this.#checkouts.get(record.id) ?? { kind: 'missing' },
+      ports: this.#leases.get(record.id)?.ports ?? [],
+      prepared: setupFingerprint !== null && record.setupFingerprint === setupFingerprint,
+      environment: this.#environments.get(record.id)?.state ?? { phase: 'idle' },
+    };
+  }
+
+  #project(id: ProjectId): ProjectRecord {
+    const project = this.#catalog.project(id);
+    if (!project) throw new WorkspaceError('That project is no longer in Disnodo.');
+    return project;
+  }
+
+  #record(id: WorkspaceId): WorkspaceRecord {
+    const record = this.#catalog.workspace(id);
+    if (!record) throw new WorkspaceError('That workspace is no longer in Disnodo.');
+    return record;
+  }
+
+  /** An active workspace with a checkout, and its project. */
+  #active(id: WorkspaceId): { record: WorkspaceRecord; project: ProjectRecord } {
+    this.checkoutPath(id);
+    const record = this.#record(id);
+    return { record, project: this.#project(record.projectId) };
+  }
+
+  /** Git runs with the login shell's environment, so it finds the same config and helpers. */
+  #gitEnv(): Promise<NodeJS.ProcessEnv> {
+    return this.#options.environment;
+  }
+
+  #emitChange(): void {
+    for (const listener of this.#changeListeners) listener();
+  }
+}
