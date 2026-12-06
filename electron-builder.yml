@@ -1,0 +1,27 @@
+# Packages the built app (`pnpm build` output in out/) for distribution.
+appId: dev.disnodo.app
+productName: Disnodo
+directories:
+  output: release
+files:
+  - out/**
+  - package.json
+  # node-pty ships sources and other platforms' binaries the app never loads.
+  - '!node_modules/node-pty/{binding.gyp,deps,scripts,src,third_party,typings}/**'
+  - '!node_modules/node-pty/node-addon-api*/**'
+# Native code must live on disk, outside the asar archive, to be loaded or executed.
+asarUnpack:
+  - node_modules/node-pty/**
+# node-pty is a Node-API module, so the binary pnpm built works in Electron unchanged.
+npmRebuild: false
+linux:
+  target: [dir, AppImage]
+  category: Development
+  executableName: disnodo
+mac:
+  target: dmg
+  category: public.app-category.developer-tools
+win:
+  target: nsis
+# Nothing is published from a build; releases are a separate, deliberate step.
+publish: null
