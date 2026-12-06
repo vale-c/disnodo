@@ -41,50 +41,43 @@ Maintain a short current checkpoint here: active task, verified outcomes, unveri
 
 ### Checkpoint
 
-**Active:** M0 is complete on Linux. M0-A desktop shell, M0-B environment lifecycle and M0-C agent and session lifecycle each meet their gate, with the limits listed below. Next action: M1, a runnable workspace.
+**Active:** M1 meets its gate on Linux, with the limits listed below. M0 is complete. Next action: M2, parallel development and attention.
 
-**Verified (automated, Linux aarch64, headless Electron):** build, type-check, lint, format and 91 unit tests (`pnpm check`); 32 end-to-end gates (`pnpm test:e2e`); a packaged build that runs a real shell (`pnpm test:package`). Every end-to-end teardown asserts a clean exit (code 0, no signal). They cover:
+**Verified (automated, Linux aarch64, headless Electron, 2026-12-06):** build, type-check, lint, format and 140 unit tests (`pnpm check`); 41 end-to-end tests (`pnpm test:e2e`); a packaged build that runs a real shell (`pnpm test:package`); Linux CI. Every end-to-end teardown asserts a clean exit. The M1 gate is covered by `e2e/workspaces.spec.ts` through the window, unless a line says unit test:
 
-- Shell commands, PTY size before and after resize, and no resize feedback loop.
-- Renderer reload keeps the same shell, screen and terminal modes, mouse encoding and cursor included. Quit or SIGKILL of the runtime ends the shell.
-- A crashed window renderer reloads and reattaches to the same shell.
-- Plain Ctrl+R reaches the shell, and Ctrl+C from the keyboard interrupts the running command.
-- Text after an emoji lands in the right column, before and after a reload, because the renderer and the main-process mirror both use Unicode 11 widths.
-- A shell holds only its terminal, none of the app's open files. Shells drop the identity of the terminal that launched Disnodo, such as `TMUX` (unit test, and one manual run of the real app).
-- A fixture agent that asks for OSC 7501 support gets an answer, and its status reaches the sidebar and survives a reload. A fixture agent killed mid-turn stops looking busy once the shell is back. [docs/terminal-sessions.md](docs/terminal-sessions.md) records the status design and the decision against tmux.
-- The preview renders the fixture with no bridge, Node, popups or permissions, and refuses navigation to other origins. Frames inside it may follow redirects.
-- Preview reload and Vite HMR work, and application shortcuts work from inside the preview.
-- A crashed preview shows its failure and loads again on request.
-- The palette swaps the preview for a snapshot, and the native view stays aligned with its pane at 1x and 1.5x.
-- The fixture server stops on quit and on SIGKILL.
-- Keyboard shortcuts, the command palette, and confirmation before closing a busy terminal or quitting with running jobs.
-- Closing the window with the preview open quits cleanly, and a refused navigation keeps terminal output streaming.
+- Any folder in a repository, a linked worktree included, adds its main worktree once. Other folders are refused, and so are bare and commit-less repositories (unit test).
+- Nothing runs before approval. A recipe changed on disk is refused until it is approved again, and the window then shows the change.
+- The new-workspace form shows the branch, base, folder and what runs. A failed setup shows its output, starts nothing, and Retry runs it again. A failed creation leaves nothing it created, and a crash midway shows as incomplete with Forget as the way out (unit tests). A taken name is refused with what to do next.
+- The preview opens only on a listener the workspace's own service holds, on its own port or not, and moves to `PORT` once it answers when another port answered first (unit test). Two workspaces show their own pages and do not share cookies. A killed service clears the preview within 2 seconds, and a held port is reported before anything starts.
+- Terminals open in the worktree. Agents and services find commands that only the login shell's PATH has. Agent status, close and quit confirmation work as in M0.
+- Stop ends every process of the service and is harmless to repeat. Archive asks before it ends a terminal job, keeps every file and the branch, refuses while leftover processes hold its ports (unit test), and Restore starts nothing.
+- After a crash nothing starts by itself, and workspaces, leases and approvals persist. A worktree deleted outside Disnodo shows as missing, and Forget keeps its branch. Until Disnodo has checked a worktree it offers no Forget (unit test).
 
-M0-B is verified by unit tests against disposable Git repositories, not yet through the UI. Two worktrees run their services on distinct leased ports. Port leases skip occupied ports and never overlap under concurrent allocation. A failed setup reports its output and succeeds when retried. Setup, cancelled setup and repeated stops leave none of their processes behind. A service that moves a process into a session of its own escapes stop, and Disnodo then reports its ports as still bound. Staged, unstaged, untracked and ignored files survive setup, start and stop. Approved file copying never overwrites and refuses paths outside the project. Of two overlapping worktree adds, one wins and the other never touches it. A failed add removes only what it can show is its own: never a worktree that is locked, has changes or has another branch checked out, never a branch that another worktree uses, and never a target through a symbolic ref.
+**Real project** (manual run, 2026-12-06): a `create-vite` React and TypeScript app with a Git-ignored `.env.local`. Disnodo suggested `pnpm install`, `pnpm run dev` and `.env.local`. The page showed the copied value, Vite's own port 5173 was found although Vite ignores `PORT`, a second workspace got 5174, and hot reload kept component state. Inspected in light and dark. Create to page, `pnpm install` included, took 0.9–1.1 s.
 
-**Opt-in live run** (`DISNODO_LIVE_AGENTS=1`, 2026-12-06): Claude Code 2.1.337 reported `working`, `blocked` at its approval prompt, then `idle` after the decline, and `done` at the end of a turn. Codex 0.174 stopped at its folder-trust prompt, which it reported as `blocked`.
+**Measured** (headless, Vite fixture, 6 runs each unless noted):
 
-**Independent review:** M0-A (thermo-nuclear, 61c0a15..8378ff5) found teardown crashes, frame redirects, stream loss, binary input, preview crash status and process-group ID reuse. All are fixed. de4d1b3 narrowed the fixture server check, but a server that answers every path could still pass in the moment before Vite exits. M0-B review findings are fixed: d03369a makes overlapping worktree adds claim the directory and the branch atomically. Three further reviews, two by Codex and one by Claude, reproduced more ways a failed add could remove work it did not create, and several ways agent status cleared too late or too early. Each fix has a regression test that fails on the code before it. Codex's second review was cut short twice by OpenAI's safety filter, and its partial findings are fixed too.
+- Click to first visible change: under 10 ms for create, start, stop, archive, a new terminal and the palette. Click to the resulting state: 63–81 ms for create, start, stop and archive, 7–13 ms for the palette, 91–134 ms for a new terminal's title.
+- Create to a shell: the workspace appears 63–81 ms after the click, and a terminal's prompt 114–325 ms after its own click.
+- Start to page found: median 266 ms, from 603 ms before 23057e1. Vite itself answers 170 ms after it is spawned. Create to a loaded preview: median 387 ms, from 729 ms.
+- M0 baseline (3 runs): launch to shell prompt 0.41–0.49 s; main process 125–192 MB and renderer 112–136 MB working set; idle CPU about 0.7%.
 
-**Measured** (3 runs, headless and software-rendered, so indicative only):
-
-- Launch to shell prompt: 0.41–0.49 s (0.69 s cold).
-- Launch to preview loaded: 0.47–0.52 s.
-- Working-set memory, which double-counts shared pages: main 125–192 MB, renderer 112–136 MB, preview page 90–106 MB, GPU 103–132 MB, network service 58–92 MB.
-- Idle CPU: about 0.7% in total, mostly the renderer, probably the cursor blink.
-- Electron core dumps per end-to-end run: 14 before the teardown fixes, 0 after.
+**Independent review:** M0 had several rounds of review (thermo-nuclear, Codex and Claude), and every finding is fixed with a regression test that fails on the code before it. M1 had two thermo-nuclear reviews of b486f99..884201f. The code-quality review's correctness findings are fixed in 6f31cf6 and 493ea4a. Its structural proposals are deferred to the start of M2: one availability union on `WorkspaceInfo` in place of separate archived, checkout and environment checks; one mapping from environment phase to text; one hook for workspace actions shared by the palette and the run pane; one recipe read per project per change. The bug and security review reproduced nine bugs, and each fix has a regression test that fails on the code before it. A deleted project folder blanked the window. The preview could stay on a helper port after `PORT` answered. A symlinked workspaces folder made every checkout look incomplete. A port the service once used could block archive after another program took it. The "ports still bound" state was overwritten a moment after Stop. A start during an archive could leave a service running that nothing could stop. Setup could run under a running service. A refresh during a creation could mark the new workspace incomplete. A recipe command could hide text from the approval form behind a line break or a bidirectional override.
 
 **Unverified or limited:**
 
-- Not run on macOS or Windows, and CI stays Linux-only for now. Owned processes are POSIX-only, and the macOS keymap, `foregroundJob` name fallback, and the mac and Windows installers are untested.
-- A window renderer that crashes again within 10 seconds of a reload stays down. No test covers that guard.
-- No GPU or real-display measurements.
-- Terminal titles fall back to the program name, so several plain shells look alike.
-- The sidebar shows what an agent reports, but a plain long-running command looks like an idle shell.
-- OSC 8 links are lost on reload, and xterm.js 6 lacks the kitty keyboard protocol.
-- `done` and `error` records, bells and OSC 9 or 777 notifications end with the app. Durable attention belongs to M2.
-- Codex's approval flow has not been observed live, because the test never answers a trust prompt.
+- Not run on macOS or Windows, and CI stays Linux-only for now. Owned processes are POSIX-only. Listener attribution on macOS uses `lsof` and is untested, as are the macOS keymap and installers.
+- Headless only: no GPU or real-display measurements.
+- Services and setup inherit the runtime's descriptors that lack close-on-exec, such as Chromium's listeners. They are no longer credited to a service, but they stay open in it.
+- Two projects whose folders share a name share a workspaces folder, so their workspace names can clash. The clash is refused, never merged.
+- A project whose folder is deleted or moved stays in the sidebar and says its folder is gone. Disnodo cannot remove a project yet.
+- A workspace cannot start from an existing branch, and recipes have no archive command yet.
+- Each change in any workspace makes the window read every project's recipe again and run Git once per project.
+- A service killed by a signal reports code 128 plus the signal, such as 137.
+- A window renderer that crashes again within 10 seconds of a reload stays down, and no test covers that guard.
+- Terminal titles fall back to the program name, and a plain long-running command looks like an idle shell. OSC 8 links are lost on reload, and xterm.js 6 lacks the kitty keyboard protocol.
+- `done` and `error` records, bells and OSC 9 or 777 notifications end with the app. Durable attention belongs to M2. Codex's approval flow has not been observed live.
 - node-pty is pinned to 1.2.0-beta.19, whose fork closes inherited file descriptors. Move to 1.2.0 once it is released.
-- M0-B: stopping waits for a running setup to finish, so M1 must cancel setup before it stops. Two environment objects for one worktree are not serialized against each other. A failed worktree add leaves a checkout that is locked or has changes, a post-checkout hook's output included, and reports it, so a retry needs it removed first. Parent folders it created stay behind, empty. Its branch checks and the branch deletion are separate Git commands, so a checkout of the branch that lands between them goes unseen. Approved file copying accepts a race with a process that swaps a directory for a symlink, as `src/core/environment/files.ts` explains.
+- A failed worktree add leaves a checkout that is locked or has changes, a post-checkout hook's output included, and reports it, so a retry needs it removed first. Its branch checks and the branch deletion are separate Git commands, so a checkout of the branch that lands between them goes unseen. Approved file copying accepts a race with a process that swaps a directory for a symlink, as `src/core/environment/files.ts` explains.
 
 **Blockers:** none.
