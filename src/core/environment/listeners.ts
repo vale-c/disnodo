@@ -9,18 +9,26 @@ export interface Listener {
   readonly host: string;
 }
 
+/** Processes whose sockets are listed: one process group, or one process. */
+type Holders = { readonly group: number } | { readonly pid: number };
+
 /**
  * The loopback-reachable TCP ports that processes in `group` listen on,
  * lowest first. A port held by a process outside the group never appears,
- * so a page found here is the group's own. Linux reads procfs; macOS asks
- * lsof, which is untested.
+ * and neither does one the runtime itself listens on, which the group can
+ * only have inherited. So a page found here is the group's own. Linux reads
+ * procfs; macOS asks lsof, which is untested.
  */
 export async function ownedListeners(group: number): Promise<Listener[]> {
-  const listeners =
-    process.platform === 'linux' ? await procfsListeners(group) : await lsofListeners(group);
+  const [listeners, inherited] = await Promise.all([
+    listenersOf({ group }),
+    listenersOf({ pid: process.pid }),
+  ]);
+  const runtimePorts = new Set(inherited.map((listener) => listener.port));
   const byPort = new Map<number, Listener>();
   // Prefer IPv4 when a port is open on both families.
   for (const listener of listeners) {
+    if (runtimePorts.has(listener.port)) continue;
     const known = byPort.get(listener.port);
     if (!known || (known.host === '::1' && listener.host === '127.0.0.1')) {
       byPort.set(listener.port, listener);
@@ -29,9 +37,14 @@ export async function ownedListeners(group: number): Promise<Listener[]> {
   return [...byPort.values()].sort((a, b) => a.port - b.port);
 }
 
-async function procfsListeners(group: number): Promise<Listener[]> {
+function listenersOf(holders: Holders): Promise<Listener[]> {
+  return process.platform === 'linux' ? procfsListeners(holders) : lsofListeners(holders);
+}
+
+async function procfsListeners(holders: Holders): Promise<Listener[]> {
   const inodes = new Set<string>();
-  for (const pid of await processesInGroup(group)) {
+  const pids = 'pid' in holders ? [holders.pid] : await processesInGroup(holders.group);
+  for (const pid of pids) {
     let fds: string[];
     try {
       fds = await readdir(`/proc/${pid}/fd`);
@@ -125,12 +138,13 @@ function loopbackHost(address: string, family: 4 | 6): string | undefined {
 
 const execFileAsync = promisify(execFile);
 
-async function lsofListeners(group: number): Promise<Listener[]> {
+async function lsofListeners(holders: Holders): Promise<Listener[]> {
+  const selector = 'pid' in holders ? ['-p', String(holders.pid)] : ['-g', String(holders.group)];
   let output: string;
   try {
     ({ stdout: output } = await execFileAsync(
       'lsof',
-      ['-nP', '-a', '-g', String(group), '-iTCP', '-sTCP:LISTEN', '-Fn'],
+      ['-nP', '-a', ...selector, '-iTCP', '-sTCP:LISTEN', '-Fn'],
       { timeout: 2_000 },
     ));
   } catch {
