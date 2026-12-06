@@ -1,24 +1,26 @@
 import { contextBridge, ipcRenderer } from 'electron';
-import { channels } from '../shared/ipc';
-import type { TerminalEvent } from '../shared/terminal';
+import { channels, type RendererEvents } from '../shared/ipc';
 import type { DisnodoApi } from './api';
 
 const platform = process.platform;
 
-// Runtime → renderer messages follow the contract in shared/ipc.ts.
-const terminalEventListeners = new Set<(event: TerminalEvent) => void>();
-const terminalChangedListeners = new Set<() => void>();
-ipcRenderer.on(channels.terminalEvent, (_event, payload: TerminalEvent) => {
-  for (const listener of terminalEventListeners) listener(payload);
-});
-ipcRenderer.on(channels.terminalChanged, () => {
-  for (const listener of terminalChangedListeners) listener();
-});
-
-function subscribe<Listener>(listeners: Set<Listener>, listener: Listener): () => void {
-  listeners.add(listener);
-  return () => listeners.delete(listener);
+/** Fans one runtime → renderer channel out to subscribers. */
+function broadcast<Channel extends keyof RendererEvents>(channel: Channel) {
+  type Payload = RendererEvents[Channel];
+  const listeners = new Set<(payload: Payload) => void>();
+  ipcRenderer.on(channel, (_event, payload: Payload) => {
+    for (const listener of listeners) listener(payload);
+  });
+  return (listener: (payload: Payload) => void): (() => void) => {
+    listeners.add(listener);
+    return () => listeners.delete(listener);
+  };
 }
+
+const onTerminalEvent = broadcast(channels.terminalEvent);
+const onTerminalChanged = broadcast(channels.terminalChanged);
+const onPreviewChanged = broadcast(channels.previewChanged);
+const onCommand = broadcast(channels.appCommand);
 
 const api: DisnodoApi = {
   platform:
@@ -39,9 +41,28 @@ const api: DisnodoApi = {
     },
     kill: (id) => ipcRenderer.invoke(channels.terminalKill, { id }),
     close: (id) => ipcRenderer.invoke(channels.terminalClose, { id }),
-    onEvent: (listener) => subscribe(terminalEventListeners, listener),
-    onChanged: (listener) => subscribe(terminalChangedListeners, listener),
+    onEvent: (listener) => onTerminalEvent(listener),
+    onChanged: (listener) =>
+      onTerminalChanged(() => {
+        listener();
+      }),
   },
+  preview: {
+    state: () => ipcRenderer.invoke(channels.previewState),
+    setBounds: (bounds) => {
+      ipcRenderer.send(channels.previewSetBounds, bounds);
+    },
+    capture: () => ipcRenderer.invoke(channels.previewCapture),
+    reload: () => ipcRenderer.invoke(channels.previewReload),
+    toggleDevTools: () => ipcRenderer.invoke(channels.previewToggleDevTools),
+    onChanged: (listener) =>
+      onPreviewChanged(() => {
+        listener();
+      }),
+  },
+  workspace: () => ipcRenderer.invoke(channels.workspaceCurrent),
+  toggleDevTools: () => ipcRenderer.invoke(channels.appToggleDevTools),
+  onCommand: (listener) => onCommand(listener),
 };
 
 contextBridge.exposeInMainWorld('disnodo', api);

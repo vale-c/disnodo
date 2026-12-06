@@ -1,0 +1,21 @@
+.app {
+  display: flex;
+  height: 100%;
+}
+
+.group {
+  flex: 1;
+}
+
+.separator {
+  width: 1px;
+  background: var(--border-subtle);
+  transition: background-color var(--duration-fast) ease;
+}
+
+.separator[data-separator='hover'],
+.separator[data-separator='active'],
+.separator:focus-visible {
+  outline: none;
+  background: var(--focus-ring);
+}

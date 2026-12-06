@@ -1,8 +1,12 @@
 import { expect, test } from '@playwright/test';
 import { launchApp } from './launch';
-import { isProcessAlive, terminalText, typeInTerminal, waitForTerminal } from './terminal-helpers';
-
-const shellEnv = { SHELL: '/bin/bash', DISNODO_WORKSPACE: process.cwd() };
+import {
+  isProcessAlive,
+  terminalText,
+  testShellEnv as shellEnv,
+  typeInTerminal,
+  waitForTerminal,
+} from './terminal-helpers';
 
 test('runs commands in a real shell', async () => {
   const launched = await launchApp(shellEnv);
@@ -24,7 +28,9 @@ test('the PTY sees the size the terminal renders, before and after a resize', as
       await typeInTerminal(page, `echo ${marker} $(stty size)`);
       const [, rows, cols] = await waitForTerminal(page, new RegExp(`${marker} (\\d+) (\\d+)`));
       const [session] = await page.evaluate(() => window.disnodo.terminal.list());
-      const renderedRows = await page.locator('.xterm-rows > div').count();
+      const renderedRows = await page
+        .locator('[data-testid="terminal"]:visible .xterm-rows > div')
+        .count();
       return {
         stty: { rows: Number(rows), cols: Number(cols) },
         session: session!.size,
@@ -78,6 +84,26 @@ test('the PTY sees the size the terminal renders, before and after a resize', as
   }
 });
 
+test('the terminal settles at one size instead of resizing in a loop', async () => {
+  const launched = await launchApp(shellEnv);
+  try {
+    const { app, window: page } = launched;
+    await typeInTerminal(page, 'echo settled');
+    await waitForTerminal(page, /settled/);
+    const resizes = await app.evaluate(async ({ ipcMain }) => {
+      let count = 0;
+      const listener = () => count++;
+      ipcMain.on('terminal:resize', listener);
+      await new Promise((resolve) => setTimeout(resolve, 1_500));
+      ipcMain.off('terminal:resize', listener);
+      return count;
+    });
+    expect(resizes).toBe(0);
+  } finally {
+    await launched.close();
+  }
+});
+
 test('a renderer reload reattaches to the same live shell', async () => {
   const launched = await launchApp(shellEnv);
   try {
@@ -118,4 +144,23 @@ test('killing the runtime process hangs up its shells', async () => {
   process.kill(mainPid, 'SIGKILL');
   await expect.poll(() => isProcessAlive(Number(pid)), { timeout: 10_000 }).toBe(false);
   await launched.close().catch(() => undefined);
+});
+
+test('plain Ctrl+R reaches the shell instead of reloading the window', async () => {
+  const launched = await launchApp(shellEnv);
+  try {
+    const { app, window: page } = launched;
+    // No application menu, so no accelerator can claim Ctrl+R before the page sees it.
+    if (process.platform !== 'darwin') {
+      expect(await app.evaluate(({ Menu }) => Menu.getApplicationMenu())).toBeNull();
+    }
+    await typeInTerminal(page, 'echo history-$((40 + 2))');
+    await waitForTerminal(page, /history-42/);
+    await page.keyboard.press('Control+r');
+    await page.keyboard.type('history-');
+    await waitForTerminal(page, /reverse-i-search\)`history-'/);
+    await page.keyboard.press('Control+c');
+  } finally {
+    await launched.close();
+  }
 });

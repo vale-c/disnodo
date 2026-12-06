@@ -1,13 +1,22 @@
+import { join } from 'node:path';
 import { expect, type Page } from '@playwright/test';
+
+/** Environment for a deterministic shell that reads no dotfiles and keeps no history. */
+export const testShellEnv = {
+  SHELL: join(process.cwd(), 'e2e/fixtures/test-shell.sh'),
+  HISTFILE: '/dev/null',
+  DISNODO_WORKSPACE: process.cwd(),
+};
 
 /** Visible terminal text (xterm's DOM renderer), with non-breaking spaces normalized. */
 export async function terminalText(page: Page): Promise<string> {
-  const text = await page.locator('.xterm-rows').first().textContent();
+  const text = await page.locator('[data-testid="terminal"]:visible .xterm-rows').textContent();
   return (text ?? '').replaceAll(' ', ' ');
 }
 
+/** Types into the visible terminal and presses Enter. */
 export async function typeInTerminal(page: Page, command: string): Promise<void> {
-  await page.locator('[data-testid="terminal"] textarea').focus();
+  await page.locator('[data-testid="terminal"]:visible textarea').focus();
   await page.keyboard.type(command);
   await page.keyboard.press('Enter');
 }

@@ -1,0 +1,210 @@
+import { WebContentsView, session, type BrowserWindow, type WebContents } from 'electron';
+import { commandForKey, type CommandId, type Platform } from '@shared/keymap';
+import { originOf } from '@shared/origin';
+import type { PreviewBounds, PreviewState } from '@shared/preview';
+
+const platform: Platform =
+  process.platform === 'darwin' || process.platform === 'linux' || process.platform === 'win32'
+    ? process.platform
+    : 'other';
+
+const loopbackHosts = new Set(['localhost', '127.0.0.1', '[::1]']);
+
+/** Previews show local development services only. */
+export function isPreviewableUrl(url: string): boolean {
+  try {
+    const parsed = new URL(url);
+    return (
+      (parsed.protocol === 'http:' || parsed.protocol === 'https:') &&
+      loopbackHosts.has(parsed.hostname)
+    );
+  } catch {
+    return false;
+  }
+}
+
+const securedPartitions = new Set<string>();
+
+/**
+ * Preview pages get nothing: no permissions, no downloads. Applied once per
+ * partition, before any page loads in it.
+ */
+function securePartition(partition: string): void {
+  if (securedPartitions.has(partition)) return;
+  securedPartitions.add(partition);
+  const previewSession = session.fromPartition(partition);
+  previewSession.setPermissionRequestHandler((_contents, _permission, callback) => {
+    callback(false);
+  });
+  previewSession.setPermissionCheckHandler(() => false);
+  previewSession.setDevicePermissionHandler(() => false);
+  previewSession.on('will-download', (event) => {
+    event.preventDefault();
+  });
+}
+
+/**
+ * The embedded browser for one workspace's running service. The native view
+ * is created lazily, the first time there is both a target and a place to show
+ * it, and lives in its own session partition with no preload and no
+ * privileges. Top-level navigation is pinned to the target's origin.
+ */
+export class PreviewController {
+  readonly #window: BrowserWindow;
+  readonly #partition: string;
+  readonly #onChange: () => void;
+  readonly #onCommand: (command: CommandId) => void;
+  #view: WebContentsView | undefined;
+  #bounds: PreviewBounds | null = null;
+  #state: PreviewState = { target: null, url: null, title: '', loading: false, error: null };
+
+  constructor(
+    window: BrowserWindow,
+    partition: string,
+    callbacks: { onChange: () => void; onCommand: (command: CommandId) => void },
+  ) {
+    this.#window = window;
+    this.#partition = partition;
+    this.#onChange = callbacks.onChange;
+    this.#onCommand = callbacks.onCommand;
+  }
+
+  get state(): PreviewState {
+    return this.#state;
+  }
+
+  get webContents(): WebContents | undefined {
+    return this.#view?.webContents;
+  }
+
+  setTarget(target: string | null): void {
+    if (target !== null && !isPreviewableUrl(target)) {
+      throw new Error(`Refusing to preview a non-local URL: ${target}`);
+    }
+    this.#update({ target, url: null, title: '', error: null });
+    if (target === null) {
+      this.#destroyView();
+    } else if (this.#view) {
+      void this.#view.webContents.loadURL(target);
+    } else {
+      this.#ensureView();
+    }
+  }
+
+  /** Places the native view over the renderer's preview area; null hides it. */
+  setBounds(bounds: PreviewBounds | null): void {
+    this.#bounds = bounds;
+    if (bounds) this.#ensureView();
+    if (!this.#view) return;
+    if (bounds) this.#view.setBounds(roundBounds(bounds));
+    this.#view.setVisible(bounds !== null);
+  }
+
+  reload(): void {
+    this.#view?.webContents.reload();
+  }
+
+  /** A still image of the page, shown in place of the native view while it is hidden. */
+  async capture(): Promise<string | null> {
+    const view = this.#view;
+    if (!view?.getVisible()) return null;
+    const image = await view.webContents.capturePage();
+    return image.isEmpty() ? null : image.toDataURL();
+  }
+
+  toggleDevTools(): void {
+    const contents = this.#view?.webContents;
+    if (!contents) return;
+    if (contents.isDevToolsOpened()) contents.closeDevTools();
+    else contents.openDevTools({ mode: 'detach' });
+  }
+
+  dispose(): void {
+    this.#destroyView();
+  }
+
+  #ensureView(): void {
+    const target = this.#state.target;
+    if (this.#view || target === null || this.#bounds === null) return;
+    securePartition(this.#partition);
+    const view = new WebContentsView({
+      webPreferences: {
+        partition: this.#partition,
+        sandbox: true,
+        contextIsolation: true,
+        nodeIntegration: false,
+        webSecurity: true,
+        spellcheck: false,
+      },
+    });
+    const contents = view.webContents;
+    const pinToTarget = (event: { preventDefault(): void }, url: string) => {
+      const current = this.#state.target;
+      if (current === null || originOf(url) !== originOf(current)) event.preventDefault();
+    };
+    // Application shortcuts keep working while the page has focus.
+    contents.on('before-input-event', (event, input) => {
+      if (input.type !== 'keyDown') return;
+      const command = commandForKey(
+        {
+          code: input.code,
+          ctrl: input.control,
+          meta: input.meta,
+          shift: input.shift,
+          alt: input.alt,
+        },
+        platform,
+      );
+      if (!command) return;
+      event.preventDefault();
+      this.#onCommand(command);
+    });
+    contents.on('will-navigate', pinToTarget);
+    contents.on('will-redirect', pinToTarget);
+    contents.on('did-start-loading', () => {
+      this.#update({ loading: true, error: null });
+    });
+    contents.on('did-stop-loading', () => {
+      this.#update({ loading: false, url: contents.getURL(), title: contents.getTitle() });
+    });
+    contents.on('page-title-updated', (_event, title) => {
+      this.#update({ title });
+    });
+    contents.on('did-navigate', (_event, url) => {
+      this.#update({ url });
+    });
+    contents.on('did-fail-load', (_event, code, description, url, isMainFrame) => {
+      // -3 is ERR_ABORTED: a navigation superseded by another, not a failure.
+      if (isMainFrame && code !== -3) this.#update({ error: `${description} (${url})` });
+    });
+
+    this.#window.contentView.addChildView(view);
+    view.setBounds(roundBounds(this.#bounds));
+    this.#view = view;
+    void contents.loadURL(target);
+  }
+
+  #destroyView(): void {
+    const view = this.#view;
+    if (!view) return;
+    this.#view = undefined;
+    this.#window.contentView.removeChildView(view);
+    view.webContents.close();
+  }
+
+  #update(patch: Partial<PreviewState>): void {
+    this.#state = { ...this.#state, ...patch };
+    this.#onChange();
+  }
+}
+
+function roundBounds(bounds: PreviewBounds): Electron.Rectangle {
+  const x = Math.round(bounds.x);
+  const y = Math.round(bounds.y);
+  return {
+    x,
+    y,
+    width: Math.max(0, Math.round(bounds.x + bounds.width) - x),
+    height: Math.max(0, Math.round(bounds.y + bounds.height) - y),
+  };
+}

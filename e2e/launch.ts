@@ -1,7 +1,7 @@
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { _electron, type ElectronApplication, type Page } from '@playwright/test';
+import { _electron, test, type ElectronApplication, type Page } from '@playwright/test';
 import electronPath from 'electron';
 
 export interface LaunchedApp {
@@ -21,9 +21,16 @@ export async function launchApp(env: Record<string, string> = {}): Promise<Launc
   const headed = process.env['DISNODO_E2E_HEADED'] === '1';
   const app = await _electron.launch({
     executablePath: electronPath as unknown as string,
-    args: ['.', ...(headed ? [] : ['--ozone-platform=headless'])],
+    // Headless Ozone reports an 800x600 screen unless told otherwise.
+    args: [
+      '.',
+      ...(headed ? [] : ['--ozone-platform=headless', '--ozone-override-screen-size=1600,1000']),
+    ],
     env: { ...process.env, ...env, DISNODO_USER_DATA_DIR: userDataDir },
   });
+  // Main-process console output, attached to the test report for diagnosis.
+  const mainLog: string[] = [];
+  app.on('console', (message) => mainLog.push(`[${message.type()}] ${message.text()}`));
   const window = await app.firstWindow();
   await window.waitForLoadState('domcontentloaded');
   return {
@@ -32,6 +39,9 @@ export async function launchApp(env: Record<string, string> = {}): Promise<Launc
     userDataDir,
     async close() {
       await app.close();
+      if (mainLog.length > 0) {
+        await test.info().attach('main-process.log', { body: mainLog.join('\n') });
+      }
       await rm(userDataDir, { recursive: true, force: true });
     },
   };
