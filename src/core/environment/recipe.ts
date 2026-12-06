@@ -1,11 +1,15 @@
 import { createHash } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { open, type FileHandle } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import { z } from 'zod';
 
 /** Where a project describes its environment, relative to its trusted root. */
 export const recipePath = '.disnodo/environment.json';
+
+/** Far more than any recipe needs; reading stops here. */
+const recipeLimit = 64 * 1024;
 
 const recipeSchema = z
   .object({
@@ -39,13 +43,8 @@ export interface LoadedRecipe {
  * from a workspace an agent could edit. Undefined when the project has none.
  */
 export async function loadRecipe(projectRoot: string): Promise<LoadedRecipe | undefined> {
-  let text: string;
-  try {
-    text = await readFile(join(projectRoot, recipePath), 'utf8');
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
-    throw error;
-  }
+  const text = await readRecipe(join(projectRoot, recipePath));
+  if (text === undefined) return undefined;
   let parsed: z.infer<typeof recipeSchema>;
   try {
     parsed = recipeSchema.parse(JSON.parse(text));
@@ -55,6 +54,38 @@ export async function loadRecipe(projectRoot: string): Promise<LoadedRecipe | un
   // Frozen, so the value that was approved is exactly the value that runs.
   const recipe: Recipe = Object.freeze({ ...parsed, files: Object.freeze([...parsed.files]) });
   return { recipe, fingerprint: fingerprintOf(recipe) };
+}
+
+/**
+ * The recipe's text, read from a regular file and at most `recipeLimit`
+ * bytes. Repository content is read before anything is approved, so a
+ * symlink, device or oversized file is refused rather than read.
+ */
+async function readRecipe(file: string): Promise<string | undefined> {
+  let handle: FileHandle;
+  try {
+    // NOFOLLOW refuses a symlink; NONBLOCK keeps a FIFO from blocking the open.
+    handle = await open(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === 'ENOENT') return undefined;
+    if (code === 'ELOOP') throw new Error(`${recipePath} is not a regular file`, { cause: error });
+    throw error;
+  }
+  try {
+    if (!(await handle.stat()).isFile()) throw new Error(`${recipePath} is not a regular file`);
+    const buffer = Buffer.alloc(recipeLimit + 1);
+    let length = 0;
+    for (;;) {
+      const { bytesRead } = await handle.read(buffer, length, buffer.length - length, length);
+      length += bytesRead;
+      if (bytesRead === 0 || length === buffer.length) break;
+    }
+    if (length > recipeLimit) throw new Error(`${recipePath} is larger than 64 KiB`);
+    return buffer.toString('utf8', 0, length);
+  } finally {
+    await handle.close();
+  }
 }
 
 function fingerprintOf(recipe: Recipe): string {

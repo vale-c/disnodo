@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -29,6 +29,27 @@ describe('environment recipes', () => {
       await expect(loadRecipe(await projectWith(text))).rejects.toThrow(recipePath);
       await rm(project, { recursive: true });
     }
+  });
+
+  it('refuses a recipe that is a symlink, without following it', async () => {
+    const root = await projectWith(undefined);
+    await mkdir(join(root, '.disnodo'));
+    const elsewhere = join(root, 'elsewhere.json');
+    await writeFile(elsewhere, '{"run":"pnpm dev"}');
+    // An unfixed loader reads /dev/zero until memory runs out, so it comes second.
+    for (const target of [elsewhere, '/dev/zero']) {
+      await rm(join(root, recipePath), { force: true });
+      await symlink(target, join(root, recipePath));
+      await expect(loadRecipe(root)).rejects.toThrow(/not a regular file/);
+    }
+  });
+
+  it('refuses a recipe larger than 64 KiB', async () => {
+    const valid = '{"run":"pnpm dev"}';
+    const root = await projectWith(valid.padEnd(64 * 1024, ' '));
+    expect(await loadRecipe(root)).toMatchObject({ recipe: { run: 'pnpm dev' } });
+    await writeFile(join(root, recipePath), valid.padEnd(64 * 1024 + 1, ' '));
+    await expect(loadRecipe(root)).rejects.toThrow(/larger than 64 KiB/);
   });
 
   it('needs approval again whenever a command or copied file changes', async () => {
