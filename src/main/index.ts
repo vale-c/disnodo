@@ -66,9 +66,11 @@ function openMainWindow(): void {
     window.show();
   });
 
+  // Held directly: the window's own accessors throw once it is destroyed.
+  const contents = window.webContents;
   const windowPreview = new PreviewController(window, previewPartition, {
     onChange: () => {
-      notifyPreviewChanged(window.webContents);
+      notifyPreviewChanged(contents);
     },
     onCommand: (command) => {
       forwardCommand(window, command);
@@ -76,9 +78,9 @@ function openMainWindow(): void {
   });
   windowPreview.setTarget(previewTarget);
   window.on('closed', () => {
-    windowPreview.dispose();
     if (mainWindow === window) mainWindow = undefined;
     if (preview === windowPreview) preview = undefined;
+    windowPreview.dispose();
   });
 
   void window.loadURL(rendererUrl);

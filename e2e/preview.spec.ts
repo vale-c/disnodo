@@ -1,6 +1,7 @@
 import { readFile, writeFile } from 'node:fs/promises';
+import { createServer, type Server } from 'node:http';
 import { join } from 'node:path';
-import { expect, test } from '@playwright/test';
+import { expect, test, type ElectronApplication } from '@playwright/test';
 import { launchApp } from './launch';
 import {
   copyFixture,
@@ -196,3 +197,82 @@ test('the preview server stops when the app quits or dies', async () => {
     }
   }
 });
+
+test('frames inside the preview follow redirects to other local services', async () => {
+  const side = createServer((request, response) => {
+    if (request.url === '/redirect') {
+      response.writeHead(302, { Location: `http://localhost:${portOf(side)}/final` });
+    } else {
+      response.writeHead(200, { 'content-type': 'text/html' });
+    }
+    response.end(request.url === '/final' ? 'final' : '');
+  });
+  await new Promise<void>((resolve) => side.listen(0, '127.0.0.1', resolve));
+  const fixture = await copyFixture();
+  const html = join(fixture.root, 'index.html');
+  await writeFile(
+    html,
+    (await readFile(html, 'utf8')).replace(
+      '</body>',
+      `<iframe src="http://127.0.0.1:${portOf(side)}/redirect"></iframe></body>`,
+    ),
+  );
+  const launched = await launchApp({ ...testShellEnv, DISNODO_PREVIEW_FIXTURE: fixture.root });
+  try {
+    await waitForPreview(launched.window);
+    await expect
+      .poll(() => frameUrls(launched.app))
+      .toEqual([`http://localhost:${portOf(side)}/final`]);
+  } finally {
+    await launched.close();
+    await fixture.remove();
+    side.close();
+  }
+});
+
+test('a crashed preview says so and loads again on request', async () => {
+  const fixture = await copyFixture();
+  const launched = await launchApp({ ...testShellEnv, DISNODO_PREVIEW_FIXTURE: fixture.root });
+  try {
+    const { app, window: page } = launched;
+    await waitForPreview(page);
+    // forcefullyCrashRenderer is a no-op here; killing the renderer process is a real crash.
+    const rendererPid = await app.evaluate(
+      ({ webContents }) =>
+        webContents
+          .getAllWebContents()
+          .find((contents) => contents.getURL().startsWith('http://127.0.0.1:'))
+          ?.getOSProcessId() ?? 0,
+    );
+    expect(rendererPid).toBeGreaterThan(0);
+    process.kill(rendererPid, 'SIGKILL');
+    const preview = page.getByRole('region', { name: 'Preview' });
+    await expect(preview).toContainText('The page stopped unexpectedly');
+    await preview.getByRole('button', { name: 'Try again' }).click();
+    const state = await waitForPreview(page);
+    expect(state.error).toBeNull();
+    expect(await evaluateInPreview(app, `document.querySelector('#message').textContent`)).toBe(
+      'Hello from the preview fixture',
+    );
+  } finally {
+    await launched.close();
+    await fixture.remove();
+  }
+});
+
+function portOf(server: Server): number {
+  const address = server.address();
+  if (address === null || typeof address === 'string') throw new Error('Server is not listening');
+  return address.port;
+}
+
+function frameUrls(app: ElectronApplication): Promise<string[]> {
+  return app.evaluate(({ webContents }) =>
+    (
+      webContents
+        .getAllWebContents()
+        .find((contents) => contents.getURL().startsWith('http://127.0.0.1:'))
+        ?.mainFrame.frames.map((frame) => frame.url) ?? []
+    ).filter((url) => !url.startsWith('about:')),
+  );
+}

@@ -138,9 +138,11 @@ export class PreviewController {
       },
     });
     const contents = view.webContents;
-    const pinToTarget = (event: { preventDefault(): void }, url: string) => {
+    // Frames inside the page may go anywhere a direct load could; only the page itself is pinned.
+    const pinToTarget = (event: Electron.Event<{ url: string; isMainFrame: boolean }>) => {
       const current = this.#state.target;
-      if (current === null || originOf(url) !== originOf(current)) event.preventDefault();
+      if (!event.isMainFrame) return;
+      if (current === null || originOf(event.url) !== originOf(current)) event.preventDefault();
     };
     // Application shortcuts keep working while the page has focus.
     contents.on('before-input-event', (event, input) => {
@@ -173,6 +175,9 @@ export class PreviewController {
     contents.on('did-navigate', (_event, url) => {
       this.#update({ url });
     });
+    contents.on('render-process-gone', (_event, details) => {
+      this.#update({ loading: false, error: `The page stopped unexpectedly (${details.reason})` });
+    });
     contents.on('did-fail-load', (_event, code, description, url, isMainFrame) => {
       // -3 is ERR_ABORTED: a navigation superseded by another, not a failure.
       if (isMainFrame && code !== -3) this.#update({ error: `${description} (${url})` });
@@ -188,8 +193,9 @@ export class PreviewController {
     const view = this.#view;
     if (!view) return;
     this.#view = undefined;
-    this.#window.contentView.removeChildView(view);
-    view.webContents.close();
+    // The window is already destroyed when this runs from its 'closed' event.
+    if (!this.#window.isDestroyed()) this.#window.contentView.removeChildView(view);
+    if (!view.webContents.isDestroyed()) view.webContents.close();
   }
 
   #update(patch: Partial<PreviewState>): void {
