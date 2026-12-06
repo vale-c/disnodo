@@ -43,8 +43,13 @@ export async function addWorktree(
   branch: string,
   options: Omit<GitOptions, 'cwd'> & { readonly base?: string } = {},
 ): Promise<void> {
-  await git(['worktree', 'add', '-b', branch, '--', path, options.base ?? 'HEAD'], {
-    ...options,
-    cwd: repository,
-  });
+  const invalid = new Error(`Invalid branch name: ${JSON.stringify(branch)}`);
+  // Git passes the name to an internal `git branch` without "--", so a
+  // leading "-" would act as an option there, e.g. -D deleting the base.
+  if (branch.startsWith('-')) throw invalid;
+  const run = (args: readonly string[]) => git(args, { ...options, cwd: repository });
+  // Fails for an invalid name. --branch also expands "@{-1}", so only a
+  // name that comes back unchanged passes.
+  if ((await run(['check-ref-format', '--branch', branch])).trim() !== branch) throw invalid;
+  await run(['worktree', 'add', '-b', branch, '--', path, options.base ?? 'HEAD']);
 }
