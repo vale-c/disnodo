@@ -30,14 +30,17 @@ Maintain a short current checkpoint here: active task, verified outcomes, unveri
 
 ### Checkpoint
 
-**Active:** M0-A desktop shell is complete, with CI green on Linux. M0-B environment lifecycle is drafted with unit tests in a side branch and is under independent review. M0-C research on agent status signals and on direct PTY versus tmux is in progress.
+**Active:** M0 is complete on Linux. M0-A desktop shell, M0-B environment lifecycle and M0-C agent and session lifecycle each meet their gate, with the limits listed below. Next action: M1, a runnable workspace.
 
-**Verified (automated, Linux aarch64, headless Electron):** build, type-check, lint, format and unit tests (`pnpm check`); 27 end-to-end gates (`pnpm test:e2e`); a packaged build that runs a real shell (`pnpm test:package`). Every end-to-end teardown asserts a clean exit (code 0, no signal). They cover:
+**Verified (automated, Linux aarch64, headless Electron):** build, type-check, lint, format and 91 unit tests (`pnpm check`); 32 end-to-end gates (`pnpm test:e2e`); a packaged build that runs a real shell (`pnpm test:package`). Every end-to-end teardown asserts a clean exit (code 0, no signal). They cover:
 
 - Shell commands, PTY size before and after resize, and no resize feedback loop.
 - Renderer reload keeps the same shell, screen and terminal modes, mouse encoding and cursor included. Quit or SIGKILL of the runtime ends the shell.
 - A crashed window renderer reloads and reattaches to the same shell.
-- Plain Ctrl+R reaches the shell.
+- Plain Ctrl+R reaches the shell, and Ctrl+C from the keyboard interrupts the running command.
+- Text after an emoji lands in the right column, before and after a reload, because the renderer and the main-process mirror both use Unicode 11 widths.
+- A shell holds only its terminal, none of the app's open files. Shells drop the identity of the terminal that launched Disnodo, such as `TMUX` (unit test, and one manual run of the real app).
+- A fixture agent that asks for OSC 7501 support gets an answer, and its status reaches the sidebar and survives a reload. A fixture agent killed mid-turn stops looking busy once the shell is back. [docs/terminal-sessions.md](docs/terminal-sessions.md) records the status design and the decision against tmux.
 - The preview renders the fixture with no bridge, Node, popups or permissions, and refuses navigation to other origins. Frames inside it may follow redirects.
 - Preview reload and Vite HMR work, and application shortcuts work from inside the preview.
 - A crashed preview shows its failure and loads again on request.
@@ -46,7 +49,11 @@ Maintain a short current checkpoint here: active task, verified outcomes, unveri
 - Keyboard shortcuts, the command palette, and confirmation before closing a busy terminal or quitting with running jobs.
 - Closing the window with the preview open quits cleanly, and a refused navigation keeps terminal output streaming.
 
-**Independent review** (thermo-nuclear, 61c0a15..8378ff5): window close and quit crashed the main process at teardown, which earlier green runs hid in core dumps. Fixed, along with frame redirects, stream loss on refused navigations, binary terminal input, preview crash status and process-group ID reuse. A crashed app renderer now reloads. Open from the review: the fixture server check accepts any HTTP response on its port.
+M0-B is verified by unit tests against disposable Git repositories, not yet through the UI. Two worktrees run their services on distinct leased ports. Port leases skip occupied ports and never overlap under concurrent allocation. A failed setup reports its output and succeeds when retried. Setup, cancelled setup and repeated stops leave no processes behind. Staged, unstaged, untracked and ignored files survive setup, start and stop. Approved file copying never overwrites and refuses paths outside the project. Of two overlapping worktree adds, one wins and the other never touches it.
+
+**Opt-in live run** (`DISNODO_LIVE_AGENTS=1`, 2026-12-06): Claude Code 2.1.337 reported `working`, `blocked` at its approval prompt, then `idle` after the decline, and `done` at the end of a turn. Codex 0.174 stopped at its folder-trust prompt, which it reported as `blocked`.
+
+**Independent review:** M0-A (thermo-nuclear, 61c0a15..8378ff5) found teardown crashes, frame redirects, stream loss, binary input, preview crash status and process-group ID reuse. All are fixed, and de4d1b3 closed the fixture server check. M0-B review findings are fixed, the last one in d03369a: overlapping worktree adds now claim the directory and the branch atomically.
 
 **Measured** (3 runs, headless and software-rendered, so indicative only):
 
@@ -62,6 +69,11 @@ Maintain a short current checkpoint here: active task, verified outcomes, unveri
 - A window renderer that crashes again within 10 seconds of a reload stays down. No test covers that guard.
 - No GPU or real-display measurements.
 - Terminal titles fall back to the program name, so several plain shells look alike.
-- The sidebar does not yet show whether a terminal is busy.
+- The sidebar shows what an agent reports, but a plain long-running command looks like an idle shell.
+- OSC 8 links are lost on reload, and xterm.js 6 lacks the kitty keyboard protocol.
+- `done` and `error` records, bells and OSC 9 or 777 notifications end with the app. Durable attention belongs to M2.
+- Codex's approval flow has not been observed live, because the test never answers a trust prompt.
+- node-pty is pinned to 1.2.0-beta.19, whose fork closes inherited file descriptors. Move to 1.2.0 once it is released.
+- M0-B: stopping waits for a running setup to finish, so M1 must cancel setup before it stops. Two environment objects for one worktree are not serialized against each other. A locked worktree registration makes cleanup fail instead of forcing it. Approved file copying accepts a race with a process that swaps a directory for a symlink, as `src/core/environment/files.ts` explains.
 
 **Blockers:** none.
