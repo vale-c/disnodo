@@ -39,6 +39,17 @@ export async function launchApp(
   // Main-process console output, attached to the test report for diagnosis.
   const mainLog: string[] = [];
   app.on('console', (message) => mainLog.push(`[${message.type()}] ${message.text()}`));
+  if (!headed) {
+    // Headless Electron aborts (SIGTRAP) on a native message box. A dialog no
+    // test answered is logged and accepted instead, and close() reports it.
+    await app.evaluate(({ dialog }) => {
+      dialog.showMessageBox = (...args: unknown[]) => {
+        const options = args.at(-1) as Electron.MessageBoxOptions;
+        console.error(`unexpected dialog: ${options.message}`);
+        return Promise.resolve({ response: 0, checkboxChecked: false });
+      };
+    });
+  }
   const window = await app.firstWindow();
   await window.waitForLoadState('domcontentloaded');
   return {
@@ -54,6 +65,7 @@ export async function launchApp(
       await rm(userDataDir, { recursive: true, force: true });
       // A crash during teardown must fail the test, not hide behind a green run.
       expect({ code: child.exitCode, signal: child.signalCode }).toEqual({ code: 0, signal: null });
+      expect(mainLog.filter((line) => line.includes('unexpected dialog'))).toEqual([]);
     },
   };
 }
