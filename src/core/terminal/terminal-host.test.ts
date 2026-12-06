@@ -84,6 +84,23 @@ describe('TerminalHost', () => {
     expect(host.list()[0]?.size).toEqual({ cols: 132, rows: 41 });
   });
 
+  it('passes binary input through byte for byte', async () => {
+    const host = createHost();
+    const info = host.create({
+      cwd: tmpdir(),
+      size: { cols: 80, rows: 24 },
+      command: sh('stty raw -echo; head -c 3 | od -An -tx1'),
+    });
+    const session = host.get(info.id)!;
+    const sink = new Recorder();
+    session.attach(sink);
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    // A legacy mouse report byte above 0x7f; as text it would be sent as UTF-8 (c2 85).
+    session.write(Buffer.from([0x41, 0x85, 0x42]));
+    await until(() => sink.exitStatus !== undefined);
+    expect((sink.snapshot ?? '') + sink.output).toContain('41 85 42');
+  });
+
   it('replays the screen to a new attachment and stops feeding a detached one', async () => {
     const host = createHost();
     const info = host.create({ cwd: tmpdir(), size: { cols: 80, rows: 24 }, command: sh('sh') });

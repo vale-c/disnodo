@@ -1,10 +1,11 @@
 import { expect, test } from '@playwright/test';
 import { launchApp, type LaunchedApp } from './launch';
+import { testShellEnv, waitForTerminal } from './terminal-helpers';
 
 let launched: LaunchedApp;
 
 test.beforeAll(async () => {
-  launched = await launchApp();
+  launched = await launchApp(testShellEnv);
 });
 
 test.afterAll(async () => {
@@ -53,6 +54,8 @@ test('content security policy blocks inline scripts', async () => {
 
 test('new windows and foreign navigation are denied', async () => {
   const { app, window: page } = launched;
+  // The prompt has streamed in, so the terminal is attached before navigating.
+  await waitForTerminal(page, /\$/);
   const blocked = await page.evaluate(() => window.open('https://example.com') === null);
   expect(blocked).toBe(true);
   await page.evaluate(() => {
@@ -68,4 +71,13 @@ test('new windows and foreign navigation are denied', async () => {
       .filter((url) => url.includes('example.com')),
   }));
   expect(opened).toEqual({ windows: 1, foreign: [] });
+
+  // The refused navigation leaves the page, and its terminal streams, in place.
+  // Playwright's input actions would wait on the cancelled navigation, so this
+  // types through the bridge instead.
+  await page.evaluate(async () => {
+    const [session] = await window.disnodo.terminal.list();
+    if (session) window.disnodo.terminal.input(session.id, 'echo still-streaming-$((40 + 2))\r');
+  });
+  await waitForTerminal(page, /still-streaming-42/);
 });

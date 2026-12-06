@@ -31,7 +31,10 @@ const api: DisnodoApi = {
     attach: (id) => ipcRenderer.invoke(channels.terminalAttach, { id }),
     detach: (id) => ipcRenderer.invoke(channels.terminalDetach, { id }),
     input: (id, data) => {
-      ipcRenderer.send(channels.terminalInput, { id, data });
+      ipcRenderer.send(channels.terminalInput, { id, data, binary: false });
+    },
+    inputBinary: (id, data) => {
+      ipcRenderer.send(channels.terminalInput, { id, data, binary: true });
     },
     resize: (id, size) => {
       ipcRenderer.send(channels.terminalResize, { id, size });

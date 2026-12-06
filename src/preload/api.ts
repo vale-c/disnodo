@@ -15,6 +15,8 @@ export interface TerminalApi {
   attach(id: TerminalSessionId): Promise<void>;
   detach(id: TerminalSessionId): Promise<void>;
   input(id: TerminalSessionId, data: string): void;
+  /** Raw bytes as one character each, e.g. legacy mouse reports xterm emits as binary. */
+  inputBinary(id: TerminalSessionId, data: string): void;
   resize(id: TerminalSessionId, size: TerminalSize): void;
   /** Acknowledges output the terminal has finished parsing. */
   ack(id: TerminalSessionId, chars: number): void;
