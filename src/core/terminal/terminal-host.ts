@@ -96,8 +96,56 @@ export class TerminalHost {
   }
 }
 
+/**
+ * Variables that identify the terminal Disnodo was started from. Programs
+ * read them to detect their terminal: with an inherited TMUX, Claude Code
+ * expects tmux and warns when Disnodo does not answer as tmux.
+ */
+const parentTerminalVariables = new Set([
+  'TMUX',
+  'TMUX_PANE',
+  'STY',
+  'ZELLIJ',
+  'ZELLIJ_PANE_ID',
+  'ZELLIJ_SESSION_NAME',
+  'TERM_PROGRAM_VERSION',
+  'TERM_SESSION_ID',
+  'LC_TERMINAL',
+  'LC_TERMINAL_VERSION',
+  'TERMINAL_EMULATOR',
+  'COLORFGBG',
+  'WINDOWID',
+  'VTE_VERSION',
+  'WT_SESSION',
+  'WT_PROFILE_ID',
+  'ITERM_SESSION_ID',
+  'ITERM_PROFILE',
+  'KITTY_PID',
+  'KITTY_WINDOW_ID',
+  'KITTY_LISTEN_ON',
+  'KITTY_PUBLIC_KEY',
+  'KITTY_INSTALLATION_DIR',
+  'WEZTERM_EXECUTABLE',
+  'WEZTERM_EXECUTABLE_DIR',
+  'WEZTERM_PANE',
+  'WEZTERM_UNIX_SOCKET',
+  'WEZTERM_VERSION',
+  'GHOSTTY_BIN_DIR',
+  'GHOSTTY_RESOURCES_DIR',
+  'GHOSTTY_SHELL_FEATURES',
+  'KONSOLE_VERSION',
+  'KONSOLE_DBUS_SERVICE',
+  'KONSOLE_DBUS_SESSION',
+  'KONSOLE_DBUS_WINDOW',
+  'ALACRITTY_LOG',
+  'ALACRITTY_SOCKET',
+  'ALACRITTY_WINDOW_ID',
+]);
+
 export function terminalEnvironment(base: NodeJS.ProcessEnv): Record<string, string> {
-  const env = childEnvironment(base);
+  const env = Object.fromEntries(
+    Object.entries(childEnvironment(base)).filter(([key]) => !parentTerminalVariables.has(key)),
+  );
   env['TERM'] = 'xterm-256color';
   env['COLORTERM'] = 'truecolor';
   env['TERM_PROGRAM'] = 'disnodo';

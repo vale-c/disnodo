@@ -457,6 +457,31 @@ describe('terminalEnvironment', () => {
       TERM_PROGRAM: 'disnodo',
     });
   });
+
+  it('drops the identity of the terminal Disnodo was started from', () => {
+    const env = terminalEnvironment({
+      PATH: '/usr/bin',
+      TMUX: '/tmp/tmux-1000/default,4242,0',
+      TMUX_PANE: '%3',
+      TERM: 'tmux-256color',
+      TERM_PROGRAM: 'tmux',
+      TERM_PROGRAM_VERSION: '3.5a',
+      KITTY_WINDOW_ID: '1',
+      KITTY_LISTEN_ON: 'unix:/tmp/kitty',
+      // The developer's own settings for those programs stay.
+      KITTY_CONFIG_DIRECTORY: '/home/dev/kitty',
+      TMUXINATOR_CONFIG: '/home/dev/tmuxinator',
+    });
+    expect(env).toEqual({
+      PATH: '/usr/bin',
+      KITTY_CONFIG_DIRECTORY: '/home/dev/kitty',
+      TMUXINATOR_CONFIG: '/home/dev/tmuxinator',
+      LANG: 'en_US.UTF-8',
+      TERM: 'xterm-256color',
+      COLORTERM: 'truecolor',
+      TERM_PROGRAM: 'disnodo',
+    });
+  });
 });
 
 function isAlive(pid: number): boolean {
