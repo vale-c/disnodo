@@ -54,7 +54,7 @@ Keep these limits in mind:
 - Any program that writes to the terminal can forge a report, for example `cat` on a crafted file. Disnodo shows a report as a claim from terminal output and never acts on one.
 - Codex reports an interrupted turn as `error`. The sidebar shows `error` as "stopped", not as a failure.
 - `CLAUDE_CODE_DISABLE_TERMINAL_TITLE=1` turns off Claude Code's reports. A tmux started inside a Disnodo terminal drops them.
-- No authenticated agent has run under test. Claude Code's `working`, `blocked` and `done` reports have not yet been observed live.
+- An opt-in test runs the developer's real, signed-in CLIs: `DISNODO_LIVE_AGENTS=1 pnpm exec playwright test e2e/live-agents.spec.ts`. It needs their consent, because it spends their quota. On 2026-12-06, Claude Code 2.1.337 reported `working`, then `blocked` with kind `permission` at its approval prompt, then `idle` after the test declined. In an earlier run without a prompt, it reported `done` at the end of the turn. Codex 0.174 stopped at its folder-trust prompt, which it reported as `blocked`. The test does not answer trust prompts, so Codex's approval flow has not yet been observed live.
 
 Disnodo deliberately does not use these other sources:
 
