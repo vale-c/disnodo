@@ -281,8 +281,11 @@ export class WorkspaceEnvironment {
           if (!leased.includes(listener.port)) this.#seenPorts.add(listener.port);
         }
         const shown = this.#state.phase === 'running' ? this.#state.page : null;
-        // Only a listener ranked above the page shown now can replace it.
-        const page = await firstPage(preferred(listeners, leased, shown?.port));
+        // Once a page shows, only PORT, where the service was asked to listen, replaces it.
+        const candidates = shown
+          ? listeners.filter((listener) => listener.port === leased[0])
+          : preferred(listeners, leased);
+        const page = await firstPage(candidates);
         const state = this.#state;
         if (page && this.#isCurrent(service) && state.phase === 'running') {
           this.#setState({ ...state, page });
@@ -365,23 +368,13 @@ export class WorkspaceEnvironment {
   }
 }
 
-/**
- * The listeners ranked above `above`, or all of them: PORT first, then the
- * rest of the lease, then any other port the service holds.
- */
-function preferred(
-  listeners: readonly Listener[],
-  leased: readonly number[],
-  above?: number,
-): Listener[] {
+/** PORT first, then the rest of the lease, then any other port the service holds. */
+function preferred(listeners: readonly Listener[], leased: readonly number[]): Listener[] {
   const rank = (port: number) => {
     const index = leased.indexOf(port);
     return index === -1 ? leased.length + port : index;
   };
-  const limit = above === undefined ? Infinity : rank(above);
-  return listeners
-    .filter((listener) => rank(listener.port) < limit)
-    .sort((a, b) => rank(a.port) - rank(b.port));
+  return [...listeners].sort((a, b) => rank(a.port) - rank(b.port));
 }
 
 async function firstPage(listeners: readonly Listener[]): Promise<ServicePage | null> {

@@ -313,6 +313,27 @@ describe('workspace environments', { timeout: 30_000 }, () => {
       .toMatchObject({ phase: 'running', page: { port: lease.ports[0] } });
   });
 
+  it('keeps a page outside the lease when another port outside it answers later', async () => {
+    const context = await setUp({ ...fixtureRecipe, run: `"${process.execPath}" pair.mjs` });
+    const { environment, workspaceRoot } = await environmentFor(context, 'workspace-a');
+    const [low, high] = [await findFreePort(), await findFreePort()].sort((a, b) => a - b);
+    // The app on its own port, as Vite's 5173, and a helper on a lower one a moment later.
+    await writeFile(
+      join(workspaceRoot, 'pair.mjs'),
+      `import { createServer } from 'node:http';
+       createServer((q, s) => s.end('app')).listen(${high}, '127.0.0.1');
+       setTimeout(() => createServer((q, s) => s.end('helper')).listen(${low}, '127.0.0.1'), 1_000);`,
+    );
+    await environment.start(await approved(context));
+    await expect
+      .poll(() => environment.state, { timeout: 10_000 })
+      .toMatchObject({ phase: 'running', page: { port: high } });
+    await expect.poll(() => fetch(`http://127.0.0.1:${low}/`).then((r) => r.text())).toBe('helper');
+    // Long enough for several more looks.
+    await delay(2_500);
+    expect(environment.state).toMatchObject({ phase: 'running', page: { port: high } });
+  });
+
   it('forgets a port the service no longer holds once it exits on its own', async () => {
     const context = await setUp({ ...fixtureRecipe, run: `"${process.execPath}" brief.mjs` });
     const { environment, workspaceRoot } = await environmentFor(context, 'workspace-a');
