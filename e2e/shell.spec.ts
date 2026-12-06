@@ -1,6 +1,6 @@
 import { once } from 'node:events';
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test';
-import { launchApp, type LaunchedApp } from './launch';
+import { launchWorkspace, type LaunchedWorkspace } from './workspace';
 import { processesMentioning } from './preview-helpers';
 import { testShellEnv, typeInTerminal, waitForTerminal } from './terminal-helpers';
 
@@ -13,11 +13,10 @@ const chords = {
   nextTerminal: 'Control+Tab',
 };
 
-let launched: LaunchedApp;
+let launched: LaunchedWorkspace;
 
 test.beforeEach(async () => {
-  launched = await launchApp({ ...testShellEnv, DISNODO_PREVIEW_FIXTURE: '/nonexistent' });
-  await launched.window.locator('[data-testid="terminal"]:visible textarea').waitFor();
+  launched = await launchWorkspace(testShellEnv);
 });
 
 test.afterEach(async () => {
@@ -26,7 +25,8 @@ test.afterEach(async () => {
 
 const sessionCount = (page: Page) =>
   page.evaluate(() => window.disnodo.terminal.list().then((list) => list.length));
-const terminalItems = (page: Page) => page.getByRole('navigation').getByRole('listitem');
+const terminalItems = (page: Page) =>
+  page.getByRole('list', { name: 'Fixture work sessions' }).getByRole('listitem');
 const activeIndex = (page: Page) =>
   terminalItems(page).evaluateAll((items) =>
     items.findIndex((item) => item.querySelector('[aria-current="true"]')),
@@ -106,7 +106,7 @@ test('closing a terminal with a running job asks first', async () => {
   await answerConfirmations(app, 0);
   await page.keyboard.press(chords.closeTerminal);
   await expect.poll(() => sessionCount(page)).toBe(0);
-  await expect(page.getByText('No terminals open')).toBeVisible();
+  await expect(page.getByRole('group', { name: 'Start a session' })).toBeVisible();
 });
 
 test('the sidebar collapses and comes back from the keyboard', async () => {

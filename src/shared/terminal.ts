@@ -1,5 +1,7 @@
 /** Terminal session shapes shared by the core, the desktop layer and the renderer. */
 
+import type { WorkspaceId } from './workspace';
+
 export type TerminalSessionId = string & { readonly __brand: 'TerminalSessionId' };
 
 export interface TerminalSize {
@@ -39,6 +41,8 @@ export type ProgramRecord = ProgramState & {
 
 export interface TerminalSessionInfo {
   readonly id: TerminalSessionId;
+  /** The workspace whose checkout the session started in. */
+  readonly workspaceId: WorkspaceId;
   readonly title: string;
   readonly cwd: string;
   readonly size: TerminalSize;

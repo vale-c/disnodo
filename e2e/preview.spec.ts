@@ -3,25 +3,33 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { createServer, type Server } from 'node:http';
 import { join } from 'node:path';
 import { expect, test, type ElectronApplication } from '@playwright/test';
-import { launchApp } from './launch';
 import {
-  copyFixture,
   evaluateInPreview,
   previewVisible,
   processesMentioning,
   waitForPreview,
 } from './preview-helpers';
 import { testShellEnv } from './terminal-helpers';
+import { launchWorkspace, viteCommand } from './workspace';
+
+/** A workspace whose approved recipe serves the preview fixture with Vite. */
+const launchPreview = ({
+  chromiumArgs = [] as string[],
+  mode = 'development',
+  prepare = undefined as ((root: string) => Promise<void>) | undefined,
+} = {}) =>
+  launchWorkspace(testShellEnv, {
+    repo: { app: true, recipe: { run: viteCommand({ mode }) }, prepare },
+    approve: true,
+    chromiumArgs,
+  });
 
 test('the preview shows the running page with no privileges', async () => {
-  const fixture = await copyFixture();
-  const launched = await launchApp({ ...testShellEnv, DISNODO_PREVIEW_FIXTURE: fixture.root });
+  const launched = await launchPreview();
   try {
     const { app, window: page } = launched;
     const state = await waitForPreview(page);
-    await expect(page.getByRole('region', { name: 'Preview' })).toContainText(
-      new URL(state.url!).host,
-    );
+    await expect(page.getByRole('region', { name: 'Run' })).toContainText(new URL(state.url!).host);
     expect(await previewVisible(app)).toBe(true);
     expect(await evaluateInPreview(app, `document.querySelector('#message').textContent`)).toBe(
       'Hello from the preview fixture',
@@ -53,13 +61,11 @@ test('the preview shows the running page with no privileges', async () => {
     expect((await page.evaluate(() => window.disnodo.preview.state()))?.url).toBe(state.url);
   } finally {
     await launched.close();
-    await fixture.remove();
   }
 });
 
 test('the preview reloads on demand and hot-updates without reloading', async () => {
-  const fixture = await copyFixture();
-  const launched = await launchApp({ ...testShellEnv, DISNODO_PREVIEW_FIXTURE: fixture.root });
+  const launched = await launchPreview();
   try {
     const { app, window: page } = launched;
     await waitForPreview(page);
@@ -75,7 +81,7 @@ test('the preview reloads on demand and hot-updates without reloading', async ()
     await expect.poll(loadedAt).not.toBe(second);
     const third = await loadedAt();
 
-    const messageFile = join(fixture.root, 'message.js');
+    const messageFile = join(launched.worktree, 'message.js');
     const source = await readFile(messageFile, 'utf8');
     await writeFile(messageFile, source.replace('Hello from the preview fixture', 'Hot update'));
     await expect
@@ -84,13 +90,11 @@ test('the preview reloads on demand and hot-updates without reloading', async ()
     expect(await loadedAt()).toBe(third);
   } finally {
     await launched.close();
-    await fixture.remove();
   }
 });
 
 test('the command palette swaps the preview for a still image while open', async () => {
-  const fixture = await copyFixture();
-  const launched = await launchApp({ ...testShellEnv, DISNODO_PREVIEW_FIXTURE: fixture.root });
+  const launched = await launchPreview();
   try {
     const { app, window: page } = launched;
     await waitForPreview(page);
@@ -106,13 +110,11 @@ test('the command palette swaps the preview for a still image while open', async
     await expect(page.locator('[data-testid="preview-surface"] img')).toHaveCount(0);
   } finally {
     await launched.close();
-    await fixture.remove();
   }
 });
 
 test('application shortcuts work while the preview has focus', async () => {
-  const fixture = await copyFixture();
-  const launched = await launchApp({ ...testShellEnv, DISNODO_PREVIEW_FIXTURE: fixture.root });
+  const launched = await launchPreview();
   try {
     const { app, window: page } = launched;
     await waitForPreview(page);
@@ -120,7 +122,7 @@ test('application shortcuts work while the preview has focus', async () => {
     await app.evaluate(({ webContents }, mac) => {
       const preview = webContents
         .getAllWebContents()
-        .find((contents) => contents.getURL().startsWith('http://127.0.0.1:'))!;
+        .find((contents) => contents.getURL().startsWith('http://localhost:'))!;
       preview.focus();
       preview.sendInputEvent({
         type: 'keyDown',
@@ -131,16 +133,14 @@ test('application shortcuts work while the preview has focus', async () => {
     await expect(page.getByRole('dialog', { name: 'Command palette' })).toBeVisible();
   } finally {
     await launched.close();
-    await fixture.remove();
   }
 });
 
 for (const scale of [1, 1.5]) {
   test(`the native preview stays aligned with its pane at ${scale}x`, async () => {
-    const fixture = await copyFixture();
-    const launched = await launchApp({ ...testShellEnv, DISNODO_PREVIEW_FIXTURE: fixture.root }, [
-      `--force-device-scale-factor=${scale}`,
-    ]);
+    const launched = await launchPreview({
+      chromiumArgs: [`--force-device-scale-factor=${scale}`],
+    });
     try {
       const { app, window: page } = launched;
       await waitForPreview(page);
@@ -171,30 +171,28 @@ for (const scale of [1, 1.5]) {
       await page.keyboard.press(process.platform === 'darwin' ? 'Meta+b' : 'Control+Shift+b');
       await expect.poll(misalignment).toBeLessThanOrEqual(1);
 
-      await page.getByRole('button', { name: 'Hide preview' }).click();
+      await page.getByRole('button', { name: 'Hide run pane' }).click();
       await expect.poll(() => previewVisible(app)).toBe(false);
-      await page.getByRole('button', { name: 'Show preview' }).click();
+      await page.getByRole('button', { name: 'Show run pane' }).click();
       await expect.poll(misalignment).toBeLessThanOrEqual(1);
     } finally {
       await launched.close();
-      await fixture.remove();
     }
   });
 }
 
 test('the preview server stops when the app quits or dies', async () => {
   for (const ending of ['quit', 'kill'] as const) {
-    const fixture = await copyFixture();
-    const launched = await launchApp({ ...testShellEnv, DISNODO_PREVIEW_FIXTURE: fixture.root });
+    const mode = `e2e-${ending}-${process.pid}`;
+    const launched = await launchPreview({ mode });
     try {
       await waitForPreview(launched.window);
-      expect(processesMentioning(fixture.root).length).toBeGreaterThan(0);
+      expect(processesMentioning(mode).length).toBeGreaterThan(0);
       if (ending === 'quit') await launched.close();
       else process.kill(launched.app.process().pid!, 'SIGKILL');
-      await expect.poll(() => processesMentioning(fixture.root), { timeout: 15_000 }).toEqual([]);
+      await expect.poll(() => processesMentioning(mode), { timeout: 15_000 }).toEqual([]);
     } finally {
       await launched.close().catch(() => undefined);
-      await fixture.remove();
     }
   }
 });
@@ -209,16 +207,18 @@ test('frames inside the preview follow redirects to other local services', async
     response.end(request.url === '/final' ? 'final' : '');
   });
   await new Promise<void>((resolve) => side.listen(0, '127.0.0.1', resolve));
-  const fixture = await copyFixture();
-  const html = join(fixture.root, 'index.html');
-  await writeFile(
-    html,
-    (await readFile(html, 'utf8')).replace(
-      '</body>',
-      `<iframe src="http://127.0.0.1:${portOf(side)}/redirect"></iframe></body>`,
-    ),
-  );
-  const launched = await launchApp({ ...testShellEnv, DISNODO_PREVIEW_FIXTURE: fixture.root });
+  const launched = await launchPreview({
+    prepare: async (root) => {
+      const html = join(root, 'index.html');
+      await writeFile(
+        html,
+        (await readFile(html, 'utf8')).replace(
+          '</body>',
+          `<iframe src="http://127.0.0.1:${portOf(side)}/redirect"></iframe></body>`,
+        ),
+      );
+    },
+  });
   try {
     await waitForPreview(launched.window);
     await expect
@@ -226,14 +226,12 @@ test('frames inside the preview follow redirects to other local services', async
       .toEqual([`http://localhost:${portOf(side)}/final`]);
   } finally {
     await launched.close();
-    await fixture.remove();
     side.close();
   }
 });
 
 test('a crashed preview says so and loads again on request', async () => {
-  const fixture = await copyFixture();
-  const launched = await launchApp({ ...testShellEnv, DISNODO_PREVIEW_FIXTURE: fixture.root });
+  const launched = await launchPreview();
   try {
     const { app, window: page } = launched;
     await waitForPreview(page);
@@ -242,12 +240,12 @@ test('a crashed preview says so and loads again on request', async () => {
       ({ webContents }) =>
         webContents
           .getAllWebContents()
-          .find((contents) => contents.getURL().startsWith('http://127.0.0.1:'))
+          .find((contents) => contents.getURL().startsWith('http://localhost:'))
           ?.getOSProcessId() ?? 0,
     );
     expect(rendererPid).toBeGreaterThan(0);
     process.kill(rendererPid, 'SIGKILL');
-    const preview = page.getByRole('region', { name: 'Preview' });
+    const preview = page.getByRole('region', { name: 'Run' });
     await expect(preview).toContainText('The page stopped unexpectedly');
     await preview.getByRole('button', { name: 'Try again' }).click();
     const state = await waitForPreview(page);
@@ -257,13 +255,11 @@ test('a crashed preview says so and loads again on request', async () => {
     );
   } finally {
     await launched.close();
-    await fixture.remove();
   }
 });
 
 test('closing the window with the preview open quits cleanly', async () => {
-  const fixture = await copyFixture();
-  const launched = await launchApp({ ...testShellEnv, DISNODO_PREVIEW_FIXTURE: fixture.root });
+  const launched = await launchPreview();
   try {
     await waitForPreview(launched.window);
     const child = launched.app.process();
@@ -277,7 +273,6 @@ test('closing the window with the preview open quits cleanly', async () => {
     expect(await exited).toEqual([0, null]);
   } finally {
     await launched.close();
-    await fixture.remove();
   }
 });
 
@@ -292,7 +287,7 @@ function frameUrls(app: ElectronApplication): Promise<string[]> {
     (
       webContents
         .getAllWebContents()
-        .find((contents) => contents.getURL().startsWith('http://127.0.0.1:'))
+        .find((contents) => contents.getURL().startsWith('http://localhost:'))
         ?.mainFrame.frames.map((frame) => frame.url) ?? []
     ).filter((url) => !url.startsWith('about:')),
   );

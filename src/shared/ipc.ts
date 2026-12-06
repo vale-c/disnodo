@@ -1,5 +1,6 @@
 import type { CommandId } from './keymap';
 import type { TerminalEvent, TerminalSize } from './terminal';
+import type { AgentId, WorkspaceId } from './workspace';
 
 /** Every IPC channel between the renderer and the desktop runtime. */
 export const channels = {
@@ -16,11 +17,33 @@ export const channels = {
   terminalEvent: 'terminal:event',
   /** Runtime → renderer: the session list changed; query it again. */
   terminalChanged: 'terminal:changed',
-  workspaceCurrent: 'workspace:current',
+  projectList: 'project:list',
+  /** Asks the user for a folder, then adds the repository it belongs to. */
+  projectAdd: 'project:add',
+  recipeSave: 'recipe:save',
+  recipeApprove: 'recipe:approve',
+  workspaceList: 'workspace:list',
+  workspaceCreate: 'workspace:create',
+  workspaceStart: 'workspace:start',
+  workspaceStop: 'workspace:stop',
+  workspaceSetup: 'workspace:setup',
+  workspaceArchive: 'workspace:archive',
+  workspaceRestore: 'workspace:restore',
+  workspaceForget: 'workspace:forget',
+  workspaceOutput: 'workspace:output',
+  /** Opens the workspace's checkout in the system file manager. */
+  workspaceReveal: 'workspace:reveal',
+  agentList: 'agent:list',
+  /** Runtime → renderer: projects or workspaces changed; query them again. */
+  workspaceChanged: 'workspace:changed',
+  /** Runtime → renderer: a workspace's setup or service output grew. */
+  workspaceOutputChanged: 'workspace:output-changed',
   appToggleDevTools: 'app:toggle-dev-tools',
   /** Runtime → renderer: run an application command (a shortcut pressed in a native view). */
   appCommand: 'app:command',
   previewState: 'preview:state',
+  /** Which workspace's page the preview shows, or none. */
+  previewShow: 'preview:show',
   previewCapture: 'preview:capture',
   previewSetBounds: 'preview:set-bounds',
   previewReload: 'preview:reload',
@@ -29,15 +52,18 @@ export const channels = {
   previewChanged: 'preview:changed',
 } as const;
 
-/** The directory terminals open in, until workspaces are modelled (M1). */
-export interface WorkspaceSummary {
-  readonly name: string;
-  /** Absolute path with the home directory abbreviated to `~`. */
-  readonly displayPath: string;
-}
+/** A command that can fail for a reason the user should read. */
+export type CommandResult<T = undefined> =
+  { readonly ok: true; readonly value: T } | { readonly ok: false; readonly error: string };
+
+/** Why a start did not happen, when the reason is not visible in the workspace's state. */
+export type StartOutcome = 'started' | 'no-recipe' | 'needs-approval' | 'no-run-command';
 
 export interface CreateTerminalRequest {
+  readonly workspaceId: WorkspaceId;
   readonly size: TerminalSize;
+  /** Starts this agent instead of a plain shell. */
+  readonly agent?: AgentId | undefined;
 }
 
 export interface SessionRequest {
@@ -60,6 +86,8 @@ export interface TerminalAckRequest extends SessionRequest {
 export interface RendererEvents {
   [channels.terminalEvent]: TerminalEvent;
   [channels.terminalChanged]: undefined;
+  [channels.workspaceChanged]: undefined;
+  [channels.workspaceOutputChanged]: WorkspaceId;
   [channels.previewChanged]: undefined;
   [channels.appCommand]: CommandId;
 }

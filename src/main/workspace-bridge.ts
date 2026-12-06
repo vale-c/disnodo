@@ -1,0 +1,177 @@
+import { BrowserWindow, dialog, shell, type WebContents } from 'electron';
+import { z } from 'zod';
+import type { TerminalHost } from '../core/terminal/terminal-host';
+import { availableAgents } from '../core/agents/agents';
+import { WorkspaceError } from '../core/workspace/errors';
+import type { Refusal, WorkspaceManager } from '../core/workspace/manager';
+import type { SetupResult, StartResult } from '../core/environment/environment';
+import { channels, type CommandResult, type StartOutcome } from '@shared/ipc';
+import type { ProjectId, WorkspaceId } from '@shared/workspace';
+import { confirmEnding } from './confirmation';
+import type { IpcRouter } from './ipc';
+import type { TerminalBridge } from './terminal-bridge';
+
+const workspaceId = z.uuid().transform((id) => id as WorkspaceId);
+const projectId = z.uuid().transform((id) => id as ProjectId);
+const fingerprint = z.string().regex(/^[0-9a-f]{64}$/);
+const command = z.string().max(4_096);
+
+const schemas = {
+  none: z.undefined(),
+  workspace: z.object({ id: workspaceId }),
+  create: z.object({ projectId, name: z.string().max(200) }),
+  save: z.object({
+    projectId,
+    recipe: z.object({
+      setup: command,
+      run: command,
+      files: z.array(z.string().max(1_024)).max(100),
+    }),
+    revision: fingerprint.nullable(),
+  }),
+  approve: z.object({ projectId, fingerprint }),
+  output: z.object({ id: workspaceId, since: z.number().int().nonnegative() }),
+};
+
+/** Coalesces bursts of state changes, and output per workspace, into one notification. */
+const invalidationDelayMs = 50;
+const outputDelayMs = 100;
+
+interface WorkspaceBridgeOptions {
+  readonly manager: WorkspaceManager;
+  readonly terminals: TerminalHost;
+  readonly terminalBridge: TerminalBridge;
+  /** The login shell's environment, where agents are looked up. */
+  readonly environment: Promise<NodeJS.ProcessEnv>;
+}
+
+/** Connects the renderer to projects, workspaces and their environments. */
+export function registerWorkspaceBridge(router: IpcRouter, options: WorkspaceBridgeOptions): void {
+  const { manager, terminals, terminalBridge } = options;
+
+  router.handle(channels.projectList, schemas.none, () => manager.projects());
+  router.handle(channels.projectAdd, schemas.none, (_payload, contents) =>
+    attempt(async () => {
+      const folder = await chooseFolder(contents);
+      return folder === undefined ? null : manager.addProject(folder);
+    }),
+  );
+  router.handle(channels.recipeSave, schemas.save, ({ projectId, recipe, revision }) =>
+    attempt(() => manager.saveRecipe(projectId, recipe, revision).then(() => undefined)),
+  );
+  router.handle(channels.recipeApprove, schemas.approve, ({ projectId, fingerprint }) =>
+    attempt(() => manager.approveRecipe(projectId, fingerprint).then(() => undefined)),
+  );
+
+  router.handle(channels.workspaceList, schemas.none, () => manager.workspaces());
+  router.handle(channels.workspaceCreate, schemas.create, ({ projectId, name }) =>
+    attempt(() => manager.createWorkspace(projectId, name)),
+  );
+  router.handle(channels.workspaceStart, schemas.workspace, ({ id }) =>
+    attempt(async () => outcome(await manager.start(id))),
+  );
+  router.handle(channels.workspaceSetup, schemas.workspace, ({ id }) =>
+    attempt(async () => outcome(await manager.setup(id))),
+  );
+  router.handle(channels.workspaceStop, schemas.workspace, ({ id }) =>
+    attempt(() => manager.stop(id).then(() => undefined)),
+  );
+  router.handle(channels.workspaceArchive, schemas.workspace, ({ id }, contents) =>
+    attempt(async () => {
+      const name = (await manager.workspaces()).find((info) => info.id === id)?.name ?? '';
+      const sessions = terminals.list().filter((session) => session.workspaceId === id);
+      const jobs = sessions.flatMap((session) => terminals.get(session.id)?.foregroundJob ?? []);
+      if (
+        jobs.length > 0 &&
+        !(await confirmEnding(contents, { kind: 'archive', workspace: name, jobs }))
+      ) {
+        return false;
+      }
+      for (const session of sessions) terminalBridge.close(session.id);
+      await manager.archive(id);
+      return true;
+    }),
+  );
+  router.handle(channels.workspaceRestore, schemas.workspace, ({ id }) =>
+    attempt(() => {
+      manager.restore(id);
+      return undefined;
+    }),
+  );
+  router.handle(channels.workspaceForget, schemas.workspace, ({ id }) =>
+    attempt(() => manager.forget(id)),
+  );
+  router.handle(channels.workspaceReveal, schemas.workspace, ({ id }) =>
+    attempt(async () => {
+      const failure = await shell.openPath(manager.checkoutPath(id));
+      if (failure) throw new WorkspaceError(failure);
+      return undefined;
+    }),
+  );
+  router.handle(channels.workspaceOutput, schemas.output, ({ id, since }) =>
+    manager.output(id, since),
+  );
+  router.handle(channels.agentList, schemas.none, async () =>
+    availableAgents(await options.environment),
+  );
+
+  let invalidation: NodeJS.Timeout | undefined;
+  manager.onChange(() => {
+    invalidation ??= setTimeout(() => {
+      invalidation = undefined;
+      broadcast(channels.workspaceChanged, undefined);
+    }, invalidationDelayMs);
+  });
+  const pendingOutput = new Map<WorkspaceId, NodeJS.Timeout>();
+  manager.onOutput((id) => {
+    if (pendingOutput.has(id)) return;
+    pendingOutput.set(
+      id,
+      setTimeout(() => {
+        pendingOutput.delete(id);
+        broadcast(channels.workspaceOutputChanged, id);
+      }, outputDelayMs),
+    );
+  });
+}
+
+function broadcast(channel: string, payload: unknown): void {
+  for (const window of BrowserWindow.getAllWindows()) {
+    if (!window.webContents.isDestroyed()) window.webContents.send(channel, payload);
+  }
+}
+
+/** Runs a command, turning a failure into a message for the user. */
+async function attempt<T>(action: () => T | Promise<T>): Promise<CommandResult<T>> {
+  try {
+    return { ok: true, value: await action() };
+  } catch (error) {
+    if (!(error instanceof WorkspaceError)) console.error('[workspace]', error);
+    return { ok: false, error: error instanceof Error ? error.message : String(error) };
+  }
+}
+
+/** Reasons the workspace's state cannot show; everything else it shows itself. */
+function outcome(result: StartResult | SetupResult | Refusal): StartOutcome {
+  switch (result.kind) {
+    case 'no-recipe':
+    case 'needs-approval':
+    case 'no-run-command':
+      return result.kind;
+    default:
+      return 'started';
+  }
+}
+
+async function chooseFolder(contents: WebContents): Promise<string | undefined> {
+  const window = BrowserWindow.fromWebContents(contents);
+  const options: Electron.OpenDialogOptions = {
+    title: 'Add a project',
+    buttonLabel: 'Add project',
+    properties: ['openDirectory'],
+  };
+  const { canceled, filePaths } = await (window
+    ? dialog.showOpenDialog(window, options)
+    : dialog.showOpenDialog(options));
+  return canceled ? undefined : filePaths[0];
+}

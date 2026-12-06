@@ -16,6 +16,17 @@ Gate: application builds; terminal executes commands and reports correct resize;
 
 **M1: Runnable workspace.** Import repository, configure environment recipe, create worktree, provision ports and files, run setup, launch shell/agent and development server, display correct preview, stop/archive safely.
 
+Gate, verified through the UI on a disposable fixture and on a freshly scaffolded real project:
+
+- Import resolves any folder inside a repository to its main worktree and refuses bare or commit-less repositories. Importing again selects the existing project.
+- Without a recipe, Disnodo suggests one from the project's manifests. No command runs until the user approves the exact recipe, and a recipe changed on disk needs approval again before the next setup or start.
+- Creating a workspace says what it will create (branch, base, location), then creates the worktree, leases ports, copies approved files, runs setup with live output and starts the service. A failed step shows its output and retries. A failed creation leaves nothing behind that it created.
+- The preview opens only once a listener owned by the workspace's service answers HTTP, in a browser partition of the workspace's own. Two workspaces show their own services and do not share cookies. A service that ignores `PORT` still gets the right preview. A service that exits clears the preview at once.
+- Terminals and agents (Claude Code, Codex) start in the worktree with tools resolved from the user's login shell. Agent status, close and quit confirmation work as in M0.
+- Stop ends the service's process group, and repeating it is harmless. Archive asks before ending running jobs, cancels setup, stops the service, keeps the worktree, branch and every file, and restores without starting anything.
+- After a relaunch or a crash, nothing starts by itself. Workspaces, leases and approvals persist. A worktree deleted outside Disnodo, or a creation interrupted by a crash, shows as such with a safe way out.
+- Feedback for every action appears within 100 ms. Time from create to shell and from start to preview is measured.
+
 **M2: Parallel development and attention.** Multiple workspaces and sessions, independently runnable services, fast switching and persistent context. Compare bounded navigation prototypes (project-first, attention-first or hybrid) using the same representative scenarios; select the simplest coherent design. Implement reliable attention signals and a direct route to actionable context, initially considering a Next Action command. Verify isolation, recovery, status accuracy, focus preservation and resource behavior under concurrency. Never equate agent completion with reviewed work.
 
 **M3: Verification loop.** Git changed files and readable diff, correct preview, clear process/environment status and available check evidence, retry, external tool integration, safe archive and recovery. Test the inspect/refine loop without losing context; distinguish inspection, review and completion. Use real projects and begin building the ADE in itself as soon as practical.

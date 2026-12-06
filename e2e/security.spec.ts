@@ -1,11 +1,11 @@
 import { expect, test } from '@playwright/test';
-import { launchApp, type LaunchedApp } from './launch';
+import { launchWorkspace, type LaunchedWorkspace } from './workspace';
 import { testShellEnv, waitForTerminal } from './terminal-helpers';
 
-let launched: LaunchedApp;
+let launched: LaunchedWorkspace;
 
 test.beforeAll(async () => {
-  launched = await launchApp(testShellEnv);
+  launched = await launchWorkspace(testShellEnv);
 });
 
 test.afterAll(async () => {
@@ -23,7 +23,7 @@ test('renderer is served from the app scheme with no Node access', async () => {
   expect(exposure).toEqual({
     require: 'undefined',
     process: 'undefined',
-    bridgeKeys: ['platform', 'terminal', 'preview', 'workspace', 'toggleDevTools', 'onCommand'],
+    bridgeKeys: ['platform', 'terminal', 'preview', 'workspaces', 'toggleDevTools', 'onCommand'],
   });
 });
 

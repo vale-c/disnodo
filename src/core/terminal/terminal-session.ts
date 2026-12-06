@@ -15,6 +15,7 @@ import {
   type TerminalStatus,
 } from '@shared/terminal';
 import { enableUnicode11 } from '@shared/unicode-widths';
+import type { WorkspaceId } from '@shared/workspace';
 import {
   applyProgramReport,
   finishedRecords,
@@ -28,6 +29,9 @@ export interface LaunchSpec {
   readonly args: readonly string[];
   readonly cwd: string;
   readonly env: Readonly<Record<string, string>>;
+  readonly workspaceId: WorkspaceId;
+  /** The title until the program sets one; defaults to the program's file name. */
+  readonly name?: string | undefined;
 }
 
 /** Receives one attachment's ordered output. */
@@ -101,7 +105,7 @@ export class TerminalSession {
     const size = clampSize(requestedSize);
     this.#onChange = onChange;
     this.#file = spec.file;
-    this.#program = basename(spec.file);
+    this.#program = spec.name ?? basename(spec.file);
     this.#mirror = new HeadlessTerminal({
       cols: size.cols,
       rows: size.rows,
@@ -129,6 +133,7 @@ export class TerminalSession {
     });
     this.#info = {
       id,
+      workspaceId: spec.workspaceId,
       title: this.#program,
       cwd: spec.cwd,
       size,

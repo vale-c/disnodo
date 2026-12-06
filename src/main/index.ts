@@ -1,19 +1,23 @@
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { BrowserWindow, app, nativeTheme } from 'electron';
-import type { OwnedProcess } from '../core/process/owned-process';
-import { TerminalHost } from '../core/terminal/terminal-host';
+import { BrowserWindow, app, dialog, nativeTheme } from 'electron';
+import { agentLaunch } from '../core/agents/agents';
+import { loginShellEnvironment } from '../core/process/shell-environment';
+import { openDatabase } from '../core/storage/database';
+import { defaultShell, TerminalHost } from '../core/terminal/terminal-host';
+import { WorkspaceManager } from '../core/workspace/manager';
 import { originOf } from '@shared/origin';
+import type { WorkspaceId } from '@shared/workspace';
 import { forwardCommand, registerAppBridge } from './app-bridge';
 import { appOrigin, registerAppProtocol, registerAppScheme } from './app-protocol';
 import { IpcRouter } from './ipc';
 import { installApplicationMenu } from './menu';
-import { PreviewController } from './preview';
+import { PreviewController, type PreviewTarget } from './preview';
 import { notifyPreviewChanged, registerPreviewBridge } from './preview-bridge';
-import { startPreviewFixture } from './preview-fixture';
 import { installQuitFlow } from './quit';
 import { applyAppSessionPolicy, applyGlobalWebContentsPolicy } from './security';
-import { registerTerminalBridge } from './terminal-bridge';
+import { registerTerminalBridge, type TerminalLauncher } from './terminal-bridge';
+import { registerWorkspaceBridge } from './workspace-bridge';
 
 // The dev server URL is only honoured for unpackaged builds so an inherited
 // environment variable can never point a shipped app at foreign content.
@@ -27,20 +31,17 @@ registerAppScheme();
 const userDataOverride = process.env['DISNODO_USER_DATA_DIR'];
 if (userDataOverride) app.setPath('userData', userDataOverride);
 
-// Until workspaces exist (M1), terminals open in one directory and the
-// preview shows a controlled fixture in development builds.
-const workspaceRoot = process.env['DISNODO_WORKSPACE'] ?? homedir();
-const previewFixtureRoot = app.isPackaged
-  ? undefined
-  : (process.env['DISNODO_PREVIEW_FIXTURE'] ?? join(app.getAppPath(), 'fixtures/preview-app'));
-const previewPartition = 'persist:preview-default';
+// Tests and several development checkouts keep their worktrees apart.
+const workspacesRoot =
+  process.env['DISNODO_WORKSPACES_DIR'] ?? join(homedir(), '.disnodo', 'workspaces');
 /** A renderer that crashes again within this long after a reload is not reloaded. */
 const recrashWindowMs = 10_000;
 
 let mainWindow: BrowserWindow | undefined;
 let preview: PreviewController | undefined;
-let previewTarget: string | null = null;
-const ownedProcesses = new Set<OwnedProcess>();
+/** The workspace whose page the renderer shows, and the page that is. */
+let shownWorkspace: WorkspaceId | null = null;
+let previewTarget: PreviewTarget | null = null;
 
 function openMainWindow(guardWindow: (window: BrowserWindow) => void): void {
   const window = new BrowserWindow({
@@ -82,7 +83,7 @@ function openMainWindow(guardWindow: (window: BrowserWindow) => void): void {
 
   // Held directly: the window's own accessors throw once it is destroyed.
   const contents = window.webContents;
-  const windowPreview = new PreviewController(window, previewPartition, {
+  const windowPreview = new PreviewController(window, {
     onChange: () => {
       notifyPreviewChanged(contents);
     },
@@ -102,14 +103,28 @@ function openMainWindow(guardWindow: (window: BrowserWindow) => void): void {
   preview = windowPreview;
 }
 
-async function startFixture(root: string): Promise<void> {
+/** The preview follows the shown workspace's page, clearing the moment it goes away. */
+function syncPreview(manager: WorkspaceManager): void {
+  const state = shownWorkspace === null ? undefined : manager.environmentState(shownWorkspace);
+  const page = state?.phase === 'running' ? state.page : null;
+  previewTarget =
+    shownWorkspace !== null && page
+      ? { url: page.url, partition: `persist:workspace-${shownWorkspace}` }
+      : null;
+  preview?.setTarget(previewTarget);
+}
+
+/** State written by a newer Disnodo, or damaged, is shown and kept, never reset. */
+function openState(): ReturnType<typeof openDatabase> | undefined {
+  const file = join(app.getPath('userData'), 'state.db');
   try {
-    const fixture = await startPreviewFixture(root);
-    ownedProcesses.add(fixture.process);
-    previewTarget = fixture.url;
-    preview?.setTarget(previewTarget);
+    return openDatabase(file);
   } catch (error) {
-    console.error('[preview] fixture failed to start', error);
+    dialog.showErrorBox(
+      'Disnodo cannot open its saved state',
+      `${error instanceof Error ? error.message : String(error)}\n\nThe file at ${file} was left as it was.`,
+    );
+    return undefined;
   }
 }
 
@@ -120,13 +135,19 @@ if (!app.requestSingleInstanceLock()) {
   applyGlobalWebContentsPolicy();
 
   const terminals = new TerminalHost({ baseEnv: process.env, platform: process.platform });
+  // Read once: tools installed through shell profiles resolve as in the user's terminal.
+  const environment =
+    process.platform === 'win32'
+      ? Promise.resolve(process.env)
+      : loginShellEnvironment({
+          shell: defaultShell(process.env, process.platform).file,
+          base: process.env,
+          nodePath: process.execPath,
+        });
+  let manager: WorkspaceManager | undefined;
   const guardWindow = installQuitFlow({
     runningJobs: () => terminals.foregroundJobs(),
-    shutdown: () =>
-      Promise.allSettled([
-        terminals.shutdown(),
-        ...[...ownedProcesses].map((owned) => owned.stop({ graceMs: 3_000 })),
-      ]),
+    shutdown: () => Promise.allSettled([terminals.shutdown(), manager?.shutdown()]),
     window: () => mainWindow,
   });
 
@@ -137,19 +158,56 @@ if (!app.requestSingleInstanceLock()) {
   });
 
   void app.whenReady().then(() => {
+    const db = openState();
+    if (!db) {
+      app.exit(1);
+      return;
+    }
+    const workspaces = new WorkspaceManager({ db, workspacesRoot, environment });
+    manager = workspaces;
     registerAppProtocol();
     applyAppSessionPolicy(rendererOrigin);
     installApplicationMenu();
     const router = new IpcRouter(rendererOrigin);
-    registerAppBridge(
+    registerAppBridge(router, () => mainWindow);
+    const launch: TerminalLauncher = async ({ workspaceId, size, agent }) => {
+      const cwd = workspaces.checkoutPath(workspaceId);
+      const baseEnv = await environment;
+      const shell = defaultShell(baseEnv, process.platform);
+      return {
+        workspaceId,
+        cwd,
+        size,
+        baseEnv,
+        ...(agent === undefined ? {} : { command: agentLaunch(agent, shell) }),
+      };
+    };
+    const terminalBridge = registerTerminalBridge(router, terminals, launch);
+    registerWorkspaceBridge(router, {
+      manager: workspaces,
+      terminals,
+      terminalBridge,
+      environment,
+    });
+    registerPreviewBridge(
       router,
-      () => workspaceRoot,
-      () => mainWindow,
+      () => preview,
+      (workspaceId) => {
+        shownWorkspace = workspaceId;
+        syncPreview(workspaces);
+      },
     );
-    registerTerminalBridge(router, terminals, () => workspaceRoot);
-    registerPreviewBridge(router, () => preview);
+    workspaces.onChange(() => {
+      syncPreview(workspaces);
+    });
+    void workspaces.reconcile().catch((error: unknown) => {
+      console.error('[workspace] reconciling saved workspaces failed', error);
+    });
+    // Worktrees change outside Disnodo; look again whenever the user comes back.
+    app.on('browser-window-focus', () => {
+      void workspaces.refresh().catch(() => undefined);
+    });
     openMainWindow(guardWindow);
-    if (previewFixtureRoot) void startFixture(previewFixtureRoot);
 
     app.on('activate', () => {
       if (!mainWindow) openMainWindow(guardWindow);

@@ -1,36 +1,43 @@
 import { PanelLeftOpen, PanelRightOpen, Plus } from 'lucide-react';
+import type { ReactNode } from 'react';
 import type { TerminalSessionId, TerminalSessionInfo } from '@shared/terminal';
 import { shortcutLabel } from '../platform';
 import { sessionGlyph, sessionStatusText } from '../terminal/session-state';
 import { TerminalView } from '../terminal/TerminalView';
 import { Glyph } from '../ui/Glyph';
 import { IconButton } from '../ui/IconButton';
-import { Kbd } from '../ui/Kbd';
 import styles from './TerminalPane.module.css';
 
 interface TerminalPaneProps {
+  /** Every session, so each keeps its screen while another workspace is shown. */
   readonly sessions: readonly TerminalSessionInfo[];
   readonly activeId: TerminalSessionId | undefined;
+  /** The workspace the pane works in, named in its header. */
+  readonly context: string | undefined;
   readonly focusRequest: number;
   readonly sidebarCollapsed: boolean;
   readonly previewCollapsed: boolean;
-  readonly onNewTerminal: () => void;
+  /** Absent when no terminal can open here. */
+  readonly onNewTerminal: (() => void) | undefined;
   readonly onShowSidebar: () => void;
   readonly onShowPreview: () => void;
+  /** Shown when no session is active. */
+  readonly children: ReactNode;
 }
 
 export function TerminalPane({
   sessions,
   activeId,
+  context,
   focusRequest,
   sidebarCollapsed,
   previewCollapsed,
   onNewTerminal,
   onShowSidebar,
   onShowPreview,
+  children,
 }: TerminalPaneProps) {
   const active = sessions.find((session) => session.id === activeId);
-  const newShortcut = shortcutLabel('terminal.new');
 
   return (
     <section className={styles.pane} aria-label="Terminal">
@@ -44,6 +51,7 @@ export function TerminalPane({
             <PanelLeftOpen />
           </IconButton>
         )}
+        {context && <span className={styles.context}>{context}</span>}
         {active && (
           <>
             <Glyph state={sessionGlyph(active)} label={sessionStatusText(active)} />
@@ -51,14 +59,18 @@ export function TerminalPane({
           </>
         )}
         <span className={styles.spacer} />
-        {sidebarCollapsed && (
-          <IconButton label="New terminal" shortcut={newShortcut} onClick={onNewTerminal}>
+        {onNewTerminal && (
+          <IconButton
+            label="New terminal"
+            shortcut={shortcutLabel('terminal.new')}
+            onClick={onNewTerminal}
+          >
             <Plus />
           </IconButton>
         )}
         {previewCollapsed && (
           <IconButton
-            label="Show preview"
+            label="Show run pane"
             shortcut={shortcutLabel('preview.toggle')}
             onClick={onShowPreview}
           >
@@ -75,15 +87,7 @@ export function TerminalPane({
             focusRequest={focusRequest}
           />
         ))}
-        {sessions.length === 0 && (
-          <div className={styles.empty}>
-            <p className={styles.emptyTitle}>No terminals open</p>
-            <button type="button" className={styles.emptyAction} onClick={onNewTerminal}>
-              <span>New terminal</span>
-              {newShortcut && <Kbd>{newShortcut}</Kbd>}
-            </button>
-          </div>
-        )}
+        {!active && children}
       </div>
     </section>
   );

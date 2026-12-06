@@ -1,4 +1,4 @@
-import type { CreateTerminalRequest, WorkspaceSummary } from '../shared/ipc';
+import type { CommandResult, CreateTerminalRequest, StartOutcome } from '../shared/ipc';
 import type { CommandId, Platform } from '../shared/keymap';
 import type { PreviewBounds, PreviewState } from '../shared/preview';
 import type {
@@ -7,6 +7,15 @@ import type {
   TerminalSessionInfo,
   TerminalSize,
 } from '../shared/terminal';
+import type {
+  AgentInfo,
+  OutputSlice,
+  ProjectId,
+  ProjectInfo,
+  RecipeDraft,
+  WorkspaceId,
+  WorkspaceInfo,
+} from '../shared/workspace';
 
 export interface TerminalApi {
   create(request: CreateTerminalRequest): Promise<TerminalSessionInfo>;
@@ -28,8 +37,39 @@ export interface TerminalApi {
   onChanged(listener: () => void): () => void;
 }
 
+export interface WorkspaceApi {
+  projects(): Promise<ProjectInfo[]>;
+  /** Asks for a folder and adds its repository; null when the user cancelled. */
+  addProject(): Promise<CommandResult<ProjectInfo | null>>;
+  /** Writes the recipe if its file is still at `revision`, and approves it. */
+  saveRecipe(
+    projectId: ProjectId,
+    recipe: RecipeDraft,
+    revision: string | null,
+  ): Promise<CommandResult>;
+  /** Approves the recipe on disk if it still has `fingerprint`. */
+  approveRecipe(projectId: ProjectId, fingerprint: string): Promise<CommandResult>;
+  list(): Promise<WorkspaceInfo[]>;
+  create(projectId: ProjectId, name: string): Promise<CommandResult<WorkspaceInfo>>;
+  start(id: WorkspaceId): Promise<CommandResult<StartOutcome>>;
+  stop(id: WorkspaceId): Promise<CommandResult>;
+  setup(id: WorkspaceId): Promise<CommandResult<StartOutcome>>;
+  /** False when the user chose to keep a running job. */
+  archive(id: WorkspaceId): Promise<CommandResult<boolean>>;
+  restore(id: WorkspaceId): Promise<CommandResult>;
+  forget(id: WorkspaceId): Promise<CommandResult>;
+  reveal(id: WorkspaceId): Promise<CommandResult>;
+  output(id: WorkspaceId, since: number): Promise<OutputSlice>;
+  agents(): Promise<AgentInfo[]>;
+  /** Projects or workspaces changed; query them again. */
+  onChanged(listener: () => void): () => void;
+  onOutput(listener: (id: WorkspaceId) => void): () => void;
+}
+
 export interface PreviewApi {
   state(): Promise<PreviewState | null>;
+  /** Shows this workspace's page, or none. */
+  show(workspaceId: WorkspaceId | null): void;
   /** Places the native preview over this rectangle; null hides it. */
   setBounds(bounds: PreviewBounds | null): void;
   /** A still image of the visible page as a data URL, or null. */
@@ -44,7 +84,7 @@ export interface DisnodoApi {
   readonly platform: Platform;
   readonly terminal: TerminalApi;
   readonly preview: PreviewApi;
-  workspace(): Promise<WorkspaceSummary>;
+  readonly workspaces: WorkspaceApi;
   toggleDevTools(): Promise<void>;
   /** Commands triggered by shortcuts pressed while a native view had focus. */
   onCommand(listener: (command: CommandId) => void): () => void;
