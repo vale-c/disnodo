@@ -393,6 +393,7 @@ describe('workspaces', { timeout: 40_000 }, () => {
     const archived = manager.archive(created.id);
     const started = manager.start(created.id);
     await expect(started).rejects.toThrow('racy is being archived.');
+    await expect(manager.archive(created.id)).rejects.toThrow('racy is being archived.');
     await archived;
     expect(await workspace(manager, created.id)).toMatchObject({
       archived: true,

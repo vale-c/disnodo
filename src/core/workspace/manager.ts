@@ -348,6 +348,8 @@ export class WorkspaceManager {
     closing: 'archived' | 'forgotten',
     close: () => Promise<T>,
   ): Promise<T> {
+    const already = this.#closing.get(id);
+    if (already) throw new WorkspaceError(`${this.#record(id).name} is being ${already}.`);
     this.#closing.set(id, closing);
     try {
       return await close();
