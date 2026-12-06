@@ -8,7 +8,7 @@ A project is a Git repository's main worktree. Adding any folder inside a reposi
 
 A project's recipe lives in `.disnodo/environment.json` in the main checkout. It has three parts: a setup command, a run command, and untracked files to copy into each new workspace, such as `.env.local`. Without a recipe, Disnodo suggests one from the project's manifests: install with the project's package manager, run its `dev` or `start` script, and copy the ignored `.env` files at its root.
 
-No command runs until the user approves the exact recipe. An approval records the recipe's fingerprint, and Disnodo reads the file again before every setup and start. A recipe that changed on disk is refused, and the window shows the change for review. Disnodo reads it from the main checkout, never from a workspace, so a workspace's branch cannot change what runs.
+No command runs until the user approves the exact recipe. The approval form shows each command in full, and a recipe whose commands or file paths hold line breaks, control characters or bidirectional overrides is refused, so no part of a command can hide from review. An approval records the recipe's fingerprint, and Disnodo reads the file again before every setup and start. A recipe that changed on disk is refused, and the window shows the change for review. Disnodo reads it from the main checkout, never from a workspace, so a workspace's branch cannot change what runs.
 
 ## Creating a workspace
 
@@ -18,7 +18,9 @@ A name whose branch or folder is taken is refused with "Give the workspace anoth
 
 ## Finding the page
 
-The service gets `PORT`, the first port of its lease, and `DISNODO_PORT_BASE` and `DISNODO_PORT_COUNT` for the rest. The preview shows the first listener that answers HTTP among the TCP ports that the service's own process group holds, leased ports first. So a page never belongs to another program, and a service that ignores `PORT`, such as Vite's default `vite` command, still gets the right preview.
+The service gets `PORT`, the first port of its lease, and `DISNODO_PORT_BASE` and `DISNODO_PORT_COUNT` for the rest. The preview shows a listener that answers HTTP among the TCP ports that the service's own process group holds, `PORT` first, then the rest of the lease. So a page never belongs to another program, and a service that ignores `PORT`, such as Vite's default `vite` command, still gets the right preview.
+
+Until `PORT` answers, another listener that answers stands in, and Disnodo keeps looking for `PORT` for a minute. A service that opens an API port before its web server, as `concurrently` setups often do, so ends on the web server.
 
 Disnodo leaves out ports that its own runtime listens on. Chromium opens listeners without close-on-exec, so every child of the runtime inherits them, and a service would otherwise be credited with a port it never opened.
 
@@ -34,17 +36,19 @@ These alternatives were rejected:
 | Event | Service and setup | Worktree, branch and files | Leases, approvals and workspace records |
 | --- | --- | --- | --- |
 | Stop | Ends the service's process group: `SIGTERM`, then `SIGKILL` after 5 seconds. Repeating it is harmless. | Kept | Kept |
-| Archive | Asks before it ends terminal jobs, cancels setup and stops the service. | Kept | Kept. Restore makes it active again and starts nothing. |
+| Archive | Asks before it ends terminal jobs, cancels setup and stops the service. Refuses while processes the service left behind still hold its ports. A start, setup or terminal that arrives meanwhile is refused. | Kept | Kept, with the service's output. Restore makes it active again and starts nothing. |
 | Forget | Allowed only when the folder is gone or its creation was interrupted. | The branch and any files left in the folder stay. | Removed |
 | Quit | Stopped, after Disnodo asks about running terminal jobs. | Kept | Kept |
 | Runtime crash | Ended by each supervisor once the runtime's lifeline pipe closes. | Kept | Kept |
-| Relaunch | Nothing starts. | Kept. A folder deleted outside Disnodo shows as missing, with Forget as the way out. | Kept |
+| Relaunch | Nothing starts. | Kept. A folder deleted outside Disnodo shows as missing, with Forget as the way out. Until Disnodo has checked a worktree, it offers no Forget. | Kept |
 
-`e2e/workspaces.spec.ts` covers every row. Terminals follow [terminal-sessions.md](terminal-sessions.md).
+End-to-end tests cover every row: `e2e/workspaces.spec.ts`, and `e2e/preview.spec.ts` for quit. The refusals for held ports and unchecked worktrees have unit tests in `src/core/workspace/manager.test.ts`. Terminals follow [terminal-sessions.md](terminal-sessions.md).
 
 ## Limits
 
 - Owned processes and listener attribution need POSIX. Listener attribution reads procfs on Linux and asks `lsof` on macOS, which is untested.
 - Services and setup inherit the runtime's file descriptors that lack close-on-exec, such as Chromium's listeners. Disnodo no longer credits them to a service, but it does not close them, because a POSIX shell cannot portably close descriptors above 9.
 - A service killed by a signal reports exit code 128 plus the signal's number, as shells do, such as 137 for `SIGKILL`.
+- A project whose folder is deleted or moved stays in the sidebar and says its folder is gone. Disnodo cannot remove a project yet.
+- Workspaces live in a folder named after the project, so two projects whose folders share a name share it, and a workspace name one of them uses is refused for the other.
 - Repository scripts run with the user's permissions. Worktrees and browser partitions isolate files and cookies, not processes.
