@@ -65,7 +65,9 @@
 }
 
 .recipe {
+  flex: 0 1 auto;
   gap: var(--space-3);
+  min-height: 0;
   max-width: 560px;
   overflow-y: auto;
 }

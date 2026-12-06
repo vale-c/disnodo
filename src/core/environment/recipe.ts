@@ -13,12 +13,15 @@ export const recipePath = '.disnodo/environment.json';
 const recipeLimit = 64 * 1024;
 
 /**
- * One line of text a reviewer sees in full: no line breaks, control
- * characters or format characters such as bidirectional overrides, which
- * could hide part of a command from the approval form.
+ * What a reviewer could not see: line breaks and other control characters,
+ * format characters such as bidirectional overrides, characters that draw
+ * nothing, and any blank but the plain space, which could pad the rest of a
+ * command out of sight.
  */
+const hidden = /[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\u2800]|[^\S ]/u;
+
 const visibleLine = (subject: string) =>
-  z.string().refine((text) => !/[\p{Cc}\p{Cf}]/u.test(text), {
+  z.string().refine((text) => !hidden.test(text), {
     error: `${subject} must be one line of visible text`,
   });
 
