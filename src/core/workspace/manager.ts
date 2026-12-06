@@ -35,7 +35,7 @@ import {
   type RecipeRevision,
 } from '../environment/recipe';
 import { suggestRecipe } from '../environment/suggest';
-import { addWorktree, git } from '../git/git';
+import { addWorktree, AlreadyExists, git } from '../git/git';
 import { childEnvironment } from '../process/environment';
 import { Catalog, type ProjectRecord, type WorkspaceRecord } from './catalog';
 import { WorkspaceError } from './errors';
@@ -51,6 +51,9 @@ export interface WorkspaceManagerOptions {
   readonly leases?: LeaseOptions;
   readonly home?: string;
 }
+
+/** The way out when a workspace's branch or folder is taken. */
+const rename = 'Give the workspace another name.';
 
 /** Why a start or setup did not run. */
 export type Refusal =
@@ -204,9 +207,12 @@ export class WorkspaceManager {
     try {
       this.#catalog.insertWorkspace(record);
     } catch (error) {
-      throw new WorkspaceError(`A workspace named ${slug} already exists in ${project.name}.`, {
-        cause: error,
-      });
+      throw new WorkspaceError(
+        `A workspace named ${slug} already exists in ${project.name}. ${rename}`,
+        {
+          cause: error,
+        },
+      );
     }
     try {
       await this.#leases.allocate(record.id);
@@ -215,7 +221,9 @@ export class WorkspaceManager {
       this.#leases.release(record.id);
       this.#catalog.deleteWorkspace(record.id);
       const message = error instanceof Error ? error.message : String(error);
-      throw new WorkspaceError(message, { cause: error });
+      throw new WorkspaceError(error instanceof AlreadyExists ? `${message}. ${rename}` : message, {
+        cause: error,
+      });
     }
     this.#checkouts.set(record.id, { kind: 'ready', branch: record.branch });
     this.#emitChange();

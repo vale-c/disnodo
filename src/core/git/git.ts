@@ -119,6 +119,9 @@ function signalGroup(group: number, signal: NodeJS.Signals | 0): boolean {
   }
 }
 
+/** A worktree path or branch that is already taken. */
+export class AlreadyExists extends Error {}
+
 /**
  * Creates a worktree for a new branch. An existing path or branch is refused,
  * never forced. The directory and the branch are each claimed atomically
@@ -155,7 +158,7 @@ export async function addWorktree(
     await mkdir(worktree);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
-    throw new Error(`${target} already exists`, { cause: error });
+    throw new AlreadyExists(`${target} already exists`, { cause: error });
   }
   const undo = () => removeClaimed(repository, worktree, branch, baseCommit, gitOptions.env);
 
@@ -168,7 +171,7 @@ export async function addWorktree(
     if (error instanceof GitInterrupted) throw await withUndo(error, undo);
     await rmdir(worktree);
     throw /already exists/i.test(String(error))
-      ? new Error(`A branch named ${branch} already exists`, { cause: error })
+      ? new AlreadyExists(`A branch named ${branch} already exists`, { cause: error })
       : error;
   }
   try {
