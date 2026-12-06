@@ -1,5 +1,7 @@
 import { spawn } from 'node:child_process';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { afterEach, describe, expect, it } from 'vitest';
 import { OwnedProcess, supervisorScript } from './owned-process';
@@ -17,9 +19,12 @@ afterEach(async () => {
   await Promise.all(started.splice(0).map((owned) => owned.stop({ graceMs: 200 })));
 });
 
-async function until(predicate: () => boolean, timeoutMs = 5_000): Promise<void> {
+async function until(
+  predicate: () => boolean | Promise<boolean>,
+  timeoutMs = 5_000,
+): Promise<void> {
   const deadline = Date.now() + timeoutMs;
-  while (!predicate()) {
+  while (!(await predicate())) {
     if (Date.now() > deadline) throw new Error('Timed out waiting for condition');
     await delay(25);
   }
@@ -65,16 +70,21 @@ describe('OwnedProcess', () => {
 
   it('terminates the group when the owning process dies without cleaning up', async () => {
     // An intermediate owner holds the lifeline, prints the group, then gets SIGKILLed.
+    const pidFile = join(await mkdtemp(join(tmpdir(), 'disnodo-owner-')), 'pids');
     const ownerSource = `
       const { spawn } = require('node:child_process');
-      const child = spawn('/bin/sh', ['-c', process.env.SCRIPT, 'supervisor', 'sleep 30 & sleep 30 & wait'], {
+      const child = spawn('/bin/sh', ['-c', process.env.SCRIPT, 'supervisor', process.env.COMMAND], {
         detached: true, stdio: ['ignore', 'ignore', 'ignore', 'pipe'],
       });
       console.log(child.pid);
       setInterval(() => {}, 1000);
     `;
     const owner = spawn(process.execPath, ['-e', ownerSource], {
-      env: { ...env, SCRIPT: supervisorScript },
+      env: {
+        ...env,
+        SCRIPT: supervisorScript,
+        COMMAND: `sleep 30 & echo $! > ${pidFile}; sleep 30 & echo $! >> ${pidFile}; wait`,
+      },
       stdio: ['ignore', 'pipe', 'inherit'],
     });
     const group = await new Promise<number>((resolve) => {
@@ -82,16 +92,24 @@ describe('OwnedProcess', () => {
         resolve(Number(chunk.toString().trim()));
       });
     });
-    const groupAlive = () => {
-      try {
-        process.kill(-group, 0);
-        return true;
-      } catch {
-        return false;
-      }
-    };
-    await until(groupAlive);
+    const commandPids = async () =>
+      (await readFile(pidFile, 'utf8')).split('\n').filter(Boolean).map(Number);
+    await until(async () => (await commandPids().catch(() => [])).length === 2);
+    const pids = await commandPids();
     owner.kill('SIGKILL');
-    await until(() => !groupAlive());
+    // The command's processes end on SIGTERM as soon as the lifeline breaks;
+    // the watcher lingers for its grace period, then takes the group down with it.
+    await until(() => pids.every((pid) => !isAlive(pid)), 2_000);
+    await until(() => !isAlive(-group), 10_000);
+    await rm(dirname(pidFile), { recursive: true });
   });
 });
+
+function isAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
