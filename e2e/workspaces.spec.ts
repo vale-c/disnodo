@@ -262,8 +262,12 @@ test('a recipe changed on disk runs only after it is approved again', async () =
     join(repo.root, '.disnodo/environment.json'),
     JSON.stringify({ run: `touch changed-recipe-ran && ${viteCommand({ mode })}` }),
   );
-  // The window still shows the approved recipe; starting from it is refused and shows the change.
-  await run(page).getByRole('button', { name: 'Start', exact: true }).click();
+  // Every change event makes the window read recipes again, so it may or may not
+  // still show the approved one and its Start button. Ask for the start that
+  // button asks for: the runtime refuses whatever the window shows, and the
+  // window then shows the change.
+  const refused = await page.evaluate((id) => window.disnodo.workspaces.start(id), workspace.id);
+  expect(refused).toEqual({ ok: true, value: 'needs-approval' });
   await expect(run(page)).toContainText('The recipe changed');
   await expect(run(page).getByRole('button', { name: 'Start service' })).toBeDisabled();
   const ran = join(worktreeOf(launched, project, workspace), 'changed-recipe-ran');
