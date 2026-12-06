@@ -9,6 +9,27 @@ const boundary = (/** @type {string[]} */ group, /** @type {string} */ message) 
   'no-restricted-imports': ['error', { patterns: [{ group, message }] }],
 });
 
+/** Only the IPC router and the preload bridge speak to Electron's IPC. */
+const ipcImport = {
+  selector:
+    "ImportDeclaration[source.value='electron'] > ImportSpecifier[imported.name=/^(ipcMain|ipcRenderer|contextBridge)$/]",
+  message:
+    'Register handlers through IpcRouter (src/main/ipc.ts) and expose them in src/preload/index.ts, so every channel validates its sender and payload.',
+};
+
+/** Nothing the runtime owns is removed by force or with its contents. */
+const destructive = [
+  ...['callee.name', 'callee.property.name'].map((callee) => ({
+    selector: `CallExpression[${callee}=/^(rm|rmSync|rmdir|rmdirSync)$/] Property[key.name='recursive']`,
+    message:
+      'Remove an empty directory with rmdir. A recursive removal can take work the user never saw.',
+  })),
+  {
+    selector: 'Literal[value=/^(--force|-f|-D|--hard)$/]',
+    message: 'No default force: let Git refuse, and show the user why.',
+  },
+];
+
 export default tseslint.config(
   {
     ignores: [
@@ -82,6 +103,22 @@ export default tseslint.config(
       '*.config.ts',
     ],
     languageOptions: { globals: globals.node },
+  },
+  // A later block replaces an earlier one's options for the same rule, so each
+  // file matches at most one of these three.
+  {
+    files: ['src/**/*.{ts,tsx}'],
+    ignores: ['src/core/**', 'src/main/**', 'src/preload/index.ts'],
+    rules: { 'no-restricted-syntax': ['error', ipcImport] },
+  },
+  {
+    files: ['src/core/**/*.ts', 'src/main/**/*.ts'],
+    ignores: ['**/*.test.ts', 'src/core/environment/fixture.ts', 'src/main/ipc.ts'],
+    rules: { 'no-restricted-syntax': ['error', ipcImport, ...destructive] },
+  },
+  {
+    files: ['src/main/ipc.ts'],
+    rules: { 'no-restricted-syntax': ['error', ...destructive] },
   },
   {
     files: ['**/*.test.ts', 'e2e/**/*.ts'],
