@@ -32,6 +32,8 @@ export async function launchApp(
     ],
     env: { ...process.env, ...env, DISNODO_USER_DATA_DIR: userDataDir },
   });
+  // Captured now: Playwright stops answering app.process() once the app has exited.
+  const child = app.process();
   // Main-process console output, attached to the test report for diagnosis.
   const mainLog: string[] = [];
   app.on('console', (message) => mainLog.push(`[${message.type()}] ${message.text()}`));
@@ -42,7 +44,6 @@ export async function launchApp(
     window,
     userDataDir,
     async close() {
-      const child = app.process();
       const running = child.exitCode === null && child.signalCode === null;
       if (running) await app.close();
       if (mainLog.length > 0) {
