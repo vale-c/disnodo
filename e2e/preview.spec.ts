@@ -1,3 +1,4 @@
+import { once } from 'node:events';
 import { readFile, writeFile } from 'node:fs/promises';
 import { createServer, type Server } from 'node:http';
 import { join } from 'node:path';
@@ -254,6 +255,26 @@ test('a crashed preview says so and loads again on request', async () => {
     expect(await evaluateInPreview(app, `document.querySelector('#message').textContent`)).toBe(
       'Hello from the preview fixture',
     );
+  } finally {
+    await launched.close();
+    await fixture.remove();
+  }
+});
+
+test('closing the window with the preview open quits cleanly', async () => {
+  const fixture = await copyFixture();
+  const launched = await launchApp({ ...testShellEnv, DISNODO_PREVIEW_FIXTURE: fixture.root });
+  try {
+    await waitForPreview(launched.window);
+    const child = launched.app.process();
+    const exited = once(child, 'exit');
+    // Deferred, so the evaluation returns before the app starts exiting.
+    await launched.app.evaluate(({ BrowserWindow }) => {
+      setImmediate(() => {
+        BrowserWindow.getAllWindows()[0]?.close();
+      });
+    });
+    expect(await exited).toEqual([0, null]);
   } finally {
     await launched.close();
     await fixture.remove();

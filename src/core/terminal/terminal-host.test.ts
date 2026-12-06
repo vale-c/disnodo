@@ -13,8 +13,8 @@ function createHost(): TerminalHost {
   return host;
 }
 
-afterEach(() => {
-  for (const host of hosts.splice(0)) host.dispose();
+afterEach(async () => {
+  await Promise.all(hosts.splice(0).map((host) => host.shutdown({ graceMs: 200 })));
 });
 
 /** A sink that records everything it receives, optionally acknowledging as it goes. */
@@ -192,6 +192,19 @@ describe('TerminalHost', () => {
     await until(() => !isAlive(pid));
   });
 
+  it('shuts down only once every process has exited, killing those that ignore the hangup', async () => {
+    const host = createHost();
+    const pids = [sh('sleep 60'), sh("trap '' HUP; exec sleep 60")].map((command) => {
+      const info = host.create({ cwd: tmpdir(), size: { cols: 80, rows: 24 }, command });
+      if (info.status.kind !== 'running') throw new Error('expected a running session');
+      return info.status.pid;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    await host.shutdown({ graceMs: 300 });
+    expect(host.list()).toEqual([]);
+    expect(pids.map(isAlive)).toEqual([false, false]);
+  });
+
   it('names the foreground job only while one runs in the shell', async () => {
     const host = createHost();
     const info = host.create({
@@ -201,8 +214,10 @@ describe('TerminalHost', () => {
     });
     const session = host.get(info.id)!;
     await until(() => session.foregroundJob === undefined);
+    expect(host.foregroundJobs()).toEqual([]);
     session.write('sleep 30\r');
     await until(() => session.foregroundJob === 'sleep');
+    expect(host.foregroundJobs()).toEqual(['sleep']);
     session.write('\x03');
     await until(() => session.foregroundJob === undefined);
   });

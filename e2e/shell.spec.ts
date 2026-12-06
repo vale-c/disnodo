@@ -1,5 +1,7 @@
-import { expect, test, type Page } from '@playwright/test';
+import { once } from 'node:events';
+import { expect, test, type ElectronApplication, type Page } from '@playwright/test';
 import { launchApp, type LaunchedApp } from './launch';
+import { processesMentioning } from './preview-helpers';
 import { testShellEnv, typeInTerminal, waitForTerminal } from './terminal-helpers';
 
 const mac = process.platform === 'darwin';
@@ -29,6 +31,21 @@ const activeIndex = (page: Page) =>
   terminalItems(page).evaluateAll((items) =>
     items.findIndex((item) => item.querySelector('[aria-current="true"]')),
   );
+
+/** Answers every confirmation dialog with button `response` and records what was asked. */
+const answerConfirmations = (app: ElectronApplication, response: number) =>
+  app.evaluate(({ dialog }, answer) => {
+    const asked: string[] = [];
+    const stub = (...args: unknown[]) => {
+      const options = args.at(-1) as Electron.MessageBoxOptions;
+      asked.push(options.message);
+      return Promise.resolve({ response: answer, checkboxChecked: false });
+    };
+    dialog.showMessageBox = stub;
+    (globalThis as { asked?: string[] }).asked = asked;
+  }, response);
+const askedConfirmations = (app: ElectronApplication) =>
+  app.evaluate(() => (globalThis as { asked?: string[] }).asked ?? []);
 
 /** Whether keyboard focus is in the visible terminal. */
 const terminalFocused = (page: Page) =>
@@ -80,26 +97,13 @@ test('the command palette runs a command and returns focus to the terminal', asy
 
 test('closing a terminal with a running job asks first', async () => {
   const { app, window: page } = launched;
-  const answerConfirmation = (response: number) =>
-    app.evaluate(({ dialog }, answer) => {
-      const asked: string[] = [];
-      const stub = (...args: unknown[]) => {
-        const options = args.at(-1) as Electron.MessageBoxOptions;
-        asked.push(options.message);
-        return Promise.resolve({ response: answer, checkboxChecked: false });
-      };
-      dialog.showMessageBox = stub;
-      (globalThis as { asked?: string[] }).asked = asked;
-    }, response);
-  const asked = () => app.evaluate(() => (globalThis as { asked?: string[] }).asked ?? []);
-
   await typeInTerminal(page, 'sleep 30');
-  await answerConfirmation(1);
+  await answerConfirmations(app, 1);
   await page.keyboard.press(chords.closeTerminal);
-  await expect.poll(asked).toEqual(['Close the terminal running sleep?']);
+  await expect.poll(() => askedConfirmations(app)).toEqual(['Close the terminal running sleep?']);
   expect(await sessionCount(page)).toBe(1);
 
-  await answerConfirmation(0);
+  await answerConfirmations(app, 0);
   await page.keyboard.press(chords.closeTerminal);
   await expect.poll(() => sessionCount(page)).toBe(0);
   await expect(page.getByText('No terminals open')).toBeVisible();
@@ -118,4 +122,29 @@ test('the sidebar collapses and comes back from the keyboard', async () => {
 
   await page.keyboard.press(chords.sidebar);
   await expect.poll(() => sidebar.evaluate((element) => element.clientWidth)).toBeGreaterThan(150);
+});
+
+test('quitting with a running job asks first, then ends it before exiting', async () => {
+  const { app, window: page } = launched;
+  await typeInTerminal(page, 'sleep 37');
+  await expect.poll(() => processesMentioning('^sleep 37$').length).toBe(1);
+  const [sleeper] = processesMentioning('^sleep 37$');
+
+  await answerConfirmations(app, 1);
+  await app.evaluate(({ app: electronApp }) => {
+    electronApp.quit();
+  });
+  await expect.poll(() => askedConfirmations(app)).toEqual(['Quit with sleep running?']);
+  expect(await sessionCount(page)).toBe(1);
+
+  await answerConfirmations(app, 0);
+  const exited = once(app.process(), 'exit');
+  // Deferred, so the evaluation returns before the app starts exiting.
+  await app.evaluate(({ app: electronApp }) => {
+    setImmediate(() => {
+      electronApp.quit();
+    });
+  });
+  expect(await exited).toEqual([0, null]);
+  expect(processesMentioning('^sleep 37$')).not.toContain(sleeper);
 });

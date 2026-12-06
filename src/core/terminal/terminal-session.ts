@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { setTimeout as delay } from 'node:timers/promises';
 import { SerializeAddon } from '@xterm/addon-serialize';
 import { Terminal as HeadlessTerminal } from '@xterm/headless';
 import { spawn, type IPty } from 'node-pty';
@@ -74,6 +75,8 @@ export class TerminalSession {
   #info: TerminalSessionInfo;
   #paused = false;
   #disposed = false;
+  /** Settles once the process has exited, even after the session is disposed. */
+  readonly #ended: Promise<void>;
 
   constructor(
     id: TerminalSessionId,
@@ -114,9 +117,12 @@ export class TerminalSession {
     this.#pty.onData((chunk) => {
       this.#receive(chunk);
     });
-    this.#pty.onExit(({ exitCode, signal }) => {
-      // node-pty reports 0 or undefined when no signal ended the process.
-      this.#exited({ exitCode, signal: signal === undefined || signal === 0 ? null : signal });
+    this.#ended = new Promise((resolve) => {
+      this.#pty.onExit(({ exitCode, signal }) => {
+        // node-pty reports 0 or undefined when no signal ended the process.
+        this.#exited({ exitCode, signal: signal === undefined || signal === 0 ? null : signal });
+        resolve();
+      });
     });
   }
 
@@ -190,6 +196,21 @@ export class TerminalSession {
     };
   }
 
+  /**
+   * Hangs up the process and resolves once it has exited, killing it if it
+   * ignores the hangup for `graceMs`, then disposes the session.
+   */
+  async end(graceMs: number): Promise<void> {
+    if (this.#info.status.kind === 'running') {
+      this.#pty.kill('SIGHUP');
+      if (!(await settlesWithin(this.#ended, graceMs))) {
+        this.#pty.kill('SIGKILL');
+        await settlesWithin(this.#ended, 1_000);
+      }
+    }
+    this.dispose();
+  }
+
   dispose(): void {
     if (this.#disposed) return;
     this.kill();
@@ -257,6 +278,10 @@ function foregroundGroup(pid: number): number | undefined {
   } catch {
     return undefined;
   }
+}
+
+async function settlesWithin(promise: Promise<void>, timeoutMs: number): Promise<boolean> {
+  return Promise.race([promise.then(() => true), delay(timeoutMs, false, { ref: false })]);
 }
 
 function basename(file: string): string {

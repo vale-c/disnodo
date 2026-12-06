@@ -1,9 +1,10 @@
-import { BrowserWindow, dialog, type MessageBoxOptions, type WebContents } from 'electron';
+import { BrowserWindow, type WebContents } from 'electron';
 import { z } from 'zod';
 import type { TerminalHost } from '../core/terminal/terminal-host';
 import type { TerminalAttachment, TerminalSink } from '../core/terminal/terminal-session';
 import { channels } from '@shared/ipc';
 import type { TerminalEvent, TerminalSessionId } from '@shared/terminal';
+import { confirmEnding } from './confirmation';
 import type { IpcRouter } from './ipc';
 
 const sessionId = z.uuid().transform((id) => id as TerminalSessionId);
@@ -95,7 +96,9 @@ export function registerTerminalBridge(
   });
   router.handle(channels.terminalClose, schemas.session, async ({ id }, contents) => {
     const job = host.get(id)?.foregroundJob;
-    if (job !== undefined && !(await confirmEndingJob(contents, job))) return false;
+    if (job !== undefined && !(await confirmEnding(contents, { kind: 'close-terminal', job }))) {
+      return false;
+    }
     for (const byId of attachments.values()) {
       byId.get(id)?.detach();
       byId.delete(id);
@@ -173,22 +176,4 @@ class StreamingAttachment {
     if (this.#detached || this.#contents.isDestroyed()) return;
     this.#contents.send(channels.terminalEvent, event);
   }
-}
-
-/** Closing a terminal ends whatever runs in it, so a running job needs consent. */
-async function confirmEndingJob(contents: WebContents, job: string): Promise<boolean> {
-  const options: MessageBoxOptions = {
-    type: 'warning',
-    message: `Close the terminal running ${job}?`,
-    detail: `${job} will be ended, along with any unsaved work in it.`,
-    buttons: ['Close terminal', 'Cancel'],
-    defaultId: 1,
-    cancelId: 1,
-    noLink: true,
-  };
-  const window = BrowserWindow.fromWebContents(contents);
-  const { response } = await (window
-    ? dialog.showMessageBox(window, options)
-    : dialog.showMessageBox(options));
-  return response === 0;
 }
