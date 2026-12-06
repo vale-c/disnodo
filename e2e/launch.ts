@@ -12,21 +12,23 @@ export interface LaunchedApp {
 }
 
 /**
- * Launches the built app (`pnpm build`) with isolated user data. Runs on
- * Chromium's headless Ozone platform unless DISNODO_E2E_HEADED=1, so the
- * functional suite never opens windows on the developer's desktop.
+ * Launches the built app (`pnpm build`), or a packaged app's `executable`,
+ * with isolated user data. Runs on Chromium's headless Ozone platform unless
+ * DISNODO_E2E_HEADED=1, so the functional suite never opens windows on the
+ * developer's desktop.
  */
 export async function launchApp(
   env: Record<string, string> = {},
   chromiumArgs: readonly string[] = [],
+  executable?: string,
 ): Promise<LaunchedApp> {
   const userDataDir = await mkdtemp(join(tmpdir(), 'disnodo-e2e-'));
   const headed = process.env['DISNODO_E2E_HEADED'] === '1';
   const app = await _electron.launch({
-    executablePath: electronPath as unknown as string,
+    executablePath: executable ?? (electronPath as unknown as string),
     // Headless Ozone reports an 800x600 screen unless told otherwise.
     args: [
-      '.',
+      ...(executable ? [] : ['.']),
       ...(headed ? [] : ['--ozone-platform=headless', '--ozone-override-screen-size=1600,1000']),
       ...chromiumArgs,
     ],
