@@ -7,12 +7,20 @@ import {
   flowHighWatermark,
   flowLowWatermark,
   terminalSizeLimits,
+  type ProgramRecord,
   type TerminalExit,
   type TerminalSessionId,
   type TerminalSessionInfo,
   type TerminalSize,
   type TerminalStatus,
 } from '@shared/terminal';
+import {
+  applyProgramReport,
+  finishedRecords,
+  parseProgramReport,
+  programStatusReply,
+  ProgramStatusProbes,
+} from './program-status';
 
 export interface LaunchSpec {
   readonly file: string;
@@ -36,6 +44,8 @@ export interface TerminalAttachment {
 
 /** Scrollback kept by the runtime mirror and replayed on reattach. */
 const mirrorScrollback = 5_000;
+/** Session changes within this long reach listeners as one notification. */
+const changeCoalesceMs = 50;
 
 /** Anything whose unprocessed output can hold back the process. */
 interface Consumer {
@@ -68,6 +78,7 @@ export class TerminalSession {
   readonly #mirror: HeadlessTerminal;
   readonly #serializer = new SerializeAddon();
   readonly #privateModes: PrivateModes;
+  readonly #programStatus: ProgramStatus;
   readonly #mirrorConsumer: Consumer = { unacked: 0 };
   readonly #attached = new Set<Attached>();
   readonly #onChange: () => void;
@@ -76,6 +87,7 @@ export class TerminalSession {
   #info: TerminalSessionInfo;
   #paused = false;
   #disposed = false;
+  #notifyTimer: NodeJS.Timeout | undefined;
   /** Settles once the process has exited, even after the session is disposed. */
   readonly #ended: Promise<void>;
 
@@ -97,6 +109,15 @@ export class TerminalSession {
     });
     this.#mirror.loadAddon(this.#serializer);
     this.#privateModes = new PrivateModes(this.#mirror);
+    this.#programStatus = new ProgramStatus(this.#mirror, {
+      changed: (programs) => {
+        this.#update({ programs });
+      },
+      foregroundJob: () => this.foregroundJob,
+      reply: () => {
+        this.#pty.write(programStatusReply);
+      },
+    });
     this.#pty = spawn(spec.file, [...spec.args], {
       name: spec.env['TERM'] ?? 'xterm-256color',
       cols: size.cols,
@@ -111,6 +132,7 @@ export class TerminalSession {
       size,
       status: { kind: 'running', pid: this.#pty.pid },
       createdAt: Date.now(),
+      programs: [],
     };
 
     this.#mirror.onTitleChange((title) => {
@@ -220,12 +242,16 @@ export class TerminalSession {
     if (this.#disposed) return;
     this.kill();
     this.#disposed = true;
+    clearTimeout(this.#notifyTimer);
+    this.#programStatus.dispose();
     this.#attached.clear();
     this.#mirror.dispose();
   }
 
   #receive(chunk: string): void {
     if (this.#disposed) return;
+    // Before any consumer sees the chunk, so the reply wins the race (see ProgramStatusProbes).
+    this.#programStatus.scan(chunk);
     this.#mirrorConsumer.unacked += chunk.length;
     this.#mirror.write(chunk, () => {
       this.#mirrorConsumer.unacked -= chunk.length;
@@ -245,6 +271,7 @@ export class TerminalSession {
 
   #exited(exit: TerminalExit): void {
     if (this.#disposed) return;
+    this.#programStatus.programExited();
     this.#update({ status: { kind: 'exited', ...exit } satisfies TerminalStatus });
     for (const attached of this.#attached) {
       if (!attached.pending) attached.sink.exit(exit);
@@ -266,7 +293,96 @@ export class TerminalSession {
 
   #update(patch: Partial<TerminalSessionInfo>): void {
     this.#info = { ...this.#info, ...patch };
-    this.#onChange();
+    // Coalesced: a program can change its title or status on every redraw.
+    this.#notifyTimer ??= setTimeout(() => {
+      this.#notifyTimer = undefined;
+      this.#onChange();
+    }, changeCoalesceMs);
+  }
+}
+
+/** How often to check whether a program that reported work is still in the foreground. */
+const foregroundCheckMs = 1_000;
+/** A query can be answered at most this often; a `cat`ed file full of queries gets one reply. */
+const probeReplyIntervalMs = 100;
+
+interface ProgramStatusHost {
+  readonly changed: (programs: readonly ProgramRecord[]) => void;
+  readonly foregroundJob: () => string | undefined;
+  readonly reply: () => void;
+}
+
+/**
+ * The Program Status Protocol records for one terminal, kept from the
+ * program's own output. Working, blocked and idle records end with the program
+ * that made them: when the terminal's process exits, a new shell prompt starts
+ * (OSC 133;A), or the foreground job that reported them hands the terminal back
+ * to the shell, as when an agent is killed before it can clear its records.
+ * Done and error records stay until replaced, cleared or reset.
+ */
+class ProgramStatus {
+  readonly #host: ProgramStatusHost;
+  readonly #probes = new ProgramStatusProbes();
+  #records: readonly ProgramRecord[] = [];
+  /** The foreground job when the last report arrived, if any. */
+  #reporter: string | undefined;
+  #lastReply = -Infinity;
+  #foregroundCheck: NodeJS.Timeout | undefined;
+
+  constructor(terminal: HeadlessTerminal, host: ProgramStatusHost) {
+    this.#host = host;
+    terminal.parser.registerOscHandler(7501, (body) => {
+      const report = parseProgramReport(body);
+      if (report && report.kind !== 'query') {
+        // Parsing lags output slightly, so a reporter that just exited keeps its name.
+        this.#reporter = host.foregroundJob() ?? this.#reporter;
+        this.#set(applyProgramReport(this.#records, report));
+      }
+      return true;
+    });
+    terminal.parser.registerOscHandler(133, (body) => {
+      if (body === 'A' || body.startsWith('A;')) this.programExited();
+      return false;
+    });
+    // RIS, a full reset, removes every record.
+    terminal.parser.registerEscHandler({ final: 'c' }, () => {
+      this.#set([]);
+      return false;
+    });
+  }
+
+  /** Answers support queries in raw output as soon as it arrives. */
+  scan(chunk: string): void {
+    if (this.#probes.scan(chunk) === 0) return;
+    const now = performance.now();
+    if (now - this.#lastReply < probeReplyIntervalMs) return;
+    this.#lastReply = now;
+    this.#host.reply();
+  }
+
+  /** The program that made the unfinished records is gone. */
+  programExited(): void {
+    this.#set(finishedRecords(this.#records));
+  }
+
+  dispose(): void {
+    clearInterval(this.#foregroundCheck);
+  }
+
+  #set(records: readonly ProgramRecord[]): void {
+    if (records === this.#records) return;
+    this.#records = records;
+    this.#host.changed(records);
+    const unfinished = finishedRecords(records) !== records;
+    if (unfinished && this.#reporter !== undefined) {
+      this.#foregroundCheck ??= setInterval(() => {
+        if (this.#host.foregroundJob() === undefined) this.programExited();
+      }, foregroundCheckMs);
+    } else if (!unfinished) {
+      clearInterval(this.#foregroundCheck);
+      this.#foregroundCheck = undefined;
+      this.#reporter = undefined;
+    }
   }
 }
 
