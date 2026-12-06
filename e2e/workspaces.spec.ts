@@ -275,6 +275,31 @@ test('a recipe changed on disk runs only after it is approved again', async () =
   expect(existsSync(ran)).toBe(true);
 });
 
+test('the approval form shows a long command in full, with Approve within reach', async () => {
+  const setup = `${Array.from({ length: 100 }, (_, step) => `echo step-${step}`).join(' && ')} && echo done`;
+  repo = await createRepo({ recipe: { setup, run: 'true' } });
+  launched = await launchApp(testShellEnv);
+  const { app, window: page } = launched;
+  await app.evaluate(({ BrowserWindow, dialog }, path) => {
+    BrowserWindow.getAllWindows()[0]?.setContentSize(1280, 600);
+    dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [path] });
+  }, repo.root);
+  await page.getByRole('button', { name: 'Choose folder…' }).click();
+
+  const field = run(page).getByRole('textbox', { name: /^Setup/ });
+  await expect(field).toHaveValue(setup);
+  // The field grows to fit the command instead of scrolling any of it out of sight.
+  expect(await field.evaluate((element) => element.scrollHeight <= element.clientHeight)).toBe(
+    true,
+  );
+  // The form is taller than the window, and the wheel scrolls it to Approve.
+  const approve = run(page).getByRole('button', { name: 'Approve', exact: true });
+  await expect(approve).not.toBeInViewport();
+  await field.hover();
+  await page.mouse.wheel(0, 5_000);
+  await expect(approve).toBeInViewport();
+});
+
 test('two workspaces each preview their own service, without sharing cookies', async () => {
   test.setTimeout(90_000);
   repo = await createRepo({ app: true, recipe: { run: viteCommand() } });
