@@ -21,15 +21,19 @@ export async function findFreePort(host = '127.0.0.1'): Promise<number> {
   return address.port;
 }
 
-/** Polls `url` until it answers with any HTTP status, or `signal` aborts. */
+/** Polls `url` until it answers with a 2xx status, or `signal` aborts. */
 export async function waitForHttp(url: string, signal: AbortSignal): Promise<void> {
   while (!signal.aborted) {
     try {
-      await fetch(url, { signal: AbortSignal.any([signal, AbortSignal.timeout(1_000)]) });
-      return;
+      const response = await fetch(url, {
+        signal: AbortSignal.any([signal, AbortSignal.timeout(1_000)]),
+      });
+      await response.body?.cancel();
+      if (response.ok) return;
     } catch {
-      await delay(100, undefined, { signal }).catch(() => undefined);
+      // Not listening yet, or the attempt timed out.
     }
+    await delay(100, undefined, { signal }).catch(() => undefined);
   }
   throw new Error(`${url} did not respond`);
 }
