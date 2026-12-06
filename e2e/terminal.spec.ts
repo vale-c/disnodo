@@ -14,7 +14,7 @@ test('runs commands in a real shell', async () => {
     const { window: page } = launched;
     await typeInTerminal(page, 'echo disnodo-$((6*7)) && pwd');
     await waitForTerminal(page, /disnodo-42/);
-    expect(await terminalText(page)).toContain(process.cwd());
+    await expect.poll(() => terminalText(page)).toContain(process.cwd());
   } finally {
     await launched.close();
   }
