@@ -191,13 +191,17 @@ describe('addWorktree', { timeout: 30_000 }, () => {
     expect(await run(['branch', '--list', 'mine'])).toBe('');
   });
 
-  it('leaves a checkout that someone locked or changed before the add failed', async () => {
+  it('leaves a checkout that someone locked or added files to before the add failed', async () => {
     const { fixture, run } = await repository();
+    await writeFile(join(fixture.project, '.gitignore'), '*.local\n');
+    await run(['add', '.gitignore']);
+    await run(['commit', '--quiet', '-m', 'ignore local files']);
     const cases = [
-      ['locked', `git -C "${fixture.project}" worktree lock --reason mine "$PWD"`],
-      ['changed', 'echo draft > notes.txt'],
+      ['locked', `git -C "${fixture.project}" worktree lock --reason mine "$PWD"`, undefined],
+      ['untracked', 'echo draft > notes.txt', 'notes.txt'],
+      ['ignored', 'echo draft > notes.local', 'notes.local'],
     ] as const;
-    for (const [name, change] of cases) {
+    for (const [name, change, file] of cases) {
       const path = join(fixture.root, name);
       const removeHook = await hook(fixture.project, 'post-checkout', `${change}\nexit 1`);
       await expect(addWorktree(fixture.project, path, name, { env: gitEnv }), name).rejects.toThrow(
@@ -206,8 +210,7 @@ describe('addWorktree', { timeout: 30_000 }, () => {
       await removeHook();
       expect(await run(['worktree', 'list', '--porcelain']), name).toContain(path);
       expect(await run(['branch', '--list', name]), name).not.toBe('');
-      if (name === 'changed')
-        expect(await readFile(join(path, 'notes.txt'), 'utf8')).toBe('draft\n');
+      if (file) expect(await readFile(join(path, file), 'utf8'), name).toBe('draft\n');
     }
   });
 

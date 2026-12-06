@@ -195,13 +195,14 @@ async function withUndo(error: unknown, undo: () => Promise<void>): Promise<unkn
  * frees the path for another caller, so each step first shows ownership:
  *
  * - The worktree registered at the path is removed only while it has this
- *   call's branch checked out, and by Git, which refuses a locked worktree or
- *   one with changes.
+ *   call's branch checked out and holds nothing but the checkout: no changed,
+ *   untracked or ignored files. Git removes it and refuses a locked one.
  * - The directory is removed only while empty.
  * - The branch is deleted only while it still points at the base commit and
  *   no other worktree has it checked out, so no commit and no checkout is
  *   lost. A branch that an interrupted creation may have made counts as this
- *   call's.
+ *   call's. The checks and the deletion are separate Git commands, so a
+ *   checkout of the branch that lands between them goes unseen.
  */
 async function removeClaimed(
   repository: string,
@@ -215,6 +216,13 @@ async function removeClaimed(
   const ref = `refs/heads/${branch}`;
   const checkedOut = parseWorktrees(await undo(['worktree', 'list', '--porcelain', '-z']));
   if (checkedOut.get(worktree) === ref) {
+    // `git worktree remove` would delete ignored files, which may be someone's work.
+    const status = await git(['status', '--porcelain', '--ignored', '-z'], {
+      cwd: worktree,
+      ...(env === undefined ? {} : { env }),
+    });
+    if (status !== '')
+      throw new Error(`${worktree} has files besides the checkout, so it was kept`);
     await undo(['worktree', 'remove', '--', worktree]);
     checkedOut.delete(worktree);
   }
