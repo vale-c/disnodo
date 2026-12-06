@@ -34,6 +34,8 @@ const previewFixtureRoot = app.isPackaged
   ? undefined
   : (process.env['DISNODO_PREVIEW_FIXTURE'] ?? join(app.getAppPath(), 'fixtures/preview-app'));
 const previewPartition = 'persist:preview-default';
+/** A renderer that crashes again within this long after a reload is not reloaded. */
+const recrashWindowMs = 10_000;
 
 let mainWindow: BrowserWindow | undefined;
 let preview: PreviewController | undefined;
@@ -67,6 +69,16 @@ function openMainWindow(guardWindow: (window: BrowserWindow) => void): void {
     window.show();
   });
   guardWindow(window);
+  // Terminals live in this process, so a reloaded page reattaches with nothing lost.
+  // A page that crashes again straight after reloading is left alone.
+  let lastCrash = 0;
+  window.webContents.on('render-process-gone', (_event, details) => {
+    console.error('[window] renderer gone', details.reason);
+    const now = Date.now();
+    if (details.reason === 'clean-exit' || now - lastCrash < recrashWindowMs) return;
+    lastCrash = now;
+    window.webContents.reload();
+  });
 
   // Held directly: the window's own accessors throw once it is destroyed.
   const contents = window.webContents;

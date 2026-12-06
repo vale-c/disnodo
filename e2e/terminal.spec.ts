@@ -200,3 +200,37 @@ test('a full-screen program still gets the mouse reports it asked for after a re
     await launched.close();
   }
 });
+
+test('a crashed window reloads and reattaches to the same shell', async () => {
+  const launched = await launchApp(shellEnv);
+  try {
+    const { app, window: page } = launched;
+    await typeInTerminal(page, 'echo shell-pid-$$');
+    const [, pid] = await waitForTerminal(page, /shell-pid-(\d+)/);
+    const rendererPid = await app.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows()[0]!.webContents.getOSProcessId(),
+    );
+    process.kill(rendererPid, 'SIGKILL');
+
+    // Playwright retires a crashed Page for good, so the reloaded page is
+    // read and driven through its WebContents instead.
+    const inReloadedPage = (script: string): Promise<unknown> =>
+      app.evaluate(
+        ({ BrowserWindow }, code) =>
+          BrowserWindow.getAllWindows()[0]!.webContents.executeJavaScript(code),
+        script,
+      );
+    // Empty while the page is still reloading and has no frame to run in.
+    const reloadedText = (): Promise<string> =>
+      inReloadedPage(
+        `document.querySelector('[data-testid="terminal"] .xterm-rows')?.textContent ?? ''`,
+      ).then(String, () => '');
+
+    await expect.poll(reloadedText).toContain(`shell-pid-${pid}`);
+    await inReloadedPage(`window.disnodo.terminal.list().then(([session]) =>
+      window.disnodo.terminal.input(session.id, 'echo again-$$\\r'))`);
+    await expect.poll(reloadedText).toContain(`again-${pid}`);
+  } finally {
+    await launched.close();
+  }
+});
