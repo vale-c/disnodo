@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { statSync } from 'node:fs';
 import type { TerminalSessionId, TerminalSessionInfo, TerminalSize } from '@shared/terminal';
-import type { WorkspaceId } from '@shared/workspace';
+import type { AgentId, WorkspaceId } from '@shared/workspace';
 import { childEnvironment } from '../process/environment';
 import { TerminalSession } from './terminal-session';
 
@@ -16,6 +16,11 @@ export interface CreateTerminalOptions {
     /** The title until the program sets one. */
     readonly name?: string;
   };
+  /**
+   * The agent `command` starts. Reports are credited to it only while the
+   * process spawned for `command` has not replaced itself.
+   */
+  readonly agent?: AgentId;
   /** Replaces the host's base environment, e.g. with the login shell's. */
   readonly baseEnv?: NodeJS.ProcessEnv;
 }
@@ -47,6 +52,7 @@ export class TerminalHost {
         file: command.file,
         args: command.args,
         name: command.name,
+        agent: options.agent,
         cwd: options.cwd,
         env: terminalEnvironment(options.baseEnv ?? this.#options.baseEnv),
         workspaceId: options.workspaceId,
