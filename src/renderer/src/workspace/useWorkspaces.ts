@@ -30,8 +30,14 @@ export function useWorkspaces(): {
   });
 
   useEffect(() => {
-    const stop = window.disnodo.workspaces.onChanged(() => void refresh());
-    void refresh();
+    // A failed refresh keeps the catalog as it was; the next change tries again.
+    const update = () => {
+      refresh().catch((error: unknown) => {
+        console.error('[workspaces] could not refresh', error);
+      });
+    };
+    const stop = window.disnodo.workspaces.onChanged(update);
+    update();
     return stop;
   }, [refresh]);
 

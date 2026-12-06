@@ -18,7 +18,7 @@ import type {
 } from '../shared/workspace';
 
 export interface TerminalApi {
-  create(request: CreateTerminalRequest): Promise<TerminalSessionInfo>;
+  create(request: CreateTerminalRequest): Promise<CommandResult<TerminalSessionInfo>>;
   list(): Promise<TerminalSessionInfo[]>;
   /** Starts the session's event stream; the first event is a `reset`. */
   attach(id: TerminalSessionId): Promise<void>;
