@@ -411,6 +411,15 @@ describe('program status', () => {
     expect(host.list()[0]?.status.kind).toBe('running');
   });
 
+  it('drops what an agent reported once another job takes the foreground', async () => {
+    const host = createHost();
+    const info = host.create({ cwd: tmpdir(), size, command: { file: '/bin/sh', args: [] } });
+    const session = host.get(info.id)!;
+    session.write(`sh -c 'printf "${report('state=working')}"; sleep 0.4'; sleep 5\r`);
+    await until(() => host.list()[0]?.programs.length === 1);
+    await until(() => session.foregroundJob === 'sleep' && host.list()[0]?.programs.length === 0);
+  });
+
   it('notifies once for a program repeating the same report on every redraw', async () => {
     const host = createHost();
     let changes = 0;

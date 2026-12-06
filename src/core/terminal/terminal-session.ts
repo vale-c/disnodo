@@ -115,7 +115,11 @@ export class TerminalSession {
       changed: (programs) => {
         this.#update({ programs });
       },
-      foregroundJob: () => this.foregroundJob,
+      foregroundJob: () => {
+        const job = this.#foreground();
+        // Jobs are told apart by process group, or by name where procfs is missing.
+        return job && (job.group === undefined ? job.name : `group ${String(job.group)}`);
+      },
       reply: () => {
         this.#pty.write(programStatusReply);
       },
@@ -161,6 +165,10 @@ export class TerminalSession {
    * program runs in it, e.g. "vim" inside a shell. Closing would end it.
    */
   get foregroundJob(): string | undefined {
+    return this.#foreground()?.name;
+  }
+
+  #foreground(): { readonly name: string; readonly group: number | undefined } | undefined {
     if (this.#info.status.kind !== 'running') return undefined;
     const name = this.#pty.process;
     if (!name) return undefined;
@@ -170,7 +178,7 @@ export class TerminalSession {
       group === undefined
         ? [this.#file, this.#program, `-${this.#program}`].includes(name)
         : group === this.#pty.pid;
-    return ownProgram ? undefined : basename(name);
+    return ownProgram ? undefined : { name: basename(name), group };
   }
 
   /** Text is sent as UTF-8; a buffer is sent as-is. */
@@ -310,6 +318,7 @@ const probeReplyIntervalMs = 100;
 
 interface ProgramStatusHost {
   readonly changed: (programs: readonly ProgramRecord[]) => void;
+  /** Identifies the foreground job, if one other than the terminal's own program runs. */
   readonly foregroundJob: () => string | undefined;
   readonly reply: () => void;
 }
@@ -318,8 +327,9 @@ interface ProgramStatusHost {
  * The Program Status Protocol records for one terminal, kept from the
  * program's own output. Working, blocked and idle records end with the program
  * that made them: when the terminal's process exits, a new shell prompt starts
- * (OSC 133;A), or the foreground job that reported them hands the terminal back
- * to the shell, as when an agent is killed before it can clear its records.
+ * (OSC 133;A), or the foreground job that reported them loses the terminal, to
+ * the shell or to another job, as when an agent is killed before it can clear
+ * its records.
  * Done and error records stay until replaced, cleared or reset.
  */
 class ProgramStatus {
@@ -336,7 +346,7 @@ class ProgramStatus {
     terminal.parser.registerOscHandler(7501, (body) => {
       const report = parseProgramReport(body);
       if (report && report.kind !== 'query') {
-        // Parsing lags output slightly, so a reporter that just exited keeps its name.
+        // Parsing lags output slightly, so a reporter that just exited stays the reporter.
         this.#reporter = host.foregroundJob() ?? this.#reporter;
         this.#set(applyProgramReport(this.#records, report));
       }
@@ -378,7 +388,7 @@ class ProgramStatus {
     const unfinished = finishedRecords(records) !== records;
     if (unfinished && this.#reporter !== undefined) {
       this.#foregroundCheck ??= setInterval(() => {
-        if (this.#host.foregroundJob() === undefined) this.programExited();
+        if (this.#host.foregroundJob() !== this.#reporter) this.programExited();
       }, foregroundCheckMs);
     } else if (!unfinished) {
       clearInterval(this.#foregroundCheck);
