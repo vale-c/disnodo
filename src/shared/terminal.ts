@@ -65,6 +65,13 @@ export interface TerminalSessionInfo {
   readonly createdAt: number;
   /** The agent Disnodo started this session with. */
   readonly agent?: AgentId;
+  /**
+   * Disnodo saw the agent's job end while its last report said this: the
+   * launch shell had replaced itself or exited when the unfinished record was
+   * dropped. It stays until the session closes. After the agent ends, nothing
+   * that writes to the terminal can be the agent, so nothing clears it.
+   */
+  readonly endedDuring?: 'working' | 'blocked';
   /** What programs in the terminal last reported about themselves, least recent first. */
   readonly programs: readonly ProgramRecord[];
 }
