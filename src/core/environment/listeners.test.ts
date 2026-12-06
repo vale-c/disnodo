@@ -1,5 +1,6 @@
-import { readFile } from 'node:fs/promises';
-import { createServer } from 'node:net';
+import { spawn, type ChildProcess } from 'node:child_process';
+import { once } from 'node:events';
+import { createServer, type Server } from 'node:net';
 import { describe, expect, it } from 'vitest';
 import { ownedListeners, parseTcpTable } from './listeners';
 
@@ -35,21 +36,46 @@ describe('listening sockets', () => {
   });
 
   it.runIf(process.platform === 'linux')(
-    'finds the ports this process group listens on',
+    'finds the ports a process group opened, but not one it inherited from the runtime',
     async () => {
+      const listener = spawn(
+        process.execPath,
+        [
+          '-e',
+          "require('node:net').createServer().listen(0, '127.0.0.1', function () { console.log(this.address().port); })",
+        ],
+        { detached: true, stdio: ['ignore', 'pipe', 'inherit'] },
+      );
+      // The runtime's own listening socket, handed to a child the way an fd without CLOEXEC leaks.
       const server = createServer();
       await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-      const address = server.address();
-      const port = typeof address === 'object' && address ? address.port : 0;
+      const inherited = spawn('sleep', ['30'], {
+        detached: true,
+        stdio: ['ignore', 'ignore', 'ignore', handleFd(server)],
+      });
       try {
-        const stat = await readFile('/proc/self/stat', 'utf8');
-        const own = Number(stat.slice(stat.lastIndexOf(')') + 2).split(' ')[2]);
-        expect(await ownedListeners(own)).toContainEqual({ port, host: '127.0.0.1' });
+        const [line] = (await once(listener.stdout, 'data')) as [Buffer];
+        const port = Number(line.toString().trim());
+        expect(await ownedListeners(groupOf(listener))).toEqual([{ port, host: '127.0.0.1' }]);
+        expect(await ownedListeners(groupOf(inherited))).toEqual([]);
         // A group with no processes holds nothing.
         expect(await ownedListeners(2 ** 22 + 17)).toEqual([]);
       } finally {
+        listener.kill('SIGKILL');
+        inherited.kill('SIGKILL');
         server.close();
       }
     },
   );
 });
+
+/** A detached child leads its own process group. */
+function groupOf(child: ChildProcess): number {
+  if (child.pid === undefined) throw new Error('not spawned');
+  return child.pid;
+}
+
+/** The listening socket's descriptor, which Node keeps on the server's internal handle. */
+function handleFd(server: Server): number {
+  return (server as unknown as { _handle: { fd: number } })._handle.fd;
+}
