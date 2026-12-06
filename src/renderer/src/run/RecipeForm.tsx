@@ -87,6 +87,7 @@ export function RecipeForm({ project, workspace, onCancel, onApproved }: RecipeF
 
   const submit = async (event: React.SyntheticEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (pending) return;
     setPending(true);
     setError(undefined);
     const result = approvesAsIs
@@ -108,33 +109,13 @@ export function RecipeForm({ project, workspace, onCancel, onApproved }: RecipeF
 
       <label className={styles.field} htmlFor={`${id}-setup`}>
         <span className={styles.label}>Setup</span>
-        <input
-          id={`${id}-setup`}
-          className={styles.input}
-          value={setup}
-          spellCheck={false}
-          autoComplete="off"
-          placeholder="none"
-          onChange={(event) => {
-            setSetup(event.target.value);
-          }}
-        />
+        <CommandField id={`${id}-setup`} value={setup} onChange={setSetup} />
         <span className={styles.hint}>Runs in each new workspace, and again when it changes.</span>
       </label>
 
       <label className={styles.field} htmlFor={`${id}-run`}>
         <span className={styles.label}>Run</span>
-        <input
-          id={`${id}-run`}
-          className={styles.input}
-          value={run}
-          spellCheck={false}
-          autoComplete="off"
-          placeholder="none"
-          onChange={(event) => {
-            setRun(event.target.value);
-          }}
-        />
+        <CommandField id={`${id}-run`} value={run} onChange={setRun} />
         <span className={styles.hint}>
           Starts the service. <code>PORT</code> holds the workspace’s own port.
         </span>
@@ -175,5 +156,37 @@ export function RecipeForm({ project, workspace, onCancel, onApproved }: RecipeF
       )}
       <p className={styles.footnote}>{project.displayRoot}/.disnodo/environment.json</p>
     </form>
+  );
+}
+
+interface CommandFieldProps {
+  readonly id: string;
+  readonly value: string;
+  readonly onChange: (value: string) => void;
+}
+
+/**
+ * A command, wrapped and grown to show all of it: what is approved is never
+ * scrolled out of sight. It is one line, so Enter submits, as in a text field.
+ */
+function CommandField({ id, value, onChange }: CommandFieldProps) {
+  return (
+    <textarea
+      id={id}
+      className={`${styles.input} ${styles.command}`}
+      value={value}
+      rows={1}
+      spellCheck={false}
+      autoComplete="off"
+      placeholder="none"
+      onChange={(event) => {
+        onChange(event.target.value);
+      }}
+      onKeyDown={(event) => {
+        if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
+        event.preventDefault();
+        event.currentTarget.form?.requestSubmit();
+      }}
+    />
   );
 }
