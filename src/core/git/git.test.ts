@@ -144,4 +144,38 @@ describe('addWorktree', { timeout: 30_000 }, () => {
     expect(await refs()).toBe(before);
     expect(existsSync(unused)).toBe(false);
   });
+
+  it('lets one of two overlapping adds win and never undoes the winner', async () => {
+    const { fixture } = await repository();
+    const add = (path: string, branch: string) =>
+      addWorktree(fixture.project, join(fixture.root, path), branch, { env: gitEnv });
+    const currentBranch = (path: string) =>
+      git(['branch', '--show-current'], { cwd: join(fixture.root, path), env: gitEnv });
+    const branchExists = async (branch: string) =>
+      (await git(['branch', '--list', branch], { cwd: fixture.project, env: gitEnv })).trim() !==
+      '';
+    for (const round of [1, 2, 3]) {
+      const cases: [string, [string, string], [string, string]][] = [
+        ['same path and branch', [`p${round}`, `b${round}`], [`p${round}`, `b${round}`]],
+        ['same branch', [`q${round}a`, `c${round}`], [`q${round}b`, `c${round}`]],
+        ['same path', [`r${round}`, `d${round}a`], [`r${round}`, `d${round}b`]],
+      ];
+      for (const [name, first, second] of cases) {
+        const results = await Promise.allSettled([add(...first), add(...second)]);
+        const winners = [first, second].filter(
+          (_, index) => results[index]!.status === 'fulfilled',
+        );
+        expect(winners, name).toHaveLength(1);
+        const [winnerPath, winnerBranch] = winners[0]!;
+        const [loserPath, loserBranch] = winners[0] === first ? second : first;
+        expect(existsSync(join(fixture.root, winnerPath)), `${name}: winner's directory`).toBe(
+          true,
+        );
+        expect((await currentBranch(winnerPath)).trim(), name).toBe(winnerBranch);
+        if (loserPath !== winnerPath)
+          expect(existsSync(join(fixture.root, loserPath)), name).toBe(false);
+        if (loserBranch !== winnerBranch) expect(await branchExists(loserBranch), name).toBe(false);
+      }
+    }
+  });
 });

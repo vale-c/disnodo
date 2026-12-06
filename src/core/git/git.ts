@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
-import { lstat, realpath, rm } from 'node:fs/promises';
-import { resolve as resolvePath } from 'node:path';
+import { mkdir, realpath, rm, rmdir } from 'node:fs/promises';
+import { dirname, resolve as resolvePath } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { childEnvironment } from '../process/environment';
 
@@ -118,9 +118,10 @@ function signalGroup(group: number, signal: NodeJS.Signals | 0): boolean {
 
 /**
  * Creates a worktree for a new branch. An existing path or branch is refused,
- * never forced. If the attempt fails, times out or is cancelled, the
- * directory, worktree registration and branch it created are removed so it
- * can be retried; nothing that existed before is touched.
+ * never forced. The directory and the branch are each claimed atomically
+ * before Git runs, so of two overlapping calls for either, one wins and the
+ * other fails without touching it. If the attempt fails, times out or is
+ * cancelled, only what this call claimed is removed, so it can be retried.
  */
 export async function addWorktree(
   repository: string,
@@ -130,29 +131,44 @@ export async function addWorktree(
 ): Promise<void> {
   const { base = 'HEAD', ...gitOptions } = options;
   const invalid = new Error(`Invalid branch name: ${JSON.stringify(branch)}`);
-  // Git passes the name to an internal `git branch` without "--", so a
-  // leading "-" would act as an option there, e.g. -D deleting the base.
+  // A leading "-" would read as an option to Git commands that take the name.
   if (branch.startsWith('-')) throw invalid;
   const run = (args: readonly string[]) => git(args, { ...gitOptions, cwd: repository });
   // Fails for an invalid name. --branch also expands "@{-1}", so only a
   // name that comes back unchanged passes.
   if ((await run(['check-ref-format', '--branch', branch])).trim() !== branch) throw invalid;
-
-  const target = resolvePath(repository, path);
-  const ref = `refs/heads/${branch}`;
-  if (await exists(target)) throw new Error(`${target} already exists`);
-  if ((await run(['for-each-ref', '--format=%(refname)', ref])).trim() !== '') {
-    throw new Error(`A branch named ${branch} already exists`);
-  }
   const baseCommit = (
     await run(['rev-parse', '--verify', '--end-of-options', `${base}^{commit}`])
   ).trim();
 
+  const target = resolvePath(repository, path);
+  const ref = `refs/heads/${branch}`;
+  await mkdir(dirname(target), { recursive: true });
   try {
-    await run(['worktree', 'add', '-b', branch, '--', target, base]);
+    // Fails when anything exists there, so no other call can share the directory.
+    await mkdir(target);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+    throw new Error(`${target} already exists`, { cause: error });
+  }
+  // Git registers the real path, and a killed `worktree add` deletes the directory.
+  const worktree = await realpath(target);
+  try {
+    // An empty old value creates the branch only if it does not exist yet.
+    await run(['update-ref', ref, baseCommit, '']);
+  } catch (error) {
+    // Whether an interrupted update created the branch is unknown, so it is left alone.
+    await rmdir(target);
+    throw /already exists|reference already exists/i.test(String(error))
+      ? new Error(`A branch named ${branch} already exists`, { cause: error })
+      : error;
+  }
+
+  try {
+    await run(['worktree', 'add', '--', target, branch]);
   } catch (error) {
     try {
-      await removeCreated(repository, target, ref, baseCommit, gitOptions.env);
+      await removeClaimed(repository, worktree, ref, baseCommit, gitOptions.env);
     } catch (undoError) {
       throw new AggregateError(
         [error, undoError],
@@ -164,37 +180,26 @@ export async function addWorktree(
   }
 }
 
-/** Removes what a failed `addWorktree` created, after the caller's signal or deadline. */
-async function removeCreated(
+/**
+ * Removes the directory and branch a failed `addWorktree` claimed, after the
+ * caller's signal or deadline has passed.
+ */
+async function removeClaimed(
   repository: string,
-  target: string,
+  worktree: string,
   ref: string,
   baseCommit: string,
   env: NodeJS.ProcessEnv | undefined,
 ): Promise<void> {
   const undo = (args: readonly string[]) =>
     git(args, { cwd: repository, ...(env === undefined ? {} : { env }) });
-  if (await exists(target)) {
-    // Git records the real path; once the directory is gone it can no longer be resolved.
-    const worktree = await realpath(target);
-    await rm(target, { recursive: true, force: true });
-    const registered = (await undo(['worktree', 'list', '--porcelain', '-z'])).split('\0');
-    // A locked registration makes this fail rather than be forced away.
-    if (registered.includes(`worktree ${worktree}`))
-      await undo(['worktree', 'remove', '--', worktree]);
-  }
+  await rm(worktree, { recursive: true, force: true });
+  const registered = (await undo(['worktree', 'list', '--porcelain', '-z'])).split('\0');
+  // A locked registration makes this fail rather than be forced away.
+  if (registered.includes(`worktree ${worktree}`))
+    await undo(['worktree', 'remove', '--', worktree]);
   // Deleted only while it still points where it was created, so no commit is lost.
   if ((await undo(['for-each-ref', '--format=%(objectname)', ref])).trim() === baseCommit) {
     await undo(['update-ref', '-d', ref, baseCommit]);
-  }
-}
-
-async function exists(path: string): Promise<boolean> {
-  try {
-    await lstat(path);
-    return true;
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false;
-    throw error;
   }
 }
