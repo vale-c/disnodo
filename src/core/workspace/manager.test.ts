@@ -265,6 +265,32 @@ describe('workspaces', { timeout: 40_000 }, () => {
     );
   });
 
+  it('shows a creation interrupted by a crash as incomplete, and forgets it without touching what it left', async () => {
+    const { fixture, manager } = await setUp();
+    const project = await manager.addProject(fixture.project);
+    const claimed = await manager.createWorkspace(project.id, 'claimed');
+    const locked = await manager.createWorkspace(project.id, 'locked');
+    const path = (name: string) => join(fixture.root, 'workspaces/project', name);
+    const run = (...args: string[]) => git(args, { cwd: fixture.project, env: gitEnv });
+    // A crash after the folder was claimed, before Git registered the worktree.
+    await run('worktree', 'remove', '--force', path('claimed'));
+    await mkdir(path('claimed'));
+    // A crash while Git was still checking the worktree out.
+    await run('worktree', 'lock', '--reason', 'initializing', path('locked'));
+    await manager.refresh();
+    expect((await workspace(manager, claimed.id)).checkout).toEqual({ kind: 'incomplete' });
+    expect((await workspace(manager, locked.id)).checkout).toEqual({ kind: 'incomplete' });
+    await expect(manager.start(locked.id)).rejects.toThrow(/has no checkout/);
+
+    await manager.forget(claimed.id);
+    await manager.forget(locked.id);
+    expect(await manager.workspaces()).toEqual([]);
+    // Only the empty claimed folder goes; the half-made checkout and both branches stay.
+    expect(existsSync(path('claimed'))).toBe(false);
+    expect(existsSync(path('locked'))).toBe(true);
+    expect(await run('branch', '--list', 'claimed', 'locked')).toMatch(/claimed[\s\S]*locked/);
+  });
+
   it('refuses to forget a workspace that still has its checkout', async () => {
     const { manager, project } = await approvedProject();
     const created = await manager.createWorkspace(project.id, 'here');
