@@ -1,0 +1,8 @@
+# Local agent tooling
+.agents/skills/
+.claude/skills/
+.claude/agents/
+.claude/settings.local.json
+.codex/hooks.json
+.gemini/skills/
+.gemini/settings.json

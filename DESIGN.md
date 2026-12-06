@@ -1,0 +1,35 @@
+# Design direction
+
+## Identity
+
+A precision instrument for software development: calm, compact, elegant, exceptionally responsive and unmistakably intentional. Design for prolonged daily use, not a launch screenshot. Learn from excellent desktop developer tools without replicating their appearance. Make complexity legible rather than decorative.
+
+Use cohesive semantic tokens for light and dark appearance, typography, spacing, surfaces, borders, radii, icons, focus and status. Prefer restrained surfaces, subtle dividers, deliberate accents and a compact readable hierarchy. Use monospace where technical content benefits from it. Establish actual tokens in the implementation. Avoid generic dashboard aesthetics: nested cards, gratuitous gradients, glass effects, oversized headings, excessive pills and decorative motion. Minimalism must not hide essential controls. Distinguish states by text or shape as well as color.
+
+## Interaction model
+
+Separate the identity of the work from its presentation and from the reasons it needs attention. Projects, attention filters and focused views are perspectives on the same underlying work, not separate task stores.
+
+- **Navigate:** retain spatial predictability and access to all work; make actionable events discoverable without forcing users to monitor activity. A stable project/workspace hierarchy with an attention layer is the starting hypothesis, not a permanent layout.
+- **Create:** make agent sessions, shells and relevant workspace tools immediately accessible. Keep native tool capabilities intact; do not force a chat interface.
+- **Verify:** make the correct preview, diff and available check results accessible with minimal context switching. Offer tools where they are needed rather than adding management dashboards.
+
+Explore a Next Action command that takes the user to the unresolved request or relevant evidence, not merely a conversation. Use stable and understandable ordering. Moving past an item does not resolve it. Never steal focus, unexpectedly reorder active work, automatically approve requests or change the current workspace in response to background events. Allow deferring attention without destroying work.
+
+Keep activity (what is running), attention (what may require judgment), verification (observed evidence) and lifecycle (active, parked, finished/archived) distinct. Present compact, meaningful states without exposing a matrix of internal statuses. Agent silence is not proof of completion; idle is not verified; viewing is not approving. Unknown or stale status must remain honest. A new actionable event may resurface work without changing its lifecycle.
+
+Restore workspace context on navigation, including supported sessions, layout, tool selection and preview location. Do not silently launch new processes or imply a session survived when it did not. Offer review or archive deliberately; neither should require a separate Kanban system.
+
+## Layout and behavior
+
+Begin with one excellent default: a compact navigation area, primary working area, contextual terminal and inspection surfaces, flexible splits and command palette. Keep controls near the work they affect. Panels should be collapsible when useful. Exact navigation grouping, layout, shortcuts and palette are reversible choices.
+
+Keyboard-first, not keyboard-only. Make frequent actions immediate, focus predictable, shortcuts discoverable and pane resizing smooth. Use motion only when it communicates causality or spatial relationships; never delay typing, switching or focus. Respect reduced motion, accessible names, contrast and sensible tab order. Handle long names, narrow panes, empty/loading/error states and disconnections without clutter or fake controls.
+
+## Design validation
+
+For consequential navigation decisions, compare small interactive prototypes using identical scenarios and simulated events before investing in multiple production implementations. Consider stable project-first navigation, attention-first navigation and a hybrid. Measure discovery time, interactions, mistakes, context switches and perceived effort; favor the simplest solution that performs well. Prototype only the uncertain interaction, not whole applications. Do not block the technical foundation on final visual identity.
+
+Use Impeccable for shaping, hierarchy and critique; Emil Kowalski's design-engineering guidance for behavior, feedback and motion restraint. Use specialized audits when relevant. Project principles take precedence over generic skill advice. Capture accepted design feedback in tokens, components or concise rules.
+
+Verify meaningful UI changes in the running application: representative window sizes, narrow panes, both appearances, keyboard focus, overflow, shortcuts, resize and native preview overlays. Inspect screenshots and actual interaction. Browser-only screenshots cannot validate Electron-native behavior. Report missing checks honestly. Prefer a small set of coherent, accessible components over a speculative component library.
