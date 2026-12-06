@@ -18,5 +18,7 @@ export default defineConfig({
   renderer: {
     resolve: { alias: { '@shared': shared } },
     plugins: [react()],
+    // electron-vite leaves output unminified; the renderer parses it on every launch.
+    build: { minify: true },
   },
 });
