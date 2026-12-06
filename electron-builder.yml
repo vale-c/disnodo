@@ -12,16 +12,19 @@ files:
 # Native code must live on disk, outside the asar archive, to be loaded or executed.
 asarUnpack:
   - node_modules/node-pty/**
-# node-pty is a Node-API module, so the binary pnpm built works in Electron unchanged.
+# node-pty is a Node-API module, so its prebuilt binary works in Electron unchanged.
 npmRebuild: false
 linux:
   target: [dir, AppImage]
+  files: ['!node_modules/node-pty/prebuilds/{darwin,win32}-*/**']
   category: Development
   executableName: disnodo
 mac:
   target: dmg
+  files: ['!node_modules/node-pty/prebuilds/{linux,win32}-*/**']
   category: public.app-category.developer-tools
 win:
   target: nsis
+  files: ['!node_modules/node-pty/prebuilds/{darwin,linux}-*/**']
 # Nothing is published from a build; releases are a separate, deliberate step.
 publish: null

@@ -1,3 +1,4 @@
+import { readdirSync, readlinkSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 import { launchApp } from './launch';
 import {
@@ -180,6 +181,22 @@ test('killing the runtime process hangs up its shells', async () => {
   process.kill(mainPid, 'SIGKILL');
   await expect.poll(() => isProcessAlive(Number(pid)), { timeout: 10_000 }).toBe(false);
   await launched.close().catch(() => undefined);
+});
+
+test("a shell inherits the terminal and none of the app's own open files", async () => {
+  test.skip(process.platform !== 'linux', 'reads /proc');
+  const launched = await launchApp(shellEnv);
+  try {
+    const { window: page } = launched;
+    await typeInTerminal(page, 'echo shell-pid-$$');
+    const [, pid] = await waitForTerminal(page, /shell-pid-(\d+)/);
+    // Anything else would be Electron's: profile databases, IPC sockets, its stdout pipe.
+    // Programs started from the terminal, daemons included, would keep them open.
+    const fds = readdirSync(`/proc/${pid}/fd`).map((fd) => readlinkSync(`/proc/${pid}/fd/${fd}`));
+    expect(fds.filter((target) => !target.startsWith('/dev/pts/'))).toEqual([]);
+  } finally {
+    await launched.close();
+  }
 });
 
 test('plain Ctrl+R reaches the shell instead of reloading the window', async () => {
