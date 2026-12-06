@@ -112,14 +112,14 @@ export function RunPane(props: RunPaneProps) {
         {usable &&
           (running ? (
             <IconButton
-              label="Stop"
+              label="Stop service"
               disabled={waiting || environment.phase === 'stopping'}
               onClick={stop}
             >
               <Square />
             </IconButton>
           ) : (
-            <IconButton label="Start" disabled={waiting || !approved?.run} onClick={start}>
+            <IconButton label="Start service" disabled={waiting || !approved?.run} onClick={start}>
               <Play />
             </IconButton>
           ))}

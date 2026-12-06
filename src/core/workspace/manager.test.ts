@@ -128,7 +128,11 @@ describe('recipes', () => {
     await expect(manager.approveRecipe(project.id, fingerprint)).rejects.toThrow(/changed on disk/);
 
     const created = await manager.createWorkspace(project.id, 'Needs approval');
+    // A refused start tells the window to read the recipe again.
+    let changes = 0;
+    manager.onChange(() => changes++);
     expect(await manager.start(created.id)).toEqual({ kind: 'needs-approval' });
+    expect(changes).toBeGreaterThan(0);
     expect(existsSync(join(fixture.root, 'workspaces/project/needs-approval/setup.marker'))).toBe(
       false,
     );

@@ -422,8 +422,11 @@ export class WorkspaceManager {
   /** Read from disk at every call, so a recipe changed since approval never runs. */
   async #approvedRecipeOrRefusal(project: ProjectRecord): Promise<ApprovedRecipe | Refusal> {
     const { loaded } = await readRecipeFile(project.root);
-    if (!loaded) return { kind: 'no-recipe' };
-    return this.#approvals.approved(project.id, loaded) ?? { kind: 'needs-approval' };
+    const approved = loaded && this.#approvals.approved(project.id, loaded);
+    if (approved) return approved;
+    // The recipe changed since the window last read it, so it must read it again.
+    this.#emitChange();
+    return { kind: loaded ? 'needs-approval' : 'no-recipe' };
   }
 
   #workspaceInfo(record: WorkspaceRecord, setupFingerprint: string | null): WorkspaceInfo {
