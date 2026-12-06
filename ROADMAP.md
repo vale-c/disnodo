@@ -74,6 +74,6 @@ M0-B is verified by unit tests against disposable Git repositories, not yet thro
 - `done` and `error` records, bells and OSC 9 or 777 notifications end with the app. Durable attention belongs to M2.
 - Codex's approval flow has not been observed live, because the test never answers a trust prompt.
 - node-pty is pinned to 1.2.0-beta.19, whose fork closes inherited file descriptors. Move to 1.2.0 once it is released.
-- M0-B: stopping waits for a running setup to finish, so M1 must cancel setup before it stops. Two environment objects for one worktree are not serialized against each other. A failed worktree add leaves a checkout that is locked or has changes, a post-checkout hook's output included, and reports it, so a retry needs it removed first. Approved file copying accepts a race with a process that swaps a directory for a symlink, as `src/core/environment/files.ts` explains.
+- M0-B: stopping waits for a running setup to finish, so M1 must cancel setup before it stops. Two environment objects for one worktree are not serialized against each other. A failed worktree add leaves a checkout that is locked or has changes, a post-checkout hook's output included, and reports it, so a retry needs it removed first. Its branch checks and the branch deletion are separate Git commands, so a checkout of the branch that lands between them goes unseen. Approved file copying accepts a race with a process that swaps a directory for a symlink, as `src/core/environment/files.ts` explains.
 
 **Blockers:** none.
