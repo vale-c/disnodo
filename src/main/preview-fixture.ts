@@ -38,7 +38,9 @@ export async function startPreviewFixture(
     abort.abort();
   });
   try {
-    // Only Vite serves its client, so another server that took the port does not pass.
+    // Vite's client answers once Vite is ready. A server that took the port
+    // first makes Vite exit (--strictPort), which aborts the wait, though one
+    // that answers every path could pass in the moment before that exit.
     await waitForHttp(new URL('@vite/client', url).href, abort.signal);
   } catch {
     await owned.stop();

@@ -12,7 +12,7 @@ This page explains how Disnodo keeps terminals alive, what survives each kind of
 | --- | --- | --- | --- |
 | Window reload | Keep running | Restored from the mirror | Kept |
 | Window renderer crash | Keep running. The window reloads itself, unless it already crashed in the previous 10 seconds. | Restored from the mirror | Kept |
-| Quit | End. Disnodo asks first when a job is running. Each shell then gets `SIGHUP`, and `SIGKILL` after 2 seconds. | Lost | Lost |
+| Quit | End. Disnodo asks first when a job is running. Each shell then gets `SIGHUP`, and `SIGKILL` after 2 seconds. A job that ignores `SIGHUP`, such as one started with `nohup`, keeps running, as it would after any terminal window closes. | Lost | Lost |
 | Main process crash | End, because the kernel hangs up each terminal. Jobs started with `setsid` or `nohup` survive as orphans. | Lost | Lost |
 | Reboot | End | Lost | Lost |
 
