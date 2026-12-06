@@ -15,8 +15,11 @@ afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
 
-/** A port range unlikely to collide between test files or with the developer's services. */
-const firstPort = 47_000 + Math.floor(Math.random() * 90) * 20;
+/**
+ * Below the ephemeral range, so outbound connections never occupy it, and
+ * clear of the default leases and of leases.test.ts.
+ */
+const firstPort = 22_000 + Math.floor(Math.random() * 90) * 20;
 
 async function setUp(recipe: Recipe = fixtureRecipe) {
   const fixture = await createFixture();
