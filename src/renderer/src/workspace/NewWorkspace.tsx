@@ -1,5 +1,10 @@
 import { useState } from 'react';
-import { workspaceSlug, type ProjectInfo, type WorkspaceId } from '@shared/workspace';
+import {
+  workspaceSlug,
+  type ProjectInfo,
+  type RecipeStatus,
+  type WorkspaceId,
+} from '@shared/workspace';
 import { Button } from '../ui/Button';
 import styles from './Placeholder.module.css';
 
@@ -68,13 +73,7 @@ export function NewWorkspace({ project, onCreated, onCancel }: NewWorkspaceProps
           {project.workspacesDisplayRoot}/{slug || placeholder}
         </dd>
         <dt>Then</dt>
-        <dd>
-          {project.recipe.kind === 'approved'
-            ? project.recipe.recipe.run
-              ? 'Runs setup, then starts the service.'
-              : 'Runs setup.'
-            : 'Nothing runs until you approve the recipe.'}
-        </dd>
+        <dd>{plan(project.recipe)}</dd>
       </dl>
       <div className={styles.actions}>
         <Button type="submit" variant="primary" shortcut="Enter" disabled={!slug || pending}>
@@ -93,4 +92,14 @@ export function NewWorkspace({ project, onCreated, onCancel }: NewWorkspaceProps
       )}
     </form>
   );
+}
+
+/** What creating the workspace runs, from the recipe as approved. */
+function plan(recipe: RecipeStatus): string {
+  if (recipe.kind !== 'approved') return 'Nothing runs until you approve the recipe.';
+  const { setup, run } = recipe.recipe;
+  if (setup && run) return 'Runs setup, then starts the service.';
+  if (setup) return 'Runs setup.';
+  if (run) return 'Starts the service.';
+  return 'Nothing runs: the recipe has no commands.';
 }
