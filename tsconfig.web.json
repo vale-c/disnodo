@@ -4,6 +4,8 @@
     "lib": ["ES2024", "DOM", "DOM.Iterable"],
     "types": ["vite/client"],
     "jsx": "react-jsx",
+    // CSS module classes are typed as an index signature.
+    "noPropertyAccessFromIndexSignature": false,
     "outDir": "node_modules/.cache/tsc/web",
     "tsBuildInfoFile": "node_modules/.cache/tsc/web.tsbuildinfo"
   },

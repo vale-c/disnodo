@@ -1,0 +1,212 @@
+import { tmpdir } from 'node:os';
+import { Terminal as HeadlessTerminal } from '@xterm/headless';
+import { afterEach, describe, expect, it } from 'vitest';
+import { flowHighWatermark, type TerminalExit } from '@shared/terminal';
+import { TerminalHost, terminalEnvironment } from './terminal-host';
+import type { TerminalSink } from './terminal-session';
+
+const hosts: TerminalHost[] = [];
+
+function createHost(): TerminalHost {
+  const host = new TerminalHost({ baseEnv: { ...process.env, PS1: '$ ' }, platform: 'linux' });
+  hosts.push(host);
+  return host;
+}
+
+afterEach(() => {
+  for (const host of hosts.splice(0)) host.dispose();
+});
+
+/** A sink that records everything it receives, optionally acknowledging as it goes. */
+class Recorder implements TerminalSink {
+  snapshot: string | undefined;
+  output = '';
+  exitStatus: TerminalExit | undefined;
+  readonly events: string[] = [];
+  autoAck: ((chars: number) => void) | undefined;
+
+  reset(snapshot: string): void {
+    this.snapshot = snapshot;
+    this.events.push('reset');
+  }
+
+  data(chunk: string): void {
+    this.output += chunk;
+    this.events.push('data');
+    this.autoAck?.(chunk.length);
+  }
+
+  exit(exit: TerminalExit): void {
+    this.exitStatus = exit;
+    this.events.push('exit');
+  }
+}
+
+async function until(predicate: () => boolean, timeoutMs = 5_000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (!predicate()) {
+    if (Date.now() > deadline) throw new Error('Timed out waiting for condition');
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+}
+
+const sh = (script: string) => ({ file: '/bin/sh', args: ['-c', script] });
+
+describe('TerminalHost', () => {
+  it('streams output and reports the exit status', async () => {
+    const host = createHost();
+    const info = host.create({
+      cwd: tmpdir(),
+      size: { cols: 80, rows: 24 },
+      command: sh('echo hello-$((6*7)); exit 3'),
+    });
+    const sink = new Recorder();
+    host.get(info.id)?.attach(sink);
+    await until(() => sink.exitStatus !== undefined);
+    expect(sink.snapshot).toBeDefined();
+    expect(sink.snapshot! + sink.output).toContain('hello-42');
+    expect(sink.exitStatus).toEqual({ exitCode: 3, signal: null });
+    expect(host.list()[0]?.status).toEqual({ kind: 'exited', exitCode: 3, signal: null });
+  });
+
+  it('makes resizes visible to the process', async () => {
+    const host = createHost();
+    const info = host.create({ cwd: tmpdir(), size: { cols: 80, rows: 24 }, command: sh('sh') });
+    const session = host.get(info.id)!;
+    const sink = new Recorder();
+    session.attach(sink);
+
+    session.write('stty size\r');
+    await until(() => sink.output.includes('24 80'));
+    session.resize({ cols: 132, rows: 41 });
+    session.write('stty size\r');
+    await until(() => sink.output.includes('41 132'));
+    expect(host.list()[0]?.size).toEqual({ cols: 132, rows: 41 });
+  });
+
+  it('replays the screen to a new attachment and stops feeding a detached one', async () => {
+    const host = createHost();
+    const info = host.create({ cwd: tmpdir(), size: { cols: 80, rows: 24 }, command: sh('sh') });
+    const session = host.get(info.id)!;
+    const first = new Recorder();
+    const firstAttachment = session.attach(first);
+    session.write('echo before-$((1+1))\r');
+    await until(() => first.output.includes('before-2'));
+
+    firstAttachment.detach();
+    const second = new Recorder();
+    session.attach(second);
+    await until(() => second.snapshot !== undefined);
+    expect(second.snapshot).toContain('before-2');
+
+    const outputBefore = first.output;
+    session.write('echo after-$((2+1))\r');
+    await until(() => second.output.includes('after-3'));
+    expect(first.output).toBe(outputBefore);
+  });
+
+  it('neither loses nor duplicates output produced while attaching', async () => {
+    const host = createHost();
+    const info = host.create({
+      cwd: tmpdir(),
+      size: { cols: 40, rows: 10 },
+      // One write per line keeps output flowing while the second consumer attaches.
+      command: sh('seq 1 3000 | while read n; do echo "$n"; done; sleep 5'),
+    });
+    const session = host.get(info.id)!;
+    const early = new Recorder();
+    early.autoAck = session.attach(early).ack;
+    await until(() => early.output.includes('\n100\r'));
+
+    const late = new Recorder();
+    late.autoAck = session.attach(late).ack;
+    await until(() => early.output.includes('\n3000\r'));
+    await until(() => (late.snapshot ?? '').includes('3000') || late.output.includes('3000'));
+
+    const replay = new HeadlessTerminal({
+      cols: 40,
+      rows: 10,
+      scrollback: 5_000,
+      allowProposedApi: true,
+    });
+    await new Promise<void>((resolve) => {
+      replay.write((late.snapshot ?? '') + late.output, resolve);
+    });
+    const lines: string[] = [];
+    for (let i = 0; i < replay.buffer.active.length; i++) {
+      const text = replay.buffer.active.getLine(i)?.translateToString(true).trim();
+      if (text) lines.push(text);
+    }
+    expect(lines).toEqual(Array.from({ length: 3000 }, (_, i) => String(i + 1)));
+    expect(late.events[0]).toBe('reset');
+    replay.dispose();
+  });
+
+  it('pauses the process while a consumer falls behind, bounding buffered output', async () => {
+    const host = createHost();
+    const info = host.create({ cwd: tmpdir(), size: { cols: 80, rows: 24 }, command: sh('yes') });
+    const session = host.get(info.id)!;
+    const slow = new Recorder();
+    const attachment = session.attach(slow);
+
+    await until(() => slow.output.length > flowHighWatermark);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    const plateau = slow.output.length;
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    // Paused: nothing more arrives, and what arrived stays near the watermark.
+    expect(slow.output.length).toBe(plateau);
+    expect(plateau).toBeLessThan(flowHighWatermark + 256 * 1024);
+
+    attachment.ack(slow.output.length);
+    await until(() => slow.output.length > plateau + flowHighWatermark / 2);
+  });
+
+  it('closing a session hangs up its process', async () => {
+    const host = createHost();
+    const info = host.create({
+      cwd: tmpdir(),
+      size: { cols: 80, rows: 24 },
+      command: sh('sleep 60'),
+    });
+    if (info.status.kind !== 'running') throw new Error('expected a running session');
+    const pid = info.status.pid;
+    host.close(info.id);
+    expect(host.list()).toEqual([]);
+    await until(() => !isAlive(pid));
+  });
+
+  it('rejects a working directory that does not exist', () => {
+    const host = createHost();
+    expect(() =>
+      host.create({ cwd: '/definitely/not/here', size: { cols: 80, rows: 24 } }),
+    ).toThrow(/Not a directory/);
+  });
+});
+
+describe('terminalEnvironment', () => {
+  it('drops host-only variables and identifies the terminal', () => {
+    const env = terminalEnvironment({
+      PATH: '/usr/bin',
+      ELECTRON_RUN_AS_NODE: '1',
+      ELECTRON_RENDERER_URL: 'http://localhost:5173',
+      DISNODO_USER_DATA_DIR: '/tmp/x',
+      LANG: 'it_IT.UTF-8',
+    });
+    expect(env).toEqual({
+      PATH: '/usr/bin',
+      LANG: 'it_IT.UTF-8',
+      TERM: 'xterm-256color',
+      COLORTERM: 'truecolor',
+      TERM_PROGRAM: 'disnodo',
+    });
+  });
+});
+
+function isAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}

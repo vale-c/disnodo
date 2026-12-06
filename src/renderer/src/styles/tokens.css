@@ -1,0 +1,117 @@
+/*
+ * Semantic tokens. Surfaces and text are a cool neutral; colour carries
+ * meaning only: attention (needs judgment), activity, success and danger.
+ * Every state that uses a colour also has a shape or text label.
+ */
+:root {
+  color-scheme: light;
+
+  --font-ui: 'Inter Variable', system-ui, sans-serif;
+  --font-mono:
+    'JetBrains Mono', 'JetBrainsMono Nerd Font', 'SF Mono', Menlo, 'Cascadia Mono', Consolas,
+    'DejaVu Sans Mono', monospace;
+
+  --text-xs: 11px;
+  --text-sm: 12px;
+  --text-md: 13px;
+  --text-lg: 15px;
+  --leading-tight: 16px;
+  --leading-normal: 20px;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 10px;
+
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --duration-fast: 120ms;
+  --duration-base: 180ms;
+
+  --surface-work: oklch(0.993 0.002 260);
+  --surface-base: oklch(0.965 0.004 260);
+  --surface-raised: oklch(1 0 0);
+  --surface-hover: oklch(0.935 0.005 260);
+  --surface-selected: oklch(0.915 0.008 260);
+  --border-subtle: oklch(0.91 0.005 260);
+  --border-strong: oklch(0.84 0.007 260);
+  --text-primary: oklch(0.24 0.01 260);
+  --text-secondary: oklch(0.42 0.012 260);
+  --text-tertiary: oklch(0.52 0.012 260);
+  --focus-ring: oklch(0.5 0.15 255);
+  --state-attention: oklch(0.6 0.16 58);
+  --state-activity: oklch(0.5 0.15 255);
+  --state-success: oklch(0.5 0.13 150);
+  --state-danger: oklch(0.53 0.18 25);
+  --shadow-popover: 0 12px 32px oklch(0.2 0.02 260 / 0.14), 0 2px 6px oklch(0.2 0.02 260 / 0.08);
+
+  --terminal-background: #fcfdfe;
+  --terminal-foreground: #212429;
+  --terminal-cursor: #212429;
+  --terminal-selection: #1762b633;
+  --terminal-black: #2b2e33;
+  --terminal-red: #be2e31;
+  --terminal-green: #137738;
+  --terminal-yellow: #9d6800;
+  --terminal-blue: #1762b6;
+  --terminal-magenta: #8c399e;
+  --terminal-cyan: #007781;
+  --terminal-white: #84868a;
+  --terminal-bright-black: #52555b;
+  --terminal-bright-red: #d74745;
+  --terminal-bright-green: #258d48;
+  --terminal-bright-yellow: #b27f02;
+  --terminal-bright-blue: #337bd0;
+  --terminal-bright-magenta: #a552b7;
+  --terminal-bright-cyan: #278c97;
+  --terminal-bright-white: #bcbec0;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+
+    --surface-work: oklch(0.175 0.005 260);
+    --surface-base: oklch(0.205 0.006 260);
+    --surface-raised: oklch(0.245 0.007 260);
+    --surface-hover: oklch(0.255 0.007 260);
+    --surface-selected: oklch(0.29 0.01 260);
+    --border-subtle: oklch(0.28 0.007 260);
+    --border-strong: oklch(0.36 0.008 260);
+    --text-primary: oklch(0.93 0.004 260);
+    --text-secondary: oklch(0.75 0.008 260);
+    --text-tertiary: oklch(0.62 0.01 260);
+    --focus-ring: oklch(0.8 0.09 255);
+    --state-attention: oklch(0.8 0.15 70);
+    --state-activity: oklch(0.73 0.11 255);
+    --state-success: oklch(0.76 0.13 150);
+    --state-danger: oklch(0.7 0.15 25);
+    --shadow-popover: 0 16px 40px oklch(0 0 0 / 0.5), 0 2px 8px oklch(0 0 0 / 0.3);
+
+    --terminal-background: #0f1113;
+    --terminal-foreground: #dcdee1;
+    --terminal-cursor: #dcdee1;
+    --terminal-selection: #77abec40;
+    --terminal-black: #36383c;
+    --terminal-red: #ed756e;
+    --terminal-green: #6fc884;
+    --terminal-yellow: #eec05b;
+    --terminal-blue: #77abec;
+    --terminal-magenta: #c98ed7;
+    --terminal-cyan: #6eccd1;
+    --terminal-white: #c9cbce;
+    --terminal-bright-black: #5b5e62;
+    --terminal-bright-red: #ff8e86;
+    --terminal-bright-green: #86df9a;
+    --terminal-bright-yellow: #fad779;
+    --terminal-bright-blue: #92c1fd;
+    --terminal-bright-magenta: #dda7ea;
+    --terminal-bright-cyan: #90e1e6;
+    --terminal-bright-white: #f4f5f7;
+  }
+}

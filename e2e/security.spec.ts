@@ -22,7 +22,7 @@ test('renderer is served from the app scheme with no Node access', async () => {
   expect(exposure).toEqual({
     require: 'undefined',
     process: 'undefined',
-    bridgeKeys: ['platform'],
+    bridgeKeys: ['platform', 'terminal'],
   });
 });
 
