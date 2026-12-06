@@ -61,6 +61,8 @@ export class OwnedProcess {
   readonly #listeners = new Set<(chunk: string) => void>();
   #output = '';
   #exit: ProcessExit | undefined;
+  /** Set once the group is seen empty; its ID may then belong to unrelated processes. */
+  #groupGone = false;
   /** Settles when the supervised command exits, once the output it wrote has been read. */
   readonly exited: Promise<ProcessExit>;
 
@@ -124,7 +126,7 @@ export class OwnedProcess {
 
   /** Whether any process remains in the group, including stragglers after the command exited. */
   isGroupAlive(): boolean {
-    return signalGroup(this.#group, 0);
+    return this.#signal(0);
   }
 
   /**
@@ -132,24 +134,35 @@ export class OwnedProcess {
    * still running after `graceMs`. Resolves once the group is empty.
    */
   async stop({ graceMs = 5_000 }: { graceMs?: number } = {}): Promise<StopResult> {
-    if (!signalGroup(this.#group, 'SIGTERM')) return { escalated: false };
-    if (await waitForGroupExit(this.#group, graceMs)) return { escalated: false };
-    signalGroup(this.#group, 'SIGKILL');
-    if (!(await waitForGroupExit(this.#group, 2_000))) {
+    if (!this.#signal('SIGTERM')) return { escalated: false };
+    if (await this.#waitForExit(graceMs)) return { escalated: false };
+    this.#signal('SIGKILL');
+    if (!(await this.#waitForExit(2_000))) {
       throw new Error(`Process group ${this.#group} survived SIGKILL`);
     }
     return { escalated: true };
   }
-}
 
-/** Sends `signal` to every process in the group; false when the group no longer exists. */
-function signalGroup(group: number, signal: NodeJS.Signals | 0): boolean {
-  try {
-    process.kill(-group, signal);
+  /** Signals the group unless it is known to be gone; false when it no longer exists. */
+  #signal(signal: NodeJS.Signals | 0): boolean {
+    if (this.#groupGone) return false;
+    try {
+      process.kill(-this.#group, signal);
+      return true;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error;
+      this.#groupGone = true;
+      return false;
+    }
+  }
+
+  async #waitForExit(timeoutMs: number): Promise<boolean> {
+    const deadline = Date.now() + timeoutMs;
+    while (this.#signal(0)) {
+      if (Date.now() >= deadline) return false;
+      await delay(25);
+    }
     return true;
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ESRCH') return false;
-    throw error;
   }
 }
 
@@ -159,13 +172,4 @@ async function drained(streams: readonly (Readable | null)[]): Promise<void> {
     .filter((stream): stream is Readable => stream !== null && !stream.readableEnded)
     .map((stream) => once(stream, 'end').catch(() => undefined));
   await Promise.race([Promise.all(ends), delay(drainLimitMs, undefined, { ref: false })]);
-}
-
-async function waitForGroupExit(group: number, timeoutMs: number): Promise<boolean> {
-  const deadline = Date.now() + timeoutMs;
-  while (signalGroup(group, 0)) {
-    if (Date.now() >= deadline) return false;
-    await delay(25);
-  }
-  return true;
 }
