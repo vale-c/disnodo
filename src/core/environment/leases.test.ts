@@ -18,7 +18,8 @@ async function tempDir(): Promise<string> {
   return dir;
 }
 
-const firstPort = 48_000 + Math.floor(Math.random() * 90) * 20;
+/** Below the ephemeral range, and clear of the default leases and environment.test.ts. */
+const firstPort = 28_000 + Math.floor(Math.random() * 90) * 20;
 
 describe('port probe', () => {
   it('sees listeners on every local address', async () => {
@@ -33,6 +34,30 @@ describe('port probe', () => {
 });
 
 describe('port leases', () => {
+  it('leases default ports outside the ranges systems assign to outbound connections', async () => {
+    const db = openDatabase(':memory:');
+    cleanups.push(() => {
+      db.close();
+    });
+    const leases = new PortLeases(db, { busyPorts: () => Promise.resolve([]) });
+    const ports: number[] = [];
+    const allocateAll = async () => {
+      for (let id = 0; ; id++) ports.push(...(await leases.allocate(`workspace-${id}`)).ports);
+    };
+    await expect(allocateAll()).rejects.toThrow(/No free block/);
+    expect(ports.length).toBeGreaterThan(1_000);
+    // Linux's default ephemeral range, then the one macOS and Windows use.
+    for (const [low, high] of [
+      [32_768, 60_999],
+      [49_152, 65_535],
+    ] as const) {
+      expect(ports.filter((port) => port >= low && port <= high)).toEqual([]);
+    }
+    const commonDevelopmentPorts = [3000, 4200, 5173, 5432, 6379, 8080, 9229, 24678, 27017];
+    expect(ports.filter((port) => commonDevelopmentPorts.includes(port))).toEqual([]);
+    expect(Math.min(...ports)).toBeGreaterThanOrEqual(10_000);
+  });
+
   it('skips blocks with an occupied port and never overlaps under concurrent allocation', async () => {
     const db = openDatabase(':memory:');
     cleanups.push(() => {

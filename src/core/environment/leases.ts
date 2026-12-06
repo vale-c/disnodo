@@ -30,7 +30,12 @@ export class PortLeases {
 
   constructor(db: DatabaseSync, options: LeaseOptions = {}) {
     this.#db = db;
-    this.#firstPort = options.firstPort ?? 41_000;
+    // 20000–21999 by default. Systems hand ports to outbound connections from
+    // an ephemeral range: 32768–60999 on Linux, 49152–65535 on macOS and
+    // Windows. A port there can be taken at any moment, so a lease inside it
+    // would look busy with nothing listening. The range also stays clear of
+    // common development ports (3000–9999, 24678 for Vite, 27017 for MongoDB).
+    this.#firstPort = options.firstPort ?? 20_000;
     this.#blockSize = options.blockSize ?? 10;
     this.#blockCount = options.blockCount ?? 200;
     this.#busyPorts = options.busyPorts ?? busyPorts;
