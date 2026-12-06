@@ -133,6 +133,53 @@ test('application shortcuts work while the preview has focus', async () => {
   }
 });
 
+for (const scale of [1, 1.5]) {
+  test(`the native preview stays aligned with its pane at ${scale}x`, async () => {
+    const fixture = await copyFixture();
+    const launched = await launchApp({ ...testShellEnv, DISNODO_PREVIEW_FIXTURE: fixture.root }, [
+      `--force-device-scale-factor=${scale}`,
+    ]);
+    try {
+      const { app, window: page } = launched;
+      await waitForPreview(page);
+      const surface = page.getByTestId('preview-surface');
+      const misalignment = async () => {
+        const r = await surface.evaluate((element) => {
+          const { x, y, width, height } = element.getBoundingClientRect();
+          return { x, y, width, height };
+        });
+        const view = await app.evaluate(({ BrowserWindow }) => {
+          const child = BrowserWindow.getAllWindows()[0]!.contentView.children[0]!;
+          return child.getVisible() ? child.getBounds() : null;
+        });
+        if (!view) return Infinity;
+        return Math.max(
+          Math.abs(view.x - r.x),
+          Math.abs(view.y - r.y),
+          Math.abs(view.width - r.width),
+          Math.abs(view.height - r.height),
+        );
+      };
+
+      await expect.poll(misalignment).toBeLessThanOrEqual(1);
+      await app.evaluate(({ BrowserWindow }) => {
+        BrowserWindow.getAllWindows()[0]!.setSize(1100, 700);
+      });
+      await expect.poll(misalignment).toBeLessThanOrEqual(1);
+      await page.keyboard.press(process.platform === 'darwin' ? 'Meta+b' : 'Control+Shift+b');
+      await expect.poll(misalignment).toBeLessThanOrEqual(1);
+
+      await page.getByRole('button', { name: 'Hide preview' }).click();
+      await expect.poll(() => previewVisible(app)).toBe(false);
+      await page.getByRole('button', { name: 'Show preview' }).click();
+      await expect.poll(misalignment).toBeLessThanOrEqual(1);
+    } finally {
+      await launched.close();
+      await fixture.remove();
+    }
+  });
+}
+
 test('the preview server stops when the app quits or dies', async () => {
   for (const ending of ['quit', 'kill'] as const) {
     const fixture = await copyFixture();

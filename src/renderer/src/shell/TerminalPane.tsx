@@ -51,9 +51,11 @@ export function TerminalPane({
           </>
         )}
         <span className={styles.spacer} />
-        <IconButton label="New terminal" shortcut={newShortcut} onClick={onNewTerminal}>
-          <Plus />
-        </IconButton>
+        {sidebarCollapsed && (
+          <IconButton label="New terminal" shortcut={newShortcut} onClick={onNewTerminal}>
+            <Plus />
+          </IconButton>
+        )}
         {previewCollapsed && (
           <IconButton
             label="Show preview"
