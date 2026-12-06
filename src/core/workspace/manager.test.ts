@@ -176,13 +176,15 @@ describe('workspaces', { timeout: 40_000 }, () => {
   it('refuses a duplicate name and leaves nothing behind from a failed creation', async () => {
     const { fixture, manager, project } = await approvedProject();
     await manager.createWorkspace(project.id, 'twin');
-    await expect(manager.createWorkspace(project.id, 'Twin')).rejects.toThrow(/already exists/);
+    await expect(manager.createWorkspace(project.id, 'Twin')).rejects.toThrow(
+      'A workspace named twin already exists in project. Give the workspace another name.',
+    );
     await expect(manager.createWorkspace(project.id, '🙂')).rejects.toThrow(/letter or digit/);
 
     // A branch of the same name, made outside Disnodo, makes the worktree add fail.
     await git(['branch', 'taken'], { cwd: fixture.project, env: gitEnv });
     await expect(manager.createWorkspace(project.id, 'taken')).rejects.toThrow(
-      /branch named taken already exists/,
+      'A branch named taken already exists. Give the workspace another name.',
     );
     const names = (await manager.workspaces()).map((info) => info.name);
     expect(names).toEqual(['twin']);
