@@ -1,27 +1,37 @@
-import { expect, test } from '@playwright/test';
-import { launchApp } from './launch';
+import { join } from 'node:path';
+import { expect, test, type Page } from '@playwright/test';
 import {
   terminalText,
   testShellEnv as shellEnv,
   typeInTerminal,
   waitForTerminal,
 } from './terminal-helpers';
+import { launchWorkspace } from './workspace';
 
 // The fixture stands in for an agent CLI: it probes for the Program Status
 // Protocol the way Claude Code does, then emits the reports it is told to.
-const agent = `'${process.execPath}' e2e/fixtures/status-agent.mjs`;
+const agent = `'${process.execPath}' '${join(process.cwd(), 'e2e/fixtures/status-agent.mjs')}'`;
+const sessionRow = (page: Page) =>
+  page.getByRole('list', { name: 'Fixture work sessions' }).getByRole('listitem').first();
+const workspaceRow = (page: Page) =>
+  page
+    .getByRole('navigation')
+    .getByRole('button', { name: /Fixture work/ })
+    .first();
 
 test('an agent sees status support, and what it reports reaches the sidebar and outlives a reload', async () => {
-  const launched = await launchApp(shellEnv);
+  const launched = await launchWorkspace(shellEnv);
   try {
     const { window: page } = launched;
-    const row = page.getByRole('navigation').getByRole('listitem').first();
+    const row = sessionRow(page);
     await typeInTerminal(page, agent);
     await waitForTerminal(page, /status protocol \w+/);
     expect(await terminalText(page)).toContain('status protocol supported');
 
     await typeInTerminal(page, 'state=blocked:kind=permission:app=fixture');
     await expect(row).toContainText('needs approval');
+    // The workspace says it needs the user, ahead of its environment.
+    await expect(workspaceRow(page)).toContainText('needs input');
     await typeInTerminal(page, 'state=working:progress=40');
     await expect(row).toContainText('working 40%');
 
@@ -42,10 +52,10 @@ test('an agent sees status support, and what it reports reaches the sidebar and 
 });
 
 test('an agent killed mid-turn stops looking busy once the shell is back', async () => {
-  const launched = await launchApp(shellEnv);
+  const launched = await launchWorkspace(shellEnv);
   try {
     const { window: page } = launched;
-    const row = page.getByRole('navigation').getByRole('listitem').first();
+    const row = sessionRow(page);
     await typeInTerminal(page, agent);
     await waitForTerminal(page, /status protocol \w+/);
     await typeInTerminal(page, 'state=working');

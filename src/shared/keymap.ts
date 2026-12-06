@@ -8,6 +8,7 @@
 
 export type CommandId =
   | 'palette.toggle'
+  | 'workspace.new'
   | 'terminal.new'
   | 'terminal.close'
   | 'terminal.next'
@@ -44,6 +45,7 @@ interface Binding {
 
 const bindings: Readonly<Record<CommandId, Binding>> = {
   'palette.toggle': { mac: { code: 'KeyK', meta: true }, other: ctrlShift('KeyP') },
+  'workspace.new': { mac: { code: 'KeyN', meta: true }, other: ctrlShift('KeyN') },
   'terminal.new': { mac: { code: 'KeyT', meta: true }, other: ctrlShift('KeyT') },
   'terminal.close': { mac: { code: 'KeyW', meta: true }, other: ctrlShift('KeyW') },
   'terminal.next': both({ code: 'Tab', ctrl: true }),

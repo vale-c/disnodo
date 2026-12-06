@@ -31,6 +31,8 @@ export interface ProjectInfo {
   readonly displayRoot: string;
   /** The branch new workspaces start from, or a short commit when detached. */
   readonly base: string;
+  /** The folder new workspaces are created in, with the home directory abbreviated. */
+  readonly workspacesDisplayRoot: string;
   readonly recipe: RecipeStatus;
   /** The recipe file's revision as read, or null when absent; saving checks it is unchanged. */
   readonly recipeRevision: string | null;
@@ -107,4 +109,25 @@ export type AgentId = 'claude' | 'codex';
 export interface AgentInfo {
   readonly id: AgentId;
   readonly name: string;
+}
+
+/** Characters kept in a workspace's branch and folder name. */
+const slugLimit = 60;
+
+/**
+ * The branch and folder name for a workspace called `name`: lowercase
+ * letters, digits, dots, underscores and single dashes. Empty when `name`
+ * has none of those.
+ */
+export function workspaceSlug(name: string): string {
+  return name
+    .normalize('NFKD')
+    .replace(/[̀-ͯ]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9._]+/g, '-')
+    .replace(/\.{2,}/g, '.')
+    .replace(/^[-.]+/, '')
+    .slice(0, slugLimit)
+    .replace(/[-.]+$/, '')
+    .replace(/\.lock$/, '-lock');
 }

@@ -1,0 +1,54 @@
+import { useEffect, useState } from 'react';
+import type { AgentInfo, ProjectInfo, WorkspaceInfo } from '@shared/workspace';
+
+export interface WorkspaceCatalog {
+  readonly projects: readonly ProjectInfo[];
+  readonly workspaces: readonly WorkspaceInfo[];
+}
+
+/**
+ * Projects and workspaces, re-queried whenever the runtime reports a change.
+ * `refresh` resolves once the catalog includes everything done before it, so
+ * a new workspace can be selected without a frame where it is missing.
+ */
+export function useWorkspaces(): {
+  readonly catalog: WorkspaceCatalog | undefined;
+  readonly refresh: () => Promise<WorkspaceCatalog>;
+} {
+  const [catalog, setCatalog] = useState<WorkspaceCatalog>();
+  const [refresh] = useState(() => {
+    const api = window.disnodo.workspaces;
+    let generation = 0;
+    return async () => {
+      const request = ++generation;
+      const [projects, workspaces] = await Promise.all([api.projects(), api.list()]);
+      const next = { projects, workspaces };
+      // An older answer may arrive after a newer one; only the latest counts.
+      if (request === generation) setCatalog(next);
+      return next;
+    };
+  });
+
+  useEffect(() => {
+    const stop = window.disnodo.workspaces.onChanged(() => void refresh());
+    void refresh();
+    return stop;
+  }, [refresh]);
+
+  return { catalog, refresh };
+}
+
+/** Agents found on the login shell's PATH. */
+export function useAgents(): readonly AgentInfo[] {
+  const [agents, setAgents] = useState<readonly AgentInfo[]>([]);
+  useEffect(() => {
+    let current = true;
+    void window.disnodo.workspaces.agents().then((found) => {
+      if (current) setAgents(found);
+    });
+    return () => {
+      current = false;
+    };
+  }, []);
+  return agents;
+}

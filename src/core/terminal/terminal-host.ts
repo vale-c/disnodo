@@ -1,16 +1,23 @@
 import { randomUUID } from 'node:crypto';
 import { statSync } from 'node:fs';
 import type { TerminalSessionId, TerminalSessionInfo, TerminalSize } from '@shared/terminal';
+import type { WorkspaceId } from '@shared/workspace';
 import { childEnvironment } from '../process/environment';
 import { TerminalSession } from './terminal-session';
 
 export interface CreateTerminalOptions {
+  readonly workspaceId: WorkspaceId;
   readonly cwd: string;
   readonly size: TerminalSize;
-  /** Defaults to the user's login shell. */
-  readonly command?: { readonly file: string; readonly args: readonly string[] };
-  /** Variables added to the session environment. */
-  readonly env?: Readonly<Record<string, string>>;
+  /** Defaults to the user's shell. */
+  readonly command?: {
+    readonly file: string;
+    readonly args: readonly string[];
+    /** The title until the program sets one. */
+    readonly name?: string;
+  };
+  /** Replaces the host's base environment, e.g. with the login shell's. */
+  readonly baseEnv?: NodeJS.ProcessEnv;
 }
 
 export interface TerminalHostOptions {
@@ -32,14 +39,17 @@ export class TerminalHost {
   create(options: CreateTerminalOptions): TerminalSessionInfo {
     if (!isDirectory(options.cwd)) throw new Error(`Not a directory: ${options.cwd}`);
     const id = randomUUID() as TerminalSessionId;
-    const command = options.command ?? defaultShell(this.#options.baseEnv, this.#options.platform);
+    const command: NonNullable<CreateTerminalOptions['command']> =
+      options.command ?? defaultShell(this.#options.baseEnv, this.#options.platform);
     const session = new TerminalSession(
       id,
       {
         file: command.file,
         args: command.args,
+        name: command.name,
         cwd: options.cwd,
-        env: { ...terminalEnvironment(this.#options.baseEnv), ...options.env },
+        env: terminalEnvironment(options.baseEnv ?? this.#options.baseEnv),
+        workspaceId: options.workspaceId,
       },
       options.size,
       () => {

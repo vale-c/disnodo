@@ -20,6 +20,8 @@ function broadcast<Channel extends keyof RendererEvents>(channel: Channel) {
 const onTerminalEvent = broadcast(channels.terminalEvent);
 const onTerminalChanged = broadcast(channels.terminalChanged);
 const onPreviewChanged = broadcast(channels.previewChanged);
+const onWorkspaceChanged = broadcast(channels.workspaceChanged);
+const onWorkspaceOutput = broadcast(channels.workspaceOutputChanged);
 const onCommand = broadcast(channels.appCommand);
 
 const api: DisnodoApi = {
@@ -52,6 +54,9 @@ const api: DisnodoApi = {
   },
   preview: {
     state: () => ipcRenderer.invoke(channels.previewState),
+    show: (workspaceId) => {
+      ipcRenderer.send(channels.previewShow, workspaceId);
+    },
     setBounds: (bounds) => {
       ipcRenderer.send(channels.previewSetBounds, bounds);
     },
@@ -63,7 +68,30 @@ const api: DisnodoApi = {
         listener();
       }),
   },
-  workspace: () => ipcRenderer.invoke(channels.workspaceCurrent),
+  workspaces: {
+    projects: () => ipcRenderer.invoke(channels.projectList),
+    addProject: () => ipcRenderer.invoke(channels.projectAdd),
+    saveRecipe: (projectId, recipe, revision) =>
+      ipcRenderer.invoke(channels.recipeSave, { projectId, recipe, revision }),
+    approveRecipe: (projectId, fingerprint) =>
+      ipcRenderer.invoke(channels.recipeApprove, { projectId, fingerprint }),
+    list: () => ipcRenderer.invoke(channels.workspaceList),
+    create: (projectId, name) => ipcRenderer.invoke(channels.workspaceCreate, { projectId, name }),
+    start: (id) => ipcRenderer.invoke(channels.workspaceStart, { id }),
+    stop: (id) => ipcRenderer.invoke(channels.workspaceStop, { id }),
+    setup: (id) => ipcRenderer.invoke(channels.workspaceSetup, { id }),
+    archive: (id) => ipcRenderer.invoke(channels.workspaceArchive, { id }),
+    restore: (id) => ipcRenderer.invoke(channels.workspaceRestore, { id }),
+    forget: (id) => ipcRenderer.invoke(channels.workspaceForget, { id }),
+    reveal: (id) => ipcRenderer.invoke(channels.workspaceReveal, { id }),
+    output: (id, since) => ipcRenderer.invoke(channels.workspaceOutput, { id, since }),
+    agents: () => ipcRenderer.invoke(channels.agentList),
+    onChanged: (listener) =>
+      onWorkspaceChanged(() => {
+        listener();
+      }),
+    onOutput: (listener) => onWorkspaceOutput(listener),
+  },
   toggleDevTools: () => ipcRenderer.invoke(channels.appToggleDevTools),
   onCommand: (listener) => onCommand(listener),
 };

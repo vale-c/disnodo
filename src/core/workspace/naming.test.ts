@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { displayPath, workspaceSlug } from './naming';
+import { workspaceSlug } from '@shared/workspace';
+import { displayPath } from './naming';
 
 describe('workspace slugs', () => {
   it('makes a branch and folder name Git accepts from what the user typed', () => {

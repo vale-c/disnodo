@@ -1,0 +1,85 @@
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import type { PreviewState } from '@shared/preview';
+import { Button } from '../ui/Button';
+import styles from './RunPane.module.css';
+
+interface PreviewSurfaceProps {
+  readonly state: PreviewState | null | undefined;
+  /** An overlay covers the pane; the native view must step aside for it. */
+  readonly obscured: boolean;
+}
+
+/**
+ * The service's page. The page itself is a native view the runtime draws
+ * over this element; the surface keeps it aligned and swaps in a still image
+ * whenever an overlay needs the space.
+ */
+export function PreviewSurface({ state, obscured }: PreviewSurfaceProps) {
+  const surfaceRef = useRef<HTMLDivElement>(null);
+  const [snapshot, setSnapshot] = useState<string | null>(null);
+  const showsPage = Boolean(state?.target) && !state?.error;
+  const api = window.disnodo.preview;
+
+  useLayoutEffect(() => {
+    const surface = surfaceRef.current;
+    if (!surface || !showsPage || obscured) return;
+    const report = () => {
+      const rect = surface.getBoundingClientRect();
+      api.setBounds(
+        rect.width >= 1 && rect.height >= 1
+          ? { x: rect.x, y: rect.y, width: rect.width, height: rect.height }
+          : null,
+      );
+    };
+    const observer = new ResizeObserver(report);
+    observer.observe(surface);
+    observer.observe(document.body);
+    report();
+    const clearSnapshot = requestAnimationFrame(() => {
+      setSnapshot(null);
+    });
+    return () => {
+      observer.disconnect();
+      cancelAnimationFrame(clearSnapshot);
+    };
+  }, [api, showsPage, obscured]);
+
+  useEffect(() => {
+    if (!obscured || !showsPage) return;
+    let current = true;
+    void api.capture().then((image) => {
+      if (!current) return;
+      setSnapshot(image);
+      api.setBounds(null);
+    });
+    return () => {
+      current = false;
+    };
+  }, [api, obscured, showsPage]);
+
+  useEffect(() => {
+    if (!showsPage) api.setBounds(null);
+  }, [api, showsPage]);
+
+  useEffect(
+    () => () => {
+      api.setBounds(null);
+    },
+    [api],
+  );
+
+  return (
+    <div ref={surfaceRef} className={styles.surface} data-testid="preview-surface">
+      {snapshot && <img className={styles.snapshot} src={snapshot} alt="" />}
+      {state?.error && (
+        <div className={styles.status} role="alert">
+          <p className={styles.headline}>The page failed to load</p>
+          <p className={styles.detail}>{state.error}</p>
+          <div className={styles.actions}>
+            <Button onClick={() => void api.reload()}>Try again</Button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

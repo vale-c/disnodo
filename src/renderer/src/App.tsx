@@ -1,113 +1,227 @@
-import { useEffect, useEffectEvent, useMemo, useState } from 'react';
+import { useEffect, useEffectEvent, useState } from 'react';
 import { Group, Panel, Separator, useDefaultLayout, usePanelRef } from 'react-resizable-panels';
 import type { PanelImperativeHandle } from 'react-resizable-panels';
-import type { WorkspaceSummary } from '@shared/ipc';
+import type { CommandResult } from '@shared/ipc';
 import { commandForKey, type CommandId } from '@shared/keymap';
 import type { TerminalSessionId } from '@shared/terminal';
+import type { AgentId, ProjectId, WorkspaceId } from '@shared/workspace';
 import styles from './App.module.css';
 import { platform, shortcutLabel } from './platform';
-import { PreviewPane } from './preview/PreviewPane';
 import { usePreviewState } from './preview/usePreviewState';
+import { RunPane, type RunView } from './run/RunPane';
 import { CommandPalette, type PaletteCommand } from './shell/CommandPalette';
 import { Sidebar } from './shell/Sidebar';
 import { TerminalPane } from './shell/TerminalPane';
+import { Welcome } from './shell/Welcome';
 import { useTerminalSessions } from './terminal/useTerminalSessions';
+import { NewWorkspace } from './workspace/NewWorkspace';
+import { resolveSelection, type Selection } from './workspace/selection';
+import { useAgents, useWorkspaces } from './workspace/useWorkspaces';
+import { WorkspaceStart } from './workspace/WorkspaceStart';
 
-/** sessionStorage survives reloads, so a reload never starts another shell. */
-const startedKey = 'disnodo:started-initial-terminal';
-const activeKey = 'disnodo:active-terminal';
+const selectedKey = 'disnodo:workspace';
+/** Per workspace, the session last shown; sessionStorage survives renderer reloads. */
+const activeSessionsKey = 'disnodo:active-sessions';
 const initialSize = { cols: 80, rows: 24 };
+/** How long an action's failure stays on screen. */
+const noticeMs = 8_000;
 
 const commandTitles: Record<Exclude<CommandId, 'palette.toggle'>, string> = {
+  'workspace.new': 'New workspace',
   'terminal.new': 'New terminal',
   'terminal.close': 'Close terminal',
   'terminal.next': 'Next terminal',
   'terminal.previous': 'Previous terminal',
   'terminal.focus': 'Focus terminal',
   'sidebar.toggle': 'Toggle sidebar',
-  'preview.toggle': 'Toggle preview',
+  'preview.toggle': 'Toggle run pane',
   'preview.reload': 'Reload preview',
   'preview.devtools': 'Preview developer tools',
 };
 
 /** Panes manage their own scrolling; a scrollbar on a panel would steal space from the terminal. */
-const panelStyle = { overflow: 'hidden' } as const;
+const panelStyle = { overflow: 'hidden', position: 'relative' } as const;
 
 type PaletteCommandId = keyof typeof commandTitles;
 
-/** Commands that would do something right now; the rest stay out of the palette. */
-function availableCommands(hasTerminals: boolean, hasPreview: boolean): PaletteCommandId[] {
-  return (Object.keys(commandTitles) as PaletteCommandId[]).filter((command) => {
-    if (command === 'terminal.new') return true;
-    if (command.startsWith('terminal.')) return hasTerminals;
-    if (command === 'preview.reload' || command === 'preview.devtools') return hasPreview;
-    return true;
-  });
+interface PanelRequest {
+  readonly panel: 'sidebar' | 'preview';
+  readonly action: 'toggle' | 'expand' | 'collapse';
 }
 
-function toggle(panel: PanelImperativeHandle | null): void {
+function apply(panel: PanelImperativeHandle | null, action: PanelRequest['action']): void {
   if (!panel) return;
-  if (panel.isCollapsed()) panel.expand();
+  if (action === 'expand' || (action === 'toggle' && panel.isCollapsed())) panel.expand();
   else panel.collapse();
+}
+
+function readStored<T>(storage: Storage, key: string, fallback: T): T {
+  try {
+    const value = storage.getItem(key);
+    return value === null ? fallback : (JSON.parse(value) as T);
+  } catch {
+    return fallback;
+  }
 }
 
 export function App() {
   const api = window.disnodo;
+  const { catalog, refresh } = useWorkspaces();
+  const agents = useAgents();
   const sessions = useTerminalSessions();
   const preview = usePreviewState();
-  const [workspace, setWorkspace] = useState<WorkspaceSummary>();
-  const [selectedId, setSelectedId] = useState(() => sessionStorage.getItem(activeKey));
+  const [chosen, setChosen] = useState(() =>
+    readStored<Selection | undefined>(localStorage, selectedKey, undefined),
+  );
+  const [activeSessions, setActiveSessions] = useState(() =>
+    readStored<Partial<Record<WorkspaceId, TerminalSessionId>>>(
+      sessionStorage,
+      activeSessionsKey,
+      {},
+    ),
+  );
+  const [runView, setRunView] = useState<RunView>('page');
+  const [editingRecipe, setEditingRecipe] = useState(false);
+  const [notice, setNotice] = useState<string>();
   const [focusRequest, setFocusRequest] = useState(0);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [previewCollapsed, setPreviewCollapsed] = useState(false);
+  const [panelRequest, setPanelRequest] = useState<PanelRequest>();
   const sidebarRef = usePanelRef();
   const previewRef = usePanelRef();
   const layout = useDefaultLayout({ id: 'disnodo:layout', storage: localStorage });
 
-  const list = useMemo(() => sessions ?? [], [sessions]);
-  const activeId = (list.find((session) => session.id === selectedId) ?? list[0])?.id;
-  const previewAvailable = Boolean(preview?.target);
+  const projects = catalog?.projects ?? [];
+  const workspaces = catalog?.workspaces ?? [];
+  const allSessions = sessions ?? [];
+  const selection = resolveSelection(chosen, projects, workspaces);
+  const workspace =
+    selection?.kind === 'workspace'
+      ? workspaces.find((candidate) => candidate.id === selection.id)
+      : undefined;
+  const projectId = selection?.kind === 'new' ? selection.projectId : workspace?.projectId;
+  const project = projects.find((candidate) => candidate.id === projectId);
+  const usable = workspace && !workspace.archived && workspace.checkout.kind === 'ready';
+  const workspaceSessions = workspace
+    ? allSessions.filter((session) => session.workspaceId === workspace.id)
+    : [];
+  const remembered = workspace && activeSessions[workspace.id];
+  const activeId = (
+    workspaceSessions.find((session) => session.id === remembered) ?? workspaceSessions[0]
+  )?.id;
+  const shownWorkspace = workspace?.id ?? null;
+  const page = workspace?.environment.phase === 'running' ? workspace.environment.page : null;
 
   useEffect(() => {
-    void api.workspace().then(setWorkspace);
-  }, [api]);
+    api.preview.show(shownWorkspace);
+  }, [api, shownWorkspace]);
+
+  // Panels move from an effect, so commands built during render never touch their handles.
+  useEffect(() => {
+    if (!panelRequest) return;
+    const panel = panelRequest.panel === 'sidebar' ? sidebarRef : previewRef;
+    apply(panel.current, panelRequest.action);
+  }, [panelRequest, sidebarRef, previewRef]);
 
   useEffect(() => {
-    if (!sessions || sessions.length > 0 || sessionStorage.getItem(startedKey)) return;
-    sessionStorage.setItem(startedKey, '1');
-    void api.terminal.create({ size: initialSize });
-  }, [api, sessions]);
+    if (!notice) return;
+    const timer = setTimeout(() => {
+      setNotice(undefined);
+    }, noticeMs);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [notice]);
+
+  const requestPanel = (panel: PanelRequest['panel'], action: PanelRequest['action']) => {
+    setPanelRequest({ panel, action });
+  };
 
   const focusTerminal = () => {
     setFocusRequest((request) => request + 1);
   };
 
-  const select = (id: TerminalSessionId | undefined) => {
-    if (id) sessionStorage.setItem(activeKey, id);
-    else sessionStorage.removeItem(activeKey);
-    setSelectedId(id ?? null);
+  const choose = (next: Selection) => {
+    localStorage.setItem(selectedKey, JSON.stringify(next));
+    setChosen(next);
+    setRunView('page');
+    setEditingRecipe(false);
+  };
+
+  const selectWorkspace = (id: WorkspaceId) => {
+    choose({ kind: 'workspace', id });
     focusTerminal();
   };
 
-  const newTerminal = async () => {
-    const info = await api.terminal.create({ size: initialSize });
-    select(info.id);
+  const newWorkspace = (id: ProjectId | undefined = project?.id ?? projects[0]?.id) => {
+    if (id) choose({ kind: 'new', projectId: id });
   };
 
-  const closeTerminal = async (id: TerminalSessionId) => {
-    const index = list.findIndex((session) => session.id === id);
-    if (!(await api.terminal.close(id))) {
-      focusTerminal();
-      return;
-    }
-    if (id === activeId) select((list[index + 1] ?? list[index - 1])?.id);
+  const selectSession = (id: TerminalSessionId) => {
+    const owner = allSessions.find((session) => session.id === id)?.workspaceId;
+    if (!owner) return;
+    const next = { ...activeSessions, [owner]: id };
+    sessionStorage.setItem(activeSessionsKey, JSON.stringify(next));
+    setActiveSessions(next);
+    if (owner !== workspace?.id) choose({ kind: 'workspace', id: owner });
+    focusTerminal();
+  };
+
+  /** Runs a command, showing its failure if it has one. */
+  const attempt = async <T,>(command: Promise<CommandResult<T>>): Promise<T | undefined> => {
+    setNotice(undefined);
+    const result = await command;
+    if (result.ok) return result.value;
+    setNotice(result.error);
+    return undefined;
+  };
+
+  const newSession = async (agent?: AgentId) => {
+    if (!usable) return;
+    const info = await api.terminal.create({ workspaceId: workspace.id, size: initialSize, agent });
+    const next = { ...activeSessions, [workspace.id]: info.id };
+    sessionStorage.setItem(activeSessionsKey, JSON.stringify(next));
+    setActiveSessions(next);
+    focusTerminal();
+  };
+
+  const closeSession = async (id: TerminalSessionId) => {
+    if (!(await api.terminal.close(id))) focusTerminal();
   };
 
   const cycle = (step: 1 | -1) => {
-    const index = list.findIndex((session) => session.id === activeId);
+    const index = workspaceSessions.findIndex((session) => session.id === activeId);
     if (index === -1) return;
-    select(list[(index + step + list.length) % list.length]?.id);
+    const next =
+      workspaceSessions[(index + step + workspaceSessions.length) % workspaceSessions.length];
+    if (next) selectSession(next.id);
+  };
+
+  const addProject = async () => {
+    const added = await attempt(api.workspaces.addProject());
+    if (!added) return;
+    const { workspaces: current } = await refresh();
+    const existing = current.find(
+      (candidate) => candidate.projectId === added.id && !candidate.archived,
+    );
+    if (existing) selectWorkspace(existing.id);
+    else newWorkspace(added.id);
+  };
+
+  const created = async (id: WorkspaceId) => {
+    await refresh();
+    selectWorkspace(id);
+  };
+
+  const archive = (id: WorkspaceId) => void attempt(api.workspaces.archive(id));
+  const restore = (id: WorkspaceId) => void attempt(api.workspaces.restore(id));
+  const forget = (id: WorkspaceId) => void attempt(api.workspaces.forget(id));
+
+  const restart = async (id: WorkspaceId) => {
+    const stopped = await api.workspaces.stop(id);
+    if (stopped.ok) await attempt(api.workspaces.start(id));
+    else setNotice(stopped.error);
   };
 
   const run = (command: CommandId) => {
@@ -116,11 +230,14 @@ export function App() {
       case 'palette.toggle':
         setPaletteOpen((open) => !open);
         break;
+      case 'workspace.new':
+        newWorkspace();
+        break;
       case 'terminal.new':
-        void newTerminal();
+        void newSession();
         break;
       case 'terminal.close':
-        if (activeId) void closeTerminal(activeId);
+        if (activeId) void closeSession(activeId);
         break;
       case 'terminal.next':
         cycle(1);
@@ -132,11 +249,11 @@ export function App() {
         focusTerminal();
         break;
       case 'sidebar.toggle':
-        toggle(sidebarRef.current);
+        requestPanel('sidebar', 'toggle');
         focusTerminal();
         break;
       case 'preview.toggle':
-        toggle(previewRef.current);
+        requestPanel('preview', 'toggle');
         break;
       case 'preview.reload':
         void api.preview.reload();
@@ -177,8 +294,35 @@ export function App() {
     };
   }, [api]);
 
+  /** Commands that would do something right now; the rest stay out of the palette. */
+  const available = (command: PaletteCommandId): boolean => {
+    switch (command) {
+      case 'workspace.new':
+        return projects.length > 0;
+      case 'terminal.new':
+        return Boolean(usable);
+      case 'terminal.close':
+      case 'terminal.next':
+      case 'terminal.previous':
+      case 'terminal.focus':
+        return workspaceSessions.length > 0;
+      case 'preview.reload':
+      case 'preview.devtools':
+        return Boolean(page);
+      default:
+        return true;
+    }
+  };
+
+  const contextual = (title: string, enabled: unknown, action: () => void) =>
+    enabled ? [{ id: title, title, run: action }] : [];
+
+  const environment = workspace?.environment.phase;
+  const running =
+    environment === 'setting-up' || environment === 'running' || environment === 'stopping';
+
   const paletteCommands: PaletteCommand[] = [
-    ...availableCommands(list.length > 0, previewAvailable).map((command) => ({
+    ...(Object.keys(commandTitles) as PaletteCommandId[]).filter(available).map((command) => ({
       id: command,
       title: commandTitles[command],
       shortcut: shortcutLabel(command),
@@ -186,15 +330,90 @@ export function App() {
         run(command);
       },
     })),
-    ...list.map((session) => ({
+    ...agents.flatMap((agent) =>
+      contextual(`New ${agent.name} session`, usable, () => void newSession(agent.id)),
+    ),
+    ...(usable
+      ? [
+          ...contextual('Start service', !running, () => {
+            void attempt(api.workspaces.start(workspace.id));
+          }),
+          ...contextual('Stop service', running, () => {
+            void attempt(api.workspaces.stop(workspace.id));
+          }),
+          ...contextual('Restart service', environment === 'running', () => {
+            void restart(workspace.id);
+          }),
+          ...contextual('Run setup again', !running, () => {
+            void attempt(api.workspaces.setup(workspace.id));
+          }),
+          ...contextual(runView === 'page' ? 'Show output' : 'Show page', page, () => {
+            setRunView(runView === 'page' ? 'output' : 'page');
+            requestPanel('preview', 'expand');
+          }),
+          ...contextual('Open workspace folder', true, () => {
+            void attempt(api.workspaces.reveal(workspace.id));
+          }),
+          ...contextual('Archive workspace', true, () => {
+            archive(workspace.id);
+          }),
+        ]
+      : []),
+    ...contextual('Edit recipe', project?.recipe.kind === 'approved' && !running, () => {
+      setEditingRecipe(true);
+      requestPanel('preview', 'expand');
+    }),
+    ...contextual('Restore workspace', workspace?.archived, () => {
+      if (workspace) restore(workspace.id);
+    }),
+    ...contextual(
+      'Forget workspace',
+      workspace && !workspace.archived && workspace.checkout.kind !== 'ready',
+      () => {
+        if (workspace) forget(workspace.id);
+      },
+    ),
+    { id: 'project.add', title: 'Add project', run: () => void addProject() },
+    ...workspaces
+      .filter((candidate) => !candidate.archived && candidate.id !== workspace?.id)
+      .map((candidate) => ({
+        id: `workspace:${candidate.id}`,
+        title: `Workspace: ${candidate.name}`,
+        run: () => {
+          selectWorkspace(candidate.id);
+        },
+      })),
+    ...workspaceSessions.map((session) => ({
       id: `terminal:${session.id}`,
       title: `Terminal: ${session.title}`,
       run: () => {
-        select(session.id);
+        selectSession(session.id);
       },
     })),
     { id: 'app.devtools', title: 'Developer tools', run: () => void api.toggleDevTools() },
   ];
+
+  const palette = (
+    <CommandPalette
+      open={paletteOpen}
+      commands={paletteCommands}
+      onClose={() => {
+        setPaletteOpen(false);
+      }}
+    />
+  );
+
+  if (!catalog) return null;
+  if (projects.length === 0) {
+    return (
+      <>
+        <Welcome error={notice} onAddProject={() => void addProject()} />
+        {palette}
+      </>
+    );
+  }
+
+  const hasOtherWork = workspaces.some((candidate) => !candidate.archived);
 
   return (
     <div className={styles.app}>
@@ -218,12 +437,17 @@ export function App() {
           }}
         >
           <Sidebar
-            workspace={workspace}
-            sessions={list}
-            activeId={activeId}
-            onSelect={select}
-            onClose={(id) => void closeTerminal(id)}
-            onNewTerminal={() => void newTerminal()}
+            projects={projects}
+            workspaces={workspaces}
+            sessions={allSessions}
+            selection={selection}
+            activeSessionId={activeId}
+            onSelectWorkspace={selectWorkspace}
+            onSelectSession={selectSession}
+            onCloseSession={(id) => void closeSession(id)}
+            onNewWorkspace={newWorkspace}
+            onArchive={archive}
+            onAddProject={() => void addProject()}
             onOpenPalette={() => {
               setPaletteOpen(true);
             }}
@@ -232,15 +456,55 @@ export function App() {
         <Separator className={styles.separator} />
         <Panel id="terminal-panel" style={panelStyle} minSize={280}>
           <TerminalPane
-            sessions={list}
+            sessions={allSessions}
             activeId={activeId}
+            context={workspace?.name ?? project?.name}
             focusRequest={focusRequest}
             sidebarCollapsed={sidebarCollapsed}
             previewCollapsed={previewCollapsed}
-            onNewTerminal={() => void newTerminal()}
-            onShowSidebar={() => sidebarRef.current?.expand()}
-            onShowPreview={() => previewRef.current?.expand()}
-          />
+            onNewTerminal={usable ? () => void newSession() : undefined}
+            onShowSidebar={() => {
+              requestPanel('sidebar', 'expand');
+            }}
+            onShowPreview={() => {
+              requestPanel('preview', 'expand');
+            }}
+          >
+            {selection?.kind === 'new' && project ? (
+              <NewWorkspace
+                key={project.id}
+                project={project}
+                onCreated={(id) => void created(id)}
+                onCancel={
+                  hasOtherWork
+                    ? () => {
+                        const fallback = resolveSelection(undefined, projects, workspaces);
+                        if (fallback) choose(fallback);
+                      }
+                    : undefined
+                }
+              />
+            ) : (
+              workspace && (
+                <WorkspaceStart
+                  workspace={workspace}
+                  agents={agents}
+                  onStart={(agent) => void newSession(agent)}
+                  onRestore={() => {
+                    restore(workspace.id);
+                  }}
+                  onForget={() => {
+                    forget(workspace.id);
+                  }}
+                />
+              )
+            )}
+          </TerminalPane>
+          {notice && (
+            <p className={styles.notice} role="alert">
+              {notice}
+            </p>
+          )}
         </Panel>
         <Separator className={styles.separator} />
         <Panel
@@ -254,20 +518,23 @@ export function App() {
             setPreviewCollapsed(size.inPixels === 0);
           }}
         >
-          <PreviewPane
-            state={preview}
+          <RunPane
+            key={workspace?.id ?? project?.id}
+            project={project}
+            workspace={workspace}
+            preview={preview}
+            view={runView}
+            onViewChange={setRunView}
+            editingRecipe={editingRecipe}
+            onEditRecipe={setEditingRecipe}
             obscured={paletteOpen}
-            onCollapse={() => previewRef.current?.collapse()}
+            onCollapse={() => {
+              requestPanel('preview', 'collapse');
+            }}
           />
         </Panel>
       </Group>
-      <CommandPalette
-        open={paletteOpen}
-        commands={paletteCommands}
-        onClose={() => {
-          setPaletteOpen(false);
-        }}
-      />
+      {palette}
     </div>
   );
 }

@@ -5,7 +5,6 @@ import { expect, type Page } from '@playwright/test';
 export const testShellEnv = {
   SHELL: join(process.cwd(), 'e2e/fixtures/test-shell.sh'),
   HISTFILE: '/dev/null',
-  DISNODO_WORKSPACE: process.cwd(),
 };
 
 /** Visible terminal text (xterm's DOM renderer), with non-breaking spaces normalized. */

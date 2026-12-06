@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
-import { launchApp } from './launch';
 import { testShellEnv, typeInTerminal, waitForTerminal } from './terminal-helpers';
+import { launchWorkspace } from './workspace';
 
 test.skip(
   process.env['DISNODO_TEST_PACKAGED'] !== '1',
@@ -9,7 +9,7 @@ test.skip(
 );
 
 test('the packaged app runs a real shell and quits cleanly', async () => {
-  const launched = await launchApp(testShellEnv, [], packagedExecutable());
+  const launched = await launchWorkspace(testShellEnv, { executable: packagedExecutable() });
   try {
     const { app, window: page } = launched;
     expect(await app.evaluate(({ app: electronApp }) => electronApp.isPackaged)).toBe(true);

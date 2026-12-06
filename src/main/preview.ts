@@ -43,28 +43,34 @@ function securePartition(partition: string): void {
   });
 }
 
+/** A page to preview, and the browser partition it loads in. */
+export interface PreviewTarget {
+  readonly url: string;
+  /** One per workspace, so workspaces never share cookies or storage. */
+  readonly partition: string;
+}
+
 /**
- * The embedded browser for one workspace's running service. The native view
- * is created lazily, the first time there is both a target and a place to show
- * it, and lives in its own session partition with no preload and no
- * privileges. Top-level navigation is pinned to the target's origin.
+ * The embedded browser for the shown workspace's running service. The native
+ * view is created lazily, the first time there is both a target and a place
+ * to show it, in the target's own session partition, with no preload and no
+ * privileges. Top-level navigation is pinned to the target's origin. A target
+ * in another partition replaces the view.
  */
 export class PreviewController {
   readonly #window: BrowserWindow;
-  readonly #partition: string;
   readonly #onChange: () => void;
   readonly #onCommand: (command: CommandId) => void;
   #view: WebContentsView | undefined;
+  #target: PreviewTarget | null = null;
   #bounds: PreviewBounds | null = null;
   #state: PreviewState = { target: null, url: null, title: '', loading: false, error: null };
 
   constructor(
     window: BrowserWindow,
-    partition: string,
     callbacks: { onChange: () => void; onCommand: (command: CommandId) => void },
   ) {
     this.#window = window;
-    this.#partition = partition;
     this.#onChange = callbacks.onChange;
     this.#onCommand = callbacks.onCommand;
   }
@@ -77,15 +83,26 @@ export class PreviewController {
     return this.#view?.webContents;
   }
 
-  setTarget(target: string | null): void {
-    if (target !== null && !isPreviewableUrl(target)) {
-      throw new Error(`Refusing to preview a non-local URL: ${target}`);
+  /** Shows `target`; the same target again changes nothing. */
+  setTarget(target: PreviewTarget | null): void {
+    const current = this.#target;
+    if (current?.url === target?.url && current?.partition === target?.partition) return;
+    if (target !== null && !isPreviewableUrl(target.url)) {
+      throw new Error(`Refusing to preview a non-local URL: ${target.url}`);
     }
-    this.#update({ target, url: null, title: '', error: null });
-    if (target === null) {
+    this.#target = target;
+    this.#update({
+      target: target?.url ?? null,
+      url: null,
+      title: '',
+      loading: false,
+      error: null,
+    });
+    if (target === null || target.partition !== current?.partition) {
       this.#destroyView();
+      this.#ensureView();
     } else if (this.#view) {
-      void this.#view.webContents.loadURL(target);
+      void this.#view.webContents.loadURL(target.url);
     } else {
       this.#ensureView();
     }
@@ -124,12 +141,12 @@ export class PreviewController {
   }
 
   #ensureView(): void {
-    const target = this.#state.target;
+    const target = this.#target;
     if (this.#view || target === null || this.#bounds === null) return;
-    securePartition(this.#partition);
+    securePartition(target.partition);
     const view = new WebContentsView({
       webPreferences: {
-        partition: this.#partition,
+        partition: target.partition,
         sandbox: true,
         contextIsolation: true,
         nodeIntegration: false,
@@ -186,7 +203,7 @@ export class PreviewController {
     this.#window.contentView.addChildView(view);
     view.setBounds(roundBounds(this.#bounds));
     this.#view = view;
-    void contents.loadURL(target);
+    void contents.loadURL(target.url);
   }
 
   #destroyView(): void {

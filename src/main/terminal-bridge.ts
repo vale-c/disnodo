@@ -1,9 +1,10 @@
 import { BrowserWindow, type WebContents } from 'electron';
 import { z } from 'zod';
-import type { TerminalHost } from '../core/terminal/terminal-host';
+import type { CreateTerminalOptions, TerminalHost } from '../core/terminal/terminal-host';
 import type { TerminalAttachment, TerminalSink } from '../core/terminal/terminal-session';
 import { channels } from '@shared/ipc';
-import type { TerminalEvent, TerminalSessionId } from '@shared/terminal';
+import type { TerminalEvent, TerminalSessionId, TerminalSize } from '@shared/terminal';
+import type { AgentId, WorkspaceId } from '@shared/workspace';
 import { confirmEnding } from './confirmation';
 import type { IpcRouter } from './ipc';
 
@@ -14,7 +15,11 @@ const maxInputLength = 8 * 1024 * 1024;
 
 const sessionRequest = z.object({ id: sessionId });
 const schemas = {
-  create: z.object({ size }),
+  create: z.object({
+    workspaceId: z.uuid().transform((id) => id as WorkspaceId),
+    size,
+    agent: z.enum(['claude', 'codex']).optional(),
+  }),
   session: sessionRequest,
   input: z.object({
     id: sessionId,
@@ -30,6 +35,18 @@ const schemas = {
 /** Coalesces bursts of session-list changes into one invalidation. */
 const invalidationDelayMs = 50;
 
+/** Resolves where and how a requested terminal starts. */
+export type TerminalLauncher = (request: {
+  readonly workspaceId: WorkspaceId;
+  readonly size: TerminalSize;
+  readonly agent: AgentId | undefined;
+}) => Promise<CreateTerminalOptions>;
+
+export interface TerminalBridge {
+  /** Ends the session and drops every window's attachment to it. */
+  close(id: TerminalSessionId): void;
+}
+
 /**
  * Connects renderer windows to the terminal host. Output streams on its own
  * channel, batched per event-loop turn; each web contents holds at most one
@@ -38,8 +55,8 @@ const invalidationDelayMs = 50;
 export function registerTerminalBridge(
   router: IpcRouter,
   host: TerminalHost,
-  resolveCwd: () => string,
-): void {
+  launch: TerminalLauncher,
+): TerminalBridge {
   const attachments = new Map<WebContents, Map<TerminalSessionId, StreamingAttachment>>();
 
   const attachmentsFor = (contents: WebContents) => {
@@ -68,8 +85,16 @@ export function registerTerminalBridge(
     return session;
   };
 
-  router.handle(channels.terminalCreate, schemas.create, ({ size }) =>
-    host.create({ cwd: resolveCwd(), size }),
+  const close = (id: TerminalSessionId) => {
+    for (const byId of attachments.values()) {
+      byId.get(id)?.detach();
+      byId.delete(id);
+    }
+    host.close(id);
+  };
+
+  router.handle(channels.terminalCreate, schemas.create, async ({ workspaceId, size, agent }) =>
+    host.create(await launch({ workspaceId, size, agent })),
   );
   router.handle(channels.terminalList, schemas.none, () => host.list());
   router.handle(channels.terminalAttach, schemas.session, ({ id }, contents) => {
@@ -99,11 +124,7 @@ export function registerTerminalBridge(
     if (job !== undefined && !(await confirmEnding(contents, { kind: 'close-terminal', job }))) {
       return false;
     }
-    for (const byId of attachments.values()) {
-      byId.get(id)?.detach();
-      byId.delete(id);
-    }
-    host.close(id);
+    close(id);
     return true;
   });
 
@@ -116,6 +137,7 @@ export function registerTerminalBridge(
       }
     }, invalidationDelayMs);
   });
+  return { close };
 }
 
 /** Forwards one session's output to one web contents, coalescing data chunks. */

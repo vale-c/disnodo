@@ -10,8 +10,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import type { ProgramRecord } from '../src/shared/terminal';
-import { launchApp } from './launch';
 import { terminalText, testShellEnv, typeInTerminal } from './terminal-helpers';
+import { launchWorkspace } from './workspace';
 
 test.skip(!process.env['DISNODO_LIVE_AGENTS'], 'runs real signed-in agents; needs consent');
 
@@ -85,7 +85,7 @@ for (const agent of agents) {
     test.setTimeout(240_000);
     const testInfo = test.info();
     const dir = await mkdtemp(join(tmpdir(), 'disnodo-live-'));
-    const launched = await launchApp(testShellEnv);
+    const launched = await launchWorkspace(testShellEnv);
     const { window: page } = launched;
     const states = recordStates(page);
     try {

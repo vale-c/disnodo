@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ProgramRecord, TerminalSessionId, TerminalSessionInfo } from '@shared/terminal';
+import type { WorkspaceId } from '@shared/workspace';
 import { sessionGlyph, sessionStatusText } from './session-state';
 
 function session(
@@ -8,6 +9,7 @@ function session(
 ): TerminalSessionInfo {
   return {
     id: 'session' as TerminalSessionId,
+    workspaceId: 'workspace' as WorkspaceId,
     title: 'claude',
     cwd: '/',
     size: { cols: 80, rows: 24 },

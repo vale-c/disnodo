@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import type {
   CheckoutState,
+  EnvironmentState,
   OutputSlice,
   ProjectId,
   ProjectInfo,
@@ -12,6 +13,7 @@ import type {
   WorkspaceId,
   WorkspaceInfo,
 } from '@shared/workspace';
+import { workspaceSlug } from '@shared/workspace';
 import {
   WorkspaceEnvironment,
   type SetupResult,
@@ -37,7 +39,7 @@ import { addWorktree, git } from '../git/git';
 import { childEnvironment } from '../process/environment';
 import { Catalog, type ProjectRecord, type WorkspaceRecord } from './catalog';
 import { WorkspaceError } from './errors';
-import { displayPath, workspaceSlug } from './naming';
+import { displayPath } from './naming';
 import { currentBase, observeCheckouts, resolveRepository } from './repository';
 
 export interface WorkspaceManagerOptions {
@@ -289,6 +291,11 @@ export class WorkspaceManager {
     this.#emitChange();
   }
 
+  /** The workspace's environment as it is now; read synchronously so the preview follows at once. */
+  environmentState(id: WorkspaceId): EnvironmentState {
+    return this.#environments.get(id)?.state ?? { phase: 'idle' };
+  }
+
   output(id: WorkspaceId, since: number): OutputSlice {
     return this.#environments.get(id)?.output(since) ?? { start: 0, end: 0, text: '' };
   }
@@ -367,6 +374,10 @@ export class WorkspaceManager {
       name: project.name,
       displayRoot: displayPath(project.root, this.#options.home),
       base,
+      workspacesDisplayRoot: displayPath(
+        join(this.#options.workspacesRoot, project.name),
+        this.#options.home,
+      ),
       recipe,
       recipeRevision: revision,
     };

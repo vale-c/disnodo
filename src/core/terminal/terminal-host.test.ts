@@ -4,8 +4,11 @@ import { Terminal as HeadlessTerminal } from '@xterm/headless';
 import { afterEach, describe, expect, it } from 'vitest';
 import { flowHighWatermark, type TerminalExit } from '@shared/terminal';
 import { enableUnicode11 } from '@shared/unicode-widths';
+import type { WorkspaceId } from '@shared/workspace';
 import { TerminalHost, terminalEnvironment } from './terminal-host';
 import type { TerminalSession, TerminalSink } from './terminal-session';
+
+const workspaceId = 'test-workspace' as WorkspaceId;
 
 const hosts: TerminalHost[] = [];
 
@@ -58,6 +61,7 @@ describe('TerminalHost', () => {
   it('streams output and reports the exit status', async () => {
     const host = createHost();
     const info = host.create({
+      workspaceId,
       cwd: tmpdir(),
       size: { cols: 80, rows: 24 },
       command: sh('echo hello-$((6*7)); exit 3'),
@@ -73,7 +77,12 @@ describe('TerminalHost', () => {
 
   it('makes resizes visible to the process', async () => {
     const host = createHost();
-    const info = host.create({ cwd: tmpdir(), size: { cols: 80, rows: 24 }, command: sh('sh') });
+    const info = host.create({
+      workspaceId,
+      cwd: tmpdir(),
+      size: { cols: 80, rows: 24 },
+      command: sh('sh'),
+    });
     const session = host.get(info.id)!;
     const sink = new Recorder();
     session.attach(sink);
@@ -89,6 +98,7 @@ describe('TerminalHost', () => {
   it('passes binary input through byte for byte', async () => {
     const host = createHost();
     const info = host.create({
+      workspaceId,
       cwd: tmpdir(),
       size: { cols: 80, rows: 24 },
       command: sh('stty raw -echo; head -c 3 | od -An -tx1'),
@@ -105,7 +115,12 @@ describe('TerminalHost', () => {
 
   it('replays the screen to a new attachment and stops feeding a detached one', async () => {
     const host = createHost();
-    const info = host.create({ cwd: tmpdir(), size: { cols: 80, rows: 24 }, command: sh('sh') });
+    const info = host.create({
+      workspaceId,
+      cwd: tmpdir(),
+      size: { cols: 80, rows: 24 },
+      command: sh('sh'),
+    });
     const session = host.get(info.id)!;
     const first = new Recorder();
     const firstAttachment = session.attach(first);
@@ -127,6 +142,7 @@ describe('TerminalHost', () => {
   it('neither loses nor duplicates output produced while attaching', async () => {
     const host = createHost();
     const info = host.create({
+      workspaceId,
       cwd: tmpdir(),
       size: { cols: 40, rows: 10 },
       // One write per line keeps output flowing while the second consumer attaches.
@@ -163,7 +179,12 @@ describe('TerminalHost', () => {
 
   it('pauses the process while a consumer falls behind, bounding buffered output', async () => {
     const host = createHost();
-    const info = host.create({ cwd: tmpdir(), size: { cols: 80, rows: 24 }, command: sh('yes') });
+    const info = host.create({
+      workspaceId,
+      cwd: tmpdir(),
+      size: { cols: 80, rows: 24 },
+      command: sh('yes'),
+    });
     const session = host.get(info.id)!;
     const slow = new Recorder();
     const attachment = session.attach(slow);
@@ -183,6 +204,7 @@ describe('TerminalHost', () => {
   it('closing a session hangs up its process', async () => {
     const host = createHost();
     const info = host.create({
+      workspaceId,
       cwd: tmpdir(),
       size: { cols: 80, rows: 24 },
       command: sh('sleep 60'),
@@ -197,7 +219,12 @@ describe('TerminalHost', () => {
   it('shuts down only once every process has exited, killing those that ignore the hangup', async () => {
     const host = createHost();
     const pids = [sh('sleep 60'), sh("trap '' HUP; exec sleep 60")].map((command) => {
-      const info = host.create({ cwd: tmpdir(), size: { cols: 80, rows: 24 }, command });
+      const info = host.create({
+        workspaceId,
+        cwd: tmpdir(),
+        size: { cols: 80, rows: 24 },
+        command,
+      });
       if (info.status.kind !== 'running') throw new Error('expected a running session');
       return info.status.pid;
     });
@@ -210,6 +237,7 @@ describe('TerminalHost', () => {
   it('names the foreground job only while one runs in the shell', async () => {
     const host = createHost();
     const info = host.create({
+      workspaceId,
       cwd: tmpdir(),
       size: { cols: 80, rows: 24 },
       command: { file: '/bin/sh', args: [] },
@@ -227,6 +255,7 @@ describe('TerminalHost', () => {
   it('treats a shell started through a wrapper as idle', async () => {
     const host = createHost();
     const info = host.create({
+      workspaceId,
       cwd: tmpdir(),
       size: { cols: 80, rows: 24 },
       // env execs sh in place, so the process is named "sh", not "env".
@@ -240,7 +269,7 @@ describe('TerminalHost', () => {
   it('rejects a working directory that does not exist', () => {
     const host = createHost();
     expect(() =>
-      host.create({ cwd: '/definitely/not/here', size: { cols: 80, rows: 24 } }),
+      host.create({ workspaceId, cwd: '/definitely/not/here', size: { cols: 80, rows: 24 } }),
     ).toThrow(/Not a directory/);
   });
 });
@@ -257,6 +286,7 @@ describe('reattaching', () => {
       '\\033[?25l\\033[6 q',
     ].join('');
     const info = host.create({
+      workspaceId,
       cwd: tmpdir(),
       size: { cols: 40, rows: 10 },
       command: sh(`printf '${program}'; echo; echo ready; sleep 30`),
@@ -296,6 +326,7 @@ describe('reattaching', () => {
     const host = createHost();
     // Full-screen programs position text by column and count an emoji as two cells.
     const info = host.create({
+      workspaceId,
       cwd: tmpdir(),
       size: { cols: 40, rows: 10 },
       command: sh(`printf '\\033[2J\\033[H😀\\033[1;3HX\\033[3;1H'; echo ready; sleep 30`),
@@ -323,6 +354,7 @@ describe('reattaching', () => {
   it('forgets modes the program turned off', async () => {
     const host = createHost();
     const info = host.create({
+      workspaceId,
       cwd: tmpdir(),
       size: { cols: 40, rows: 10 },
       command: sh(
@@ -373,7 +405,9 @@ describe('program status', () => {
 
   it('answers a support query before the renderer answers the query sent after it', async () => {
     const host = createHost();
-    const session = host.get(host.create({ cwd: tmpdir(), size, command: fixture }).id)!;
+    const session = host.get(
+      host.create({ workspaceId, cwd: tmpdir(), size, command: fixture }).id,
+    )!;
     const renderer = new RendererLike(session);
     session.attach(renderer);
     await until(() => /status protocol \w+/.test(renderer.output));
@@ -383,6 +417,7 @@ describe('program status', () => {
   it('keeps what a program reports and drops its unfinished records when it exits', async () => {
     const host = createHost();
     host.create({
+      workspaceId,
       cwd: tmpdir(),
       size,
       command: sh(
@@ -400,7 +435,12 @@ describe('program status', () => {
 
   it('drops what a killed agent reported once the shell has the foreground again', async () => {
     const host = createHost();
-    const info = host.create({ cwd: tmpdir(), size, command: { file: '/bin/sh', args: [] } });
+    const info = host.create({
+      workspaceId,
+      cwd: tmpdir(),
+      size,
+      command: { file: '/bin/sh', args: [] },
+    });
     const session = host.get(info.id)!;
     session.write(
       `sh -c 'printf "${report('state=blocked:kind=permission')}"; sleep 0.4; kill -9 $$'\r`,
@@ -413,7 +453,12 @@ describe('program status', () => {
 
   it('drops what an agent reported once another job takes the foreground', async () => {
     const host = createHost();
-    const info = host.create({ cwd: tmpdir(), size, command: { file: '/bin/sh', args: [] } });
+    const info = host.create({
+      workspaceId,
+      cwd: tmpdir(),
+      size,
+      command: { file: '/bin/sh', args: [] },
+    });
     const session = host.get(info.id)!;
     session.write(`sh -c 'printf "${report('state=working')}"; sleep 0.4'; sleep 5\r`);
     await until(() => host.list()[0]?.programs.length === 1);
@@ -422,7 +467,12 @@ describe('program status', () => {
 
   it('keeps what an agent reports while a child it started has the terminal', async () => {
     const host = createHost();
-    const info = host.create({ cwd: tmpdir(), size, command: { file: '/bin/sh', args: [] } });
+    const info = host.create({
+      workspaceId,
+      cwd: tmpdir(),
+      size,
+      command: { file: '/bin/sh', args: [] },
+    });
     const session = host.get(info.id)!;
     const blocked = report('state=blocked:kind=permission');
     // The interactive bash takes the terminal in a process group of its own,
@@ -440,7 +490,12 @@ describe('program status', () => {
 
   it('drops what an agent reported once another job takes a nested shell', async () => {
     const host = createHost();
-    const info = host.create({ cwd: tmpdir(), size, command: { file: '/bin/sh', args: [] } });
+    const info = host.create({
+      workspaceId,
+      cwd: tmpdir(),
+      size,
+      command: { file: '/bin/sh', args: [] },
+    });
     const session = host.get(info.id)!;
     session.write('bash --norc --noprofile -i\r');
     session.write(`sh -c 'printf "${report('state=working')}"; sleep 0.4'; sleep 5\r`);
@@ -450,7 +505,12 @@ describe('program status', () => {
 
   it('drops what an agent reported once an unrelated job reports', async () => {
     const host = createHost();
-    const info = host.create({ cwd: tmpdir(), size, command: { file: '/bin/sh', args: [] } });
+    const info = host.create({
+      workspaceId,
+      cwd: tmpdir(),
+      size,
+      command: { file: '/bin/sh', args: [] },
+    });
     const session = host.get(info.id)!;
     session.write(
       `sh -c 'printf "${report('state=working:id=a')}"; sleep 0.3'; sh -c 'printf "${report('state=working:id=b')}"; sleep 5'\r`,
@@ -467,6 +527,7 @@ describe('program status', () => {
     host.onChange(() => (changes += 1));
     const burst = report('state=working').repeat(50);
     host.create({
+      workspaceId,
       cwd: tmpdir(),
       size,
       command: sh(`for i in 1 2 3 4 5; do printf '${burst}'; sleep 0.1; done; sleep 5`),
@@ -482,7 +543,7 @@ describe('program status', () => {
     let changes = 0;
     host.onChange(() => (changes += 1));
     const burst = (report('state=working') + report('state=idle')).repeat(200);
-    host.create({ cwd: tmpdir(), size, command: sh(`printf '${burst}'; sleep 5`) });
+    host.create({ workspaceId, cwd: tmpdir(), size, command: sh(`printf '${burst}'; sleep 5`) });
     await until(() => host.list()[0]?.programs[0]?.state === 'idle');
     await new Promise((resolve) => setTimeout(resolve, 200));
     expect(changes).toBeLessThanOrEqual(3);

@@ -1,16 +1,6 @@
 import { execFileSync } from 'node:child_process';
-import { cp, mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { expect, type ElectronApplication, type Page } from '@playwright/test';
 import type { PreviewState } from '../src/shared/preview';
-
-/** A private copy of the preview fixture, so tests can edit it and find its server. */
-export async function copyFixture(): Promise<{ root: string; remove: () => Promise<void> }> {
-  const root = await mkdtemp(join(tmpdir(), 'disnodo-fixture-'));
-  await cp(join(process.cwd(), 'fixtures/preview-app'), root, { recursive: true });
-  return { root, remove: () => rm(root, { recursive: true, force: true }) };
-}
 
 /** Waits until the preview has finished loading a page and returns its state. */
 export async function waitForPreview(page: Page): Promise<PreviewState> {
@@ -19,7 +9,7 @@ export async function waitForPreview(page: Page): Promise<PreviewState> {
     .poll(
       async () => {
         state = await page.evaluate(() => window.disnodo.preview.state());
-        return Boolean(state?.url?.startsWith('http://127.0.0.1:') && !state.loading);
+        return Boolean(state?.url?.startsWith('http://localhost:') && !state.loading);
       },
       { message: 'preview never loaded', timeout: 30_000 },
     )
@@ -32,7 +22,7 @@ export function evaluateInPreview<T>(app: ElectronApplication, source: string): 
   return app.evaluate(async ({ webContents }, script) => {
     const preview = webContents
       .getAllWebContents()
-      .find((contents) => contents.getURL().startsWith('http://127.0.0.1:'));
+      .find((contents) => contents.getURL().startsWith('http://localhost:'));
     if (!preview) throw new Error('No preview page');
     return (await preview.executeJavaScript(script)) as T;
   }, source);
