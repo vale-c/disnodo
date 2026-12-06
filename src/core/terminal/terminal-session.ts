@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
 import { SerializeAddon } from '@xterm/addon-serialize';
 import { Terminal as HeadlessTerminal } from '@xterm/headless';
@@ -8,6 +8,7 @@ import {
   flowLowWatermark,
   terminalSizeLimits,
   type ProgramRecord,
+  type ReportSource,
   type TerminalExit,
   type TerminalSessionId,
   type TerminalSessionInfo,
@@ -15,13 +16,16 @@ import {
   type TerminalStatus,
 } from '@shared/terminal';
 import { enableUnicode11 } from '@shared/unicode-widths';
-import type { WorkspaceId } from '@shared/workspace';
+import type { AgentId, WorkspaceId } from '@shared/workspace';
 import {
   applyProgramReport,
+  decideSource,
   finishedRecords,
   parseProgramReport,
   programStatusReply,
   ProgramStatusProbes,
+  withoutSource,
+  type LaunchRead,
 } from './program-status';
 
 export interface LaunchSpec {
@@ -32,6 +36,8 @@ export interface LaunchSpec {
   readonly workspaceId: WorkspaceId;
   /** The title until the program sets one; defaults to the program's file name. */
   readonly name?: string | undefined;
+  /** The agent the process starts, for a session made to run one. */
+  readonly agent?: AgentId | undefined;
 }
 
 /** Receives one attachment's ordered output. */
@@ -89,6 +95,10 @@ export class TerminalSession {
   readonly #onChange: () => void;
   readonly #file: string;
   readonly #program: string;
+  /** The arguments the process was spawned with; they go once the launch shell replaces itself. */
+  readonly #launchArgs: readonly string[];
+  /** The launch process of an agent session has exited or replaced itself, for good. */
+  #launchEnded = false;
   #info: TerminalSessionInfo;
   #paused = false;
   #disposed = false;
@@ -106,6 +116,7 @@ export class TerminalSession {
     this.#onChange = onChange;
     this.#file = spec.file;
     this.#program = spec.name ?? basename(spec.file);
+    this.#launchArgs = spec.args;
     this.#mirror = new HeadlessTerminal({
       cols: size.cols,
       rows: size.rows,
@@ -120,6 +131,7 @@ export class TerminalSession {
         this.#update({ programs });
       },
       foregroundJob: () => this.#foreground(),
+      source: () => this.#reportSource(),
       reply: () => {
         this.#pty.write(programStatusReply);
       },
@@ -139,6 +151,7 @@ export class TerminalSession {
       size,
       status: { kind: 'running', pid: this.#pty.pid },
       createdAt: Date.now(),
+      ...(spec.agent !== undefined && { agent: spec.agent }),
       programs: [],
     };
 
@@ -182,6 +195,26 @@ export class TerminalSession {
     if (group === this.#pty.pid) return undefined;
     const ancestorGroups = processGroupsAbove(group, this.#pty.pid);
     return { name: basename(name), group, ...(ancestorGroups && { ancestorGroups }) };
+  }
+
+  /**
+   * Who a report arriving now comes from. Read only when a report arrives:
+   * between fork and exec the process still shows its parent's arguments.
+   */
+  #reportSource(): ReportSource {
+    const agent = this.#info.agent !== undefined;
+    const source = decideSource({
+      agent,
+      launchArgs: this.#launchArgs,
+      read: agent && !this.#launchEnded ? this.#readLaunch() : 'unavailable',
+      ended: this.#launchEnded,
+    });
+    this.#launchEnded = agent && source === 'unverified';
+    return source;
+  }
+
+  #readLaunch(): LaunchRead {
+    return this.#info.status.kind === 'running' ? readLaunchArguments(this.#pty.pid) : 'exited';
   }
 
   /** Text is sent as UTF-8; a buffer is sent as-is. */
@@ -335,6 +368,8 @@ interface ForegroundJob {
 interface ProgramStatusHost {
   readonly changed: (programs: readonly ProgramRecord[]) => void;
   readonly foregroundJob: () => ForegroundJob | undefined;
+  /** Who a report arriving now comes from. */
+  readonly source: () => ReportSource;
   readonly reply: () => void;
 }
 
@@ -372,7 +407,12 @@ class ProgramStatus {
           records = finishedRecords(records);
           this.#reporter = job;
         }
-        this.#set(applyProgramReport(records, report));
+        this.#set(
+          applyProgramReport(records, report, {
+            source: host.source(),
+            ...(job !== undefined && { reporter: job.name }),
+          }),
+        );
       }
       return true;
     });
@@ -380,9 +420,9 @@ class ProgramStatus {
       if (body === 'A' || body.startsWith('A;')) this.programExited();
       return false;
     });
-    // RIS, a full reset, removes every record.
+    // RIS, a full reset, removes every record its writer made, and no one else's.
     terminal.parser.registerEscHandler({ final: 'c' }, () => {
-      this.#set([]);
+      this.#set(withoutSource(this.#records, host.source()));
       return false;
     });
   }
@@ -487,6 +527,20 @@ class PrivateModes {
         else if (this.#mouseEncoding === mode) this.#mouseEncoding = undefined;
       }
     }
+  }
+}
+
+/**
+ * The arguments of the process `pid` (Linux procfs), 'exited' when it is gone,
+ * or 'unavailable' where the platform has no procfs.
+ */
+function readLaunchArguments(pid: number): LaunchRead {
+  try {
+    const text = readFileSync(`/proc/${pid}/cmdline`, 'utf8');
+    // Arguments end with NUL; a zombie has none.
+    return text === '' ? [] : (text.endsWith('\0') ? text.slice(0, -1) : text).split('\0');
+  } catch {
+    return existsSync('/proc/self') ? 'exited' : 'unavailable';
   }
 }
 

@@ -2,21 +2,38 @@ import { describe, expect, it } from 'vitest';
 import type { ProgramRecord } from '@shared/terminal';
 import {
   applyProgramReport,
+  decideSource,
   finishedRecords,
   parseProgramReport,
   programApp,
   programRecordLimit,
   ProgramStatusProbes,
+  withoutSource,
+  type ReportWriter,
 } from './program-status';
 
 const base64 = (text: string) => Buffer.from(text, 'utf8').toString('base64');
 
-/** Applies report bodies in order, skipping any the spec says to ignore. */
-function apply(bodies: readonly string[], records: readonly ProgramRecord[] = []) {
+/** Applies report bodies in order, as `writer` wrote them, skipping any the spec says to ignore. */
+function apply(
+  bodies: readonly string[],
+  records: readonly ProgramRecord[] = [],
+  writer: ReportWriter = { source: 'unverified' },
+) {
   return bodies.reduce((current, body) => {
     const report = parseProgramReport(body);
-    return report && report.kind !== 'query' ? applyProgramReport(current, report) : current;
+    return report && report.kind !== 'query'
+      ? applyProgramReport(current, report, writer)
+      : current;
   }, records);
+}
+
+/** What the parser reads from report bodies, before any writer is known. */
+function parsed(bodies: readonly string[]) {
+  return bodies.flatMap((body) => {
+    const report = parseProgramReport(body);
+    return report?.kind === 'set' ? [report.record] : [];
+  });
 }
 
 describe('parseProgramReport', () => {
@@ -25,21 +42,21 @@ describe('parseProgramReport', () => {
   });
 
   it('reads each state with the keys that apply to it', () => {
-    expect(apply(['state=working:progress=40:app=cargo'])).toEqual([
+    expect(parsed(['state=working:progress=40:app=cargo'])).toEqual([
       { id: '', state: 'working', progress: 40, app: 'cargo' },
     ]);
-    expect(apply(['state=blocked:kind=permission:msg=' + base64('Run rm -rf build?')])).toEqual([
+    expect(parsed(['state=blocked:kind=permission:msg=' + base64('Run rm -rf build?')])).toEqual([
       { id: '', state: 'blocked', kind: 'permission', message: 'Run rm -rf build?' },
     ]);
-    expect(apply(['state=done:kind=question:progress=10'])).toEqual([{ id: '', state: 'done' }]);
+    expect(parsed(['state=done:kind=question:progress=10'])).toEqual([{ id: '', state: 'done' }]);
   });
 
   it('treats unknown kinds and out-of-range progress as absent', () => {
-    expect(apply(['state=blocked:kind=coffee:progress=101'])).toEqual([
+    expect(parsed(['state=blocked:kind=coffee:progress=101'])).toEqual([
       { id: '', state: 'blocked' },
     ]);
-    expect(apply(['state=working:progress=-1'])).toEqual([{ id: '', state: 'working' }]);
-    expect(apply(['state=working:app=has,comma'])).toEqual([{ id: '', state: 'working' }]);
+    expect(parsed(['state=working:progress=-1'])).toEqual([{ id: '', state: 'working' }]);
+    expect(parsed(['state=working:app=has,comma'])).toEqual([{ id: '', state: 'working' }]);
   });
 
   it('ignores reports with no state or a state it does not know', () => {
@@ -48,7 +65,7 @@ describe('parseProgramReport', () => {
   });
 
   it('skips malformed pairs but keeps the rest, the last value winning', () => {
-    expect(apply([' state = idle :novalue:Upper=x:msg=no*base64:app=one:app=two'])).toEqual([
+    expect(parsed([' state = idle :novalue:Upper=x:msg=no*base64:app=one:app=two'])).toEqual([
       { id: '', state: 'idle', app: 'two' },
     ]);
   });
@@ -74,25 +91,29 @@ describe('parseProgramReport', () => {
   });
 
   it('accepts base64 without padding and text up to the limits', () => {
-    expect(apply([`state=idle:title=${base64('ab').replace(/=+$/, '')}`])).toEqual([
+    expect(parsed([`state=idle:title=${base64('ab').replace(/=+$/, '')}`])).toEqual([
       { id: '', state: 'idle', title: 'ab' },
     ]);
-    expect(apply([`state=idle:msg=${base64('é'.repeat(1024))}`])[0]).toMatchObject({
+    expect(parsed([`state=idle:msg=${base64('é'.repeat(1024))}`])[0]).toMatchObject({
       message: 'é'.repeat(1024),
     });
   });
 });
 
 describe('applyProgramReport', () => {
-  it('replaces a record completely with each report', () => {
-    expect(apply(['state=working:app=codex:progress=5', 'state=idle'])).toEqual([
-      { id: '', state: 'idle' },
+  const agent: ReportWriter = { source: 'agent', reporter: 'claude' };
+  const unverified: ReportWriter = { source: 'unverified', reporter: 'tail' };
+
+  it('replaces a record completely with each report and stamps who wrote it', () => {
+    expect(apply(['state=working:app=codex:progress=5', 'state=idle'], [], agent)).toEqual([
+      { id: '', state: 'idle', source: 'agent', reporter: 'claude' },
     ]);
+    expect(apply(['state=idle'])).toEqual([{ id: '', state: 'idle', source: 'unverified' }]);
   });
 
   it('never lets a malformed id overwrite the root record', () => {
-    expect(apply(['state=working', 'state=done:id=bad id'])).toEqual([
-      { id: '', state: 'working' },
+    expect(apply(['state=working', 'state=done:id=bad id']).map((record) => record.state)).toEqual([
+      'working',
     ]);
   });
 
@@ -113,7 +134,7 @@ describe('applyProgramReport', () => {
   it('returns the same records when a report repeats what is already there', () => {
     const records = apply(['state=working:app=codex', 'state=blocked:id=startup/trust']);
     expect(apply(['state=working:app=codex', 'state=clear:id=nothing'], records)).toBe(records);
-    expect(applyProgramReport([], { kind: 'clear', id: undefined })).toHaveLength(0);
+    expect(applyProgramReport([], { kind: 'clear', id: undefined }, agent)).toHaveLength(0);
   });
 
   it('keeps the most recently updated records within the limit', () => {
@@ -123,6 +144,130 @@ describe('applyProgramReport', () => {
     expect(touched).toHaveLength(programRecordLimit);
     expect(touched.map((record) => record.id)).not.toContain('r1');
     expect(touched.map((record) => record.id)).toContain('r0');
+  });
+
+  it('keeps an unverified report with the same id from replacing the agent record', () => {
+    const records = apply(['state=blocked:kind=permission'], [], agent);
+    const next = apply(['state=idle'], records, unverified);
+    expect(next).toEqual([
+      { id: '', state: 'blocked', kind: 'permission', source: 'agent', reporter: 'claude' },
+      { id: '', state: 'idle', source: 'unverified', reporter: 'tail' },
+    ]);
+    // And the agent's next report replaces its own record, not the claim.
+    const again = apply(['state=done'], next, agent);
+    expect(again.map((record) => [record.source, record.state])).toEqual([
+      ['unverified', 'idle'],
+      ['agent', 'done'],
+    ]);
+  });
+
+  it('keeps an unverified clear from removing an agent record', () => {
+    const records = apply(
+      ['state=done', 'state=blocked:id=build', 'state=blocked:id=build/test'],
+      apply(['state=error:id=build'], [], unverified),
+      agent,
+    );
+    const afterClear = apply(['state=clear:id=build'], records, unverified);
+    expect(afterClear.map((record) => `${record.source}:${record.id}`)).toEqual([
+      'agent:',
+      'agent:build',
+      'agent:build/test',
+    ]);
+    const afterClearAll = apply(['state=clear'], records, unverified);
+    expect(afterClearAll.map((record) => record.source)).toEqual(['agent', 'agent', 'agent']);
+    // The agent clears only what it wrote.
+    expect(apply(['state=clear'], records, agent).map((record) => record.source)).toEqual([
+      'unverified',
+    ]);
+  });
+
+  it('applies the record limit to each source on its own', () => {
+    const many = (count: number, state: string) =>
+      Array.from({ length: count }, (_, index) => `state=${state}:id=r${index}`);
+    const agentRecords = apply(many(programRecordLimit, 'done'), [], agent);
+    const flooded = apply(many(programRecordLimit * 2, 'idle'), agentRecords, unverified);
+    expect(flooded.filter((record) => record.source === 'agent')).toHaveLength(programRecordLimit);
+    expect(flooded.filter((record) => record.source === 'unverified')).toHaveLength(
+      programRecordLimit,
+    );
+    const overflowed = apply(['state=done:id=extra'], flooded, agent);
+    expect(overflowed.filter((record) => record.source === 'agent')).toHaveLength(
+      programRecordLimit,
+    );
+    expect(overflowed.filter((record) => record.source === 'unverified')).toHaveLength(
+      programRecordLimit,
+    );
+    expect(overflowed.some((record) => record.source === 'agent' && record.id === 'r0')).toBe(
+      false,
+    );
+  });
+
+  it('counts a different source or reporter as a change, and an equal one as none', () => {
+    const records = apply(['state=working'], [], agent);
+    expect(apply(['state=working'], records, agent)).toBe(records);
+    expect(apply(['state=working'], records, unverified)).not.toBe(records);
+    expect(apply(['state=working'], records, { source: 'agent', reporter: 'node' })).not.toBe(
+      records,
+    );
+    expect(apply(['state=working'], records, { source: 'agent' })).not.toBe(records);
+  });
+
+  it('keeps at most 32 characters of the reporter', () => {
+    const [record] = apply(['state=idle'], [], { source: 'unverified', reporter: 'x'.repeat(40) });
+    expect(record?.reporter).toBe('x'.repeat(32));
+  });
+});
+
+describe('withoutSource', () => {
+  it('removes one source and returns the same records when it has none', () => {
+    const records = apply(['state=idle'], apply(['state=done:id=a'], [], { source: 'agent' }));
+    expect(withoutSource(records, 'unverified').map((record) => record.source)).toEqual(['agent']);
+    const onlyAgent = withoutSource(records, 'unverified');
+    expect(withoutSource(onlyAgent, 'unverified')).toBe(onlyAgent);
+  });
+});
+
+describe('decideSource', () => {
+  const launchArgs = ['-i', '-c', 'claude; exec /bin/sh'];
+  const spawned = ['/bin/sh', ...launchArgs];
+  const decide = (patch: Partial<Parameters<typeof decideSource>[0]>) =>
+    decideSource({ agent: true, launchArgs, read: spawned, ended: false, ...patch });
+
+  it('credits the agent while the spawned process still has its arguments', () => {
+    expect(decide({})).toBe('agent');
+  });
+
+  it('credits the agent when a wrapper script started the real shell with the same arguments', () => {
+    expect(decide({ read: ['/bin/sh', '/opt/wrapper.sh', ...launchArgs] })).toBe('agent');
+    expect(decide({ read: ['/bin/bash', '--noprofile', '--norc', '-i', ...launchArgs] })).toBe(
+      'agent',
+    );
+  });
+
+  it('stops crediting the agent once the launch shell replaced itself or exited', () => {
+    expect(decide({ read: ['/bin/sh'] })).toBe('unverified');
+    expect(decide({ read: [] })).toBe('unverified');
+    expect(decide({ read: [...spawned, 'extra'] })).toBe('unverified');
+    expect(decide({ read: ['/bin/sh', '-i', '-c', 'cat crafted'] })).toBe('unverified');
+    expect(decide({ read: 'exited' })).toBe('unverified');
+  });
+
+  it('credits no one when the launch had no arguments to recognise it by', () => {
+    expect(decide({ launchArgs: [], read: ['/bin/sh'] })).toBe('unverified');
+  });
+
+  it('credits no one in a session without an agent', () => {
+    expect(decide({ agent: false })).toBe('unverified');
+    expect(decide({ agent: false, read: 'unavailable' })).toBe('unverified');
+  });
+
+  it('credits the agent where the platform cannot say otherwise', () => {
+    expect(decide({ read: 'unavailable' })).toBe('agent');
+  });
+
+  it('never goes back to the agent once it has ended', () => {
+    expect(decide({ ended: true })).toBe('unverified');
+    expect(decide({ ended: true, read: 'unavailable' })).toBe('unverified');
   });
 });
 

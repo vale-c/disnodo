@@ -1,3 +1,4 @@
+import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Terminal as HeadlessTerminal } from '@xterm/headless';
@@ -425,12 +426,12 @@ describe('program status', () => {
       ),
     });
     await until(() => host.list()[0]?.programs.length === 2);
-    expect(host.list()[0]?.programs).toEqual([
+    expect(host.list()[0]?.programs).toMatchObject([
       { id: '', state: 'working', app: 'agent' },
       { id: 'build', state: 'done' },
     ]);
     await until(() => host.list()[0]?.status.kind === 'exited');
-    expect(host.list()[0]?.programs).toEqual([{ id: 'build', state: 'done' }]);
+    expect(host.list()[0]?.programs).toMatchObject([{ id: 'build', state: 'done' }]);
   });
 
   it('drops what a killed agent reported once the shell has the foreground again', async () => {
@@ -446,7 +447,9 @@ describe('program status', () => {
       `sh -c 'printf "${report('state=blocked:kind=permission')}"; sleep 0.4; kill -9 $$'\r`,
     );
     await until(() => host.list()[0]?.programs.length === 1);
-    expect(host.list()[0]?.programs).toEqual([{ id: '', state: 'blocked', kind: 'permission' }]);
+    expect(host.list()[0]?.programs).toMatchObject([
+      { id: '', state: 'blocked', kind: 'permission' },
+    ]);
     await until(() => host.list()[0]?.programs.length === 0);
     expect(host.list()[0]?.status.kind).toBe('running');
   });
@@ -483,9 +486,9 @@ describe('program status', () => {
     await until(() => host.list()[0]?.programs[0]?.state === 'blocked');
     const expected = [{ id: '', state: 'blocked', kind: 'permission' }];
     await new Promise((resolve) => setTimeout(resolve, 1_000));
-    expect(host.list()[0]?.programs, 'while the child has the terminal').toEqual(expected);
+    expect(host.list()[0]?.programs, 'while the child has the terminal').toMatchObject(expected);
     await new Promise((resolve) => setTimeout(resolve, 1_500));
-    expect(host.list()[0]?.programs, 'once the agent has it back').toEqual(expected);
+    expect(host.list()[0]?.programs, 'once the agent has it back').toMatchObject(expected);
   });
 
   it('drops what an agent reported once another job takes a nested shell', async () => {
@@ -518,7 +521,97 @@ describe('program status', () => {
     await until(() => host.list()[0]?.programs.some((record) => record.id === 'b') === true);
     // Before the next foreground check, which runs once a second.
     await until(() => host.list()[0]?.programs.length === 1, 500);
-    expect(host.list()[0]?.programs).toEqual([{ id: 'b', state: 'working' }]);
+    expect(host.list()[0]?.programs).toMatchObject([{ id: 'b', state: 'working' }]);
+  });
+
+  /**
+   * An agent session as `agentLaunch` builds one: an interactive shell that runs
+   * the agent, then replaces itself with a shell. The agent here is `script`.
+   */
+  const agentSession = (host: TerminalHost, script: string) =>
+    host.create({
+      workspaceId,
+      cwd: tmpdir(),
+      size,
+      command: { file: '/bin/sh', args: ['-i', '-c', `${script}; exec /bin/sh`] },
+      agent: 'claude',
+    });
+
+  it('credits a report to the agent only until its launch shell replaces itself', async () => {
+    const host = createHost();
+    const info = agentSession(
+      host,
+      `sh -c 'printf "${report('state=done:id=turn:app=claude')}"; sleep 0.5'`,
+    );
+    const session = host.get(info.id)!;
+    expect(info.agent).toBe('claude');
+    await until(() => host.list()[0]?.programs.length === 1);
+    expect(host.list()[0]?.programs).toMatchObject([
+      { id: 'turn', state: 'done', source: 'agent' },
+    ]);
+
+    // The shell that replaced the launch shell is not the agent: it can only forge.
+    await until(() => session.foregroundJob === undefined && host.list()[0]?.programs.length === 1);
+    session.write(`printf '${report('state=error:id=turn')}${report('state=blocked:id=late')}'\r`);
+    await until(() => host.list()[0]?.programs.length === 3);
+    expect(host.list()[0]?.programs).toMatchObject([
+      { id: 'turn', state: 'done', source: 'agent' },
+      { id: 'turn', state: 'error', source: 'unverified' },
+      { id: 'late', state: 'blocked', source: 'unverified' },
+    ]);
+
+    // A clear and a reset typed into that shell remove the claims, not the agent's result.
+    session.write(`printf '${report('state=clear:id=turn')}'\r`);
+    await until(() => host.list()[0]?.programs.length === 2);
+    expect(host.list()[0]?.programs.map((record) => record.id)).toEqual(['turn', 'late']);
+    session.write("printf '\\033c'\r");
+    await until(() => host.list()[0]?.programs.length === 1);
+    expect(host.list()[0]?.programs).toMatchObject([
+      { id: 'turn', state: 'done', source: 'agent' },
+    ]);
+  });
+
+  it('credits the agent when the shell is a wrapper script that starts the real shell', async () => {
+    const host = createHost();
+    // The kernel runs the script as `/bin/sh <script> <arguments>`, and the script
+    // replaces itself with bash, its own flags in front of the arguments it was given.
+    host.create({
+      workspaceId,
+      cwd: tmpdir(),
+      size,
+      command: {
+        file: join(process.cwd(), 'e2e/fixtures/test-shell.sh'),
+        args: ['-i', '-c', `sh -c 'printf "${report('state=done')}"; sleep 0.5'; exec /bin/sh`],
+      },
+      agent: 'claude',
+    });
+    await until(() => host.list()[0]?.programs.length === 1);
+    expect(host.list()[0]?.programs).toMatchObject([{ state: 'done', source: 'agent' }]);
+  });
+
+  it('credits a report in a plain session to no one, with the name of the job that wrote it', async () => {
+    const host = createHost();
+    const directory = await mkdtemp(join(tmpdir(), 'disnodo-forged-'));
+    try {
+      const info = host.create({
+        workspaceId,
+        cwd: directory,
+        size,
+        command: { file: '/bin/sh', args: [] },
+      });
+      expect(info.agent).toBeUndefined();
+      // `tail` shows the file the way `cat` would, and keeps one name while it follows.
+      host
+        .get(info.id)!
+        .write(`printf '${report('state=blocked:kind=permission')}' > crafted; tail -f crafted\r`);
+      await until(() => host.list()[0]?.programs.length === 1);
+      expect(host.list()[0]?.programs).toEqual([
+        { id: '', state: 'blocked', kind: 'permission', source: 'unverified', reporter: 'tail' },
+      ]);
+    } finally {
+      await host.shutdown({ graceMs: 200 });
+      await rm(directory, { recursive: true, force: true });
+    }
   });
 
   it('notifies once for a program repeating the same report on every redraw', async () => {

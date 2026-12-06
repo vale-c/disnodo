@@ -179,7 +179,7 @@ if (!app.requestSingleInstanceLock()) {
         cwd,
         size,
         baseEnv,
-        ...(agent === undefined ? {} : { command: agentLaunch(agent, shell) }),
+        ...(agent === undefined ? {} : { command: agentLaunch(agent, shell), agent }),
       };
     };
     const terminalBridge = registerTerminalBridge(router, terminals, launch);
