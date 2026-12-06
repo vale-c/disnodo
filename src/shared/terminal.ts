@@ -16,6 +16,27 @@ export interface TerminalExit {
 export type TerminalStatus =
   { readonly kind: 'running'; readonly pid: number } | ({ readonly kind: 'exited' } & TerminalExit);
 
+/** Why a program cannot continue without the user. */
+export type BlockedKind = 'permission' | 'question' | 'auth';
+
+/** A state a program reports about itself through the Program Status Protocol (OSC 7501). */
+export type ProgramState =
+  | { readonly state: 'idle' | 'done' | 'error' }
+  | { readonly state: 'working'; readonly progress?: number }
+  | { readonly state: 'blocked'; readonly kind?: BlockedKind; readonly progress?: number };
+
+/**
+ * The last report a program made for one record. `id` is '' for the root
+ * record and a slash path for child records. Everything here is untrusted
+ * program output: a claim, never grounds for acting on the program's behalf.
+ */
+export type ProgramRecord = ProgramState & {
+  readonly id: string;
+  readonly app?: string;
+  readonly title?: string;
+  readonly message?: string;
+};
+
 export interface TerminalSessionInfo {
   readonly id: TerminalSessionId;
   readonly title: string;

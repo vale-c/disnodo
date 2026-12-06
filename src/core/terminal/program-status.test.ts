@@ -1,0 +1,171 @@
+import { describe, expect, it } from 'vitest';
+import type { ProgramRecord } from '@shared/terminal';
+import {
+  applyProgramReport,
+  finishedRecords,
+  parseProgramReport,
+  programApp,
+  programRecordLimit,
+  ProgramStatusProbes,
+} from './program-status';
+
+const base64 = (text: string) => Buffer.from(text, 'utf8').toString('base64');
+
+/** Applies report bodies in order, skipping any the spec says to ignore. */
+function apply(bodies: readonly string[], records: readonly ProgramRecord[] = []) {
+  return bodies.reduce((current, body) => {
+    const report = parseProgramReport(body);
+    return report && report.kind !== 'query' ? applyProgramReport(current, report) : current;
+  }, records);
+}
+
+describe('parseProgramReport', () => {
+  it('recognizes a support query', () => {
+    expect(parseProgramReport('?')).toEqual({ kind: 'query' });
+  });
+
+  it('reads each state with the keys that apply to it', () => {
+    expect(apply(['state=working:progress=40:app=cargo'])).toEqual([
+      { id: '', state: 'working', progress: 40, app: 'cargo' },
+    ]);
+    expect(apply(['state=blocked:kind=permission:msg=' + base64('Run rm -rf build?')])).toEqual([
+      { id: '', state: 'blocked', kind: 'permission', message: 'Run rm -rf build?' },
+    ]);
+    expect(apply(['state=done:kind=question:progress=10'])).toEqual([{ id: '', state: 'done' }]);
+  });
+
+  it('treats unknown kinds and out-of-range progress as absent', () => {
+    expect(apply(['state=blocked:kind=coffee:progress=101'])).toEqual([
+      { id: '', state: 'blocked' },
+    ]);
+    expect(apply(['state=working:progress=-1'])).toEqual([{ id: '', state: 'working' }]);
+    expect(apply(['state=working:app=has,comma'])).toEqual([{ id: '', state: 'working' }]);
+  });
+
+  it('ignores reports with no state or a state it does not know', () => {
+    expect(parseProgramReport('app=codex')).toBeUndefined();
+    expect(parseProgramReport('state=sleeping')).toBeUndefined();
+  });
+
+  it('skips malformed pairs but keeps the rest, the last value winning', () => {
+    expect(apply([' state = idle :novalue:Upper=x:msg=no*base64:app=one:app=two'])).toEqual([
+      { id: '', state: 'idle', app: 'two' },
+    ]);
+  });
+
+  it('discards a report that breaks a limit or carries unsafe text', () => {
+    const rejected = [
+      `state=idle:${'k'.repeat(17)}=x`,
+      `state=idle:msg=${base64('first line\nsecond line')}`,
+      `state=idle:msg=${base64('bell\u0007')}`,
+      `state=idle:msg=${base64('c1\u0085')}`,
+      'state=idle:msg=ab=c',
+      'state=idle:msg=QQ=',
+      `state=idle:msg=${Buffer.from([0xff, 0xfe]).toString('base64')}`,
+      `state=idle:msg=${base64('x'.repeat(2049))}`,
+      `state=idle:title=${base64('t'.repeat(193))}`,
+      `state=idle:app=${'a'.repeat(33)}`,
+      `state=idle:id=${Array.from({ length: 9 }, () => 'a').join('/')}`,
+      `state=idle:id=${'s'.repeat(33)}`,
+      'state=idle:id=a//b',
+      `state=idle:pad=${'p'.repeat(4096)}`,
+    ];
+    for (const body of rejected) expect(parseProgramReport(body), body).toBeUndefined();
+  });
+
+  it('accepts base64 without padding and text up to the limits', () => {
+    expect(apply([`state=idle:title=${base64('ab').replace(/=+$/, '')}`])).toEqual([
+      { id: '', state: 'idle', title: 'ab' },
+    ]);
+    expect(apply([`state=idle:msg=${base64('é'.repeat(1024))}`])[0]).toMatchObject({
+      message: 'é'.repeat(1024),
+    });
+  });
+});
+
+describe('applyProgramReport', () => {
+  it('replaces a record completely with each report', () => {
+    expect(apply(['state=working:app=codex:progress=5', 'state=idle'])).toEqual([
+      { id: '', state: 'idle' },
+    ]);
+  });
+
+  it('never lets a malformed id overwrite the root record', () => {
+    expect(apply(['state=working', 'state=done:id=bad id'])).toEqual([
+      { id: '', state: 'working' },
+    ]);
+  });
+
+  it('clears a record together with the records beneath it', () => {
+    const records = apply([
+      'state=idle',
+      'state=working:id=build',
+      'state=blocked:id=build/test',
+      'state=working:id=buildx',
+    ]);
+    expect(apply(['state=clear:id=build'], records).map((record) => record.id)).toEqual([
+      '',
+      'buildx',
+    ]);
+    expect(apply(['state=clear'], records)).toEqual([]);
+  });
+
+  it('returns the same records when a report repeats what is already there', () => {
+    const records = apply(['state=working:app=codex', 'state=blocked:id=startup/trust']);
+    expect(apply(['state=working:app=codex', 'state=clear:id=nothing'], records)).toBe(records);
+    expect(applyProgramReport([], { kind: 'clear', id: undefined })).toHaveLength(0);
+  });
+
+  it('keeps the most recently updated records within the limit', () => {
+    const ids = Array.from({ length: programRecordLimit + 1 }, (_, index) => `r${index}`);
+    const full = apply(ids.slice(0, programRecordLimit).map((id) => `state=idle:id=${id}`));
+    const touched = apply(['state=working:id=r0', `state=idle:id=${ids.at(-1)}`], full);
+    expect(touched).toHaveLength(programRecordLimit);
+    expect(touched.map((record) => record.id)).not.toContain('r1');
+    expect(touched.map((record) => record.id)).toContain('r0');
+  });
+});
+
+describe('finishedRecords', () => {
+  it('keeps done and error records and drops the rest', () => {
+    const records = apply([
+      'state=working',
+      'state=done:id=a',
+      'state=error:id=b',
+      'state=blocked:id=c',
+      'state=idle:id=d',
+    ]);
+    expect(finishedRecords(records).map((record) => record.id)).toEqual(['a', 'b']);
+    const finished = finishedRecords(records);
+    expect(finishedRecords(finished)).toBe(finished);
+  });
+});
+
+describe('programApp', () => {
+  it('inherits the app from the nearest ancestor that names one', () => {
+    const records = apply(['state=idle:app=codex', 'state=blocked:id=startup/trust']);
+    expect(programApp(records, 'startup/trust')).toBe('codex');
+    expect(programApp(apply(['state=idle']), '')).toBeUndefined();
+  });
+});
+
+describe('ProgramStatusProbes', () => {
+  const queries = ['\x1b]7501;?\x1b\\', '\x1b]7501;?\x07'];
+
+  it('finds queries with either terminator among other output', () => {
+    const probes = new ProgramStatusProbes();
+    expect(probes.scan(`\x1b]11;?\x07${queries[0]}\x1b[c`)).toBe(1);
+    expect(probes.scan(`text${queries[1]}more${queries[0]}`)).toBe(2);
+    expect(probes.scan('\x1b]7501;state=idle\x1b\\\x1b]7501;?;x\x07')).toBe(0);
+  });
+
+  it('finds a query split across chunks at any point, exactly once', () => {
+    for (const query of queries) {
+      for (let split = 1; split < query.length; split += 1) {
+        const probes = new ProgramStatusProbes();
+        const counts = [probes.scan(`a${query.slice(0, split)}`), probes.scan(query.slice(split))];
+        expect(counts, JSON.stringify({ query, split })).toEqual([0, 1]);
+      }
+    }
+  });
+});
