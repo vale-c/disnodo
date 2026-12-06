@@ -134,7 +134,13 @@ if (!app.requestSingleInstanceLock()) {
   app.enableSandbox();
   applyGlobalWebContentsPolicy();
 
-  const terminals = new TerminalHost({ baseEnv: process.env, platform: process.platform });
+  // Lets tests shorten the silence that marks a working program as quiet.
+  const quietAfterMs = Number(process.env['DISNODO_QUIET_AFTER_MS']);
+  const terminals = new TerminalHost({
+    baseEnv: process.env,
+    platform: process.platform,
+    ...(Number.isInteger(quietAfterMs) && quietAfterMs > 0 && { quietAfterMs }),
+  });
   // Read once: tools installed through shell profiles resolve as in the user's terminal.
   const environment =
     process.platform === 'win32'
