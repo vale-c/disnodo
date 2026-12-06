@@ -1,0 +1,14 @@
+node_modules
+out
+dist
+release
+test-results
+playwright-report
+pnpm-lock.yaml
+.claude
+.agents
+.codex
+.gemini
+.impeccable
+.audit
+*.md

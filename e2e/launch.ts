@@ -1,0 +1,38 @@
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { _electron, type ElectronApplication, type Page } from '@playwright/test';
+import electronPath from 'electron';
+
+export interface LaunchedApp {
+  readonly app: ElectronApplication;
+  readonly window: Page;
+  readonly userDataDir: string;
+  close(): Promise<void>;
+}
+
+/**
+ * Launches the built app (`pnpm build`) with isolated user data. Runs on
+ * Chromium's headless Ozone platform unless DISNODO_E2E_HEADED=1, so the
+ * functional suite never opens windows on the developer's desktop.
+ */
+export async function launchApp(env: Record<string, string> = {}): Promise<LaunchedApp> {
+  const userDataDir = await mkdtemp(join(tmpdir(), 'disnodo-e2e-'));
+  const headed = process.env['DISNODO_E2E_HEADED'] === '1';
+  const app = await _electron.launch({
+    executablePath: electronPath as unknown as string,
+    args: ['.', ...(headed ? [] : ['--ozone-platform=headless'])],
+    env: { ...process.env, ...env, DISNODO_USER_DATA_DIR: userDataDir },
+  });
+  const window = await app.firstWindow();
+  await window.waitForLoadState('domcontentloaded');
+  return {
+    app,
+    window,
+    userDataDir,
+    async close() {
+      await app.close();
+      await rm(userDataDir, { recursive: true, force: true });
+    },
+  };
+}
