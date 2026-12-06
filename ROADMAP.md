@@ -27,3 +27,34 @@ Gate: application builds; terminal executes commands and reports correct resize;
 Each slice requires applicable automated checks, real integration evidence, proportionate independent review and visual verification for significant UI changes. Use disposable fixtures for destructive and OS-level scenarios. Keep untested claims open; resolve material correctness or safety issues before advancing.
 
 Maintain a short current checkpoint here: active task, verified outcomes, unverified checks, blockers and next action. The roadmap is a revisable delivery plan, not a record of completed work. Replace stale status rather than accumulating transcripts. For autonomous sequences, continue only after the current gate is satisfied or the user explicitly accepts a documented limitation.
+
+### Checkpoint
+
+**Active:** M0-A desktop shell, in independent review before push. Next: M0-B environment lifecycle.
+
+**Verified (automated, Linux aarch64, headless Electron):** build, type-check, lint, format and unit tests (`pnpm check`); 21 end-to-end gates (`pnpm test:e2e`). They cover:
+
+- Shell commands, PTY size before and after resize, and no resize feedback loop.
+- Renderer reload keeps the same shell, and quit or SIGKILL of the runtime ends it.
+- Plain Ctrl+R reaches the shell.
+- The preview renders the fixture with no bridge, Node, popups or permissions, and refuses navigation to other origins.
+- Preview reload and Vite HMR work, and application shortcuts work from inside the preview.
+- The palette swaps the preview for a snapshot, and the native view stays aligned with its pane at 1x and 1.5x.
+- The fixture server stops on quit and on SIGKILL.
+- Keyboard shortcuts, the command palette and confirmation before closing a busy terminal.
+
+**Measured** (3 runs, headless and software-rendered, so indicative only):
+
+- Launch to shell prompt: 0.41–0.49 s (0.69 s cold).
+- Launch to preview loaded: 0.47–0.52 s.
+- Working-set memory, which double-counts shared pages: main 125–192 MB, renderer 112–136 MB, preview page 90–106 MB, GPU 103–132 MB, network service 58–92 MB.
+- Idle CPU: about 0.7% in total, mostly the renderer, probably the cursor blink.
+
+**Unverified or limited:**
+
+- Not run on macOS or Windows. Owned processes are POSIX-only, and the macOS keymap and `foregroundJob` name fallback are untested.
+- No GPU or real-display measurements.
+- Terminal titles fall back to the program name, so several plain shells look alike.
+- The sidebar does not yet show whether a terminal is busy.
+
+**Blockers:** none.
