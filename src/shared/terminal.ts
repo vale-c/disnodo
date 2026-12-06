@@ -72,6 +72,12 @@ export interface TerminalSessionInfo {
    * that writes to the terminal can be the agent, so nothing clears it.
    */
   readonly endedDuring?: 'working' | 'blocked';
+  /**
+   * When output stopped, once a program that says it is working has printed
+   * nothing for the host's quiet threshold. The next output clears it, and so
+   * does the last `working` record going away.
+   */
+  readonly quietSince?: number;
   /** What programs in the terminal last reported about themselves, least recent first. */
   readonly programs: readonly ProgramRecord[];
 }
