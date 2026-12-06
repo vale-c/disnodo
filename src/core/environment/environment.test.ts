@@ -335,6 +335,45 @@ describe('workspace environments', { timeout: 30_000 }, () => {
     expect(await environment.stop()).toEqual({ kind: 'stopped', escalated: false });
   });
 
+  it('forgets a port the service no longer holds once it is stopped', async () => {
+    const context = await setUp({ ...fixtureRecipe, run: `"${process.execPath}" split.mjs` });
+    const { environment, workspaceRoot, lease } = await environmentFor(context, 'workspace-a');
+    const elsewhere = await findFreePort();
+    // Its page is on a port outside the lease, and a server it started in a
+    // session of its own holds PORT.
+    await writeFile(
+      join(workspaceRoot, 'split.mjs'),
+      `import { spawn } from 'node:child_process';
+       import { createServer } from 'node:http';
+       import { writeFileSync } from 'node:fs';
+       const server = spawn(process.execPath, ['server.mjs'], { detached: true, stdio: 'ignore' });
+       writeFileSync('escaped.pid', String(server.pid));
+       server.unref();
+       createServer((q, s) => s.end('app')).listen(${elsewhere}, '127.0.0.1');`,
+    );
+    const recipe = await approved(context);
+    await environment.setup(recipe);
+    await environment.start(recipe);
+    const port = lease.ports[0]!;
+    await fetchService(port);
+    await expect
+      .poll(() => environment.state, { timeout: 10_000 })
+      .toMatchObject({ phase: 'running', page: { port: elsewhere } });
+    const escaped = Number(await readFile(join(workspaceRoot, 'escaped.pid'), 'utf8'));
+    const killEscaped = () => {
+      if (isAlive(escaped)) process.kill(escaped, 'SIGTERM');
+    };
+    cleanups.push(killEscaped);
+    expect(await environment.stop()).toEqual({ kind: 'ports-still-bound', ports: [port] });
+
+    killEscaped();
+    await expect.poll(() => isPortFree(port), { timeout: 5_000 }).toBe(true);
+    // Another program takes the port the service's page used.
+    const other = await listen(elsewhere);
+    cleanups.push(() => new Promise((resolve) => other.close(resolve)));
+    expect(await environment.stop()).toEqual({ kind: 'stopped', escalated: false });
+  });
+
   it('clears the page the moment the service exits on its own', async () => {
     const context = await setUp();
     const { environment, lease } = await environmentFor(context, 'workspace-a');

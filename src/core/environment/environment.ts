@@ -232,18 +232,25 @@ export class WorkspaceEnvironment {
     this.#setState({ phase: 'running', since: Date.now(), page: null });
     void service.exited.then(async (exit) => {
       if (!this.#isCurrent(service)) return;
-      // A port outside the lease that nothing holds once the service exits is
-      // no longer its own, whatever takes it next.
       const held = await busyPorts([...this.#seenPorts]);
       if (!this.#isCurrent(service)) return;
-      this.#seenPorts.clear();
-      for (const port of held) this.#seenPorts.add(port);
+      this.#keepSeenPorts(held);
       this.#append(`\n${describeExit(exit)}\n`);
       // At once, so the preview never shows whatever takes the port next.
       this.#setState({ phase: 'exited', exit });
     });
     void this.#findPage(service);
     return { kind: 'started' };
+  }
+
+  /**
+   * Keeps only the seen ports still held once the service's group is gone: a
+   * port outside the lease that nothing holds then is no longer the
+   * service's, whatever takes it next.
+   */
+  #keepSeenPorts(held: readonly number[]): void {
+    this.#seenPorts.clear();
+    for (const port of held) this.#seenPorts.add(port);
   }
 
   /** Whether the service is the current one and no stop was asked for. */
@@ -304,6 +311,7 @@ export class WorkspaceEnvironment {
     this.#stopped.add(service);
     if (service.exit === undefined) this.#setState({ phase: 'stopping' });
     const { escalated } = await service.stop();
+    this.#keepSeenPorts(await busyPorts([...this.#seenPorts]));
     const busy = await busyPorts([...this.#spec.lease.ports, ...this.#seenPorts]);
     // The service is forgotten only once its ports are free, so a repeated
     // stop, or a refused start, keeps reporting what still holds them.
