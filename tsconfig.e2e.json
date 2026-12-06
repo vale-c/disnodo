@@ -1,0 +1,10 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2024", "DOM", "DOM.Iterable"],
+    "types": ["node"],
+    "outDir": "node_modules/.cache/tsc/e2e",
+    "tsBuildInfoFile": "node_modules/.cache/tsc/e2e.tsbuildinfo"
+  },
+  "include": ["e2e", "src/renderer/src/env.d.ts", "src/preload/api.ts", "playwright.config.ts"]
+}

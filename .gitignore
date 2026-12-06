@@ -6,3 +6,19 @@
 .codex/hooks.json
 .gemini/skills/
 .gemini/settings.json
+
+# Dependencies and build output
+node_modules/
+out/
+dist/
+release/
+
+# Test artifacts
+test-results/
+playwright-report/
+coverage/
+
+# Local working files
+.audit/
+.impeccable/config.local.json
+*.log
