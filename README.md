@@ -11,41 +11,37 @@
 Disnodo is a desktop app for software work with coding agents. Its goal is one window where you start a task, let an agent work in a real terminal, check the running app, and send feedback, without losing your place. You choose the agent. Your files, Git history, and tools stay on your machine.
 
 > [!NOTE]
-> Disnodo is at its first milestone. It has no releases, so you run it from source. It is tested on Linux only.
+> Disnodo is early. It has no releases, so you run it from source. It is tested on Linux only.
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset=".github/readme/workspace-dark.png">
-    <img src=".github/readme/workspace-light.png" width="100%" alt="Disnodo with a terminal list on the left, a bash session showing the project's Git log in the middle, and a local preview of a web app on the right">
+    <img src=".github/readme/workspace-light.png" width="100%" alt="Disnodo with a project and its running workspace in the sidebar, a bash session in the workspace showing the Git log in the middle, and the workspace's web app previewed on the right">
   </picture>
 </p>
 
 ## What works today
 
-The desktop shell is complete. It has these parts:
-
-- **Terminals.** Each terminal runs a real shell in a PTY. Shells keep running when the window reloads or its renderer crashes. Disnodo asks before it closes a terminal or quits while a job is still running.
-- **Preview.** A browser pane shows a local web app served by Vite, with hot reload and developer tools. The preview can load only loopback addresses. It has no access to Node, the app, popups, or device permissions.
+- **Workspaces.** Add any Git repository. Each workspace gets its own worktree and branch, a block of ports, copies of the untracked files you choose, such as `.env.local`, and its own dev server. Disnodo suggests how the project installs and runs, and nothing runs until you approve that recipe.
+- **Preview.** The run pane shows the page that the workspace's own server serves, even when the server ignores `PORT`. Each workspace has its own cookies and storage. The preview can load only loopback addresses, and it has no access to Node, the app, popups, or device permissions.
+- **Terminals and agents.** Terminals, Claude Code, and Codex start in the workspace with the tools your login shell finds. Shells keep running when the window reloads. The sidebar shows whether each agent is working, waiting for you, or done.
+- **Safe stop and archive.** Stop ends everything the server started. Archive asks before it ends a running job and keeps the worktree, the branch, and every file. After a crash or a relaunch, nothing starts by itself.
 - **Command palette.** Press <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd> to search every command and its shortcut.
-- **Layout.** You can resize the sidebar, the terminal, and the preview, or hide the sidebar and the preview.
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset=".github/readme/palette-dark.png">
-    <img src=".github/readme/palette-light.png" width="80%" alt="The Disnodo command palette open over the workspace, listing terminal, sidebar, and preview commands with their keyboard shortcuts">
+    <img src=".github/readme/palette-light.png" width="80%" alt="The Disnodo command palette open over a workspace, listing workspace, terminal, run pane, and agent commands with their keyboard shortcuts">
   </picture>
 </p>
-
-The preview shows a bundled fixture app for now. Previews of your own projects arrive with workspaces.
 
 ## What comes next
 
 The next milestones add these features, in this order:
 
-1. Workspaces. Each task gets its own Git worktree, ports, setup commands, and dev server.
-2. Agent sessions. Claude Code, Codex, and other terminal agents run inside a workspace. Disnodo shows whether each agent is working, waiting for you, or done.
-3. Parallel work. You switch between workspaces and see which ones need you.
-4. Review. You see changed files, diffs, the right preview, and check results next to the agent that made them.
+1. Parallel work. You switch between workspaces and see which ones need you.
+2. Review. You see changed files, diffs, the right preview, and check results next to the agent that made them.
+3. Daily-use hardening, guided by measured friction in real projects.
 
 [`ROADMAP.md`](ROADMAP.md) has the acceptance gates for each milestone and the current checkpoint.
 
@@ -67,7 +63,7 @@ You need Node.js 22.12 or later and pnpm 10. On Linux, `pnpm install` compiles `
 	pnpm dev
 	```
 
-The terminal opens in your home directory. To open it in another directory, set `DISNODO_WORKSPACE` to that path before you run `pnpm dev`.
+To add a project, choose any folder in a Git repository, from the first screen or with the **Add project** button in the sidebar. Disnodo creates workspaces in `~/.disnodo/workspaces/<project>/<branch>` and keeps the project's recipe in `.disnodo/environment.json` in the repository's main folder. [`docs/workspaces.md`](docs/workspaces.md) explains what each step does and what survives a quit or a crash.
 
 ## Development
 
