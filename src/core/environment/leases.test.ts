@@ -168,6 +168,46 @@ describe('state database', () => {
     expect(await Promise.all(opens.map(({ outcome }) => outcome))).toEqual(['opened', 'opened']);
   });
 
+  it('keeps a copy of existing state before migrating it', async () => {
+    const file = join(await tempDir(), 'state.sqlite');
+    // The first released schema, as an earlier version left it on disk.
+    const earlier = new DatabaseSync(file);
+    earlier.exec(`
+      CREATE TABLE port_leases (
+        workspace_id TEXT PRIMARY KEY,
+        block INTEGER NOT NULL UNIQUE,
+        created_at INTEGER NOT NULL
+      );
+      CREATE TABLE recipe_approvals (
+        project_id TEXT NOT NULL,
+        fingerprint TEXT NOT NULL,
+        approved_at INTEGER NOT NULL,
+        PRIMARY KEY (project_id, fingerprint)
+      );
+      INSERT INTO port_leases VALUES ('w1', 3, 1);
+      PRAGMA user_version = 1;`);
+    earlier.close();
+    const read = (path: string) => {
+      const db = new DatabaseSync(path, { readOnly: true });
+      try {
+        return {
+          schema: db.prepare('PRAGMA user_version').get()?.['user_version'],
+          leases: db.prepare('SELECT workspace_id, block FROM port_leases').all(),
+        };
+      } finally {
+        db.close();
+      }
+    };
+
+    openDatabase(file).close();
+
+    const lease = { workspace_id: 'w1', block: 3 };
+    expect(read(`${file}.schema-1.bak`)).toEqual({ schema: 1, leases: [lease] });
+    const migrated = read(file);
+    expect(migrated.schema).toBeGreaterThan(1);
+    expect(migrated.leases).toEqual([lease]);
+  });
+
   it('refuses state written by a newer version', async () => {
     const file = join(await tempDir(), 'state.sqlite');
     const db = openDatabase(file);
