@@ -102,12 +102,13 @@ export function TerminalView({ sessionId, visible, focusRequest }: TerminalViewP
       }
     });
 
-    const input = (data: string) => {
-      api.input(sessionId, data);
-    };
     const subscriptions = [
-      terminal.onData(input),
-      terminal.onBinary(input),
+      terminal.onData((data) => {
+        api.input(sessionId, data);
+      }),
+      terminal.onBinary((data) => {
+        api.inputBinary(sessionId, data);
+      }),
       terminal.onResize(({ cols, rows }) => {
         api.resize(sessionId, { cols, rows });
       }),

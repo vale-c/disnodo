@@ -141,7 +141,8 @@ export class TerminalSession {
     return ownProgram ? undefined : basename(name);
   }
 
-  write(data: string): void {
+  /** Text is sent as UTF-8; a buffer is sent as-is. */
+  write(data: string | Buffer): void {
     if (this.#info.status.kind === 'running') this.#pty.write(data);
   }
 

@@ -15,7 +15,12 @@ const sessionRequest = z.object({ id: sessionId });
 const schemas = {
   create: z.object({ size }),
   session: sessionRequest,
-  input: z.object({ id: sessionId, data: z.string().max(maxInputLength) }),
+  input: z.object({
+    id: sessionId,
+    data: z.string().max(maxInputLength),
+    /** One character per byte, e.g. legacy mouse reports, rather than text. */
+    binary: z.boolean(),
+  }),
   resize: z.object({ id: sessionId, size }),
   ack: z.object({ id: sessionId, chars: z.number().int().nonnegative() }),
   none: z.undefined(),
@@ -45,9 +50,8 @@ export function registerTerminalBridge(
         for (const attachment of byId?.values() ?? []) attachment.detach();
         byId?.clear();
       };
-      contents.on('did-start-navigation', (details) => {
-        if (details.isMainFrame && !details.isSameDocument) detachAll();
-      });
+      // On commit, not start: a navigation the window cancels keeps its page and streams.
+      contents.on('did-navigate', detachAll);
       contents.on('render-process-gone', detachAll);
       contents.once('destroyed', () => {
         detachAll();
@@ -77,8 +81,8 @@ export function registerTerminalBridge(
     byId?.get(id)?.detach();
     byId?.delete(id);
   });
-  router.on(channels.terminalInput, schemas.input, ({ id, data }) => {
-    host.get(id)?.write(data);
+  router.on(channels.terminalInput, schemas.input, ({ id, data, binary }) => {
+    host.get(id)?.write(binary ? Buffer.from(data, 'latin1') : data);
   });
   router.on(channels.terminalResize, schemas.resize, ({ id, size }) => {
     host.get(id)?.resize(size);
