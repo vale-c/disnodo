@@ -186,6 +186,12 @@
   user-select: text;
 }
 
+.command {
+  field-sizing: content;
+  resize: none;
+  overflow-wrap: anywhere;
+}
+
 .input::placeholder {
   color: var(--text-tertiary);
 }

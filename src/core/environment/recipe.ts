@@ -12,16 +12,38 @@ export const recipePath = '.disnodo/environment.json';
 /** Far more than any recipe needs; reading stops here. */
 const recipeLimit = 64 * 1024;
 
+/**
+ * One line of text a reviewer sees in full: no line breaks, control
+ * characters or format characters such as bidirectional overrides, which
+ * could hide part of a command from the approval form.
+ */
+const visibleLine = (subject: string) =>
+  z.string().refine((text) => !/[\p{Cc}\p{Cf}]/u.test(text), {
+    error: `${subject} must be one line of visible text`,
+  });
+
 const recipeSchema = z
   .object({
     /** Prepares a fresh workspace, e.g. installs dependencies. */
-    setup: z.string().trim().min(1).optional(),
+    setup: visibleLine('setup').trim().min(1).optional(),
     /** Starts the development service; receives PORT and DISNODO_PORT_* variables. */
-    run: z.string().trim().min(1).optional(),
+    run: visibleLine('run').trim().min(1).optional(),
     /** Untracked files to copy from the project into each workspace, e.g. ".env". */
-    files: z.array(z.string().min(1)).default([]),
+    files: z.array(visibleLine('file paths').min(1)).default([]),
   })
   .strict();
+
+/** The recipe `input` describes; throws with the first problem, in words. */
+function parseSchema(input: unknown): z.infer<typeof recipeSchema> {
+  const result = recipeSchema.safeParse(input);
+  if (result.success) return result.data;
+  const [issue] = result.error.issues;
+  if (!issue) throw new Error('The recipe is not valid');
+  // Messages of our own name their subject.
+  const prefix =
+    issue.code === 'custom' || issue.path.length === 0 ? '' : `${issue.path.join('.')}: `;
+  throw new Error(`${prefix}${issue.message}`, { cause: result.error });
+}
 
 export interface Recipe {
   readonly setup?: string | undefined;
@@ -72,9 +94,10 @@ export async function recipeRevision(projectRoot: string): Promise<RecipeRevisio
 function parseRecipe(text: string): LoadedRecipe {
   let parsed: z.infer<typeof recipeSchema>;
   try {
-    parsed = recipeSchema.parse(JSON.parse(text));
+    parsed = parseSchema(JSON.parse(text));
   } catch (error) {
-    throw new Error(`${recipePath} is not a valid environment recipe`, { cause: error });
+    const detail = error instanceof Error ? error.message : String(error);
+    throw new Error(`${recipePath} is not a valid environment recipe: ${detail}`, { cause: error });
   }
   // Frozen, so the value that was approved is exactly the value that runs.
   const recipe: Recipe = Object.freeze({ ...parsed, files: Object.freeze([...parsed.files]) });
@@ -87,7 +110,7 @@ function revisionOf(text: string): string {
 
 /** The recipe a draft describes; empty commands are left out. */
 export function recipeFromDraft(draft: RecipeDraft): Recipe {
-  const parsed = recipeSchema.parse({
+  const parsed = parseSchema({
     ...(draft.setup.trim() ? { setup: draft.setup } : {}),
     ...(draft.run.trim() ? { run: draft.run } : {}),
     files: draft.files.map((file) => file.trim()).filter(Boolean),
