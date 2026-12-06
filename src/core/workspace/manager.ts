@@ -1,19 +1,20 @@
 import { randomUUID } from 'node:crypto';
-import { rmdir } from 'node:fs/promises';
+import { rmdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
-import type {
-  CheckoutState,
-  EnvironmentState,
-  OutputSlice,
-  ProjectId,
-  ProjectInfo,
-  RecipeDraft,
-  RecipeStatus,
-  WorkspaceId,
-  WorkspaceInfo,
+import {
+  isForgettable,
+  workspaceSlug,
+  type CheckoutState,
+  type EnvironmentState,
+  type OutputSlice,
+  type ProjectId,
+  type ProjectInfo,
+  type RecipeDraft,
+  type RecipeStatus,
+  type WorkspaceId,
+  type WorkspaceInfo,
 } from '@shared/workspace';
-import { workspaceSlug } from '@shared/workspace';
 import {
   WorkspaceEnvironment,
   type SetupResult,
@@ -110,11 +111,18 @@ export class WorkspaceManager {
           await this.#gitEnv(),
         );
       } catch {
-        // The project itself is gone or unreadable; its workspaces cannot be checked.
-        states = new Map(own.map((record) => [record.path, { kind: 'missing' }]));
+        // Only a project that is gone takes its workspaces with it; any other
+        // failure, such as a timeout, says nothing about their checkouts.
+        const gone = await stat(project.root).then(
+          () => false,
+          () => true,
+        );
+        states = new Map(
+          own.map((record) => [record.path, { kind: gone ? 'missing' : 'unknown' }]),
+        );
       }
       for (const record of own) {
-        this.#checkouts.set(record.id, states.get(record.path) ?? { kind: 'missing' });
+        this.#checkouts.set(record.id, states.get(record.path) ?? { kind: 'unknown' });
       }
     }
     this.#emitChange();
@@ -204,14 +212,9 @@ export class WorkspaceManager {
       archivedAt: null,
       setupFingerprint: null,
     };
-    try {
-      this.#catalog.insertWorkspace(record);
-    } catch (error) {
+    if (!this.#catalog.insertWorkspace(record)) {
       throw new WorkspaceError(
         `A workspace named ${slug} already exists in ${project.name}. ${rename}`,
-        {
-          cause: error,
-        },
       );
     }
     try {
@@ -261,12 +264,28 @@ export class WorkspaceManager {
   }
 
   /**
+   * Stops the workspace for an action that drops its environment, refusing
+   * while processes the service left behind still hold its ports: the
+   * environment is what keeps reporting them.
+   */
+  async #stopCompletely(id: WorkspaceId, action: string): Promise<StopResult> {
+    const stopped = await this.stop(id);
+    if (stopped.kind === 'ports-still-bound') {
+      const ports = stopped.ports.join(', ');
+      throw new WorkspaceError(
+        `Processes the service left behind still hold port${stopped.ports.length === 1 ? '' : 's'} ${ports}. End them, then ${action} the workspace again.`,
+      );
+    }
+    return stopped;
+  }
+
+  /**
    * Stops everything the workspace runs and archives it. The worktree, the
    * branch and every file in it stay, and so does the lease.
    */
   async archive(id: WorkspaceId): Promise<StopResult> {
     this.#record(id);
-    const stopped = await this.stop(id);
+    const stopped = await this.#stopCompletely(id, 'archive');
     this.#environments.delete(id);
     this.#catalog.setArchived(id, Date.now());
     this.#emitChange();
@@ -286,11 +305,16 @@ export class WorkspaceManager {
    */
   async forget(id: WorkspaceId): Promise<void> {
     const record = this.#record(id);
-    const checkout = this.#checkouts.get(id);
-    if (checkout?.kind === 'ready') {
+    const checkout = this.#checkouts.get(id) ?? { kind: 'unknown' };
+    if (checkout.kind === 'ready') {
       throw new WorkspaceError(`${record.name} still has its checkout; archive it instead.`);
     }
-    await this.stop(id);
+    if (!isForgettable(checkout)) {
+      throw new WorkspaceError(
+        `Disnodo could not check ${record.name}'s folder yet, so it cannot tell whether forgetting it is safe.`,
+      );
+    }
+    await this.#stopCompletely(id, 'forget');
     this.#environments.delete(id);
     await rmdir(record.path).catch(() => undefined);
     this.#leases.release(id);
@@ -316,11 +340,6 @@ export class WorkspaceManager {
       throw new WorkspaceError(`${record.name} has no checkout at ${record.path}.`);
     }
     return record.path;
-  }
-
-  /** The environment commands run with, once the login shell has been read. */
-  commandEnvironment(): Promise<Record<string, string>> {
-    return this.#commandEnv;
   }
 
   /** Stops every workspace's setup and service; resolves once all have settled. */
@@ -445,7 +464,7 @@ export class WorkspaceManager {
       branch: record.branch,
       displayPath: displayPath(record.path, this.#options.home),
       archived: record.archivedAt !== null,
-      checkout: this.#checkouts.get(record.id) ?? { kind: 'missing' },
+      checkout: this.#checkouts.get(record.id) ?? { kind: 'unknown' },
       ports: this.#leases.get(record.id)?.ports ?? [],
       prepared: setupFingerprint !== null && record.setupFingerprint === setupFingerprint,
       environment: this.#environments.get(record.id)?.state ?? { phase: 'idle' },

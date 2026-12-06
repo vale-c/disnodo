@@ -24,6 +24,9 @@ export interface WorkspaceRecord {
 
 type Row = Record<string, SQLOutputValue>;
 
+/** SQLite's extended result code for a UNIQUE constraint failure. */
+const sqliteConstraintUnique = 2067;
+
 /** Durable projects and workspaces. Rows are parsed here; callers get typed records. */
 export class Catalog {
   readonly #db: DatabaseSync;
@@ -65,25 +68,31 @@ export class Catalog {
     return row && toWorkspace(row);
   }
 
-  /** Fails on a duplicate name, branch or path: the schema keeps them unique. */
-  insertWorkspace(workspace: WorkspaceRecord): void {
-    this.#db
-      .prepare(
-        `INSERT INTO workspaces
+  /** Inserts the record, or returns false when its name, branch or path is taken. */
+  insertWorkspace(workspace: WorkspaceRecord): boolean {
+    try {
+      this.#db
+        .prepare(
+          `INSERT INTO workspaces
            (id, project_id, name, branch, path, base_commit, created_at, archived_at, setup_fingerprint)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      )
-      .run(
-        workspace.id,
-        workspace.projectId,
-        workspace.name,
-        workspace.branch,
-        workspace.path,
-        workspace.baseCommit,
-        workspace.createdAt,
-        workspace.archivedAt,
-        workspace.setupFingerprint,
-      );
+        )
+        .run(
+          workspace.id,
+          workspace.projectId,
+          workspace.name,
+          workspace.branch,
+          workspace.path,
+          workspace.baseCommit,
+          workspace.createdAt,
+          workspace.archivedAt,
+          workspace.setupFingerprint,
+        );
+    } catch (error) {
+      if ((error as { errcode?: unknown }).errcode === sqliteConstraintUnique) return false;
+      throw error;
+    }
+    return true;
   }
 
   /** Forgets the record; nothing on disk changes. */

@@ -29,6 +29,7 @@ export function workspaceStatus(
   if (workspace.archived) return { glyph: 'idle', text: '' };
   if (workspace.checkout.kind === 'missing') return { glyph: 'unknown', text: 'missing' };
   if (workspace.checkout.kind === 'incomplete') return { glyph: 'unknown', text: 'interrupted' };
+  if (workspace.checkout.kind === 'unknown') return { glyph: 'unknown', text: '' };
   if (sessions.some((session) => sessionGlyph(session) === 'attention')) {
     return { glyph: 'attention', text: 'needs input' };
   }

@@ -1,10 +1,11 @@
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { WorkspaceId, WorkspaceInfo } from '@shared/workspace';
 import { createFixture, fixtureRecipe, gitEnv, type Fixture } from '../environment/fixture';
+import { isPortFree } from '../environment/ports';
 import { recipePath } from '../environment/recipe';
 import { git } from '../git/git';
 import { openDatabase } from '../storage/database';
@@ -289,6 +290,78 @@ describe('workspaces', { timeout: 40_000 }, () => {
     expect(existsSync(path('claimed'))).toBe(false);
     expect(existsSync(path('locked'))).toBe(true);
     expect(await run('branch', '--list', 'claimed', 'locked')).toMatch(/claimed[\s\S]*locked/);
+  });
+
+  it('forgets nothing it has not checked, and says missing only when the project is gone', async () => {
+    const database = join(await mkdtemp(join(tmpdir(), 'disnodo-db-')), 'state.db');
+    cleanups.push(() => rm(join(database, '..'), { recursive: true, force: true }));
+    const fixture = await createFixture();
+    cleanups.push(() => fixture.remove());
+    const { manager } = open(fixture, database);
+    const project = await manager.addProject(fixture.project);
+    const created = await manager.createWorkspace(project.id, 'healthy');
+    await manager.shutdown();
+
+    // A relaunch, before the first check of the worktrees has finished.
+    const { manager: relaunched } = open(fixture, database);
+    expect((await workspace(relaunched, created.id)).checkout).toEqual({ kind: 'unknown' });
+    await expect(relaunched.forget(created.id)).rejects.toThrow(/could not check/);
+
+    // Git fails, but the project is still there.
+    const hidden = join(fixture.root, 'hidden-git');
+    await rename(join(fixture.project, '.git'), hidden);
+    await relaunched.reconcile();
+    expect((await workspace(relaunched, created.id)).checkout).toEqual({ kind: 'unknown' });
+    await rename(hidden, join(fixture.project, '.git'));
+    await relaunched.refresh();
+    expect((await workspace(relaunched, created.id)).checkout).toMatchObject({ kind: 'ready' });
+
+    // The project itself is gone.
+    await rename(fixture.project, join(fixture.root, 'moved'));
+    await relaunched.refresh();
+    expect((await workspace(relaunched, created.id)).checkout).toEqual({ kind: 'missing' });
+  });
+
+  it('archives only once nothing the service left behind holds its ports', async () => {
+    const { fixture, manager } = await setUp();
+    // The service starts the server in a session of its own, so stop cannot reach it.
+    const escape = `"${process.execPath}" -e "const server = require('child_process').spawn(process.execPath, ['server.mjs'], { detached: true, stdio: 'ignore' }); require('fs').writeFileSync('escaped.pid', String(server.pid)); server.unref()"`;
+    await writeFile(
+      join(fixture.project, recipePath),
+      JSON.stringify({ ...fixtureRecipe, run: `${escape}; sleep 30` }),
+    );
+    const project = await manager.addProject(fixture.project);
+    const [info] = await manager.projects();
+    if (info?.recipe.kind !== 'unapproved') throw new Error('expected an unapproved recipe');
+    await manager.approveRecipe(project.id, info.recipe.fingerprint);
+    const created = await manager.createWorkspace(project.id, 'leaky');
+    const port = created.ports[0]!;
+    await waitFor(manager, created.id, { phase: 'running' });
+    await expect.poll(() => isPortFree(port), { timeout: 15_000 }).toBe(false);
+    const pid = Number(
+      await readFile(join(fixture.root, 'workspaces/project/leaky/escaped.pid'), 'utf8'),
+    );
+    const killEscaped = () => {
+      try {
+        process.kill(pid, 'SIGTERM');
+      } catch {
+        // Already gone.
+      }
+    };
+    cleanups.push(killEscaped);
+
+    await expect(manager.archive(created.id)).rejects.toThrow(
+      `Processes the service left behind still hold port ${port}. End them, then archive the workspace again.`,
+    );
+    expect(await workspace(manager, created.id)).toMatchObject({
+      archived: false,
+      environment: { phase: 'ports-still-bound', ports: [port] },
+    });
+
+    killEscaped();
+    await expect
+      .poll(async () => await manager.archive(created.id).then(() => 'archived', String))
+      .toBe('archived');
   });
 
   it('refuses to forget a workspace that still has its checkout', async () => {

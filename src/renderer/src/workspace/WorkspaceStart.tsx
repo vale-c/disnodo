@@ -47,6 +47,15 @@ export function WorkspaceStart({
     );
   }
 
+  if (workspace.checkout.kind === 'unknown') {
+    return (
+      <div className={styles.view}>
+        {heading}
+        <p className={styles.detail}>Disnodo has not been able to check its folder yet.</p>
+      </div>
+    );
+  }
+
   if (workspace.checkout.kind !== 'ready') {
     return (
       <div className={styles.view}>

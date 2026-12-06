@@ -1,5 +1,10 @@
 import { setTimeout as delay } from 'node:timers/promises';
-import type { EnvironmentState, OutputSlice, ServicePage } from '@shared/workspace';
+import {
+  outputLimit,
+  type EnvironmentState,
+  type OutputSlice,
+  type ServicePage,
+} from '@shared/workspace';
 import { OwnedProcess, type ProcessExit } from '../process/owned-process';
 import { copyApprovedFiles, type CopyReport } from './files';
 import type { PortLease } from './leases';
@@ -43,8 +48,6 @@ export type StopResult =
    */
   | { readonly kind: 'ports-still-bound'; readonly ports: readonly number[] };
 
-/** Characters of setup and service output kept for the user. */
-const outputLimit = 256 * 1024;
 /** How long a page probe waits for an HTTP answer. */
 const probeTimeoutMs = 1_000;
 

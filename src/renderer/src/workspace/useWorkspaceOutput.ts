@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { WorkspaceId } from '@shared/workspace';
+import { outputLimit, type WorkspaceId } from '@shared/workspace';
 
 interface Output {
   readonly id: WorkspaceId;
@@ -8,7 +8,7 @@ interface Output {
 
 /**
  * A workspace's setup and service output as raw text, following it as it
- * grows. The runtime keeps a bounded tail, so this one is bounded too.
+ * grows. Like the runtime, it keeps only the last `outputLimit` characters.
  */
 export function useWorkspaceOutput(id: WorkspaceId | undefined): string {
   const [output, setOutput] = useState<Output>();
@@ -40,7 +40,7 @@ export function useWorkspaceOutput(id: WorkspaceId | undefined): string {
           continue;
         }
         // When older text was dropped, the slice starts after what was read.
-        text = slice.start === end ? text + slice.text : slice.text;
+        text = (slice.start === end ? text + slice.text : slice.text).slice(-outputLimit);
         end = slice.end;
       } while (again);
       pulling = false;

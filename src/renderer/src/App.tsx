@@ -4,7 +4,7 @@ import type { PanelImperativeHandle } from 'react-resizable-panels';
 import type { CommandResult } from '@shared/ipc';
 import { commandForKey, type CommandId } from '@shared/keymap';
 import type { TerminalSessionId } from '@shared/terminal';
-import type { AgentId, ProjectId, WorkspaceId } from '@shared/workspace';
+import { isForgettable, type AgentId, type ProjectId, type WorkspaceId } from '@shared/workspace';
 import styles from './App.module.css';
 import { platform, shortcutLabel } from './platform';
 import { usePreviewState } from './preview/usePreviewState';
@@ -318,6 +318,7 @@ export function App() {
     enabled ? [{ id: title, title, run: action }] : [];
 
   const environment = workspace?.environment.phase;
+  const runCommand = project?.recipe.kind === 'approved' ? project.recipe.recipe.run : '';
   const running =
     environment === 'setting-up' || environment === 'running' || environment === 'stopping';
 
@@ -335,7 +336,7 @@ export function App() {
     ),
     ...(usable
       ? [
-          ...contextual('Start service', !running, () => {
+          ...contextual('Start service', !running && Boolean(runCommand), () => {
             void attempt(api.workspaces.start(workspace.id));
           }),
           ...contextual('Stop service', running, () => {
@@ -368,7 +369,7 @@ export function App() {
     }),
     ...contextual(
       'Forget workspace',
-      workspace && !workspace.archived && workspace.checkout.kind !== 'ready',
+      workspace && !workspace.archived && isForgettable(workspace.checkout),
       () => {
         if (workspace) forget(workspace.id);
       },
