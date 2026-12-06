@@ -11,6 +11,7 @@ import { installApplicationMenu } from './menu';
 import { PreviewController } from './preview';
 import { notifyPreviewChanged, registerPreviewBridge } from './preview-bridge';
 import { startPreviewFixture } from './preview-fixture';
+import { installQuitFlow } from './quit';
 import { applyAppSessionPolicy, applyGlobalWebContentsPolicy } from './security';
 import { registerTerminalBridge } from './terminal-bridge';
 
@@ -39,7 +40,7 @@ let preview: PreviewController | undefined;
 let previewTarget: string | null = null;
 const ownedProcesses = new Set<OwnedProcess>();
 
-function openMainWindow(): void {
+function openMainWindow(guardWindow: (window: BrowserWindow) => void): void {
   const window = new BrowserWindow({
     width: 1360,
     height: 860,
@@ -65,6 +66,7 @@ function openMainWindow(): void {
   window.once('ready-to-show', () => {
     window.show();
   });
+  guardWindow(window);
 
   // Held directly: the window's own accessors throw once it is destroyed.
   const contents = window.webContents;
@@ -99,24 +101,6 @@ async function startFixture(root: string): Promise<void> {
   }
 }
 
-/** Stops owned processes before the app exits; quitting waits for them. */
-function installGracefulShutdown(terminals: TerminalHost): void {
-  let shuttingDown = false;
-  app.on('before-quit', (event) => {
-    if (ownedProcesses.size === 0 || shuttingDown) return;
-    event.preventDefault();
-    shuttingDown = true;
-    const stops = [...ownedProcesses].map((owned) => owned.stop({ graceMs: 3_000 }));
-    void Promise.allSettled(stops).then(() => {
-      ownedProcesses.clear();
-      app.quit();
-    });
-  });
-  app.on('will-quit', () => {
-    terminals.dispose();
-  });
-}
-
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
@@ -124,7 +108,15 @@ if (!app.requestSingleInstanceLock()) {
   applyGlobalWebContentsPolicy();
 
   const terminals = new TerminalHost({ baseEnv: process.env, platform: process.platform });
-  installGracefulShutdown(terminals);
+  const guardWindow = installQuitFlow({
+    runningJobs: () => terminals.foregroundJobs(),
+    shutdown: () =>
+      Promise.allSettled([
+        terminals.shutdown(),
+        ...[...ownedProcesses].map((owned) => owned.stop({ graceMs: 3_000 })),
+      ]),
+    window: () => mainWindow,
+  });
 
   app.on('second-instance', () => {
     if (!mainWindow) return;
@@ -144,11 +136,11 @@ if (!app.requestSingleInstanceLock()) {
     );
     registerTerminalBridge(router, terminals, () => workspaceRoot);
     registerPreviewBridge(router, () => preview);
-    openMainWindow();
+    openMainWindow(guardWindow);
     if (previewFixtureRoot) void startFixture(previewFixtureRoot);
 
     app.on('activate', () => {
-      if (!mainWindow) openMainWindow();
+      if (!mainWindow) openMainWindow(guardWindow);
     });
   });
 

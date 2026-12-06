@@ -1,7 +1,7 @@
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { _electron, test, type ElectronApplication, type Page } from '@playwright/test';
+import { _electron, expect, test, type ElectronApplication, type Page } from '@playwright/test';
 import electronPath from 'electron';
 
 export interface LaunchedApp {
@@ -42,11 +42,15 @@ export async function launchApp(
     window,
     userDataDir,
     async close() {
-      await app.close();
+      const child = app.process();
+      const running = child.exitCode === null && child.signalCode === null;
+      if (running) await app.close();
       if (mainLog.length > 0) {
         await test.info().attach('main-process.log', { body: mainLog.join('\n') });
       }
       await rm(userDataDir, { recursive: true, force: true });
+      // A crash during teardown must fail the test, not hide behind a green run.
+      expect({ code: child.exitCode, signal: child.signalCode }).toEqual({ code: 0, signal: null });
     },
   };
 }

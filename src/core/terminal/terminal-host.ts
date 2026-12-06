@@ -54,6 +54,11 @@ export class TerminalHost {
     return this.#sessions.get(id);
   }
 
+  /** The jobs running in the foreground of every session, by name. */
+  foregroundJobs(): string[] {
+    return [...this.#sessions.values()].flatMap((session) => session.foregroundJob ?? []);
+  }
+
   list(): TerminalSessionInfo[] {
     return [...this.#sessions.values()].map((session) => session.info);
   }
@@ -73,10 +78,16 @@ export class TerminalHost {
     return () => this.#listeners.delete(listener);
   }
 
-  dispose(): void {
-    for (const session of this.#sessions.values()) session.dispose();
+  /**
+   * Ends every session and resolves once their processes have exited. The
+   * runtime must not exit before then: a late exit notification would arrive
+   * after the JavaScript environment is gone.
+   */
+  async shutdown({ graceMs = 2_000 }: { graceMs?: number } = {}): Promise<void> {
+    const sessions = [...this.#sessions.values()];
     this.#sessions.clear();
     this.#listeners.clear();
+    await Promise.all(sessions.map((session) => session.end(graceMs)));
   }
 
   #emitChange(): void {
