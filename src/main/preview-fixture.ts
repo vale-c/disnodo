@@ -38,7 +38,8 @@ export async function startPreviewFixture(
     abort.abort();
   });
   try {
-    await waitForHttp(url, abort.signal);
+    // Only Vite serves its client, so another server that took the port does not pass.
+    await waitForHttp(new URL('@vite/client', url).href, abort.signal);
   } catch {
     await owned.stop();
     throw new Error(`Preview fixture did not start:\n${owned.output}`);
