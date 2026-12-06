@@ -1,0 +1,115 @@
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { openDatabase } from '../storage/database';
+import { listen } from './fixture';
+import { PortLeases } from './leases';
+import { isPortFree } from './ports';
+
+const cleanups: (() => unknown)[] = [];
+afterEach(async () => {
+  for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
+});
+
+async function tempDir(): Promise<string> {
+  const dir = await mkdtemp(join(tmpdir(), 'disnodo-leases-'));
+  cleanups.push(() => rm(dir, { recursive: true, force: true }));
+  return dir;
+}
+
+const firstPort = 48_000 + Math.floor(Math.random() * 90) * 20;
+
+describe('port probe', () => {
+  it('sees listeners on every local address', async () => {
+    for (const host of ['127.0.0.1', '::1', '0.0.0.0', '::']) {
+      const port = firstPort + 10;
+      const server = await listen(port, host);
+      expect(await isPortFree(port)).toBe(false);
+      await new Promise((resolve) => server.close(resolve));
+      expect(await isPortFree(port)).toBe(true);
+    }
+  });
+});
+
+describe('port leases', () => {
+  it('skips blocks with an occupied port and never overlaps under concurrent allocation', async () => {
+    const db = openDatabase(':memory:');
+    cleanups.push(() => {
+      db.close();
+    });
+    const leases = new PortLeases(db, { firstPort, blockSize: 4, blockCount: 30 });
+    const occupied = await listen(firstPort + 2);
+    cleanups.push(() => new Promise((resolve) => occupied.close(resolve)));
+
+    const ids = Array.from({ length: 12 }, (_, index) => `workspace-${index}`);
+    const allocated = await Promise.all(ids.map((id) => leases.allocate(id)));
+    const ports = allocated.flatMap((lease) => lease.ports);
+    expect(new Set(ports).size).toBe(ports.length);
+    expect(ports).not.toContain(firstPort + 2);
+    expect(ports.every((port) => port >= firstPort + 4)).toBe(true);
+
+    // Allocation is idempotent per workspace, even when requested concurrently.
+    const again = await Promise.all([
+      leases.allocate('workspace-0'),
+      leases.allocate('workspace-0'),
+    ]);
+    expect(again).toEqual([allocated[0], allocated[0]]);
+  });
+
+  it('never probes ports leased to another workspace, whose service may be binding them', async () => {
+    const db = openDatabase(':memory:');
+    cleanups.push(() => {
+      db.close();
+    });
+    const probed: number[] = [];
+    const leases = new PortLeases(db, {
+      firstPort,
+      blockSize: 4,
+      busyPorts: (ports) => {
+        probed.push(...ports);
+        return Promise.resolve([]);
+      },
+    });
+    const a = await leases.allocate('a');
+    probed.length = 0;
+    await leases.allocate('b');
+    expect(probed.some((port) => a.ports.includes(port))).toBe(false);
+  });
+
+  it('persists leases and releases those of workspaces that no longer exist', async () => {
+    const file = join(await tempDir(), 'state.sqlite');
+    const first = openDatabase(file);
+    const leases = new PortLeases(first, { firstPort, blockSize: 4 });
+    const a = await leases.allocate('a');
+    const b = await leases.allocate('b');
+    first.close();
+
+    const reopened = openDatabase(file);
+    cleanups.push(() => {
+      reopened.close();
+    });
+    const restored = new PortLeases(reopened, { firstPort, blockSize: 4 });
+    expect(restored.list()).toEqual([a, b]);
+    expect(restored.reconcile(new Set(['a']))).toEqual(['b']);
+    expect(restored.list()).toEqual([a]);
+  });
+});
+
+describe('state database', () => {
+  it('refuses a damaged file and leaves it untouched', async () => {
+    const file = join(await tempDir(), 'state.sqlite');
+    const garbage = Buffer.from('not a database, but someone’s data'.repeat(200));
+    await writeFile(file, garbage);
+    expect(() => openDatabase(file)).toThrow();
+    expect(await readFile(file)).toEqual(garbage);
+  });
+
+  it('refuses state written by a newer version', async () => {
+    const file = join(await tempDir(), 'state.sqlite');
+    const db = openDatabase(file);
+    db.exec('PRAGMA user_version = 999');
+    db.close();
+    expect(() => openDatabase(file)).toThrow(/schema 999/);
+  });
+});

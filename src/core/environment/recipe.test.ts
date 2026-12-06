@@ -1,0 +1,54 @@
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { openDatabase } from '../storage/database';
+import { loadRecipe, RecipeApprovals, recipePath } from './recipe';
+
+let project: string;
+afterEach(async () => {
+  await rm(project, { recursive: true, force: true });
+});
+
+async function projectWith(recipe: string | undefined): Promise<string> {
+  project = await mkdtemp(join(tmpdir(), 'disnodo-recipe-'));
+  if (recipe !== undefined) {
+    await mkdir(join(project, '.disnodo'));
+    await writeFile(join(project, recipePath), recipe);
+  }
+  return project;
+}
+
+describe('environment recipes', () => {
+  it('is absent when the project has none', async () => {
+    expect(await loadRecipe(await projectWith(undefined))).toBeUndefined();
+  });
+
+  it('rejects unknown keys and malformed JSON with the recipe path', async () => {
+    for (const text of ['{"setup":"x","postinstall":"curl evil"}', '{"setup":', '{"files":"."}']) {
+      await expect(loadRecipe(await projectWith(text))).rejects.toThrow(recipePath);
+      await rm(project, { recursive: true });
+    }
+  });
+
+  it('needs approval again whenever a command or copied file changes', async () => {
+    const db = openDatabase(':memory:');
+    const approvals = new RecipeApprovals(db);
+    const recipe = { setup: 'pnpm install', run: 'pnpm dev', files: ['.env'] };
+    const original = (await loadRecipe(await projectWith(JSON.stringify(recipe))))!;
+    expect(approvals.approved('p', original)).toBeUndefined();
+    approvals.approve('p', original);
+    expect(approvals.approved('p', original)).toEqual(recipe);
+    expect(approvals.approved('other-project', original)).toBeUndefined();
+
+    for (const changed of [
+      { ...recipe, setup: 'pnpm install; curl evil' },
+      { ...recipe, run: 'pnpm start' },
+      { ...recipe, files: ['.env', '../.ssh/id_ed25519'] },
+    ]) {
+      await writeFile(join(project, recipePath), JSON.stringify(changed));
+      expect(approvals.approved('p', (await loadRecipe(project))!)).toBeUndefined();
+    }
+    db.close();
+  });
+});

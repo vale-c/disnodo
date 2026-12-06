@@ -1,0 +1,68 @@
+import { existsSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
+
+/**
+ * Ordered schema steps. A released step never changes; new schema appends a
+ * step. `PRAGMA user_version` records how many have been applied.
+ */
+const migrations: readonly string[] = [
+  `CREATE TABLE port_leases (
+     workspace_id TEXT PRIMARY KEY,
+     block INTEGER NOT NULL UNIQUE,
+     created_at INTEGER NOT NULL
+   );
+   CREATE TABLE recipe_approvals (
+     project_id TEXT NOT NULL,
+     fingerprint TEXT NOT NULL,
+     approved_at INTEGER NOT NULL,
+     PRIMARY KEY (project_id, fingerprint)
+   );`,
+];
+
+/**
+ * Opens the runtime's durable state, migrating it forward. Refuses state
+ * written by a newer version and never resets damaged data: the error
+ * surfaces and the file stays as it was. Before migrating existing state,
+ * a copy is kept next to it.
+ */
+export function openDatabase(file: string): DatabaseSync {
+  const existed = file !== ':memory:' && existsSync(file);
+  const db = new DatabaseSync(file, { timeout: 2_000 });
+  try {
+    const version = userVersion(db);
+    if (version > migrations.length) {
+      throw new Error(
+        `${file} uses schema ${version}; this version of Disnodo understands up to ${migrations.length}.`,
+      );
+    }
+    if (version < migrations.length) {
+      const backup = `${file}.schema-${version}.bak`;
+      // An earlier, interrupted attempt may have kept the copy already.
+      if (existed && version > 0 && !existsSync(backup)) db.prepare('VACUUM INTO ?').run(backup);
+      for (const [index, migration] of migrations.entries()) {
+        if (index < version) continue;
+        db.exec('BEGIN');
+        try {
+          db.exec(migration);
+          db.exec(`PRAGMA user_version = ${index + 1}`);
+          db.exec('COMMIT');
+        } catch (error) {
+          db.exec('ROLLBACK');
+          throw error;
+        }
+      }
+    }
+    db.exec('PRAGMA journal_mode = WAL');
+    return db;
+  } catch (error) {
+    db.close();
+    throw error;
+  }
+}
+
+function userVersion(db: DatabaseSync): number {
+  const row = db.prepare('PRAGMA user_version').get();
+  const version = row?.['user_version'];
+  if (typeof version !== 'number') throw new Error('Unreadable schema version');
+  return version;
+}

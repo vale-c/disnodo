@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { statSync } from 'node:fs';
 import type { TerminalSessionId, TerminalSessionInfo, TerminalSize } from '@shared/terminal';
+import { childEnvironment } from '../process/environment';
 import { TerminalSession } from './terminal-session';
 
 export interface CreateTerminalOptions {
@@ -95,15 +96,8 @@ export class TerminalHost {
   }
 }
 
-/** Variables that describe the host app's own runtime and must not leak into user shells. */
-const hostOnlyVariable =
-  /^(ELECTRON_|NODE_ENV_ELECTRON_VITE$|DISNODO_USER_DATA_DIR$|CHROME_DESKTOP$)/;
-
 export function terminalEnvironment(base: NodeJS.ProcessEnv): Record<string, string> {
-  const env: Record<string, string> = {};
-  for (const [key, value] of Object.entries(base)) {
-    if (value !== undefined && !hostOnlyVariable.test(key)) env[key] = value;
-  }
+  const env = childEnvironment(base);
   env['TERM'] = 'xterm-256color';
   env['COLORTERM'] = 'truecolor';
   env['TERM_PROGRAM'] = 'disnodo';
