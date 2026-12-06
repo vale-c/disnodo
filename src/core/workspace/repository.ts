@@ -61,7 +61,8 @@ export async function currentBase(root: string, env?: NodeJS.ProcessEnv): Promis
 /**
  * Each workspace path's checkout, as the project's worktree list and the
  * filesystem report it. Git locks a worktree as "initializing" until its
- * add completes, so a creation that died midway shows as incomplete.
+ * add completes, so a creation that died midway shows as incomplete. Git
+ * lists real paths, so a path through a symlink is matched by its own.
  */
 export async function observeCheckouts(
   projectRoot: string,
@@ -75,7 +76,7 @@ export async function observeCheckouts(
   const byPath = new Map(parseWorktreeList(output).map((entry) => [entry.path, entry]));
   const states = new Map<string, CheckoutState>();
   for (const path of paths) {
-    const entry = byPath.get(path);
+    const entry = byPath.get(await realpath(path).catch(() => path));
     const exists = await isDirectory(path);
     if (!entry || entry.prunable) {
       states.set(path, { kind: exists && entry === undefined ? 'incomplete' : 'missing' });

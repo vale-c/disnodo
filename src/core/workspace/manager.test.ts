@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -9,7 +9,7 @@ import { isPortFree } from '../environment/ports';
 import { recipePath } from '../environment/recipe';
 import { git } from '../git/git';
 import { openDatabase } from '../storage/database';
-import { WorkspaceManager } from './manager';
+import { WorkspaceManager, type WorkspaceManagerOptions } from './manager';
 
 const cleanups: (() => unknown)[] = [];
 afterEach(async () => {
@@ -19,19 +19,22 @@ afterEach(async () => {
 /** Clear of the default leases and of the other suites' ranges. */
 const firstPort = 24_000 + Math.floor(Math.random() * 90) * 20;
 
-async function setUp(database = ':memory:') {
+type Overrides = Partial<Omit<WorkspaceManagerOptions, 'db'>>;
+
+async function setUp(database = ':memory:', overrides: Overrides = {}) {
   const fixture = await createFixture();
   cleanups.push(() => fixture.remove());
-  return { fixture, ...open(fixture, database) };
+  return { fixture, ...open(fixture, database, overrides) };
 }
 
-function open(fixture: Fixture, database: string) {
+function open(fixture: Fixture, database: string, overrides: Overrides = {}) {
   const db = openDatabase(database);
   const manager = new WorkspaceManager({
     db,
     workspacesRoot: join(fixture.root, 'workspaces'),
     environment: Promise.resolve(gitEnv),
     leases: { firstPort, blockSize: 4, blockCount: 40 },
+    ...overrides,
   });
   cleanups.push(async () => {
     await manager.shutdown();
@@ -77,6 +80,23 @@ describe('projects', () => {
     });
     await expect(manager.addProject(bare)).rejects.toThrow(/bare repository/);
     expect(await manager.projects()).toEqual([]);
+  });
+
+  it('keeps listing every project when one project’s folder is deleted', async () => {
+    const { fixture, manager } = await setUp();
+    const other = await createFixture();
+    cleanups.push(() => other.remove());
+    await manager.addProject(fixture.project);
+    const gone = await manager.addProject(other.project);
+    await rm(other.project, { recursive: true });
+    const projects = await manager.projects();
+    expect(projects.map((project) => project.name)).toEqual(['project', 'project']);
+    const message = `The project folder ${other.project} is gone. Move it back, or add the project from where it is now.`;
+    expect(projects.find((project) => project.id === gone.id)?.recipe).toEqual({
+      kind: 'invalid',
+      error: message,
+    });
+    await expect(manager.createWorkspace(gone.id, 'anything')).rejects.toThrow(message);
   });
 });
 
@@ -362,6 +382,76 @@ describe('workspaces', { timeout: 40_000 }, () => {
     await expect
       .poll(async () => await manager.archive(created.id).then(() => 'archived', String))
       .toBe('archived');
+  });
+
+  it('never leaves a service running when a start overlaps an archive', async () => {
+    const { manager, project } = await approvedProject();
+    const created = await manager.createWorkspace(project.id, 'racy');
+    const port = created.ports[0]!;
+    await waitFor(manager, created.id, { phase: 'running', page: { port } });
+    // A stale Start click, say, arriving while the archive stops the service.
+    const archived = manager.archive(created.id);
+    const started = manager.start(created.id);
+    await expect(started).rejects.toThrow('racy is being archived.');
+    await archived;
+    expect(await workspace(manager, created.id)).toMatchObject({
+      archived: true,
+      environment: { phase: 'idle' },
+    });
+    expect(await isPortFree(port)).toBe(true);
+    expect(() => manager.checkoutPath(created.id)).toThrow('racy is archived.');
+  });
+
+  it('keeps a new workspace ready when a refresh overlaps its creation', async () => {
+    // Git that answers `worktree list` late, as on a large repository, once asked to.
+    const bin = await mkdtemp(join(tmpdir(), 'disnodo-git-'));
+    cleanups.push(() => rm(bin, { recursive: true, force: true }));
+    const slow = join(bin, 'slow');
+    const path = process.env['PATH'] ?? '';
+    await writeFile(
+      join(bin, 'git'),
+      `#!/bin/sh
+case " $* " in *" worktree list "*) if [ -e '${slow}' ]; then
+  PATH='${path}' git "$@" > '${slow}.out'; status=$?; sleep 0.5; cat '${slow}.out'; exit $status
+fi ;; esac
+PATH='${path}' exec git "$@"
+`,
+      { mode: 0o755 },
+    );
+    const { fixture, manager } = await setUp(':memory:', {
+      environment: Promise.resolve({ ...gitEnv, PATH: `${bin}:${path}` }),
+    });
+    const project = await manager.addProject(fixture.project);
+    const folder = join(fixture.root, 'workspaces/project/focus');
+    const creating = manager.createWorkspace(project.id, 'focus');
+    // The window regains focus once the folder is claimed, before Git has registered it.
+    while (!existsSync(folder)) await new Promise((resolve) => setImmediate(resolve));
+    await writeFile(slow, '');
+    const refreshed = manager.refresh();
+    const created = await creating;
+    await refreshed;
+    expect((await workspace(manager, created.id)).checkout).toEqual({
+      kind: 'ready',
+      branch: 'focus',
+    });
+  });
+
+  it('finds its checkouts under a workspaces folder reached through a symlink', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'disnodo-linked-'));
+    cleanups.push(() => rm(root, { recursive: true, force: true }));
+    await mkdir(join(root, 'real'));
+    // A home folder on another disk, say, or macOS's /var, which is /private/var.
+    await symlink(join(root, 'real'), join(root, 'linked'));
+    const { fixture, manager } = await setUp(':memory:', {
+      workspacesRoot: join(root, 'linked'),
+    });
+    const project = await manager.addProject(fixture.project);
+    const created = await manager.createWorkspace(project.id, 'linked');
+    await manager.refresh();
+    expect((await workspace(manager, created.id)).checkout).toEqual({
+      kind: 'ready',
+      branch: 'linked',
+    });
   });
 
   it('refuses to forget a workspace that still has its checkout', async () => {

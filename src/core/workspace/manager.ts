@@ -76,6 +76,10 @@ export class WorkspaceManager {
   readonly #options: WorkspaceManagerOptions;
   readonly #environments = new Map<WorkspaceId, WorkspaceEnvironment>();
   readonly #checkouts = new Map<WorkspaceId, CheckoutState>();
+  /** Workspaces whose worktree is being added; only the creation knows their checkout. */
+  readonly #creating = new Set<WorkspaceId>();
+  /** Workspaces being archived or forgotten, which nothing may start meanwhile. */
+  readonly #closing = new Map<WorkspaceId, 'archived' | 'forgotten'>();
   readonly #changeListeners = new Set<() => void>();
   readonly #outputListeners = new Set<(id: WorkspaceId) => void>();
   readonly #commandEnv: Promise<Record<string, string>>;
@@ -99,7 +103,7 @@ export class WorkspaceManager {
 
   /** Observes every workspace's checkout again, for example after the window regains focus. */
   async refresh(): Promise<void> {
-    const records = this.#catalog.workspaces();
+    const records = this.#catalog.workspaces().filter((record) => !this.#creating.has(record.id));
     for (const project of this.#catalog.projects()) {
       const own = records.filter((record) => record.projectId === project.id);
       if (own.length === 0) continue;
@@ -113,10 +117,7 @@ export class WorkspaceManager {
       } catch {
         // Only a project that is gone takes its workspaces with it; any other
         // failure, such as a timeout, says nothing about their checkouts.
-        const gone = await stat(project.root).then(
-          () => false,
-          () => true,
-        );
+        const gone = await isGone(project.root);
         states = new Map(
           own.map((record) => [record.path, { kind: gone ? 'missing' : 'unknown' }]),
         );
@@ -197,6 +198,7 @@ export class WorkspaceManager {
     const trimmed = name.trim();
     const slug = workspaceSlug(trimmed);
     if (!slug) throw new WorkspaceError('A workspace name needs at least one letter or digit.');
+    if (await isGone(project.root)) throw new WorkspaceError(this.#goneMessage(project));
     const env = await this.#gitEnv();
     const baseCommit = (
       await git(['rev-parse', '--verify', 'HEAD^{commit}'], { cwd: project.root, env })
@@ -217,9 +219,11 @@ export class WorkspaceManager {
         `A workspace named ${slug} already exists in ${project.name}. ${rename}`,
       );
     }
+    this.#creating.add(record.id);
     try {
       await this.#leases.allocate(record.id);
       await addWorktree(project.root, record.path, record.branch, { base: baseCommit, env });
+      this.#checkouts.set(record.id, { kind: 'ready', branch: record.branch });
     } catch (error) {
       this.#leases.release(record.id);
       this.#catalog.deleteWorkspace(record.id);
@@ -227,8 +231,9 @@ export class WorkspaceManager {
       throw new WorkspaceError(error instanceof AlreadyExists ? `${message}. ${rename}` : message, {
         cause: error,
       });
+    } finally {
+      this.#creating.delete(record.id);
     }
-    this.#checkouts.set(record.id, { kind: 'ready', branch: record.branch });
     this.#emitChange();
     // Preparing and running the new workspace is what the user asked for.
     void this.start(record.id).catch((error: unknown) => {
@@ -242,7 +247,15 @@ export class WorkspaceManager {
     const { project } = this.#active(id);
     const recipe = await this.#approvedRecipeOrRefusal(project);
     if ('kind' in recipe) return recipe;
-    return (await this.#environment(id)).setup(recipe);
+    const environment = await this.#environment(id);
+    // Checked again just before the call, so a stop that an archive or forget
+    // queued meanwhile always comes after it.
+    const { record } = this.#active(id);
+    const result = await environment.setup(recipe);
+    if (result.kind === 'service-running') {
+      throw new WorkspaceError(`${record.name}'s service is running. Stop it, then run setup.`);
+    }
+    return result;
   }
 
   /**
@@ -250,11 +263,14 @@ export class WorkspaceManager {
    * when the workspace was never prepared for this recipe's setup and files.
    */
   async start(id: WorkspaceId): Promise<StartResult | Refusal> {
-    const { project, record } = this.#active(id);
+    const { project } = this.#active(id);
     const recipe = await this.#approvedRecipeOrRefusal(project);
     if ('kind' in recipe) return recipe;
+    const environment = await this.#environment(id);
+    // As in setup: an archive or forget that began meanwhile refuses the start.
+    const { record } = this.#active(id);
     const setupFirst = record.setupFingerprint !== setupFingerprintOf(recipe);
-    return (await this.#environment(id)).start(recipe, { setupFirst });
+    return environment.start(recipe, { setupFirst });
   }
 
   /** Cancels setup, then stops the service. */
@@ -281,15 +297,16 @@ export class WorkspaceManager {
 
   /**
    * Stops everything the workspace runs and archives it. The worktree, the
-   * branch and every file in it stay, and so does the lease.
+   * branch and every file in it stay, and so do the lease and the output.
    */
   async archive(id: WorkspaceId): Promise<StopResult> {
     this.#record(id);
-    const stopped = await this.#stopCompletely(id, 'archive');
-    this.#environments.delete(id);
-    this.#catalog.setArchived(id, Date.now());
-    this.#emitChange();
-    return stopped;
+    return this.#closingAs(id, 'archived', async () => {
+      const stopped = await this.#stopCompletely(id, 'archive');
+      this.#catalog.setArchived(id, Date.now());
+      this.#emitChange();
+      return stopped;
+    });
   }
 
   /** Makes an archived workspace active again. Nothing starts. */
@@ -314,13 +331,29 @@ export class WorkspaceManager {
         `Disnodo could not check ${record.name}'s folder yet, so it cannot tell whether forgetting it is safe.`,
       );
     }
-    await this.#stopCompletely(id, 'forget');
-    this.#environments.delete(id);
-    await rmdir(record.path).catch(() => undefined);
-    this.#leases.release(id);
-    this.#catalog.deleteWorkspace(id);
-    this.#checkouts.delete(id);
-    this.#emitChange();
+    await this.#closingAs(id, 'forgotten', async () => {
+      await this.#stopCompletely(id, 'forget');
+      this.#environments.delete(id);
+      await rmdir(record.path).catch(() => undefined);
+      this.#leases.release(id);
+      this.#catalog.deleteWorkspace(id);
+      this.#checkouts.delete(id);
+      this.#emitChange();
+    });
+  }
+
+  /** Runs `close` with the workspace marked as closing, so nothing starts in it meanwhile. */
+  async #closingAs<T>(
+    id: WorkspaceId,
+    closing: 'archived' | 'forgotten',
+    close: () => Promise<T>,
+  ): Promise<T> {
+    this.#closing.set(id, closing);
+    try {
+      return await close();
+    } finally {
+      this.#closing.delete(id);
+    }
   }
 
   /** The workspace's environment as it is now; read synchronously so the preview follows at once. */
@@ -336,6 +369,8 @@ export class WorkspaceManager {
   checkoutPath(id: WorkspaceId): string {
     const record = this.#record(id);
     if (record.archivedAt !== null) throw new WorkspaceError(`${record.name} is archived.`);
+    const closing = this.#closing.get(id);
+    if (closing) throw new WorkspaceError(`${record.name} is being ${closing}.`);
     if (this.#checkouts.get(id)?.kind !== 'ready') {
       throw new WorkspaceError(`${record.name} has no checkout at ${record.path}.`);
     }
@@ -410,22 +445,30 @@ export class WorkspaceManager {
     };
   }
 
+  /** What the window shows of the project's recipe; reading it never fails the project list. */
   async #recipeStatus(
     project: ProjectRecord,
   ): Promise<{ recipe: RecipeStatus; revision: RecipeRevision }> {
-    let file: { revision: RecipeRevision; loaded: LoadedRecipe | undefined };
+    let read:
+      | { revision: RecipeRevision; loaded: LoadedRecipe }
+      | { revision: null; suggestion: RecipeDraft };
     try {
-      file = await readRecipeFile(project.root);
+      const { revision, loaded } = await readRecipeFile(project.root);
+      read = loaded
+        ? { revision, loaded }
+        : { revision: null, suggestion: await suggestRecipe(project.root, await this.#gitEnv()) };
     } catch (error) {
+      if (await isGone(project.root)) {
+        return { recipe: { kind: 'invalid', error: this.#goneMessage(project) }, revision: null };
+      }
       const message = error instanceof Error ? error.message : String(error);
       const revision = await recipeRevision(project.root).catch(() => null);
       return { recipe: { kind: 'invalid', error: message }, revision };
     }
-    const { revision, loaded } = file;
-    if (!loaded) {
-      const suggestion = await suggestRecipe(project.root, await this.#gitEnv());
-      return { recipe: { kind: 'missing', suggestion }, revision };
+    if ('suggestion' in read) {
+      return { recipe: { kind: 'missing', suggestion: read.suggestion }, revision: null };
     }
+    const { revision, loaded } = read;
     const recipe = draftOf(loaded.recipe);
     if (this.#approvals.approved(project.id, loaded)) {
       return { recipe: { kind: 'approved', recipe, fingerprint: loaded.fingerprint }, revision };
@@ -439,6 +482,11 @@ export class WorkspaceManager {
       },
       revision,
     };
+  }
+
+  #goneMessage(project: ProjectRecord): string {
+    const folder = displayPath(project.root, this.#options.home);
+    return `The project folder ${folder} is gone. Move it back, or add the project from where it is now.`;
   }
 
   async #approvedRecipe(project: ProjectRecord): Promise<ApprovedRecipe | undefined> {
@@ -498,4 +546,12 @@ export class WorkspaceManager {
   #emitChange(): void {
     for (const listener of this.#changeListeners) listener();
   }
+}
+
+/** Whether the folder no longer exists. */
+function isGone(folder: string): Promise<boolean> {
+  return stat(folder).then(
+    () => false,
+    () => true,
+  );
 }
