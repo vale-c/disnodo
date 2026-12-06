@@ -41,10 +41,14 @@ export function openDatabase(file: string): DatabaseSync {
       if (existed && version > 0 && !existsSync(backup)) db.prepare('VACUUM INTO ?').run(backup);
       for (const [index, migration] of migrations.entries()) {
         if (index < version) continue;
-        db.exec('BEGIN');
+        // IMMEDIATE takes the write lock up front. Another process opening the
+        // same file may have applied this step while this one waited for it.
+        db.exec('BEGIN IMMEDIATE');
         try {
-          db.exec(migration);
-          db.exec(`PRAGMA user_version = ${index + 1}`);
+          if (userVersion(db) <= index) {
+            db.exec(migration);
+            db.exec(`PRAGMA user_version = ${index + 1}`);
+          }
           db.exec('COMMIT');
         } catch (error) {
           db.exec('ROLLBACK');

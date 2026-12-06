@@ -1,6 +1,9 @@
+import { spawn } from 'node:child_process';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { setTimeout as delay } from 'node:timers/promises';
 import { afterEach, describe, expect, it } from 'vitest';
 import { openDatabase } from '../storage/database';
 import { listen } from './fixture';
@@ -128,6 +131,41 @@ describe('state database', () => {
     await writeFile(file, garbage);
     expect(() => openDatabase(file)).toThrow();
     expect(await readFile(file)).toEqual(garbage);
+  });
+
+  it('lets two processes create the same fresh file at once', async () => {
+    const file = join(await tempDir(), 'state.sqlite');
+    // While this holds the write lock, both processes read the empty schema and then wait.
+    const holder = new DatabaseSync(file);
+    holder.exec('BEGIN IMMEDIATE');
+    const source = `
+      const { openDatabase } = await import(process.argv[1]);
+      console.log('opening');
+      try {
+        openDatabase(process.argv[2]).close();
+        console.log('opened');
+      } catch (error) {
+        console.log(error.message);
+      }`;
+    const module = new URL('../storage/database.ts', import.meta.url).href;
+    const opens = [0, 1].map(() => {
+      const child = spawn(process.execPath, ['--input-type=module', '-e', source, module, file]);
+      let output = '';
+      child.stdout.setEncoding('utf8').on('data', (chunk: string) => (output += chunk));
+      const closed = new Promise((resolve) => child.once('close', resolve));
+      const opening = (async () => {
+        while (!output.includes('opening') && child.exitCode === null) await delay(10);
+      })();
+      return { opening, outcome: closed.then(() => output.trim().split('\n').at(-1)) };
+    });
+    try {
+      await Promise.all(opens.map(({ opening }) => opening));
+      await delay(150);
+    } finally {
+      holder.exec('ROLLBACK');
+      holder.close();
+    }
+    expect(await Promise.all(opens.map(({ outcome }) => outcome))).toEqual(['opened', 'opened']);
   });
 
   it('refuses state written by a newer version', async () => {
