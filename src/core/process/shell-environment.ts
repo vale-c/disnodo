@@ -12,6 +12,9 @@ export interface ShellEnvironmentOptions {
   readonly timeoutMs?: number;
 }
 
+/** Characters a shell profile may print before the environment arrives. */
+const outputLimit = 1024 * 1024;
+
 /**
  * The environment an interactive login shell sets up. A desktop launch
  * inherits the session's environment, which often lacks what shell profiles
@@ -42,12 +45,15 @@ export function loginShellEnvironment(
       detached: true,
       stdio: ['ignore', 'pipe', 'ignore'],
     });
-    const timer = setTimeout(() => {
+    const kill = () => {
       try {
         if (child.pid !== undefined) process.kill(-child.pid, 'SIGKILL');
       } catch {
         // Already gone.
       }
+    };
+    const timer = setTimeout(() => {
+      kill();
       finish(base, `${shell} took longer than ${timeoutMs} ms`);
     }, timeoutMs);
     let stdout = '';
@@ -72,10 +78,17 @@ export function loginShellEnvironment(
       }
       return true;
     };
-    child.stdout.setEncoding('utf8').on('data', (chunk: string) => {
+    const read = (chunk: string) => {
       stdout += chunk;
-      parse();
-    });
+      if (parse()) {
+        child.stdout.off('data', read);
+      } else if (stdout.length > outputLimit) {
+        child.stdout.off('data', read);
+        kill();
+        finish(base, `${shell} printed more than ${outputLimit} characters before the environment`);
+      }
+    };
+    child.stdout.setEncoding('utf8').on('data', read);
     child.once('error', (error) => {
       finish(base, `${shell} could not start: ${error.message}`);
     });

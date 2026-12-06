@@ -61,4 +61,15 @@ describe('login shell environment', () => {
       }),
     ).toBe(base);
   });
+
+  it('stops reading a profile that prints without end', async () => {
+    const base = { PATH: '/usr/bin:/bin' };
+    const flooding = await shellScript('yes "noise from the profile"');
+    const began = Date.now();
+    expect(await loginShellEnvironment({ shell: flooding, base, nodePath: process.execPath })).toBe(
+      base,
+    );
+    // Well before the 10-second timeout.
+    expect(Date.now() - began).toBeLessThan(5_000);
+  });
 });
