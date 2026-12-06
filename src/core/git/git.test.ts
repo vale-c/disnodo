@@ -193,6 +193,8 @@ describe('addWorktree', { timeout: 30_000 }, () => {
 
   it('leaves a checkout that someone locked or added files to before the add failed', async () => {
     const { fixture, run } = await repository();
+    // Hides untracked files from `git status` and lets `git worktree remove` delete them.
+    await run(['config', 'status.showUntrackedFiles', 'no']);
     await writeFile(join(fixture.project, '.gitignore'), '*.local\n');
     await run(['add', '.gitignore']);
     await run(['commit', '--quiet', '-m', 'ignore local files']);
@@ -234,6 +236,30 @@ describe('addWorktree', { timeout: 30_000 }, () => {
       'taken',
     );
     expect(await run(['branch', '--list', 'taken'])).not.toBe('');
+  });
+
+  it('touches no branch when creating its own fails without being interrupted', async () => {
+    const { fixture, run, refs } = await repository();
+    await run(['branch', 'feature/x']);
+    await run(['branch', 'held']);
+    const lock = join(fixture.project, '.git', 'refs', 'heads', 'held.lock');
+    await writeFile(lock, '');
+    const before = await refs();
+    for (const [branch, failure] of [
+      ['feature', /feature\/x/],
+      ['held', /held\.lock/],
+    ] as const) {
+      const path = join(fixture.root, branch);
+      const error: unknown = await addWorktree(fixture.project, path, branch, { env: gitEnv }).then(
+        () => undefined,
+        (reason: unknown) => reason,
+      );
+      expect(String(error), branch).toMatch(failure);
+      expect(String(error), branch).not.toMatch(/removing what it created/);
+      expect(existsSync(path), branch).toBe(false);
+      expect(await refs(), branch).toBe(before);
+    }
+    await rm(lock);
   });
 
   it('never writes through a symbolic ref that has the branch name', async () => {

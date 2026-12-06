@@ -12,6 +12,9 @@ export interface GitOptions {
   readonly timeoutMs?: number;
 }
 
+/** A run ended by its deadline, its signal or its output limit; what it changed is unknown. */
+class GitInterrupted extends Error {}
+
 /** Characters of standard output accepted; a run that writes more fails. */
 const outputLimit = 16 * 1024 * 1024;
 /** Characters of standard error kept for the failure message. */
@@ -79,7 +82,7 @@ export function git(args: readonly string[], options: GitOptions): Promise<strin
       if (interrupted) {
         const { reason, ended } = interrupted;
         void ended.then((failure) => {
-          reject(failure ?? new Error(`${command} ${reason}`));
+          reject(failure ?? new GitInterrupted(`${command} ${reason}`));
         });
       } else if (code === 0) {
         resolve(stdout);
@@ -161,12 +164,12 @@ export async function addWorktree(
     // --no-deref keeps a symbolic ref from redirecting the write to its target.
     await run(['update-ref', '--no-deref', `refs/heads/${branch}`, baseCommit, '']);
   } catch (error) {
-    if (/already exists/i.test(String(error))) {
-      await rmdir(worktree);
-      throw new Error(`A branch named ${branch} already exists`, { cause: error });
-    }
-    // An interrupted update may have created the branch.
-    throw await withUndo(error, undo);
+    // Only an interrupted update may have created the branch; a failed one created nothing.
+    if (error instanceof GitInterrupted) throw await withUndo(error, undo);
+    await rmdir(worktree);
+    throw /already exists/i.test(String(error))
+      ? new Error(`A branch named ${branch} already exists`, { cause: error })
+      : error;
   }
   try {
     await run(['worktree', 'add', '--', worktree, branch]);
@@ -217,10 +220,13 @@ async function removeClaimed(
   const checkedOut = parseWorktrees(await undo(['worktree', 'list', '--porcelain', '-z']));
   if (checkedOut.get(worktree) === ref) {
     // `git worktree remove` would delete ignored files, which may be someone's work.
-    const status = await git(['status', '--porcelain', '--ignored', '-z'], {
-      cwd: worktree,
-      ...(env === undefined ? {} : { env }),
-    });
+    const status = await git(
+      ['status', '--porcelain', '--ignored', '--untracked-files=all', '-z'],
+      {
+        cwd: worktree,
+        ...(env === undefined ? {} : { env }),
+      },
+    );
     if (status !== '')
       throw new Error(`${worktree} has files besides the checkout, so it was kept`);
     await undo(['worktree', 'remove', '--', worktree]);
@@ -234,7 +240,9 @@ async function removeClaimed(
     if (code !== 'ENOENT' && code !== 'ENOTEMPTY') throw error;
   }
   if ([...checkedOut.values()].includes(ref)) return;
-  if ((await undo(['for-each-ref', '--format=%(objectname)', ref])).trim() === baseCommit) {
+  // The pattern also matches refs below it, such as refs/heads/feature/x for refs/heads/feature.
+  const refs = await undo(['for-each-ref', '--format=%(refname) %(objectname)', ref]);
+  if (refs.split('\n').includes(`${ref} ${baseCommit}`)) {
     // The old value makes the deletion fail if the branch moved meanwhile;
     // --no-deref deletes a symbolic ref put in its place, never the target.
     await undo(['update-ref', '--no-deref', '-d', ref, baseCommit]);
