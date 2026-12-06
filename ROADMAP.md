@@ -30,12 +30,13 @@ Maintain a short current checkpoint here: active task, verified outcomes, unveri
 
 ### Checkpoint
 
-**Active:** M0-A desktop shell, reviewed and fixed; first CI run pending. Next: M0-B environment lifecycle, drafted with unit tests in a side branch.
+**Active:** M0-A desktop shell is complete, with CI green on Linux. M0-B environment lifecycle is drafted with unit tests in a side branch and is under independent review. M0-C research on agent status signals and on direct PTY versus tmux is in progress.
 
-**Verified (automated, Linux aarch64, headless Electron):** build, type-check, lint, format and unit tests (`pnpm check`); 25 end-to-end gates (`pnpm test:e2e`). Every end-to-end teardown asserts a clean exit (code 0, no signal). They cover:
+**Verified (automated, Linux aarch64, headless Electron):** build, type-check, lint, format and unit tests (`pnpm check`); 27 end-to-end gates (`pnpm test:e2e`); a packaged build that runs a real shell (`pnpm test:package`). Every end-to-end teardown asserts a clean exit (code 0, no signal). They cover:
 
 - Shell commands, PTY size before and after resize, and no resize feedback loop.
-- Renderer reload keeps the same shell, and quit or SIGKILL of the runtime ends it.
+- Renderer reload keeps the same shell, screen and terminal modes, mouse encoding and cursor included. Quit or SIGKILL of the runtime ends the shell.
+- A crashed window renderer reloads and reattaches to the same shell.
 - Plain Ctrl+R reaches the shell.
 - The preview renders the fixture with no bridge, Node, popups or permissions, and refuses navigation to other origins. Frames inside it may follow redirects.
 - Preview reload and Vite HMR work, and application shortcuts work from inside the preview.
@@ -45,7 +46,7 @@ Maintain a short current checkpoint here: active task, verified outcomes, unveri
 - Keyboard shortcuts, the command palette, and confirmation before closing a busy terminal or quitting with running jobs.
 - Closing the window with the preview open quits cleanly, and a refused navigation keeps terminal output streaming.
 
-**Independent review** (thermo-nuclear, 61c0a15..8378ff5): window close and quit crashed the main process at teardown, which earlier green runs hid in core dumps. Fixed, along with frame redirects, stream loss on refused navigations, binary terminal input, preview crash status and process-group ID reuse. Open from the review: the fixture server check accepts any HTTP response on its port, and a crashed app renderer has no reload path.
+**Independent review** (thermo-nuclear, 61c0a15..8378ff5): window close and quit crashed the main process at teardown, which earlier green runs hid in core dumps. Fixed, along with frame redirects, stream loss on refused navigations, binary terminal input, preview crash status and process-group ID reuse. A crashed app renderer now reloads. Open from the review: the fixture server check accepts any HTTP response on its port.
 
 **Measured** (3 runs, headless and software-rendered, so indicative only):
 
@@ -57,7 +58,8 @@ Maintain a short current checkpoint here: active task, verified outcomes, unveri
 
 **Unverified or limited:**
 
-- Not run on macOS or Windows. Owned processes are POSIX-only, and the macOS keymap and `foregroundJob` name fallback are untested.
+- Not run on macOS or Windows, and CI stays Linux-only for now. Owned processes are POSIX-only, and the macOS keymap, `foregroundJob` name fallback, and the mac and Windows installers are untested.
+- A window renderer that crashes again within 10 seconds of a reload stays down. No test covers that guard.
 - No GPU or real-display measurements.
 - Terminal titles fall back to the program name, so several plain shells look alike.
 - The sidebar does not yet show whether a terminal is busy.
