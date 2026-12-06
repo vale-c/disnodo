@@ -420,17 +420,45 @@ describe('program status', () => {
     await until(() => session.foregroundJob === 'sleep' && host.list()[0]?.programs.length === 0);
   });
 
-  it('keeps what an agent reported while a child it started has the terminal', async () => {
+  it('keeps what an agent reports while a child it started has the terminal', async () => {
     const host = createHost();
     const info = host.create({ cwd: tmpdir(), size, command: { file: '/bin/sh', args: [] } });
     const session = host.get(info.id)!;
-    // The interactive bash puts its sleep in a process group of its own and hands it the terminal.
+    const blocked = report('state=blocked:kind=permission');
+    // The interactive bash takes the terminal in a process group of its own,
+    // reports from there, and gives the terminal back when it exits.
     session.write(
-      `sh -c 'printf "${report('state=working')}"; bash --norc --noprofile -ic "sleep 2.5"; sleep 30'\r`,
+      `sh -c 'printf "${report('state=working')}"; sleep 0.3; bash --norc --noprofile -ic "sleep 0.3; printf \\"${blocked}\\"; sleep 1.2"; sleep 30'\r`,
     );
+    await until(() => host.list()[0]?.programs[0]?.state === 'blocked');
+    const expected = [{ id: '', state: 'blocked', kind: 'permission' }];
+    await new Promise((resolve) => setTimeout(resolve, 1_000));
+    expect(host.list()[0]?.programs, 'while the child has the terminal').toEqual(expected);
+    await new Promise((resolve) => setTimeout(resolve, 1_500));
+    expect(host.list()[0]?.programs, 'once the agent has it back').toEqual(expected);
+  });
+
+  it('drops what an agent reported once another job takes a nested shell', async () => {
+    const host = createHost();
+    const info = host.create({ cwd: tmpdir(), size, command: { file: '/bin/sh', args: [] } });
+    const session = host.get(info.id)!;
+    session.write('bash --norc --noprofile -i\r');
+    session.write(`sh -c 'printf "${report('state=working')}"; sleep 0.4'; sleep 5\r`);
     await until(() => host.list()[0]?.programs.length === 1);
-    await new Promise((resolve) => setTimeout(resolve, 2_000));
-    expect(host.list()[0]?.programs).toEqual([{ id: '', state: 'working' }]);
+    await until(() => session.foregroundJob === 'sleep' && host.list()[0]?.programs.length === 0);
+  });
+
+  it('drops what an agent reported once an unrelated job reports', async () => {
+    const host = createHost();
+    const info = host.create({ cwd: tmpdir(), size, command: { file: '/bin/sh', args: [] } });
+    const session = host.get(info.id)!;
+    session.write(
+      `sh -c 'printf "${report('state=working:id=a')}"; sleep 0.3'; sh -c 'printf "${report('state=working:id=b')}"; sleep 5'\r`,
+    );
+    await until(() => host.list()[0]?.programs.some((record) => record.id === 'b') === true);
+    // Before the next foreground check, which runs once a second.
+    await until(() => host.list()[0]?.programs.length === 1, 500);
+    expect(host.list()[0]?.programs).toEqual([{ id: 'b', state: 'working' }]);
   });
 
   it('notifies once for a program repeating the same report on every redraw', async () => {
