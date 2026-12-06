@@ -30,18 +30,22 @@ Maintain a short current checkpoint here: active task, verified outcomes, unveri
 
 ### Checkpoint
 
-**Active:** M0-A desktop shell, in independent review before push. Next: M0-B environment lifecycle.
+**Active:** M0-A desktop shell, reviewed and fixed; first CI run pending. Next: M0-B environment lifecycle, drafted with unit tests in a side branch.
 
-**Verified (automated, Linux aarch64, headless Electron):** build, type-check, lint, format and unit tests (`pnpm check`); 21 end-to-end gates (`pnpm test:e2e`). They cover:
+**Verified (automated, Linux aarch64, headless Electron):** build, type-check, lint, format and unit tests (`pnpm check`); 25 end-to-end gates (`pnpm test:e2e`). Every end-to-end teardown asserts a clean exit (code 0, no signal). They cover:
 
 - Shell commands, PTY size before and after resize, and no resize feedback loop.
 - Renderer reload keeps the same shell, and quit or SIGKILL of the runtime ends it.
 - Plain Ctrl+R reaches the shell.
-- The preview renders the fixture with no bridge, Node, popups or permissions, and refuses navigation to other origins.
+- The preview renders the fixture with no bridge, Node, popups or permissions, and refuses navigation to other origins. Frames inside it may follow redirects.
 - Preview reload and Vite HMR work, and application shortcuts work from inside the preview.
+- A crashed preview shows its failure and loads again on request.
 - The palette swaps the preview for a snapshot, and the native view stays aligned with its pane at 1x and 1.5x.
 - The fixture server stops on quit and on SIGKILL.
-- Keyboard shortcuts, the command palette and confirmation before closing a busy terminal.
+- Keyboard shortcuts, the command palette, and confirmation before closing a busy terminal or quitting with running jobs.
+- Closing the window with the preview open quits cleanly, and a refused navigation keeps terminal output streaming.
+
+**Independent review** (thermo-nuclear, 61c0a15..8378ff5): window close and quit crashed the main process at teardown, which earlier green runs hid in core dumps. Fixed, along with frame redirects, stream loss on refused navigations, binary terminal input, preview crash status and process-group ID reuse. Open from the review: the fixture server check accepts any HTTP response on its port, and a crashed app renderer has no reload path.
 
 **Measured** (3 runs, headless and software-rendered, so indicative only):
 
@@ -49,6 +53,7 @@ Maintain a short current checkpoint here: active task, verified outcomes, unveri
 - Launch to preview loaded: 0.47–0.52 s.
 - Working-set memory, which double-counts shared pages: main 125–192 MB, renderer 112–136 MB, preview page 90–106 MB, GPU 103–132 MB, network service 58–92 MB.
 - Idle CPU: about 0.7% in total, mostly the renderer, probably the cursor blink.
+- Electron core dumps per end-to-end run: 14 before the teardown fixes, 0 after.
 
 **Unverified or limited:**
 
