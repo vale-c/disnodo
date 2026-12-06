@@ -420,6 +420,19 @@ describe('program status', () => {
     await until(() => session.foregroundJob === 'sleep' && host.list()[0]?.programs.length === 0);
   });
 
+  it('keeps what an agent reported while a child it started has the terminal', async () => {
+    const host = createHost();
+    const info = host.create({ cwd: tmpdir(), size, command: { file: '/bin/sh', args: [] } });
+    const session = host.get(info.id)!;
+    // The interactive bash puts its sleep in a process group of its own and hands it the terminal.
+    session.write(
+      `sh -c 'printf "${report('state=working')}"; bash --norc --noprofile -ic "sleep 2.5"; sleep 30'\r`,
+    );
+    await until(() => host.list()[0]?.programs.length === 1);
+    await new Promise((resolve) => setTimeout(resolve, 2_000));
+    expect(host.list()[0]?.programs).toEqual([{ id: '', state: 'working' }]);
+  });
+
   it('notifies once for a program repeating the same report on every redraw', async () => {
     const host = createHost();
     let changes = 0;

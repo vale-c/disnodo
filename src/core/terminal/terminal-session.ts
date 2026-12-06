@@ -115,11 +115,7 @@ export class TerminalSession {
       changed: (programs) => {
         this.#update({ programs });
       },
-      foregroundJob: () => {
-        const job = this.#foreground();
-        // Jobs are told apart by process group, or by name where procfs is missing.
-        return job && (job.group === undefined ? job.name : `group ${String(job.group)}`);
-      },
+      foregroundJob: () => this.#foreground(),
       reply: () => {
         this.#pty.write(programStatusReply);
       },
@@ -168,17 +164,26 @@ export class TerminalSession {
     return this.#foreground()?.name;
   }
 
-  #foreground(): { readonly name: string; readonly group: number | undefined } | undefined {
+  #foreground(): ForegroundJob | undefined {
     if (this.#info.status.kind !== 'running') return undefined;
     const name = this.#pty.process;
     if (!name) return undefined;
     const group = foregroundGroup(this.#pty.pid);
     // Without procfs, compare names: argv[0] on Linux ("/bin/zsh", "-zsh"), the executable on macOS.
-    const ownProgram =
-      group === undefined
-        ? [this.#file, this.#program, `-${this.#program}`].includes(name)
-        : group === this.#pty.pid;
-    return ownProgram ? undefined : { name: basename(name), group };
+    if (group === undefined) {
+      const ownProgram = [this.#file, this.#program, `-${this.#program}`].includes(name);
+      return ownProgram ? undefined : { name: basename(name) };
+    }
+    if (group === this.#pty.pid) return undefined;
+    const leaderParent = procStat(group)?.[1];
+    return {
+      name: basename(name),
+      group,
+      // Unknown once the group's leader has exited, as in a pipeline whose first command finished.
+      ...(leaderParent === undefined
+        ? {}
+        : { startedByShell: Number(leaderParent) === this.#pty.pid }),
+    };
   }
 
   /** Text is sent as UTF-8; a buffer is sent as-is. */
@@ -316,10 +321,18 @@ const foregroundCheckMs = 1_000;
 /** A query can be answered at most this often; a `cat`ed file full of queries gets one reply. */
 const probeReplyIntervalMs = 100;
 
+/** A job other than the terminal's own program that has the terminal. */
+interface ForegroundJob {
+  readonly name: string;
+  /** Its process group, where procfs shows it. */
+  readonly group?: number;
+  /** Whether the terminal's own program, the shell, started the group, where procfs shows it. */
+  readonly startedByShell?: boolean;
+}
+
 interface ProgramStatusHost {
   readonly changed: (programs: readonly ProgramRecord[]) => void;
-  /** Identifies the foreground job, if one other than the terminal's own program runs. */
-  readonly foregroundJob: () => string | undefined;
+  readonly foregroundJob: () => ForegroundJob | undefined;
   readonly reply: () => void;
 }
 
@@ -327,9 +340,10 @@ interface ProgramStatusHost {
  * The Program Status Protocol records for one terminal, kept from the
  * program's own output. Working, blocked and idle records end with the program
  * that made them: when the terminal's process exits, a new shell prompt starts
- * (OSC 133;A), or the foreground job that reported them loses the terminal, to
- * the shell or to another job, as when an agent is killed before it can clear
- * its records.
+ * (OSC 133;A), or the foreground job that reported them loses the terminal to
+ * the shell or to another job the shell started, as when an agent is killed
+ * before it can clear its records. A child the reporter hands the terminal to,
+ * such as an editor in a process group of its own, does not end them.
  * Done and error records stay until replaced, cleared or reset.
  */
 class ProgramStatus {
@@ -337,7 +351,7 @@ class ProgramStatus {
   readonly #probes = new ProgramStatusProbes();
   #records: readonly ProgramRecord[] = [];
   /** The foreground job when the last report arrived, if any. */
-  #reporter: string | undefined;
+  #reporter: ForegroundJob | undefined;
   #lastReply = -Infinity;
   #foregroundCheck: NodeJS.Timeout | undefined;
 
@@ -388,13 +402,21 @@ class ProgramStatus {
     const unfinished = finishedRecords(records) !== records;
     if (unfinished && this.#reporter !== undefined) {
       this.#foregroundCheck ??= setInterval(() => {
-        if (this.#host.foregroundJob() !== this.#reporter) this.programExited();
+        if (this.#reporterLost()) this.programExited();
       }, foregroundCheckMs);
     } else if (!unfinished) {
       clearInterval(this.#foregroundCheck);
       this.#foregroundCheck = undefined;
       this.#reporter = undefined;
     }
+  }
+
+  #reporterLost(): boolean {
+    const job = this.#host.foregroundJob();
+    const reporter = this.#reporter;
+    if (job === undefined || reporter === undefined) return true;
+    if (job.group === undefined || reporter.group === undefined) return job.name !== reporter.name;
+    return job.group !== reporter.group && job.startedByShell !== false;
   }
 }
 
@@ -461,11 +483,18 @@ class PrivateModes {
  * or undefined where procfs is unavailable.
  */
 function foregroundGroup(pid: number): number | undefined {
+  const tpgid = Number(procStat(pid)?.[5]);
+  return Number.isInteger(tpgid) && tpgid > 0 ? tpgid : undefined;
+}
+
+/**
+ * The fields of /proc/<pid>/stat after the parenthesized command: state ppid
+ * pgrp session tty_nr tpgid ... Undefined where the process or procfs is missing.
+ */
+function procStat(pid: number): string[] | undefined {
   try {
     const stat = readFileSync(`/proc/${pid}/stat`, 'utf8');
-    // Fields after the parenthesized command: state ppid pgrp session tty_nr tpgid ...
-    const tpgid = Number(stat.slice(stat.lastIndexOf(')') + 2).split(' ')[5]);
-    return Number.isInteger(tpgid) && tpgid > 0 ? tpgid : undefined;
+    return stat.slice(stat.lastIndexOf(')') + 2).split(' ');
   } catch {
     return undefined;
   }
