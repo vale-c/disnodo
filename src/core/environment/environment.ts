@@ -74,20 +74,25 @@ export class WorkspaceEnvironment {
     const { projectRoot, workspaceRoot, recipe } = this.#spec;
     const files = await copyApprovedFiles(projectRoot, workspaceRoot, recipe.files);
     if (!recipe.setup) return { kind: 'ready', files };
+    if (signal?.aborted) return { kind: 'cancelled' };
 
     const setup = await OwnedProcess.start({
       command: recipe.setup,
       cwd: workspaceRoot,
       env: this.#env(),
     });
+    // Set only when the abort stops a command that is still running; a
+    // command that already exited reports how it exited.
     let cancelling: Promise<unknown> | undefined;
     const abort = () => {
-      cancelling ??= setup.stop();
+      if (setup.exit === undefined) cancelling ??= setup.stop();
     };
     signal?.addEventListener('abort', abort, { once: true });
+    // The listener never fires for an abort that arrived while the command started.
+    if (signal?.aborted) abort();
     try {
       const exit = await setup.exited;
-      if (signal?.aborted) return { kind: 'cancelled' };
+      if (cancelling) return { kind: 'cancelled' };
       return exit.code === 0
         ? { kind: 'ready', files }
         : { kind: 'failed', exit, output: setup.output };

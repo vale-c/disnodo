@@ -174,6 +174,19 @@ describe('workspace environments', { timeout: 30_000 }, () => {
     expect(await environment.stop()).toEqual({ kind: 'stopped', escalated: false });
   });
 
+  it('cancels setup when the cancel arrives while approved files are copied', async () => {
+    const context = await setUp({ ...fixtureRecipe, setup: 'echo ran > ran.marker' });
+    const { environment, workspaceRoot } = await environmentFor(context, 'workspace-a');
+    const cancel = new AbortController();
+    const setup = environment.setup(cancel.signal);
+    // Setup has started and is waiting on the file system, not yet on the command.
+    setImmediate(() => {
+      cancel.abort();
+    });
+    expect(await setup).toEqual({ kind: 'cancelled' });
+    expect(existsSync(join(workspaceRoot, 'ran.marker'))).toBe(false);
+  });
+
   it('runs overlapping setups one at a time', async () => {
     const context = await setUp({
       ...fixtureRecipe,
