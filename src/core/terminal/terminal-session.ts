@@ -93,6 +93,7 @@ export class TerminalSession {
   readonly #mirrorConsumer: Consumer = { unacked: 0 };
   readonly #attached = new Set<Attached>();
   readonly #onChange: () => void;
+  readonly #quietAfterMs: number;
   readonly #file: string;
   readonly #program: string;
   /** The arguments the process was spawned with; they go once the launch shell replaces itself. */
@@ -100,6 +101,8 @@ export class TerminalSession {
   /** The launch process of an agent session has exited or replaced itself, for good. */
   #launchEnded = false;
   #info: TerminalSessionInfo;
+  /** When the process last wrote, in epoch milliseconds. */
+  #lastOutput = Date.now();
   #paused = false;
   #disposed = false;
   #notifyTimer: NodeJS.Timeout | undefined;
@@ -111,9 +114,11 @@ export class TerminalSession {
     spec: LaunchSpec,
     requestedSize: TerminalSize,
     onChange: () => void,
+    quietAfterMs: number,
   ) {
     const size = clampSize(requestedSize);
     this.#onChange = onChange;
+    this.#quietAfterMs = quietAfterMs;
     this.#file = spec.file;
     this.#program = spec.name ?? basename(spec.file);
     this.#launchArgs = spec.args;
@@ -132,6 +137,9 @@ export class TerminalSession {
       },
       foregroundJob: () => this.#foreground(),
       source: () => this.#reportSource(),
+      checkQuiet: (working) => {
+        this.#checkQuiet(working);
+      },
       agentEnded: (during) => {
         // Only an observation counts: a prompt mark from a subshell that a live
         // agent handed the terminal to also drops its records.
@@ -223,6 +231,33 @@ export class TerminalSession {
     return this.#info.status.kind === 'running' ? readLaunchArguments(this.#pty.pid) : 'exited';
   }
 
+  /**
+   * Publishes the silence of a program that says it is working once it has
+   * lasted long enough, and withdraws it when nothing says working any more.
+   * Read by the foreground check, so no timer is reset per chunk of output.
+   */
+  #checkQuiet(working: boolean): void {
+    if (!working) {
+      this.#clearQuiet();
+    } else if (
+      this.#info.quietSince === undefined &&
+      Date.now() - this.#lastOutput >= this.#quietAfterMs
+    ) {
+      this.#update({ quietSince: this.#lastOutput });
+    }
+  }
+
+  #clearQuiet(): void {
+    if (this.#info.quietSince === undefined) return;
+    // Rebuilt without the key: an optional property cannot be set to undefined.
+    const next: { -readonly [K in keyof TerminalSessionInfo]: TerminalSessionInfo[K] } = {
+      ...this.#info,
+    };
+    delete next.quietSince;
+    this.#info = next;
+    this.#notify();
+  }
+
   /** Text is sent as UTF-8; a buffer is sent as-is. */
   write(data: string | Buffer): void {
     if (this.#info.status.kind === 'running') this.#pty.write(data);
@@ -302,6 +337,8 @@ export class TerminalSession {
 
   #receive(chunk: string): void {
     if (this.#disposed) return;
+    this.#lastOutput = Date.now();
+    this.#clearQuiet();
     // Before any consumer sees the chunk, so the reply wins the race (see ProgramStatusProbes).
     this.#programStatus.scan(chunk);
     this.#mirrorConsumer.unacked += chunk.length;
@@ -346,6 +383,10 @@ export class TerminalSession {
 
   #update(patch: Partial<TerminalSessionInfo>): void {
     this.#info = { ...this.#info, ...patch };
+    this.#notify();
+  }
+
+  #notify(): void {
     // Coalesced: a program can change its title or status on every redraw.
     this.#notifyTimer ??= setTimeout(() => {
       this.#notifyTimer = undefined;
@@ -377,6 +418,8 @@ interface ProgramStatusHost {
   readonly foregroundJob: () => ForegroundJob | undefined;
   /** Who a report arriving now comes from. */
   readonly source: () => ReportSource;
+  /** Called once a second while a program works, and when no record says working any more. */
+  readonly checkQuiet: (working: boolean) => void;
   /** The agent's `working` or `blocked` records were dropped, because its job is gone. */
   readonly agentEnded: (during: 'working' | 'blocked') => void;
   readonly reply: () => void;
@@ -475,16 +518,27 @@ class ProgramStatus {
     this.#records = records;
     this.#host.changed(records);
     const unfinished = finishedRecords(records) !== records;
-    if (unfinished && this.#reporter !== undefined) {
+    const working = records.some((record) => record.state === 'working');
+    if (!working) this.#host.checkQuiet(false);
+    if (unfinished && (this.#reporter !== undefined || working)) {
       this.#foregroundCheck ??= setInterval(() => {
-        const job = this.#host.foregroundJob();
-        if (job === undefined || this.#belongsToReporter(job) === false) this.programExited();
+        this.#check();
       }, foregroundCheckMs);
     } else if (!unfinished) {
       clearInterval(this.#foregroundCheck);
       this.#foregroundCheck = undefined;
       this.#reporter = undefined;
     }
+  }
+
+  /** Once a second while unfinished records exist: does their program still have the terminal, and is it quiet? */
+  #check(): void {
+    // Without a reporter nothing says which job the records belong to; only quiet applies.
+    if (this.#reporter !== undefined) {
+      const job = this.#host.foregroundJob();
+      if (job === undefined || this.#belongsToReporter(job) === false) this.programExited();
+    }
+    this.#host.checkQuiet(this.#records.some((record) => record.state === 'working'));
   }
 
   /** Whether `job` is the reporter or runs under it; undefined when procfs cannot tell. */

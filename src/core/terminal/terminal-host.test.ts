@@ -13,8 +13,12 @@ const workspaceId = 'test-workspace' as WorkspaceId;
 
 const hosts: TerminalHost[] = [];
 
-function createHost(): TerminalHost {
-  const host = new TerminalHost({ baseEnv: { ...process.env, PS1: '$ ' }, platform: 'linux' });
+function createHost(options: { readonly quietAfterMs?: number } = {}): TerminalHost {
+  const host = new TerminalHost({
+    baseEnv: { ...process.env, PS1: '$ ' },
+    platform: 'linux',
+    ...options,
+  });
   hosts.push(host);
   return host;
 }
@@ -701,6 +705,60 @@ describe('program status', () => {
     await until(() => host.list()[0]?.programs.length === 1);
     await until(() => host.list()[0]?.programs.length === 0);
     expect(host.list()[0]?.endedDuring).toBeUndefined();
+  });
+
+  it('notices a working program that goes quiet, and its next output ends the silence', async () => {
+    const host = createHost({ quietAfterMs: 300 });
+    const before = Date.now();
+    const info = host.create({
+      workspaceId,
+      cwd: tmpdir(),
+      size,
+      command: sh(`printf '${report('state=working')}'; read line; echo answered; sleep 30`),
+    });
+    const session = host.get(info.id)!;
+    expect(host.list()[0]?.quietSince).toBeUndefined();
+    await until(() => host.list()[0]?.quietSince !== undefined);
+    const since = host.list()[0]?.quietSince ?? 0;
+    // When the output stopped, not when the silence was noticed.
+    expect(since).toBeGreaterThanOrEqual(before);
+    expect(Date.now() - since).toBeGreaterThanOrEqual(300);
+
+    session.write('go\r');
+    await until(() => host.list()[0]?.quietSince === undefined);
+  });
+
+  it('clears the silence when the program that was quiet ends', async () => {
+    const host = createHost({ quietAfterMs: 100 });
+    host.create({
+      workspaceId,
+      cwd: tmpdir(),
+      size,
+      command: sh(`printf '${report('state=working')}'; sleep 2`),
+    });
+    await until(() => host.list()[0]?.quietSince !== undefined);
+    await until(() => host.list()[0]?.status.kind === 'exited');
+    expect(host.list()[0]?.programs.some((record) => record.state === 'working')).toBe(false);
+    expect(host.list()[0]?.quietSince).toBeUndefined();
+  });
+
+  it('does not call a program quiet unless it says it is working', async () => {
+    const host = createHost({ quietAfterMs: 100 });
+    const info = host.create({
+      workspaceId,
+      cwd: tmpdir(),
+      size,
+      command: { file: '/bin/sh', args: [] },
+    });
+    // Blocked is waiting for the user, not quiet. The job reports, so the foreground check runs.
+    host
+      .get(info.id)!
+      .write(`sh -c 'printf "${report('state=blocked:kind=permission')}"; sleep 30'\r`);
+    await until(() => host.list()[0]?.programs.length === 1);
+    // Past two foreground checks, which run once a second.
+    await new Promise((resolve) => setTimeout(resolve, 2_300));
+    expect(host.list()[0]?.programs).toHaveLength(1);
+    expect(host.list()[0]?.quietSince).toBeUndefined();
   });
 
   it('notifies once for a program repeating the same report on every redraw', async () => {
