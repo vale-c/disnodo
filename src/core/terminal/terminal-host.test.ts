@@ -175,6 +175,34 @@ describe('TerminalHost', () => {
     await until(() => !isAlive(pid));
   });
 
+  it('names the foreground job only while one runs in the shell', async () => {
+    const host = createHost();
+    const info = host.create({
+      cwd: tmpdir(),
+      size: { cols: 80, rows: 24 },
+      command: { file: '/bin/sh', args: [] },
+    });
+    const session = host.get(info.id)!;
+    await until(() => session.foregroundJob === undefined);
+    session.write('sleep 30\r');
+    await until(() => session.foregroundJob === 'sleep');
+    session.write('\x03');
+    await until(() => session.foregroundJob === undefined);
+  });
+
+  it('treats a shell started through a wrapper as idle', async () => {
+    const host = createHost();
+    const info = host.create({
+      cwd: tmpdir(),
+      size: { cols: 80, rows: 24 },
+      // env execs sh in place, so the process is named "sh", not "env".
+      command: { file: '/usr/bin/env', args: ['sh', '-i'] },
+    });
+    const session = host.get(info.id)!;
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(session.foregroundJob).toBeUndefined();
+  });
+
   it('rejects a working directory that does not exist', () => {
     const host = createHost();
     expect(() =>
