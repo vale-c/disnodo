@@ -30,6 +30,11 @@ export async function copyApprovedFiles(
   const skipped: string[] = [];
   for (const relativePath of relativePaths) {
     await makeDirectoriesWithin(targetBase, dirname(relativePath), relativePath);
+    // Accepted risk: copyFile resolves the path again, so a process that
+    // swaps a checked directory for a symlink in between can redirect the
+    // read or the write. Closing that needs lookups relative to directory
+    // descriptors (openat), which Node lacks. Workspace processes already
+    // run as the user and could copy the file themselves.
     try {
       // EXCL refuses an existing file or symlink at the target.
       await copyFile(
