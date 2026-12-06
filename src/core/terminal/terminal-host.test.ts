@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { Terminal as HeadlessTerminal } from '@xterm/headless';
 import { afterEach, describe, expect, it } from 'vitest';
 import { flowHighWatermark, type TerminalExit } from '@shared/terminal';
+import { enableUnicode11 } from '@shared/unicode-widths';
 import { TerminalHost, terminalEnvironment } from './terminal-host';
 import type { TerminalSession, TerminalSink } from './terminal-session';
 
@@ -288,6 +289,34 @@ describe('reattaching', () => {
     expect(late.snapshot).toContain('\x1b[?1006h');
     expect(late.snapshot).toContain('\x1b[?25l');
     expect(late.snapshot).toContain('\x1b[6 q');
+    replay.dispose();
+  });
+
+  it('places text after an emoji where the program that printed it expects', async () => {
+    const host = createHost();
+    // Full-screen programs position text by column and count an emoji as two cells.
+    const info = host.create({
+      cwd: tmpdir(),
+      size: { cols: 40, rows: 10 },
+      command: sh(`printf '\\033[2J\\033[H😀\\033[1;3HX\\033[3;1H'; echo ready; sleep 30`),
+    });
+    const session = host.get(info.id)!;
+    const first = new Recorder();
+    session.attach(first);
+    await until(() => first.output.includes('ready'));
+
+    const late = new Recorder();
+    session.attach(late);
+    await until(() => late.snapshot !== undefined);
+    const replay = new HeadlessTerminal({ cols: 40, rows: 10, allowProposedApi: true });
+    enableUnicode11(replay);
+    await new Promise<void>((resolve) => {
+      replay.write(late.snapshot!, resolve);
+    });
+
+    const line = replay.buffer.active.getLine(0)!;
+    expect(line.translateToString(true)).toBe('😀X');
+    expect(line.getCell(2)!.getChars()).toBe('X');
     replay.dispose();
   });
 

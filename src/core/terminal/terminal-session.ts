@@ -14,6 +14,7 @@ import {
   type TerminalSize,
   type TerminalStatus,
 } from '@shared/terminal';
+import { enableUnicode11 } from '@shared/unicode-widths';
 import {
   applyProgramReport,
   finishedRecords,
@@ -108,6 +109,7 @@ export class TerminalSession {
       allowProposedApi: true,
     });
     this.#mirror.loadAddon(this.#serializer);
+    enableUnicode11(this.#mirror);
     this.#privateModes = new PrivateModes(this.#mirror);
     this.#programStatus = new ProgramStatus(this.#mirror, {
       changed: (programs) => {

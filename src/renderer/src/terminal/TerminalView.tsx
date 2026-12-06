@@ -3,6 +3,7 @@ import { Terminal, type ITheme } from '@xterm/xterm';
 import '@xterm/xterm/css/xterm.css';
 import { useEffect, useRef, useState } from 'react';
 import { flowAckBatch, type TerminalExit, type TerminalSessionId } from '@shared/terminal';
+import { enableUnicode11 } from '@shared/unicode-widths';
 import { useColorScheme } from '../theme';
 import styles from './TerminalView.module.css';
 
@@ -69,7 +70,10 @@ export function TerminalView({ sessionId, visible, focusRequest }: TerminalViewP
       scrollback: 5_000,
       macOptionIsMeta: true,
       theme: readTheme(),
+      // Required by the Unicode width API.
+      allowProposedApi: true,
     });
+    enableUnicode11(terminal);
     const fit = new FitAddon();
     terminal.loadAddon(fit);
     terminal.open(container);
