@@ -125,6 +125,27 @@ test('a renderer reload reattaches to the same live shell', async () => {
   }
 });
 
+test('text after an emoji lands where the program put it, before and after a reload', async () => {
+  const launched = await launchApp(shellEnv);
+  try {
+    const { window: page } = launched;
+    const firstRow = () =>
+      page
+        .locator('[data-testid="terminal"] .xterm-rows > div')
+        .first()
+        .evaluate((row) => row.textContent.replace(/\s+$/u, ''));
+    // Clear, print 😀 as octal UTF-8, then put X in column 3, right after a two-cell emoji.
+    await typeInTerminal(page, "printf '\\033[2J\\033[H\\360\\237\\230\\200\\033[1;3HX\\033[4;1H'");
+    await expect.poll(firstRow).toBe('😀X');
+
+    await page.reload();
+    await page.locator('[data-testid="terminal"] textarea').waitFor();
+    await expect.poll(firstRow).toBe('😀X');
+  } finally {
+    await launched.close();
+  }
+});
+
 test('quitting the app ends its shells', async () => {
   const launched = await launchApp(shellEnv);
   const { window: page } = launched;
