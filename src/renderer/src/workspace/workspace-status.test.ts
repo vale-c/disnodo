@@ -59,4 +59,8 @@ describe('workspaceStatus', () => {
       'interrupted',
     );
   });
+
+  it('does not call a checkout it could not read idle', () => {
+    expect(workspaceStatus(workspace({ checkout: { kind: 'unknown' } }), []).glyph).toBe('unknown');
+  });
 });
