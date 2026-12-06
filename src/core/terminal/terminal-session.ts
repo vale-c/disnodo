@@ -175,15 +175,8 @@ export class TerminalSession {
       return ownProgram ? undefined : { name: basename(name) };
     }
     if (group === this.#pty.pid) return undefined;
-    const leaderParent = procStat(group)?.[1];
-    return {
-      name: basename(name),
-      group,
-      // Unknown once the group's leader has exited, as in a pipeline whose first command finished.
-      ...(leaderParent === undefined
-        ? {}
-        : { startedByShell: Number(leaderParent) === this.#pty.pid }),
-    };
+    const ancestorGroups = processGroupsAbove(group, this.#pty.pid);
+    return { name: basename(name), group, ...(ancestorGroups && { ancestorGroups }) };
   }
 
   /** Text is sent as UTF-8; a buffer is sent as-is. */
@@ -326,8 +319,12 @@ interface ForegroundJob {
   readonly name: string;
   /** Its process group, where procfs shows it. */
   readonly group?: number;
-  /** Whether the terminal's own program, the shell, started the group, where procfs shows it. */
-  readonly startedByShell?: boolean;
+  /**
+   * The process groups of the group leader's ancestors below the terminal's
+   * own program, nearest first. Missing without procfs, or once the leader
+   * has exited, as in a pipeline whose first command finished.
+   */
+  readonly ancestorGroups?: readonly number[];
 }
 
 interface ProgramStatusHost {
@@ -340,11 +337,13 @@ interface ProgramStatusHost {
  * The Program Status Protocol records for one terminal, kept from the
  * program's own output. Working, blocked and idle records end with the program
  * that made them: when the terminal's process exits, a new shell prompt starts
- * (OSC 133;A), or the foreground job that reported them loses the terminal to
- * the shell or to another job the shell started, as when an agent is killed
- * before it can clear its records. A child the reporter hands the terminal to,
- * such as an editor in a process group of its own, does not end them.
- * Done and error records stay until replaced, cleared or reset.
+ * (OSC 133;A), or the job that reported them loses the terminal to one it did
+ * not start, as when an agent is killed before it can clear its records. A
+ * child the reporter hands the terminal to, such as an editor in a process
+ * group of its own, does not end them; a report from an unrelated job does.
+ * A report is credited to the job that has the terminal when Disnodo parses
+ * it, a few milliseconds after the program wrote it. Done and error records
+ * stay until replaced, cleared or reset.
  */
 class ProgramStatus {
   readonly #host: ProgramStatusHost;
@@ -360,9 +359,15 @@ class ProgramStatus {
     terminal.parser.registerOscHandler(7501, (body) => {
       const report = parseProgramReport(body);
       if (report && report.kind !== 'query') {
-        // Parsing lags output slightly, so a reporter that just exited stays the reporter.
-        this.#reporter = host.foregroundJob() ?? this.#reporter;
-        this.#set(applyProgramReport(this.#records, report));
+        // Without a job, the reporter has just exited and the shell has the terminal again.
+        const job = host.foregroundJob();
+        let records = this.#records;
+        if (job !== undefined && this.#belongsToReporter(job) === false) {
+          // An unrelated job reporting means the previous reporter is gone.
+          records = finishedRecords(records);
+          this.#reporter = job;
+        }
+        this.#set(applyProgramReport(records, report));
       }
       return true;
     });
@@ -402,7 +407,8 @@ class ProgramStatus {
     const unfinished = finishedRecords(records) !== records;
     if (unfinished && this.#reporter !== undefined) {
       this.#foregroundCheck ??= setInterval(() => {
-        if (this.#reporterLost()) this.programExited();
+        const job = this.#host.foregroundJob();
+        if (job === undefined || this.#belongsToReporter(job) === false) this.programExited();
       }, foregroundCheckMs);
     } else if (!unfinished) {
       clearInterval(this.#foregroundCheck);
@@ -411,12 +417,13 @@ class ProgramStatus {
     }
   }
 
-  #reporterLost(): boolean {
-    const job = this.#host.foregroundJob();
+  /** Whether `job` is the reporter or runs under it; undefined when procfs cannot tell. */
+  #belongsToReporter(job: ForegroundJob): boolean | undefined {
     const reporter = this.#reporter;
-    if (job === undefined || reporter === undefined) return true;
-    if (job.group === undefined || reporter.group === undefined) return job.name !== reporter.name;
-    return job.group !== reporter.group && job.startedByShell !== false;
+    if (reporter === undefined) return false;
+    if (job.group === undefined || reporter.group === undefined) return job.name === reporter.name;
+    if (job.group === reporter.group) return true;
+    return job.ancestorGroups?.includes(reporter.group);
   }
 }
 
@@ -485,6 +492,25 @@ class PrivateModes {
 function foregroundGroup(pid: number): number | undefined {
   const tpgid = Number(procStat(pid)?.[5]);
   return Number.isInteger(tpgid) && tpgid > 0 ? tpgid : undefined;
+}
+
+/**
+ * The process groups of `leader`'s ancestors, nearest first, stopping below
+ * `top`. Undefined where procfs or the leader is missing.
+ */
+function processGroupsAbove(leader: number, top: number): number[] | undefined {
+  let stat = procStat(leader);
+  if (stat === undefined) return undefined;
+  const groups: number[] = [];
+  // Bounded in case of a cycle through reused PIDs.
+  for (let depth = 0; depth < 64; depth++) {
+    const parent = Number(stat[1]);
+    if (parent === top || parent <= 1) break;
+    stat = procStat(parent);
+    if (stat === undefined) break;
+    groups.push(Number(stat[2]));
+  }
+  return groups;
 }
 
 /**
