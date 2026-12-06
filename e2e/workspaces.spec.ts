@@ -75,7 +75,12 @@ const branches = (root: string) =>
 /** Kills the service's own processes from outside, as a crash would, sparing its shells. */
 function killService(marker: string): void {
   for (const pid of processesMentioning(marker)) {
-    const name = execFileSync('ps', ['-o', 'comm=', '-p', String(pid)], { encoding: 'utf8' });
+    let name: string;
+    try {
+      name = execFileSync('ps', ['-o', 'comm=', '-p', String(pid)], { encoding: 'utf8' });
+    } catch {
+      continue; // Already gone.
+    }
     if (!/^(ba|da)?sh$/.test(name.trim())) process.kill(pid, 'SIGKILL');
   }
 }
