@@ -8,7 +8,7 @@ A project is a Git repository's main worktree. Adding any folder inside a reposi
 
 A project's recipe lives in `.disnodo/environment.json` in the main checkout. It has three parts: a setup command, a run command, and untracked files to copy into each new workspace, such as `.env.local`. Without a recipe, Disnodo suggests one from the project's manifests: install with the project's package manager, run its `dev` or `start` script, and copy the ignored `.env` files at its root.
 
-No command runs until the user approves the exact recipe. The approval form shows each command in full, and a recipe whose commands or file paths hold line breaks, control characters or bidirectional overrides is refused, so no part of a command can hide from review. An approval records the recipe's fingerprint, and Disnodo reads the file again before every setup and start. A recipe that changed on disk is refused, and the window shows the change for review. Disnodo reads it from the main checkout, never from a workspace, so a workspace's branch cannot change what runs.
+No command runs until the user approves the exact recipe. The approval form shows each command in full, and the form scrolls to the end of it. A recipe whose commands or file paths hold line breaks, control characters, bidirectional overrides, characters that draw nothing, or any blank but the plain space is refused, so no part of a command can hide from review. An approval records the recipe's fingerprint, and Disnodo reads the file again before every setup and start. A recipe that changed on disk is refused, and the window shows the change for review. Disnodo reads it from the main checkout, never from a workspace, so a workspace's branch cannot change what runs.
 
 ## Creating a workspace
 
