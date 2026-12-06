@@ -1,5 +1,7 @@
 import { ipcMain, type IpcMainEvent, type IpcMainInvokeEvent, type WebContents } from 'electron';
 import type { z } from 'zod';
+import { WorkspaceError } from '../core/workspace/errors';
+import type { CommandResult } from '@shared/ipc';
 import { originOf } from '@shared/origin';
 
 /**
@@ -52,5 +54,15 @@ export class IpcRouter {
       frame === event.sender.mainFrame &&
       originOf(frame.url) === this.#trustedOrigin
     );
+  }
+}
+
+/** Runs a command, turning a failure into a message for the user. */
+export async function attempt<T>(action: () => T | Promise<T>): Promise<CommandResult<T>> {
+  try {
+    return { ok: true, value: await action() };
+  } catch (error) {
+    if (!(error instanceof WorkspaceError)) console.error('[command]', error);
+    return { ok: false, error: error instanceof Error ? error.message : String(error) };
   }
 }

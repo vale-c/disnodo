@@ -179,7 +179,10 @@ export function App() {
 
   const newSession = async (agent?: AgentId) => {
     if (!usable) return;
-    const info = await api.terminal.create({ workspaceId: workspace.id, size: initialSize, agent });
+    const info = await attempt(
+      api.terminal.create({ workspaceId: workspace.id, size: initialSize, agent }),
+    );
+    if (!info) return;
     const next = { ...activeSessions, [workspace.id]: info.id };
     sessionStorage.setItem(activeSessionsKey, JSON.stringify(next));
     setActiveSessions(next);

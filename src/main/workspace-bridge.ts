@@ -5,10 +5,10 @@ import { availableAgents } from '../core/agents/agents';
 import { WorkspaceError } from '../core/workspace/errors';
 import type { Refusal, WorkspaceManager } from '../core/workspace/manager';
 import type { SetupResult, StartResult } from '../core/environment/environment';
-import { channels, type CommandResult, type StartOutcome } from '@shared/ipc';
+import { channels, type StartOutcome } from '@shared/ipc';
 import type { ProjectId, WorkspaceId } from '@shared/workspace';
 import { confirmEnding } from './confirmation';
-import type { IpcRouter } from './ipc';
+import { attempt, type IpcRouter } from './ipc';
 import type { TerminalBridge } from './terminal-bridge';
 
 const workspaceId = z.uuid().transform((id) => id as WorkspaceId);
@@ -138,16 +138,6 @@ export function registerWorkspaceBridge(router: IpcRouter, options: WorkspaceBri
 function broadcast(channel: string, payload: unknown): void {
   for (const window of BrowserWindow.getAllWindows()) {
     if (!window.webContents.isDestroyed()) window.webContents.send(channel, payload);
-  }
-}
-
-/** Runs a command, turning a failure into a message for the user. */
-async function attempt<T>(action: () => T | Promise<T>): Promise<CommandResult<T>> {
-  try {
-    return { ok: true, value: await action() };
-  } catch (error) {
-    if (!(error instanceof WorkspaceError)) console.error('[workspace]', error);
-    return { ok: false, error: error instanceof Error ? error.message : String(error) };
   }
 }
 

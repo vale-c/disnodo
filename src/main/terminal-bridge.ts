@@ -6,7 +6,7 @@ import { channels } from '@shared/ipc';
 import type { TerminalEvent, TerminalSessionId, TerminalSize } from '@shared/terminal';
 import type { AgentId, WorkspaceId } from '@shared/workspace';
 import { confirmEnding } from './confirmation';
-import type { IpcRouter } from './ipc';
+import { attempt, type IpcRouter } from './ipc';
 
 const sessionId = z.uuid().transform((id) => id as TerminalSessionId);
 const size = z.object({ cols: z.number().int().positive(), rows: z.number().int().positive() });
@@ -93,8 +93,8 @@ export function registerTerminalBridge(
     host.close(id);
   };
 
-  router.handle(channels.terminalCreate, schemas.create, async ({ workspaceId, size, agent }) =>
-    host.create(await launch({ workspaceId, size, agent })),
+  router.handle(channels.terminalCreate, schemas.create, ({ workspaceId, size, agent }) =>
+    attempt(async () => host.create(await launch({ workspaceId, size, agent }))),
   );
   router.handle(channels.terminalList, schemas.none, () => host.list());
   router.handle(channels.terminalAttach, schemas.session, ({ id }, contents) => {
