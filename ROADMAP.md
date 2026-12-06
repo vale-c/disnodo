@@ -65,7 +65,7 @@ Maintain a short current checkpoint here: active task, verified outcomes, unveri
 
 ### Checkpoint
 
-**Active:** M1 meets its gate on Linux, with the limits listed below. M0 is complete. M2's order and gate are chosen and recorded above. Next action: M2 step 1, the status encoding, once the user starts the milestone.
+**Active:** M1 meets its gate on Linux, with the limits listed below. M0 is complete. M2's order and gate are chosen and recorded above. The user started M2 on 2026-12-07. In progress: step 1, the status encoding, on branch `feat/m2-status-encoding`.
 
 **Verified (automated, Linux aarch64, headless Electron, 2026-12-06):** build, type-check, lint, format and 147 unit tests (`pnpm check`); 42 end-to-end tests (`pnpm test:e2e`); a packaged build that runs a real shell (`pnpm test:package`); Linux CI. Every end-to-end teardown asserts a clean exit. The M1 gate is covered by `e2e/workspaces.spec.ts` through the window, unless a line says unit test:
 
