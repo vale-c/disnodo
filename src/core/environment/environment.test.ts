@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import type { Server } from 'node:net';
 import { join } from 'node:path';
@@ -247,6 +247,30 @@ describe('workspace environments', { timeout: 30_000 }, () => {
     expect(text).toContain(`$ ${fixtureRecipe.run}`);
   });
 
+  it('refuses setup while the service runs, and leaves it running', async () => {
+    const context = await setUp();
+    const { environment, lease } = await environmentFor(context, 'workspace-a');
+    const recipe = await approved(context);
+    await environment.start(recipe, { setupFirst: true });
+    const running = { phase: 'running', page: { port: lease.ports[0] } };
+    await expect.poll(() => environment.state, { timeout: 10_000 }).toMatchObject(running);
+    expect(await environment.setup(recipe)).toEqual({ kind: 'service-running' });
+    expect(environment.state).toMatchObject(running);
+  });
+
+  it('fails setup, rather than hanging in it, when its command cannot start', async () => {
+    const context = await setUp({ ...fixtureRecipe, files: [] });
+    const { environment, workspaceRoot } = await environmentFor(context, 'workspace-a');
+    // Replaced by a file, the checkout is no place to run a command.
+    await rm(workspaceRoot, { recursive: true });
+    await writeFile(workspaceRoot, '');
+    expect(await environment.setup(await approved(context))).toMatchObject({
+      kind: 'failed',
+      exit: null,
+    });
+    expect(environment.state).toEqual({ phase: 'setup-failed', exit: null });
+  });
+
   it('finds the page on a port the service holds, even one outside its lease', async () => {
     const context = await setUp({ ...fixtureRecipe, run: `"${process.execPath}" elsewhere.mjs` });
     const { environment, workspaceRoot, lease } = await environmentFor(context, 'workspace-a');
@@ -267,6 +291,48 @@ describe('workspace environments', { timeout: 30_000 }, () => {
       .poll(() => environment.state, { timeout: 10_000 })
       .toMatchObject({ phase: 'running', page: { port: elsewhere } });
     expect(environment.state).toMatchObject({ page: { url: `http://localhost:${elsewhere}/` } });
+  });
+
+  it('moves the page to PORT once it answers, after another leased port answered first', async () => {
+    const context = await setUp({ ...fixtureRecipe, run: `"${process.execPath}" two.mjs` });
+    const { environment, workspaceRoot, lease } = await environmentFor(context, 'workspace-a');
+    // As "concurrently api web" does: the API on the next port is up before the web server.
+    await writeFile(
+      join(workspaceRoot, 'two.mjs'),
+      `import { createServer } from 'node:http';
+       const port = Number(process.env.PORT);
+       createServer((q, s) => s.end('api')).listen(port + 1, '127.0.0.1');
+       setTimeout(() => createServer((q, s) => s.end('web')).listen(port, '127.0.0.1'), 1_000);`,
+    );
+    expect(await environment.start(await approved(context))).toEqual({ kind: 'started' });
+    await expect
+      .poll(() => environment.state, { timeout: 10_000 })
+      .toMatchObject({ phase: 'running', page: { port: lease.ports[1] } });
+    await expect
+      .poll(() => environment.state, { timeout: 10_000 })
+      .toMatchObject({ phase: 'running', page: { port: lease.ports[0] } });
+  });
+
+  it('forgets a port the service no longer holds once it exits on its own', async () => {
+    const context = await setUp({ ...fixtureRecipe, run: `"${process.execPath}" brief.mjs` });
+    const { environment, workspaceRoot } = await environmentFor(context, 'workspace-a');
+    const elsewhere = await findFreePort();
+    // Ignores PORT, as Vite does, and exits a moment later.
+    await writeFile(
+      join(workspaceRoot, 'brief.mjs'),
+      `import { createServer } from 'node:http';
+       createServer((q, s) => s.end('brief')).listen(${elsewhere}, '127.0.0.1');
+       setTimeout(() => process.exit(0), 1_000);`,
+    );
+    await environment.start(await approved(context));
+    await expect
+      .poll(() => environment.state, { timeout: 10_000 })
+      .toMatchObject({ phase: 'running', page: { port: elsewhere } });
+    await expect.poll(() => environment.state.phase, { timeout: 10_000 }).toBe('exited');
+    // Any other program, another workspace's service among them, may take it now.
+    const other = await listen(elsewhere);
+    cleanups.push(() => new Promise((resolve) => other.close(resolve)));
+    expect(await environment.stop()).toEqual({ kind: 'stopped', escalated: false });
   });
 
   it('clears the page the moment the service exits on its own', async () => {
@@ -305,14 +371,21 @@ describe('workspace environments', { timeout: 30_000 }, () => {
   });
 
   it('keeps reporting ports a stopped service left bound until they are free', async () => {
-    const context = await setUp({ ...fixtureRecipe, run: `"${process.execPath}" escape.mjs` });
+    const context = await setUp({
+      ...fixtureRecipe,
+      run: `"${process.execPath}" escape.mjs; sleep 30`,
+    });
     const { environment, workspaceRoot, lease } = await environmentFor(context, 'workspace-a');
-    // Starts the server in a session of its own, outside the service's process group.
+    // Starts the server in a session of its own, outside the service's process
+    // group, still holding the service's output open.
     await writeFile(
       join(workspaceRoot, 'escape.mjs'),
       `import { spawn } from 'node:child_process';
        import { writeFileSync } from 'node:fs';
-       const server = spawn(process.execPath, ['server.mjs'], { detached: true, stdio: 'ignore' });
+       const server = spawn(process.execPath, ['server.mjs'], {
+         detached: true,
+         stdio: ['ignore', 'inherit', 'inherit'],
+       });
        writeFileSync('escaped.pid', String(server.pid));
        server.unref();`,
     );
@@ -329,6 +402,9 @@ describe('workspace environments', { timeout: 30_000 }, () => {
 
     const stillBound = { kind: 'ports-still-bound', ports: [port] };
     expect(await environment.stop()).toEqual(stillBound);
+    // The stopped command's exit, reported once its output closes, changes nothing.
+    await delay(600);
+    expect(environment.state).toEqual({ phase: 'ports-still-bound', ports: [port] });
     expect(await environment.stop()).toEqual(stillBound);
     expect(await environment.start(recipe)).toEqual({ kind: 'port-conflict', ports: [port] });
     expect(await environment.stop()).toEqual(stillBound);
