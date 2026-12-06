@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { chmod, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -31,6 +31,23 @@ async function slowHook(project: string, pidFile: string): Promise<() => Promise
   await writeFile(hook, `#!/bin/sh\necho $$ > "${pidFile}"\nexec sleep 30\n`);
   await chmod(hook, 0o755);
   return () => rm(hook);
+}
+
+/** Installs a hook that runs `body` with Git's repository variables unset, so it can run Git itself. */
+async function hook(project: string, name: string, body: string): Promise<() => Promise<void>> {
+  const file = join(project, '.git', 'hooks', name);
+  await writeFile(file, `#!/bin/sh\nunset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE\n${body}\n`);
+  await chmod(file, 0o755);
+  return () => rm(file);
+}
+
+/** A reference-transaction hook body that runs `action` once `branch` has just been created. */
+function onBranchCreated(branch: string, action: string): string {
+  return [
+    '[ "$1" = committed ] || exit 0',
+    `grep -q "^0\\{40\\} [0-9a-f]\\{40\\} refs/heads/${branch}$" || exit 0`,
+    action,
+  ].join('\n');
 }
 
 function isAlive(pid: number): boolean {
@@ -143,6 +160,137 @@ describe('addWorktree', { timeout: 30_000 }, () => {
     );
     expect(await refs()).toBe(before);
     expect(existsSync(unused)).toBe(false);
+  });
+
+  it('leaves a worktree another caller added at the path after Git abandoned this one', async () => {
+    const { fixture, run } = await repository();
+    const path = join(fixture.root, 'shared');
+    // While this add's post-checkout hook runs, another caller replaces its
+    // checkout with one for another branch and starts working there. Then
+    // the hook fails, so this add fails.
+    await hook(
+      fixture.project,
+      'post-checkout',
+      [
+        '[ -n "$INNER_ADD" ] && exit 0',
+        'export INNER_ADD=1',
+        `cd "${fixture.project}"`,
+        `git worktree remove --force "${path}"`,
+        `git worktree add --quiet -b other "${path}"`,
+        `echo draft > "${path}/notes.txt"`,
+        'exit 1',
+      ].join('\n'),
+    );
+    await expect(addWorktree(fixture.project, path, 'mine', { env: gitEnv })).rejects.toThrow(
+      /post-checkout|failed/,
+    );
+    expect(await readFile(join(path, 'notes.txt'), 'utf8')).toBe('draft\n');
+    expect((await git(['branch', '--show-current'], { cwd: path, env: gitEnv })).trim()).toBe(
+      'other',
+    );
+    expect(await run(['branch', '--list', 'mine'])).toBe('');
+  });
+
+  it('leaves a checkout that someone locked or changed before the add failed', async () => {
+    const { fixture, run } = await repository();
+    const cases = [
+      ['locked', `git -C "${fixture.project}" worktree lock --reason mine "$PWD"`],
+      ['changed', 'echo draft > notes.txt'],
+    ] as const;
+    for (const [name, change] of cases) {
+      const path = join(fixture.root, name);
+      const removeHook = await hook(fixture.project, 'post-checkout', `${change}\nexit 1`);
+      await expect(addWorktree(fixture.project, path, name, { env: gitEnv }), name).rejects.toThrow(
+        /removing what it created failed/,
+      );
+      await removeHook();
+      expect(await run(['worktree', 'list', '--porcelain']), name).toContain(path);
+      expect(await run(['branch', '--list', name]), name).not.toBe('');
+      if (name === 'changed')
+        expect(await readFile(join(path, 'notes.txt'), 'utf8')).toBe('draft\n');
+    }
+  });
+
+  it('leaves the branch when another worktree checked it out first', async () => {
+    const { fixture, run } = await repository();
+    const path = join(fixture.root, 'mine');
+    const elsewhere = join(fixture.root, 'elsewhere');
+    await hook(
+      fixture.project,
+      'reference-transaction',
+      onBranchCreated(
+        'taken',
+        `git -C "${fixture.project}" worktree add --quiet "${elsewhere}" taken`,
+      ),
+    );
+    await expect(addWorktree(fixture.project, path, 'taken', { env: gitEnv })).rejects.toThrow(
+      /already (used|checked out)/,
+    );
+    expect(existsSync(path)).toBe(false);
+    expect((await git(['branch', '--show-current'], { cwd: elsewhere, env: gitEnv })).trim()).toBe(
+      'taken',
+    );
+    expect(await run(['branch', '--list', 'taken'])).not.toBe('');
+  });
+
+  it('never writes through a symbolic ref that has the branch name', async () => {
+    const { fixture, run, refs } = await repository();
+    await run(['symbolic-ref', 'refs/heads/alias', 'refs/heads/target']);
+    const before = await refs();
+    const path = join(fixture.root, 'alias');
+    await expect(addWorktree(fixture.project, path, 'alias', { env: gitEnv })).rejects.toThrow(
+      /already exists/,
+    );
+    expect(await refs()).toBe(before);
+    expect(existsSync(path)).toBe(false);
+  });
+
+  it('checks out where it claimed even if a symlink on the way changes', async () => {
+    const { fixture } = await repository();
+    const [claimed, other, link] = ['claimed', 'other', 'link'].map((name) =>
+      join(fixture.root, name),
+    ) as [string, string, string];
+    await mkdir(claimed);
+    await mkdir(join(other, 'moved'), { recursive: true });
+    await symlink(claimed, link);
+    await hook(
+      fixture.project,
+      'reference-transaction',
+      onBranchCreated('moved', `ln -sfn "${other}" "${link}"`),
+    );
+    await addWorktree(fixture.project, join(link, 'moved'), 'moved', { env: gitEnv });
+    expect(
+      (
+        await git(['branch', '--show-current'], { cwd: join(claimed, 'moved'), env: gitEnv })
+      ).trim(),
+    ).toBe('moved');
+    expect(await readdir(join(other, 'moved'))).toEqual([]);
+  });
+
+  it('removes a branch that a cancelled creation made, so the add can be retried', async () => {
+    const { fixture, refs } = await repository();
+    const before = await refs();
+    const pidFile = join(fixture.root, 'hook.pid');
+    const removeHook = await hook(
+      fixture.project,
+      'reference-transaction',
+      onBranchCreated('stuck', `echo $$ > "${pidFile}"\nexec sleep 30`),
+    );
+    const path = join(fixture.root, 'stuck');
+    const cancel = new AbortController();
+    const added = addWorktree(fixture.project, path, 'stuck', {
+      env: gitEnv,
+      signal: cancel.signal,
+    });
+    const deadline = Date.now() + 10_000;
+    while (!existsSync(pidFile) && Date.now() < deadline) await delay(20);
+    cancel.abort();
+    await expect(added).rejects.toThrow(/was cancelled/);
+    expect(isAlive(Number(await readFile(pidFile, 'utf8')))).toBe(false);
+    expect(await refs()).toBe(before);
+    expect(existsSync(path)).toBe(false);
+    await removeHook();
+    await addWorktree(fixture.project, path, 'stuck', { env: gitEnv });
   });
 
   it('lets one of two overlapping adds win and never undoes the winner', async () => {

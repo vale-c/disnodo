@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
-import { mkdir, realpath, rm, rmdir } from 'node:fs/promises';
-import { dirname, resolve as resolvePath } from 'node:path';
+import { mkdir, realpath, rmdir } from 'node:fs/promises';
+import { basename, dirname, join, resolve as resolvePath } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { childEnvironment } from '../process/environment';
 
@@ -121,7 +121,8 @@ function signalGroup(group: number, signal: NodeJS.Signals | 0): boolean {
  * never forced. The directory and the branch are each claimed atomically
  * before Git runs, so of two overlapping calls for either, one wins and the
  * other fails without touching it. If the attempt fails, times out or is
- * cancelled, only what this call claimed is removed, so it can be retried.
+ * cancelled, what it created is removed so it can be retried, but only what
+ * it can show is its own: see `removeClaimed`.
  */
 export async function addWorktree(
   repository: string,
@@ -142,64 +143,107 @@ export async function addWorktree(
   ).trim();
 
   const target = resolvePath(repository, path);
-  const ref = `refs/heads/${branch}`;
   await mkdir(dirname(target), { recursive: true });
+  // Claimed, checked out and removed by its real path, so a symlink on the
+  // way that changes meanwhile cannot redirect any of those steps.
+  const worktree = join(await realpath(dirname(target)), basename(target));
   try {
     // Fails when anything exists there, so no other call can share the directory.
-    await mkdir(target);
+    await mkdir(worktree);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
     throw new Error(`${target} already exists`, { cause: error });
   }
-  // Git registers the real path, and a killed `worktree add` deletes the directory.
-  const worktree = await realpath(target);
-  try {
-    // An empty old value creates the branch only if it does not exist yet.
-    await run(['update-ref', ref, baseCommit, '']);
-  } catch (error) {
-    // Whether an interrupted update created the branch is unknown, so it is left alone.
-    await rmdir(target);
-    throw /already exists|reference already exists/i.test(String(error))
-      ? new Error(`A branch named ${branch} already exists`, { cause: error })
-      : error;
-  }
+  const undo = () => removeClaimed(repository, worktree, branch, baseCommit, gitOptions.env);
 
   try {
-    await run(['worktree', 'add', '--', target, branch]);
+    // An empty old value creates the branch only if it does not exist yet.
+    // --no-deref keeps a symbolic ref from redirecting the write to its target.
+    await run(['update-ref', '--no-deref', `refs/heads/${branch}`, baseCommit, '']);
   } catch (error) {
-    try {
-      await removeClaimed(repository, worktree, ref, baseCommit, gitOptions.env);
-    } catch (undoError) {
-      throw new AggregateError(
-        [error, undoError],
-        `${String(error)}; removing what it created failed: ${String(undoError)}`,
-        { cause: undoError },
-      );
+    if (/already exists/i.test(String(error))) {
+      await rmdir(worktree);
+      throw new Error(`A branch named ${branch} already exists`, { cause: error });
     }
-    throw error;
+    // An interrupted update may have created the branch.
+    throw await withUndo(error, undo);
+  }
+  try {
+    await run(['worktree', 'add', '--', worktree, branch]);
+  } catch (error) {
+    throw await withUndo(error, undo);
+  }
+}
+
+/** Runs `undo` after a failure and returns the error to throw, with any undo failure attached. */
+async function withUndo(error: unknown, undo: () => Promise<void>): Promise<unknown> {
+  try {
+    await undo();
+    return error;
+  } catch (undoError) {
+    return new AggregateError(
+      [error, undoError],
+      `${String(error)}; removing what it created failed: ${String(undoError)}`,
+      { cause: undoError },
+    );
   }
 }
 
 /**
- * Removes the directory and branch a failed `addWorktree` claimed, after the
- * caller's signal or deadline has passed.
+ * Removes what a failed `addWorktree` created, after the caller's signal or
+ * deadline has passed. Git deletes the checkout of an add it abandons, which
+ * frees the path for another caller, so each step first shows ownership:
+ *
+ * - The worktree registered at the path is removed only while it has this
+ *   call's branch checked out, and by Git, which refuses a locked worktree or
+ *   one with changes.
+ * - The directory is removed only while empty.
+ * - The branch is deleted only while it still points at the base commit and
+ *   no other worktree has it checked out, so no commit and no checkout is
+ *   lost. A branch that an interrupted creation may have made counts as this
+ *   call's.
  */
 async function removeClaimed(
   repository: string,
   worktree: string,
-  ref: string,
+  branch: string,
   baseCommit: string,
   env: NodeJS.ProcessEnv | undefined,
 ): Promise<void> {
   const undo = (args: readonly string[]) =>
     git(args, { cwd: repository, ...(env === undefined ? {} : { env }) });
-  await rm(worktree, { recursive: true, force: true });
-  const registered = (await undo(['worktree', 'list', '--porcelain', '-z'])).split('\0');
-  // A locked registration makes this fail rather than be forced away.
-  if (registered.includes(`worktree ${worktree}`))
+  const ref = `refs/heads/${branch}`;
+  const checkedOut = parseWorktrees(await undo(['worktree', 'list', '--porcelain', '-z']));
+  if (checkedOut.get(worktree) === ref) {
     await undo(['worktree', 'remove', '--', worktree]);
-  // Deleted only while it still points where it was created, so no commit is lost.
-  if ((await undo(['for-each-ref', '--format=%(objectname)', ref])).trim() === baseCommit) {
-    await undo(['update-ref', '-d', ref, baseCommit]);
+    checkedOut.delete(worktree);
   }
+  try {
+    await rmdir(worktree);
+  } catch (error) {
+    const { code } = error as NodeJS.ErrnoException;
+    // ENOTEMPTY: with no registration of this call's, the contents are someone else's.
+    if (code !== 'ENOENT' && code !== 'ENOTEMPTY') throw error;
+  }
+  if ([...checkedOut.values()].includes(ref)) return;
+  if ((await undo(['for-each-ref', '--format=%(objectname)', ref])).trim() === baseCommit) {
+    // The old value makes the deletion fail if the branch moved meanwhile;
+    // --no-deref deletes a symbolic ref put in its place, never the target.
+    await undo(['update-ref', '--no-deref', '-d', ref, baseCommit]);
+  }
+}
+
+/** Maps each worktree path in `git worktree list --porcelain -z` output to the ref it has checked out, if any. */
+function parseWorktrees(output: string): Map<string, string | undefined> {
+  const worktrees = new Map<string, string | undefined>();
+  let current: string | undefined;
+  for (const field of output.split('\0')) {
+    if (field.startsWith('worktree ')) {
+      current = field.slice('worktree '.length);
+      worktrees.set(current, undefined);
+    } else if (field.startsWith('branch ') && current !== undefined) {
+      worktrees.set(current, field.slice('branch '.length));
+    }
+  }
+  return worktrees;
 }
