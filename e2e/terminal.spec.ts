@@ -1,0 +1,121 @@
+import { expect, test } from '@playwright/test';
+import { launchApp } from './launch';
+import { isProcessAlive, terminalText, typeInTerminal, waitForTerminal } from './terminal-helpers';
+
+const shellEnv = { SHELL: '/bin/bash', DISNODO_WORKSPACE: process.cwd() };
+
+test('runs commands in a real shell', async () => {
+  const launched = await launchApp(shellEnv);
+  try {
+    const { window: page } = launched;
+    await typeInTerminal(page, 'echo disnodo-$((6*7)) && pwd');
+    await waitForTerminal(page, /disnodo-42/);
+    expect(await terminalText(page)).toContain(process.cwd());
+  } finally {
+    await launched.close();
+  }
+});
+
+test('the PTY sees the size the terminal renders, before and after a resize', async () => {
+  const launched = await launchApp(shellEnv);
+  try {
+    const { app, window: page } = launched;
+    const measure = async (marker: string) => {
+      await typeInTerminal(page, `echo ${marker} $(stty size)`);
+      const [, rows, cols] = await waitForTerminal(page, new RegExp(`${marker} (\\d+) (\\d+)`));
+      const [session] = await page.evaluate(() => window.disnodo.terminal.list());
+      const renderedRows = await page.locator('.xterm-rows > div').count();
+      return {
+        stty: { rows: Number(rows), cols: Number(cols) },
+        session: session!.size,
+        renderedRows,
+      };
+    };
+
+    const setWindowSize = (width: number, height: number) =>
+      app.evaluate(
+        ({ BrowserWindow }, [w, h]) => {
+          BrowserWindow.getAllWindows()[0]!.setSize(w, h);
+        },
+        [width, height] as const,
+      );
+    const sessionSize = async () =>
+      (await page.evaluate(() => window.disnodo.terminal.list()))[0]?.size;
+    /** Waits until the renderer has finished fitting the terminal to the window. */
+    const settledSize = async () => {
+      let previous: unknown;
+      await expect
+        .poll(async () => {
+          const size = await sessionSize();
+          const current = size && `${size.cols}x${size.rows}`;
+          const settled = current !== undefined && current === previous;
+          previous = current;
+          return settled;
+        })
+        .toBe(true);
+    };
+
+    await page.locator('[data-testid="terminal"] textarea').waitFor();
+    await settledSize();
+    const initial = await sessionSize();
+    await setWindowSize(1200, 800);
+    await expect.poll(sessionSize).not.toEqual(initial);
+    await settledSize();
+    const before = await measure('size-a');
+    expect(before.stty).toEqual(before.session);
+    expect(before.renderedRows).toBe(before.stty.rows);
+
+    await setWindowSize(900, 600);
+    await expect.poll(sessionSize).not.toEqual(before.session);
+    await settledSize();
+
+    const after = await measure('size-b');
+    expect(after.stty).toEqual(after.session);
+    expect(after.renderedRows).toBe(after.stty.rows);
+    expect(after.stty.cols).toBeLessThan(before.stty.cols);
+  } finally {
+    await launched.close();
+  }
+});
+
+test('a renderer reload reattaches to the same live shell', async () => {
+  const launched = await launchApp(shellEnv);
+  try {
+    const { window: page } = launched;
+    await typeInTerminal(page, 'export DISNODO_MARK=kept-42; echo shell-pid-$$');
+    const [, pid] = await waitForTerminal(page, /shell-pid-(\d+)/);
+
+    await page.reload();
+    await page.locator('[data-testid="terminal"] textarea').waitFor();
+    // The screen from before the reload is replayed from the runtime mirror.
+    await waitForTerminal(page, new RegExp(`shell-pid-${pid}`));
+
+    await typeInTerminal(page, 'echo after-$$-$DISNODO_MARK');
+    await waitForTerminal(page, new RegExp(`after-${pid}-kept-42`));
+    const sessions = await page.evaluate(() => window.disnodo.terminal.list());
+    expect(sessions).toHaveLength(1);
+  } finally {
+    await launched.close();
+  }
+});
+
+test('quitting the app ends its shells', async () => {
+  const launched = await launchApp(shellEnv);
+  const { window: page } = launched;
+  await typeInTerminal(page, 'echo shell-pid-$$');
+  const [, pid] = await waitForTerminal(page, /shell-pid-(\d+)/);
+  expect(isProcessAlive(Number(pid))).toBe(true);
+  await launched.close();
+  await expect.poll(() => isProcessAlive(Number(pid))).toBe(false);
+});
+
+test('killing the runtime process hangs up its shells', async () => {
+  const launched = await launchApp(shellEnv);
+  const { app, window: page } = launched;
+  await typeInTerminal(page, 'echo shell-pid-$$');
+  const [, pid] = await waitForTerminal(page, /shell-pid-(\d+)/);
+  const mainPid = app.process().pid!;
+  process.kill(mainPid, 'SIGKILL');
+  await expect.poll(() => isProcessAlive(Number(pid)), { timeout: 10_000 }).toBe(false);
+  await launched.close().catch(() => undefined);
+});

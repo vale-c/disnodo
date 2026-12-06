@@ -1,8 +1,12 @@
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { BrowserWindow, app, nativeTheme } from 'electron';
+import { TerminalHost } from '../core/terminal/terminal-host';
 import { originOf } from '@shared/origin';
 import { appOrigin, registerAppProtocol, registerAppScheme } from './app-protocol';
+import { IpcRouter } from './ipc';
 import { applyAppSessionPolicy, applyGlobalWebContentsPolicy } from './security';
+import { registerTerminalBridge } from './terminal-bridge';
 
 // The dev server URL is only honoured for unpackaged builds so an inherited
 // environment variable can never point a shipped app at foreign content.
@@ -15,6 +19,9 @@ registerAppScheme();
 // Lets tests and multiple development checkouts run with isolated state.
 const userDataOverride = process.env['DISNODO_USER_DATA_DIR'];
 if (userDataOverride) app.setPath('userData', userDataOverride);
+
+// Until workspaces exist (M1), terminals open in one directory.
+const workspaceRoot = process.env['DISNODO_WORKSPACE'] ?? homedir();
 
 let mainWindow: BrowserWindow | undefined;
 
@@ -63,9 +70,15 @@ if (!app.requestSingleInstanceLock()) {
     mainWindow.focus();
   });
 
+  const terminals = new TerminalHost({ baseEnv: process.env, platform: process.platform });
+  app.on('will-quit', () => {
+    terminals.dispose();
+  });
+
   void app.whenReady().then(() => {
     registerAppProtocol();
     applyAppSessionPolicy(rendererOrigin);
+    registerTerminalBridge(new IpcRouter(rendererOrigin), terminals, () => workspaceRoot);
     openMainWindow();
     app.on('activate', () => {
       if (!mainWindow) openMainWindow();

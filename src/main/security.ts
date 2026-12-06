@@ -14,8 +14,8 @@ export function applyGlobalWebContentsPolicy(): void {
   });
 }
 
-/** Clipboard access is the only permission the application renderer needs. */
-const appPermissions = new Set(['clipboard-read', 'clipboard-sanitized-write']);
+/** Writing the clipboard (terminal copy) is the only permission the renderer needs. */
+const appPermissions = new Set(['clipboard-sanitized-write']);
 
 /** Restricts the default session, which hosts only the application renderer. */
 export function applyAppSessionPolicy(rendererOrigin: string): void {
