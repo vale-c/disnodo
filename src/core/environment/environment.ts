@@ -220,23 +220,40 @@ export class WorkspaceEnvironment {
     return { kind: 'started' };
   }
 
-  /** Polls the service's own listeners until one answers HTTP or the service ends. */
+  /**
+   * Polls the service's own listeners until one answers HTTP or the service
+   * ends. Servers usually print as they start listening, so output cuts a
+   * wait short.
+   */
   async #findPage(service: OwnedProcess): Promise<void> {
     let wait = 150;
-    while (this.#service === service && service.exit === undefined && !this.#stopping) {
-      const listeners = await ownedListeners(service.group).catch(() => []);
-      const leased = this.#spec.lease.ports;
-      for (const listener of listeners) {
-        if (!leased.includes(listener.port)) this.#seenPorts.add(listener.port);
+    let printed = new AbortController();
+    const stopWatching = service.onOutput(() => {
+      printed.abort();
+    });
+    try {
+      while (this.#service === service && service.exit === undefined && !this.#stopping) {
+        const listeners = await ownedListeners(service.group).catch(() => []);
+        const leased = this.#spec.lease.ports;
+        for (const listener of listeners) {
+          if (!leased.includes(listener.port)) this.#seenPorts.add(listener.port);
+        }
+        const page = await firstPage(preferred(listeners, leased));
+        const state = this.#state;
+        if (page && this.#service === service && state.phase === 'running') {
+          this.#setState({ ...state, page });
+          return;
+        }
+        // Half of each wait always passes, so a service that prints all the
+        // time is looked at no more than twice a second.
+        await delay(wait / 2);
+        // Rejects only when output aborts it.
+        await delay(wait / 2, undefined, { signal: printed.signal }).catch(() => undefined);
+        printed = new AbortController();
+        wait = Math.min(1_000, Math.round(wait * 1.5));
       }
-      const page = await firstPage(preferred(listeners, leased));
-      const state = this.#state;
-      if (page && this.#service === service && state.phase === 'running') {
-        this.#setState({ ...state, page });
-        return;
-      }
-      await delay(wait);
-      wait = Math.min(1_000, Math.round(wait * 1.5));
+    } finally {
+      stopWatching();
     }
   }
 

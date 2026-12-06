@@ -42,24 +42,8 @@ function listenersOf(holders: Holders): Promise<Listener[]> {
 }
 
 async function procfsListeners(holders: Holders): Promise<Listener[]> {
-  const inodes = new Set<string>();
   const pids = 'pid' in holders ? [holders.pid] : await processesInGroup(holders.group);
-  for (const pid of pids) {
-    let fds: string[];
-    try {
-      fds = await readdir(`/proc/${pid}/fd`);
-    } catch {
-      continue;
-    }
-    for (const fd of fds) {
-      try {
-        const target = await readlink(`/proc/${pid}/fd/${fd}`);
-        if (target.startsWith('socket:[')) inodes.add(target.slice(8, -1));
-      } catch {
-        // Closed meanwhile.
-      }
-    }
-  }
+  const inodes = new Set((await Promise.all(pids.map(socketInodes))).flat());
   if (inodes.size === 0) return [];
   const listeners: Listener[] = [];
   for (const [file, family] of [
@@ -79,21 +63,43 @@ async function procfsListeners(holders: Holders): Promise<Listener[]> {
   return listeners;
 }
 
-/** PIDs whose process group is `group`, from each /proc/<pid>/stat. */
-async function processesInGroup(group: number): Promise<number[]> {
-  const pids: number[] = [];
-  for (const entry of await readdir('/proc')) {
-    if (!/^\d+$/.test(entry)) continue;
-    try {
-      const stat = await readFile(`/proc/${entry}/stat`, 'utf8');
-      // The command name is in parentheses and may contain anything, spaces included.
-      const fields = stat.slice(stat.lastIndexOf(')') + 2).split(' ');
-      if (Number(fields[2]) === group) pids.push(Number(entry));
-    } catch {
-      // Exited meanwhile.
-    }
+/** The inodes of the sockets `pid` has open, or none once it has exited. */
+async function socketInodes(pid: number): Promise<string[]> {
+  let fds: string[];
+  try {
+    fds = await readdir(`/proc/${pid}/fd`);
+  } catch {
+    return [];
   }
-  return pids;
+  const targets = await Promise.all(
+    // A descriptor closed meanwhile has no target.
+    fds.map((fd) => readlink(`/proc/${pid}/fd/${fd}`).catch(() => '')),
+  );
+  return targets
+    .filter((target) => target.startsWith('socket:['))
+    .map((target) => target.slice(8, -1));
+}
+
+/**
+ * PIDs whose process group is `group`, from each /proc/<pid>/stat. Read
+ * concurrently: one read after another takes tens of milliseconds on a
+ * desktop with a few hundred processes.
+ */
+async function processesInGroup(group: number): Promise<number[]> {
+  const pids = (await readdir('/proc')).filter((entry) => /^\d+$/.test(entry)).map(Number);
+  const groups = await Promise.all(pids.map(groupOf));
+  return pids.filter((_, index) => groups[index] === group);
+}
+
+async function groupOf(pid: number): Promise<number | undefined> {
+  try {
+    const stat = await readFile(`/proc/${pid}/stat`, 'utf8');
+    // The command name is in parentheses and may contain anything, spaces included.
+    return Number(stat.slice(stat.lastIndexOf(')') + 2).split(' ')[2]);
+  } catch {
+    // Exited meanwhile.
+    return undefined;
+  }
 }
 
 /**
