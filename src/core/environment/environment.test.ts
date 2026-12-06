@@ -1,4 +1,5 @@
-import { readFile, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import type { Server } from 'node:net';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -171,6 +172,39 @@ describe('workspace environments', { timeout: 30_000 }, () => {
       expect(await isPortFree(lease.ports[0]!)).toBe(true);
     }
     expect(await environment.stop()).toEqual({ kind: 'stopped', escalated: false });
+  });
+
+  it('runs overlapping setups one at a time', async () => {
+    const context = await setUp({
+      ...fixtureRecipe,
+      setup: 'echo start >> runs.log; sleep 0.3; echo end >> runs.log',
+      files: ['.env', 'config/local.json'],
+    });
+    await mkdir(join(context.fixture.project, 'config'));
+    await writeFile(join(context.fixture.project, 'config', 'local.json'), '{}\n');
+    const { environment, workspaceRoot } = await environmentFor(context, 'workspace-a');
+    expect(await Promise.allSettled([environment.setup(), environment.setup()])).toEqual([
+      {
+        status: 'fulfilled',
+        value: { kind: 'ready', files: { copied: ['.env', 'config/local.json'], skipped: [] } },
+      },
+      {
+        status: 'fulfilled',
+        value: { kind: 'ready', files: { copied: [], skipped: ['.env', 'config/local.json'] } },
+      },
+    ]);
+    expect(await readFile(join(workspaceRoot, 'runs.log'), 'utf8')).toBe(
+      'start\nend\nstart\nend\n',
+    );
+  });
+
+  it('stops only after a running setup has finished', async () => {
+    const context = await setUp({ ...fixtureRecipe, setup: 'sleep 0.5; echo done > setup.marker' });
+    const { environment, workspaceRoot } = await environmentFor(context, 'workspace-a');
+    const setup = environment.setup();
+    expect(await environment.stop()).toEqual({ kind: 'stopped', escalated: false });
+    expect(existsSync(join(workspaceRoot, 'setup.marker'))).toBe(true);
+    expect(await setup).toMatchObject({ kind: 'ready' });
   });
 
   it('preserves staged, unstaged, untracked and ignored files across setup, start and stop', async () => {

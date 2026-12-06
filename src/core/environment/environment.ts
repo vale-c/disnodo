@@ -39,7 +39,10 @@ export type StopResult =
 export class WorkspaceEnvironment {
   readonly #spec: EnvironmentSpec;
   #service: OwnedProcess | undefined;
-  /** Start and stop run one at a time, so overlapping calls never start two services. */
+  /**
+   * Setup, start and stop run one at a time, so overlapping calls never run
+   * two setups or start two services, and stop waits for a running setup.
+   */
   #lifecycle: Promise<unknown> = Promise.resolve();
 
   constructor(spec: EnvironmentSpec) {
@@ -54,7 +57,19 @@ export class WorkspaceEnvironment {
    * Copies approved files that are not already present, then runs the setup
    * command to completion. Safe to repeat after a failure or a fix.
    */
-  async setup(signal?: AbortSignal): Promise<SetupResult> {
+  setup(signal?: AbortSignal): Promise<SetupResult> {
+    return this.#serialized(() => this.#setup(signal));
+  }
+
+  start(): Promise<StartResult> {
+    return this.#serialized(() => this.#start());
+  }
+
+  stop(): Promise<StopResult> {
+    return this.#serialized(() => this.#stop());
+  }
+
+  async #setup(signal: AbortSignal | undefined): Promise<SetupResult> {
     if (signal?.aborted) return { kind: 'cancelled' };
     const { projectRoot, workspaceRoot, recipe } = this.#spec;
     const files = await copyApprovedFiles(projectRoot, workspaceRoot, recipe.files);
@@ -82,14 +97,6 @@ export class WorkspaceEnvironment {
       // Background processes left by setup do not outlive it.
       if (setup.isGroupAlive()) await setup.stop();
     }
-  }
-
-  start(): Promise<StartResult> {
-    return this.#serialized(() => this.#start());
-  }
-
-  stop(): Promise<StopResult> {
-    return this.#serialized(() => this.#stop());
   }
 
   async #start(): Promise<StartResult> {
