@@ -8,8 +8,10 @@ import styles from './TerminalView.module.css';
 
 interface TerminalViewProps {
   readonly sessionId: TerminalSessionId;
-  /** Takes keyboard focus whenever this becomes true. */
-  readonly focused: boolean;
+  /** Hidden terminals stay mounted, keeping their screen and scroll position. */
+  readonly visible: boolean;
+  /** Takes keyboard focus whenever this changes while visible. */
+  readonly focusRequest: number;
 }
 
 const fontFamily =
@@ -48,7 +50,7 @@ function readTheme(): ITheme {
  * A real terminal bound to a runtime session. Output is written straight into
  * xterm.js and acknowledged once parsed; nothing streams through React state.
  */
-export function TerminalView({ sessionId, focused }: TerminalViewProps) {
+export function TerminalView({ sessionId, visible, focusRequest }: TerminalViewProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const terminalRef = useRef<Terminal | null>(null);
   const [exit, setExit] = useState<TerminalExit | null>(null);
@@ -103,28 +105,35 @@ export function TerminalView({ sessionId, focused }: TerminalViewProps) {
     const input = (data: string) => {
       api.input(sessionId, data);
     };
-    const inputSubscriptions = [terminal.onData(input), terminal.onBinary(input)];
+    const subscriptions = [
+      terminal.onData(input),
+      terminal.onBinary(input),
+      terminal.onResize(({ cols, rows }) => {
+        api.resize(sessionId, { cols, rows });
+      }),
+    ];
     terminal.attachCustomKeyEventHandler((event) => clipboardShortcut(terminal, event));
 
-    let frame = 0;
     const fitToContainer = () => {
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => {
-        if (container.clientWidth === 0 || container.clientHeight === 0) return;
-        fit.fit();
-        api.resize(sessionId, { cols: terminal.cols, rows: terminal.rows });
-      });
+      if (container.clientWidth === 0 || container.clientHeight === 0) return false;
+      fit.fit();
+      return true;
     };
-    const resizeObserver = new ResizeObserver(fitToContainer);
+    let frame = 0;
+    const resizeObserver = new ResizeObserver(() => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(fitToContainer);
+    });
     resizeObserver.observe(container);
-    fitToContainer();
+    // Fit before attaching so the snapshot is replayed at the size it will be shown at.
+    if (fitToContainer()) api.resize(sessionId, { cols: terminal.cols, rows: terminal.rows });
     void api.attach(sessionId);
 
     return () => {
       cancelAnimationFrame(frame);
       resizeObserver.disconnect();
       stopEvents();
-      for (const subscription of inputSubscriptions) subscription.dispose();
+      for (const subscription of subscriptions) subscription.dispose();
       void api.detach(sessionId);
       terminalRef.current = null;
       terminal.dispose();
@@ -136,11 +145,11 @@ export function TerminalView({ sessionId, focused }: TerminalViewProps) {
   }, [colorScheme]);
 
   useEffect(() => {
-    if (focused) terminalRef.current?.focus();
-  }, [focused]);
+    if (visible) terminalRef.current?.focus();
+  }, [visible, focusRequest]);
 
   return (
-    <div className={styles.root}>
+    <div className={styles.root} hidden={!visible}>
       <div ref={containerRef} className={styles.viewport} data-testid="terminal" />
       {exit && (
         <p className={styles.exit} role="status">

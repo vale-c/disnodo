@@ -21,4 +21,5 @@ coverage/
 # Local working files
 .audit/
 .impeccable/config.local.json
+.impeccable/hook.cache.json
 *.log

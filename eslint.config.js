@@ -14,6 +14,7 @@ export default tseslint.config(
     ignores: [
       'out/',
       'dist/',
+      '.audit/',
       'release/',
       'test-results/',
       'playwright-report/',
@@ -41,6 +42,10 @@ export default tseslint.config(
   {
     files: ['**/*.js'],
     ...tseslint.configs.disableTypeChecked,
+  },
+  {
+    files: ['fixtures/preview-app/**/*.js'],
+    languageOptions: { globals: globals.browser },
   },
   {
     files: ['src/core/**/*.ts'],

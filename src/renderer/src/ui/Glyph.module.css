@@ -1,0 +1,56 @@
+.glyph {
+  flex: none;
+  fill: currentColor;
+  stroke: none;
+}
+
+.glyph[data-state='live'] {
+  color: var(--text-secondary);
+}
+
+.glyph[data-state='active'] {
+  color: var(--state-activity);
+}
+
+.glyph[data-state='attention'] {
+  color: var(--state-attention);
+}
+
+.glyph[data-state='success'] {
+  color: var(--state-success);
+}
+
+.glyph[data-state='failure'] {
+  color: var(--state-danger);
+}
+
+.glyph[data-state='idle'],
+.glyph[data-state='unknown'] {
+  color: var(--text-tertiary);
+}
+
+.halo,
+.ring,
+.stroke {
+  fill: none;
+  stroke: currentColor;
+}
+
+.halo {
+  stroke-width: 1;
+  opacity: 0.45;
+}
+
+.ring {
+  stroke-width: 1.5;
+}
+
+.dashed {
+  stroke-dasharray: 2.2 1.6;
+}
+
+.stroke {
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}

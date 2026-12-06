@@ -22,7 +22,7 @@ test('renderer is served from the app scheme with no Node access', async () => {
   expect(exposure).toEqual({
     require: 'undefined',
     process: 'undefined',
-    bridgeKeys: ['platform', 'terminal'],
+    bridgeKeys: ['platform', 'terminal', 'preview', 'workspace', 'toggleDevTools', 'onCommand'],
   });
 });
 
@@ -53,12 +53,19 @@ test('content security policy blocks inline scripts', async () => {
 
 test('new windows and foreign navigation are denied', async () => {
   const { app, window: page } = launched;
-  const opened = await page.evaluate(() => window.open('https://example.com') === null);
-  expect(opened).toBe(true);
+  const blocked = await page.evaluate(() => window.open('https://example.com') === null);
+  expect(blocked).toBe(true);
   await page.evaluate(() => {
     location.href = 'https://example.com/';
   });
   await page.waitForTimeout(300);
   expect(page.url()).toBe('app://disnodo/index.html');
-  expect(app.windows()).toHaveLength(1);
+  const opened = await app.evaluate(({ BrowserWindow, webContents }) => ({
+    windows: BrowserWindow.getAllWindows().length,
+    foreign: webContents
+      .getAllWebContents()
+      .map((contents) => contents.getURL())
+      .filter((url) => url.includes('example.com')),
+  }));
+  expect(opened).toEqual({ windows: 1, foreign: [] });
 });
