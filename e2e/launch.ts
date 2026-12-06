@@ -16,7 +16,10 @@ export interface LaunchedApp {
  * Chromium's headless Ozone platform unless DISNODO_E2E_HEADED=1, so the
  * functional suite never opens windows on the developer's desktop.
  */
-export async function launchApp(env: Record<string, string> = {}): Promise<LaunchedApp> {
+export async function launchApp(
+  env: Record<string, string> = {},
+  chromiumArgs: readonly string[] = [],
+): Promise<LaunchedApp> {
   const userDataDir = await mkdtemp(join(tmpdir(), 'disnodo-e2e-'));
   const headed = process.env['DISNODO_E2E_HEADED'] === '1';
   const app = await _electron.launch({
@@ -25,6 +28,7 @@ export async function launchApp(env: Record<string, string> = {}): Promise<Launc
     args: [
       '.',
       ...(headed ? [] : ['--ozone-platform=headless', '--ozone-override-screen-size=1600,1000']),
+      ...chromiumArgs,
     ],
     env: { ...process.env, ...env, DISNODO_USER_DATA_DIR: userDataDir },
   });
