@@ -20,6 +20,21 @@ test('runs commands in a real shell', async () => {
   }
 });
 
+test('Ctrl+C from the keyboard interrupts the running command', async () => {
+  const launched = await launchApp(shellEnv);
+  try {
+    const { window: page } = launched;
+    await typeInTerminal(page, 'echo sleeping-$((40 + 2)); sleep 30');
+    await waitForTerminal(page, /sleeping-42/);
+    await page.keyboard.press('Control+c');
+    // The shell reports an interrupted command as 128 + SIGINT.
+    await typeInTerminal(page, 'echo status-$?');
+    await waitForTerminal(page, /status-130/);
+  } finally {
+    await launched.close();
+  }
+});
+
 test('the PTY sees the size the terminal renders, before and after a resize', async () => {
   const launched = await launchApp(shellEnv);
   try {
