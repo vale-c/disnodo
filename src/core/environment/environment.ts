@@ -31,7 +31,9 @@ export interface EnvironmentSpec {
 export type SetupResult =
   | { readonly kind: 'ready'; readonly files: CopyReport }
   | { readonly kind: 'failed'; readonly exit: ProcessExit | null; readonly output: string }
-  | { readonly kind: 'cancelled' };
+  | { readonly kind: 'cancelled' }
+  /** Setup never runs under a running service, which may use what it replaces. */
+  | { readonly kind: 'service-running' };
 
 export type StartResult =
   | { readonly kind: 'started' | 'already-running' | 'no-run-command' }
@@ -50,18 +52,22 @@ export type StopResult =
 
 /** How long a page probe waits for an HTTP answer. */
 const probeTimeoutMs = 1_000;
+/** How long a page on another port stands in while the service may still open PORT. */
+const portWaitMs = 60_000;
 
 /**
  * One workspace's development environment: explicit, retryable setup and an
  * idempotently started and stopped service, confined to the workspace's
- * leased ports. Its page is the first listener the service's own process
- * group holds that answers HTTP, so a page never belongs to another process.
+ * leased ports. Its page is the listener the service's own process group
+ * holds that answers HTTP, PORT first, so a page never belongs to another
+ * process.
  */
 export class WorkspaceEnvironment {
   readonly #spec: EnvironmentSpec;
   #state: EnvironmentState = { phase: 'idle' };
   #service: OwnedProcess | undefined;
-  #stopping = false;
+  /** Services a stop was asked for; they no longer report their own exit. */
+  readonly #stopped = new WeakSet<OwnedProcess>();
   /** Ports outside the lease that the current or last service was seen holding. */
   readonly #seenPorts = new Set<number>();
   /**
@@ -104,7 +110,9 @@ export class WorkspaceEnvironment {
    * command to completion. Safe to repeat after a failure or a fix.
    */
   setup(recipe: ApprovedRecipe): Promise<SetupResult> {
-    return this.#serialized((signal) => this.#setup(recipe, signal));
+    return this.#serialized(async (signal): Promise<SetupResult> =>
+      this.service ? { kind: 'service-running' } : this.#setup(recipe, signal),
+    );
   }
 
   /** Starts the service, running setup first when `setupFirst` is set. */
@@ -135,9 +143,7 @@ export class WorkspaceEnvironment {
     try {
       files = await copyApprovedFiles(projectRoot, workspaceRoot, recipe.files);
     } catch (error) {
-      this.#append(`\n${error instanceof Error ? error.message : String(error)}\n`);
-      this.#setState({ phase: 'setup-failed', exit: null });
-      return { kind: 'failed', exit: null, output: this.output().text };
+      return this.#setupCouldNotRun(error);
     }
     for (const file of files.copied) this.#append(`Copied ${file}\n`);
     for (const file of files.skipped) this.#append(`Kept ${file}, which already exists\n`);
@@ -145,11 +151,16 @@ export class WorkspaceEnvironment {
     if (aborted()) return this.#setupCancelled();
 
     this.#append(`\n$ ${recipe.setup}\n`);
-    const setup = await OwnedProcess.start({
-      command: recipe.setup,
-      cwd: workspaceRoot,
-      env: this.#env(),
-    });
+    let setup: OwnedProcess;
+    try {
+      setup = await OwnedProcess.start({
+        command: recipe.setup,
+        cwd: workspaceRoot,
+        env: this.#env(),
+      });
+    } catch (error) {
+      return this.#setupCouldNotRun(error);
+    }
     const stopOutput = setup.onOutput((chunk) => {
       this.#append(chunk);
     });
@@ -176,6 +187,12 @@ export class WorkspaceEnvironment {
       // Background processes left by setup do not outlive it.
       if (setup.isGroupAlive()) await setup.stop();
     }
+  }
+
+  #setupCouldNotRun(error: unknown): SetupResult {
+    this.#append(`\n${error instanceof Error ? error.message : String(error)}\n`);
+    this.#setState({ phase: 'setup-failed', exit: null });
+    return { kind: 'failed', exit: null, output: this.output().text };
   }
 
   #setupReady(recipe: ApprovedRecipe, files: CopyReport): SetupResult {
@@ -213,8 +230,14 @@ export class WorkspaceEnvironment {
       this.#append(chunk);
     });
     this.#setState({ phase: 'running', since: Date.now(), page: null });
-    void service.exited.then((exit) => {
-      if (this.#service !== service || this.#stopping) return;
+    void service.exited.then(async (exit) => {
+      if (!this.#isCurrent(service)) return;
+      // A port outside the lease that nothing holds once the service exits is
+      // no longer its own, whatever takes it next.
+      const held = await busyPorts([...this.#seenPorts]);
+      if (!this.#isCurrent(service)) return;
+      this.#seenPorts.clear();
+      for (const port of held) this.#seenPorts.add(port);
       this.#append(`\n${describeExit(exit)}\n`);
       // At once, so the preview never shows whatever takes the port next.
       this.#setState({ phase: 'exited', exit });
@@ -223,29 +246,41 @@ export class WorkspaceEnvironment {
     return { kind: 'started' };
   }
 
+  /** Whether the service is the current one and no stop was asked for. */
+  #isCurrent(service: OwnedProcess): boolean {
+    return this.#service === service && !this.#stopped.has(service);
+  }
+
   /**
-   * Polls the service's own listeners until one answers HTTP or the service
-   * ends. Servers usually print as they start listening, so output cuts a
-   * wait short.
+   * Polls the service's own listeners until PORT answers HTTP or the service
+   * ends. Until then, another listener that answers stands in as the page,
+   * for at most `portWaitMs`: a service that ignores PORT never opens it.
+   * Servers usually print as they start listening, so output cuts a wait short.
    */
   async #findPage(service: OwnedProcess): Promise<void> {
+    const leased = this.#spec.lease.ports;
     let wait = 150;
     let printed = new AbortController();
+    let giveUpAt = Infinity;
     const stopWatching = service.onOutput(() => {
       printed.abort();
     });
+    const looking = () =>
+      this.#isCurrent(service) && service.exit === undefined && Date.now() < giveUpAt;
     try {
-      while (this.#service === service && service.exit === undefined && !this.#stopping) {
+      while (looking()) {
         const listeners = await ownedListeners(service.group).catch(() => []);
-        const leased = this.#spec.lease.ports;
         for (const listener of listeners) {
           if (!leased.includes(listener.port)) this.#seenPorts.add(listener.port);
         }
-        const page = await firstPage(preferred(listeners, leased));
+        const shown = this.#state.phase === 'running' ? this.#state.page : null;
+        // Only a listener ranked above the page shown now can replace it.
+        const page = await firstPage(preferred(listeners, leased, shown?.port));
         const state = this.#state;
-        if (page && this.#service === service && state.phase === 'running') {
+        if (page && this.#isCurrent(service) && state.phase === 'running') {
           this.#setState({ ...state, page });
-          return;
+          if (page.port === leased[0]) return;
+          giveUpAt = Math.min(giveUpAt, Date.now() + portWaitMs);
         }
         // Half of each wait always passes, so a service that prints all the
         // time is looked at no more than twice a second.
@@ -266,23 +301,19 @@ export class WorkspaceEnvironment {
       this.#setState({ phase: 'idle' });
       return { kind: 'stopped', escalated: false };
     }
-    this.#stopping = true;
-    try {
-      if (service.exit === undefined) this.#setState({ phase: 'stopping' });
-      const { escalated } = await service.stop();
-      const busy = await busyPorts([...this.#spec.lease.ports, ...this.#seenPorts]);
-      // The service is forgotten only once its ports are free, so a repeated
-      // stop, or a refused start, keeps reporting what still holds them.
-      if (busy.length > 0) {
-        this.#setState({ phase: 'ports-still-bound', ports: busy });
-        return { kind: 'ports-still-bound', ports: busy };
-      }
-      this.#service = undefined;
-      this.#setState({ phase: 'idle' });
-      return { kind: 'stopped', escalated };
-    } finally {
-      this.#stopping = false;
+    this.#stopped.add(service);
+    if (service.exit === undefined) this.#setState({ phase: 'stopping' });
+    const { escalated } = await service.stop();
+    const busy = await busyPorts([...this.#spec.lease.ports, ...this.#seenPorts]);
+    // The service is forgotten only once its ports are free, so a repeated
+    // stop, or a refused start, keeps reporting what still holds them.
+    if (busy.length > 0) {
+      this.#setState({ phase: 'ports-still-bound', ports: busy });
+      return { kind: 'ports-still-bound', ports: busy };
     }
+    this.#service = undefined;
+    this.#setState({ phase: 'idle' });
+    return { kind: 'stopped', escalated };
   }
 
   #serialized<T>(operation: (signal: AbortSignal) => Promise<T>): Promise<T> {
@@ -326,13 +357,23 @@ export class WorkspaceEnvironment {
   }
 }
 
-/** PORT first, then the rest of the lease, then any other port the service holds. */
-function preferred(listeners: readonly Listener[], leased: readonly number[]): Listener[] {
+/**
+ * The listeners ranked above `above`, or all of them: PORT first, then the
+ * rest of the lease, then any other port the service holds.
+ */
+function preferred(
+  listeners: readonly Listener[],
+  leased: readonly number[],
+  above?: number,
+): Listener[] {
   const rank = (port: number) => {
     const index = leased.indexOf(port);
     return index === -1 ? leased.length + port : index;
   };
-  return [...listeners].sort((a, b) => rank(a.port) - rank(b.port));
+  const limit = above === undefined ? Infinity : rank(above);
+  return listeners
+    .filter((listener) => rank(listener.port) < limit)
+    .sort((a, b) => rank(a.port) - rank(b.port));
 }
 
 async function firstPage(listeners: readonly Listener[]): Promise<ServicePage | null> {
