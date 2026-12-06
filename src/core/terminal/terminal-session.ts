@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { SerializeAddon } from '@xterm/addon-serialize';
 import { Terminal as HeadlessTerminal } from '@xterm/headless';
 import { spawn, type IPty } from 'node-pty';
@@ -68,6 +69,8 @@ export class TerminalSession {
   readonly #mirrorConsumer: Consumer = { unacked: 0 };
   readonly #attached = new Set<Attached>();
   readonly #onChange: () => void;
+  readonly #file: string;
+  readonly #program: string;
   #info: TerminalSessionInfo;
   #paused = false;
   #disposed = false;
@@ -80,6 +83,8 @@ export class TerminalSession {
   ) {
     const size = clampSize(requestedSize);
     this.#onChange = onChange;
+    this.#file = spec.file;
+    this.#program = basename(spec.file);
     this.#mirror = new HeadlessTerminal({
       cols: size.cols,
       rows: size.rows,
@@ -96,7 +101,7 @@ export class TerminalSession {
     });
     this.#info = {
       id,
-      title: basename(spec.file),
+      title: this.#program,
       cwd: spec.cwd,
       size,
       status: { kind: 'running', pid: this.#pty.pid },
@@ -104,7 +109,7 @@ export class TerminalSession {
     };
 
     this.#mirror.onTitleChange((title) => {
-      this.#update({ title: title.trim() || basename(spec.file) });
+      this.#update({ title: title.trim() || this.#program });
     });
     this.#pty.onData((chunk) => {
       this.#receive(chunk);
@@ -117,6 +122,23 @@ export class TerminalSession {
 
   get info(): TerminalSessionInfo {
     return this.#info;
+  }
+
+  /**
+   * The foreground job's name while something other than the session's own
+   * program runs in it, e.g. "vim" inside a shell. Closing would end it.
+   */
+  get foregroundJob(): string | undefined {
+    if (this.#info.status.kind !== 'running') return undefined;
+    const name = this.#pty.process;
+    if (!name) return undefined;
+    const group = foregroundGroup(this.#pty.pid);
+    // Without procfs, compare names: argv[0] on Linux ("/bin/zsh", "-zsh"), the executable on macOS.
+    const ownProgram =
+      group === undefined
+        ? [this.#file, this.#program, `-${this.#program}`].includes(name)
+        : group === this.#pty.pid;
+    return ownProgram ? undefined : basename(name);
   }
 
   write(data: string): void {
@@ -218,6 +240,21 @@ export class TerminalSession {
   #update(patch: Partial<TerminalSessionInfo>): void {
     this.#info = { ...this.#info, ...patch };
     this.#onChange();
+  }
+}
+
+/**
+ * The foreground process group of the terminal `pid` controls (Linux procfs),
+ * or undefined where procfs is unavailable.
+ */
+function foregroundGroup(pid: number): number | undefined {
+  try {
+    const stat = readFileSync(`/proc/${pid}/stat`, 'utf8');
+    // Fields after the parenthesized command: state ppid pgrp session tty_nr tpgid ...
+    const tpgid = Number(stat.slice(stat.lastIndexOf(')') + 2).split(' ')[5]);
+    return Number.isInteger(tpgid) && tpgid > 0 ? tpgid : undefined;
+  } catch {
+    return undefined;
   }
 }
 
