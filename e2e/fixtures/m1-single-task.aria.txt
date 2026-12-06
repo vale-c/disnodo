@@ -1,0 +1,35 @@
+- complementary:
+  - heading "Projects" [level=2]
+  - button "Add project"
+  - navigation "Workspaces":
+    - region "PROJECT":
+      - heading "PROJECT" [level=3]
+      - button "New workspace in PROJECT"
+      - list:
+        - listitem:
+          - button "running Fixture work running":
+            - img "running"
+            - text: Fixture work running
+          - button "Archive Fixture work"
+          - list "Fixture work sessions":
+            - listitem:
+              - button "running test-shell.sh":
+                - img "running"
+                - text: test-shell.sh
+              - button "Close test-shell.sh"
+  - button "Commands Ctrl+Shift+P"
+- separator
+- region "Terminal":
+  - text: Fixture work
+  - img "running"
+  - text: test-shell.sh
+  - button "New terminal"
+- separator
+- region "Run":
+  - img "running"
+  - text: localhost:PORT
+  - button "Show output"
+  - button "Reload preview"
+  - button "Preview developer tools"
+  - button "Stop service"
+  - button "Hide run pane"
