@@ -53,7 +53,6 @@ export function Sidebar({
         <ul className={styles.list}>
           {sessions.map((session) => {
             const status = sessionStatusText(session);
-            const running = session.status.kind === 'running';
             return (
               <li
                 key={session.id}
@@ -70,7 +69,7 @@ export function Sidebar({
                 >
                   <Glyph state={sessionGlyph(session)} label={status} />
                   <span className={styles.itemTitle}>{session.title}</span>
-                  {!running && <span className={styles.itemStatus}>{status}</span>}
+                  {status !== 'running' && <span className={styles.itemStatus}>{status}</span>}
                 </button>
                 <IconButton
                   className={styles.itemClose}

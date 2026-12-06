@@ -44,6 +44,8 @@ export interface TerminalSessionInfo {
   readonly size: TerminalSize;
   readonly status: TerminalStatus;
   readonly createdAt: number;
+  /** What programs in the terminal last reported about themselves, least recent first. */
+  readonly programs: readonly ProgramRecord[];
 }
 
 /**

@@ -1,9 +1,10 @@
 import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { Terminal as HeadlessTerminal } from '@xterm/headless';
 import { afterEach, describe, expect, it } from 'vitest';
 import { flowHighWatermark, type TerminalExit } from '@shared/terminal';
 import { TerminalHost, terminalEnvironment } from './terminal-host';
-import type { TerminalSink } from './terminal-session';
+import type { TerminalSession, TerminalSink } from './terminal-session';
 
 const hosts: TerminalHost[] = [];
 
@@ -309,6 +310,103 @@ describe('reattaching', () => {
     for (const restored of ['\x1b[?1006h', '\x1b[?25l', '\x1b[6 q']) {
       expect(late.snapshot).not.toContain(restored);
     }
+  });
+});
+
+describe('program status', () => {
+  const size = { cols: 80, rows: 24 };
+  /** OSC 7501 for sh's printf; \134 is the backslash that ends the sequence. */
+  const report = (body: string) => `\\033]7501;${body}\\033\\134`;
+  const fixture = {
+    file: process.execPath,
+    args: [join(process.cwd(), 'e2e/fixtures/status-agent.mjs')],
+  };
+
+  /** Answers device-attributes queries a moment after seeing them, as the renderer's terminal does. */
+  class RendererLike extends Recorder {
+    readonly #session: TerminalSession;
+
+    constructor(session: TerminalSession) {
+      super();
+      this.#session = session;
+    }
+
+    override data(chunk: string): void {
+      super.data(chunk);
+      const queries = chunk.split('\x1b[c').length - 1;
+      for (let index = 0; index < queries; index += 1) {
+        setTimeout(() => {
+          this.#session.write('\x1b[?1;2c');
+        }, 5);
+      }
+    }
+  }
+
+  it('answers a support query before the renderer answers the query sent after it', async () => {
+    const host = createHost();
+    const session = host.get(host.create({ cwd: tmpdir(), size, command: fixture }).id)!;
+    const renderer = new RendererLike(session);
+    session.attach(renderer);
+    await until(() => /status protocol \w+/.test(renderer.output));
+    expect(renderer.output).toContain('status protocol supported');
+  });
+
+  it('keeps what a program reports and drops its unfinished records when it exits', async () => {
+    const host = createHost();
+    host.create({
+      cwd: tmpdir(),
+      size,
+      command: sh(
+        `printf '${report('state=working:app=agent')}${report('state=done:id=build')}'; sleep 0.5`,
+      ),
+    });
+    await until(() => host.list()[0]?.programs.length === 2);
+    expect(host.list()[0]?.programs).toEqual([
+      { id: '', state: 'working', app: 'agent' },
+      { id: 'build', state: 'done' },
+    ]);
+    await until(() => host.list()[0]?.status.kind === 'exited');
+    expect(host.list()[0]?.programs).toEqual([{ id: 'build', state: 'done' }]);
+  });
+
+  it('drops what a killed agent reported once the shell has the foreground again', async () => {
+    const host = createHost();
+    const info = host.create({ cwd: tmpdir(), size, command: { file: '/bin/sh', args: [] } });
+    const session = host.get(info.id)!;
+    session.write(
+      `sh -c 'printf "${report('state=blocked:kind=permission')}"; sleep 0.4; kill -9 $$'\r`,
+    );
+    await until(() => host.list()[0]?.programs.length === 1);
+    expect(host.list()[0]?.programs).toEqual([{ id: '', state: 'blocked', kind: 'permission' }]);
+    await until(() => host.list()[0]?.programs.length === 0);
+    expect(host.list()[0]?.status.kind).toBe('running');
+  });
+
+  it('notifies once for a program repeating the same report on every redraw', async () => {
+    const host = createHost();
+    let changes = 0;
+    host.onChange(() => (changes += 1));
+    const burst = report('state=working').repeat(50);
+    host.create({
+      cwd: tmpdir(),
+      size,
+      command: sh(`for i in 1 2 3 4 5; do printf '${burst}'; sleep 0.1; done; sleep 5`),
+    });
+    await until(() => host.list()[0]?.programs.length === 1);
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    // One for creating the session, one for the first report.
+    expect(changes).toBe(2);
+  });
+
+  it('coalesces a burst of changing reports into few notifications', async () => {
+    const host = createHost();
+    let changes = 0;
+    host.onChange(() => (changes += 1));
+    const burst = (report('state=working') + report('state=idle')).repeat(200);
+    host.create({ cwd: tmpdir(), size, command: sh(`printf '${burst}'; sleep 5`) });
+    await until(() => host.list()[0]?.programs[0]?.state === 'idle');
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(changes).toBeLessThanOrEqual(3);
   });
 });
 
