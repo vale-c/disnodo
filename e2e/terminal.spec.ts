@@ -164,3 +164,39 @@ test('plain Ctrl+R reaches the shell instead of reloading the window', async () 
     await launched.close();
   }
 });
+
+test('a full-screen program still gets the mouse reports it asked for after a reload', async () => {
+  const launched = await launchApp(shellEnv);
+  try {
+    const { window: page } = launched;
+    // SGR mouse reporting on, then read one click report up to its final M.
+    await typeInTerminal(
+      page,
+      `printf '\\e[?1000h\\e[?1006h'; read -rsd M report; printf '\\e[?1000l\\e[?1006l'; printf 'got:%q\\n' "$report"`,
+    );
+    await expect
+      .poll(() =>
+        page.evaluate(() =>
+          document.querySelector('.xterm')?.classList.contains('enable-mouse-events'),
+        ),
+      )
+      .toBe(true);
+
+    await page.reload();
+    const screen = page.locator('[data-testid="terminal"]:visible .xterm-screen');
+    await screen.waitFor();
+    await expect
+      .poll(() =>
+        page.evaluate(() =>
+          document.querySelector('.xterm')?.classList.contains('enable-mouse-events'),
+        ),
+      )
+      .toBe(true);
+    const box = (await screen.boundingBox())!;
+    await page.mouse.click(box.x + 100, box.y + 60);
+    // An SGR press report: ESC [ < button ; column ; row.
+    await waitForTerminal(page, /got:\$'\\E\[<0;\d+;\d+'/);
+  } finally {
+    await launched.close();
+  }
+});

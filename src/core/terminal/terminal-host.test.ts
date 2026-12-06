@@ -243,6 +243,75 @@ describe('TerminalHost', () => {
   });
 });
 
+describe('reattaching', () => {
+  it('restores the screen and the modes a full-screen program set', async () => {
+    const host = createHost();
+    const program = [
+      // Alternate screen, truecolor text, wide characters.
+      '\\033[?1049h\\033[H\\033[38;2;255;100;0mtruecolor\\033[0m 漢字🙂',
+      // Application cursor keys, bracketed paste, SGR mouse reporting, focus events.
+      '\\033[?1h\\033[?2004h\\033[?1000h\\033[?1006h\\033[?1004h',
+      // Hidden cursor and a steady bar cursor.
+      '\\033[?25l\\033[6 q',
+    ].join('');
+    const info = host.create({
+      cwd: tmpdir(),
+      size: { cols: 40, rows: 10 },
+      command: sh(`printf '${program}'; echo; echo ready; sleep 30`),
+    });
+    const session = host.get(info.id)!;
+    const first = new Recorder();
+    session.attach(first);
+    await until(() => first.output.includes('ready'));
+
+    const late = new Recorder();
+    session.attach(late);
+    await until(() => late.snapshot !== undefined);
+    const replay = new HeadlessTerminal({ cols: 40, rows: 10, allowProposedApi: true });
+    await new Promise<void>((resolve) => {
+      replay.write(late.snapshot!, resolve);
+    });
+
+    expect(replay.buffer.active.type).toBe('alternate');
+    const line = replay.buffer.active.getLine(0)!;
+    expect(line.translateToString(true)).toBe('truecolor 漢字🙂');
+    const cell = line.getCell(0)!;
+    expect([cell.isFgRGB(), cell.getFgColor()]).toEqual([true, 0xff6400]);
+    expect(replay.modes).toMatchObject({
+      applicationCursorKeysMode: true,
+      bracketedPasteMode: true,
+      mouseTrackingMode: 'vt200',
+      sendFocusMode: true,
+    });
+    // Modes xterm keeps private: how mouse reports are encoded and how the cursor looks.
+    expect(late.snapshot).toContain('\x1b[?1006h');
+    expect(late.snapshot).toContain('\x1b[?25l');
+    expect(late.snapshot).toContain('\x1b[6 q');
+    replay.dispose();
+  });
+
+  it('forgets modes the program turned off', async () => {
+    const host = createHost();
+    const info = host.create({
+      cwd: tmpdir(),
+      size: { cols: 40, rows: 10 },
+      command: sh(
+        `printf '\\033[?1006h\\033[?25l\\033[6 q\\033[?1006l\\033[?25h\\033[0 q'; echo ready; sleep 30`,
+      ),
+    });
+    const session = host.get(info.id)!;
+    const first = new Recorder();
+    session.attach(first);
+    await until(() => first.output.includes('ready'));
+    const late = new Recorder();
+    session.attach(late);
+    await until(() => late.snapshot !== undefined);
+    for (const restored of ['\x1b[?1006h', '\x1b[?25l', '\x1b[6 q']) {
+      expect(late.snapshot).not.toContain(restored);
+    }
+  });
+});
+
 describe('terminalEnvironment', () => {
   it('drops host-only variables and identifies the terminal', () => {
     const env = terminalEnvironment({
