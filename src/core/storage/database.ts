@@ -17,6 +17,27 @@ const migrations: readonly string[] = [
      approved_at INTEGER NOT NULL,
      PRIMARY KEY (project_id, fingerprint)
    );`,
+  `CREATE TABLE projects (
+     id TEXT PRIMARY KEY,
+     root TEXT NOT NULL UNIQUE,
+     name TEXT NOT NULL CHECK (name <> ''),
+     created_at INTEGER NOT NULL
+   );
+   CREATE TABLE workspaces (
+     id TEXT PRIMARY KEY,
+     project_id TEXT NOT NULL REFERENCES projects (id),
+     name TEXT NOT NULL CHECK (name <> ''),
+     branch TEXT NOT NULL CHECK (branch <> ''),
+     path TEXT NOT NULL UNIQUE,
+     base_commit TEXT NOT NULL,
+     created_at INTEGER NOT NULL,
+     -- NULL while the workspace is active.
+     archived_at INTEGER,
+     -- The setup command and files whose setup last succeeded here.
+     setup_fingerprint TEXT,
+     UNIQUE (project_id, name),
+     UNIQUE (project_id, branch)
+   );`,
 ];
 
 /**
@@ -57,6 +78,8 @@ export function openDatabase(file: string): DatabaseSync {
       }
     }
     db.exec('PRAGMA journal_mode = WAL');
+    // Per connection: SQLite leaves foreign keys unenforced by default.
+    db.exec('PRAGMA foreign_keys = ON');
     return db;
   } catch (error) {
     db.close();

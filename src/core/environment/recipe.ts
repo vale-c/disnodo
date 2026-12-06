@@ -1,9 +1,10 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
-import { open, type FileHandle } from 'node:fs/promises';
-import { join } from 'node:path';
+import { lstat, mkdir, open, rename, rm, type FileHandle } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import { z } from 'zod';
+import type { RecipeDraft } from '@shared/workspace';
 
 /** Where a project describes its environment, relative to its trusted root. */
 export const recipePath = '.disnodo/environment.json';
@@ -38,13 +39,37 @@ export interface LoadedRecipe {
   readonly fingerprint: string;
 }
 
+/** The recipe file as last read: its exact bytes' hash, or null when absent. */
+export type RecipeRevision = string | null;
+
+/** A recipe changed on disk after the user last saw it. */
+export class RecipeConflictError extends Error {}
+
 /**
  * Reads the recipe from the project's trusted root, the main checkout, never
  * from a workspace an agent could edit. Undefined when the project has none.
  */
 export async function loadRecipe(projectRoot: string): Promise<LoadedRecipe | undefined> {
   const text = await readRecipe(join(projectRoot, recipePath));
-  if (text === undefined) return undefined;
+  return text === undefined ? undefined : parseRecipe(text);
+}
+
+/** The recipe and the revision it was read at; a malformed recipe throws. */
+export async function readRecipeFile(
+  projectRoot: string,
+): Promise<{ readonly revision: RecipeRevision; readonly loaded: LoadedRecipe | undefined }> {
+  const text = await readRecipe(join(projectRoot, recipePath));
+  if (text === undefined) return { revision: null, loaded: undefined };
+  return { revision: revisionOf(text), loaded: parseRecipe(text) };
+}
+
+/** The revision of the recipe file as it is now, valid or not. */
+export async function recipeRevision(projectRoot: string): Promise<RecipeRevision> {
+  const text = await readRecipe(join(projectRoot, recipePath));
+  return text === undefined ? null : revisionOf(text);
+}
+
+function parseRecipe(text: string): LoadedRecipe {
   let parsed: z.infer<typeof recipeSchema>;
   try {
     parsed = recipeSchema.parse(JSON.parse(text));
@@ -54,6 +79,78 @@ export async function loadRecipe(projectRoot: string): Promise<LoadedRecipe | un
   // Frozen, so the value that was approved is exactly the value that runs.
   const recipe: Recipe = Object.freeze({ ...parsed, files: Object.freeze([...parsed.files]) });
   return { recipe, fingerprint: fingerprintOf(recipe) };
+}
+
+function revisionOf(text: string): string {
+  return createHash('sha256').update(text).digest('hex');
+}
+
+/** The recipe a draft describes; empty commands are left out. */
+export function recipeFromDraft(draft: RecipeDraft): Recipe {
+  const parsed = recipeSchema.parse({
+    ...(draft.setup.trim() ? { setup: draft.setup } : {}),
+    ...(draft.run.trim() ? { run: draft.run } : {}),
+    files: draft.files.map((file) => file.trim()).filter(Boolean),
+  });
+  return { ...parsed, files: [...parsed.files] };
+}
+
+export function draftOf(recipe: Recipe): RecipeDraft {
+  return { setup: recipe.setup ?? '', run: recipe.run ?? '', files: [...recipe.files] };
+}
+
+/**
+ * Writes `recipe` to the project's recipe file, but only if the file is still
+ * at `expected`, the revision the user edited. The file is replaced by a
+ * rename, so a reader never sees half of it, and neither the file nor its
+ * directory may be a symlink. Returns what was written, as read back.
+ */
+export async function saveRecipe(
+  projectRoot: string,
+  recipe: Recipe,
+  expected: RecipeRevision,
+): Promise<LoadedRecipe> {
+  const file = join(projectRoot, recipePath);
+  const directory = dirname(file);
+  try {
+    if (!(await lstat(directory)).isDirectory()) {
+      throw new Error(`${dirname(recipePath)} is not a plain directory`);
+    }
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    await mkdir(directory);
+  }
+  if ((await recipeRevision(projectRoot)) !== expected) {
+    throw new RecipeConflictError(`${recipePath} changed on disk since you opened it`);
+  }
+  const text = `${JSON.stringify(
+    { setup: recipe.setup, run: recipe.run, files: recipe.files },
+    null,
+    2,
+  )}\n`;
+  const temporary = join(directory, `.environment.${randomUUID()}.tmp`);
+  const handle = await open(temporary, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL);
+  try {
+    await handle.writeFile(text);
+    await handle.sync();
+  } finally {
+    await handle.close();
+  }
+  try {
+    // Accepted race: an editor that writes between the check and the rename loses that write.
+    await rename(temporary, file);
+  } catch (error) {
+    await rm(temporary, { force: true });
+    throw error;
+  }
+  return parseRecipe(text);
+}
+
+/** Identifies what setup depends on: its command and the files it copies. */
+export function setupFingerprintOf(recipe: Recipe): string {
+  return createHash('sha256')
+    .update(JSON.stringify([recipe.setup ?? null, recipe.files]))
+    .digest('hex');
 }
 
 /**
@@ -107,6 +204,15 @@ export class RecipeApprovals {
       .prepare('SELECT 1 FROM recipe_approvals WHERE project_id = ? AND fingerprint = ?')
       .get(projectId, loaded.fingerprint);
     return row ? (loaded.recipe as ApprovedRecipe) : undefined;
+  }
+
+  /** Whether any version of the project's recipe was ever approved. */
+  hasAny(projectId: string): boolean {
+    return Boolean(
+      this.#db
+        .prepare('SELECT 1 FROM recipe_approvals WHERE project_id = ? LIMIT 1')
+        .get(projectId),
+    );
   }
 
   approve(projectId: string, loaded: LoadedRecipe): ApprovedRecipe {

@@ -1,0 +1,110 @@
+/** Project and workspace shapes shared by the core, the desktop layer and the renderer. */
+
+export type ProjectId = string & { readonly __brand: 'ProjectId' };
+export type WorkspaceId = string & { readonly __brand: 'WorkspaceId' };
+
+/** A recipe as the user reads and edits it; an empty string means "none". */
+export interface RecipeDraft {
+  readonly setup: string;
+  readonly run: string;
+  /** Untracked files copied from the project into each new workspace. */
+  readonly files: readonly string[];
+}
+
+/** What Disnodo knows about a project's `.disnodo/environment.json`. */
+export type RecipeStatus =
+  | { readonly kind: 'missing'; readonly suggestion: RecipeDraft }
+  | { readonly kind: 'invalid'; readonly error: string }
+  | {
+      readonly kind: 'unapproved';
+      readonly recipe: RecipeDraft;
+      readonly fingerprint: string;
+      /** Another version of the recipe was approved before, so this one is a change. */
+      readonly changed: boolean;
+    }
+  | { readonly kind: 'approved'; readonly recipe: RecipeDraft; readonly fingerprint: string };
+
+export interface ProjectInfo {
+  readonly id: ProjectId;
+  readonly name: string;
+  /** The main checkout, with the home directory abbreviated to `~`. */
+  readonly displayRoot: string;
+  /** The branch new workspaces start from, or a short commit when detached. */
+  readonly base: string;
+  readonly recipe: RecipeStatus;
+  /** The recipe file's revision as read, or null when absent; saving checks it is unchanged. */
+  readonly recipeRevision: string | null;
+}
+
+/**
+ * The workspace's checkout as Git and the filesystem report it. `missing`:
+ * Git no longer lists it, or its directory is gone. `incomplete`: a creation
+ * was interrupted before Git finished it.
+ */
+export type CheckoutState =
+  | { readonly kind: 'ready'; readonly branch: string | null }
+  | { readonly kind: 'missing' }
+  | { readonly kind: 'incomplete' };
+
+export interface ProcessExit {
+  readonly code: number | null;
+  readonly signal: string | null;
+}
+
+/** The page a running service serves, found on a listener its own processes hold. */
+export interface ServicePage {
+  readonly url: string;
+  readonly port: number;
+}
+
+/**
+ * One workspace's environment. Only one of setup and the service runs at a
+ * time; `since` is when the current phase began, in epoch milliseconds.
+ */
+export type EnvironmentState =
+  | { readonly phase: 'idle' }
+  | { readonly phase: 'setting-up'; readonly since: number }
+  /** Setup failed: its command exited unsuccessfully, or its files could not be copied (exit null). */
+  | { readonly phase: 'setup-failed'; readonly exit: ProcessExit | null }
+  /** Alive. `page` stays null until a listener the service owns answers HTTP. */
+  | { readonly phase: 'running'; readonly since: number; readonly page: ServicePage | null }
+  | { readonly phase: 'stopping' }
+  /** The service ended without being asked to. */
+  | { readonly phase: 'exited'; readonly exit: ProcessExit }
+  /** Something outside the workspace holds its ports, so nothing was started. */
+  | { readonly phase: 'port-conflict'; readonly ports: readonly number[] }
+  /** The service's processes are gone, but some that escaped them still hold its ports. */
+  | { readonly phase: 'ports-still-bound'; readonly ports: readonly number[] };
+
+export type EnvironmentPhase = EnvironmentState['phase'];
+
+export interface WorkspaceInfo {
+  readonly id: WorkspaceId;
+  readonly projectId: ProjectId;
+  readonly name: string;
+  /** The branch Disnodo created for the workspace. */
+  readonly branch: string;
+  readonly displayPath: string;
+  readonly archived: boolean;
+  readonly checkout: CheckoutState;
+  /** Ports leased to the workspace; the first is its PORT. */
+  readonly ports: readonly number[];
+  /** Setup succeeded for the current recipe's setup command and files. */
+  readonly prepared: boolean;
+  readonly environment: EnvironmentState;
+}
+
+/** A slice of a workspace's bounded setup and service output. */
+export interface OutputSlice {
+  /** Offset of `text` in everything ever written; older text was dropped. */
+  readonly start: number;
+  readonly end: number;
+  readonly text: string;
+}
+
+export type AgentId = 'claude' | 'codex';
+
+export interface AgentInfo {
+  readonly id: AgentId;
+  readonly name: string;
+}
