@@ -1,4 +1,5 @@
 import type { ProjectId, ProjectInfo, WorkspaceId, WorkspaceInfo } from '@shared/workspace';
+import { slotOrder } from './slots';
 
 /** What the window is focused on: a workspace, or a workspace being created in a project. */
 export type Selection =
@@ -7,7 +8,7 @@ export type Selection =
 
 /**
  * The selection to show: the chosen one while it still exists, otherwise the
- * first active workspace, otherwise a new workspace in the first project.
+ * workspace in slot 1, otherwise a new workspace in the first project.
  */
 export function resolveSelection(
   chosen: Selection | undefined,
@@ -20,7 +21,7 @@ export function resolveSelection(
   if (chosen?.kind === 'new' && projects.some((item) => item.id === chosen.projectId)) {
     return chosen;
   }
-  const first = workspaces.find((item) => !item.archived);
+  const [first] = slotOrder(projects, workspaces);
   if (first) return { kind: 'workspace', id: first.id };
   const project = projects[0];
   return project && { kind: 'new', projectId: project.id };
