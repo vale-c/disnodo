@@ -9,7 +9,7 @@ import type { Refusal, WorkspaceManager } from '../core/workspace/manager';
 import type { SetupResult, StartResult } from '../core/environment/environment';
 import { editorIds, editorNames, type EditorChoice } from '@shared/editor';
 import { channels, type StartOutcome } from '@shared/ipc';
-import type { ProjectId, WorkspaceId } from '@shared/workspace';
+import { workspaceNameLimit, type ProjectId, type WorkspaceId } from '@shared/workspace';
 import { openInBrowser } from './browser';
 import { confirmEnding } from './confirmation';
 import { attempt, type IpcRouter } from './ipc';
@@ -26,15 +26,15 @@ const schemas = {
   none: z.undefined(),
   workspace: z.object({ id: workspaceId }),
   project: z.object({ id: projectId }),
-  rename: z.object({ id: workspaceId, name: z.string().max(200) }),
+  rename: z.object({ id: workspaceId, name: z.string().max(workspaceNameLimit) }),
   move: z.object({ id: workspaceId, towards: z.enum(['start', 'end']) }),
   editor: z.object({ editor }),
   openInEditor: z.object({ id: workspaceId, editor }),
-  // A branch's name is a ref's, which no filesystem holds past 255 bytes.
+  // A branch's name is a path below the repository, so it is no longer than a path can be.
   create: z.object({
     projectId,
-    name: z.string().max(200),
-    branch: z.string().min(1).max(255).optional(),
+    name: z.string().max(workspaceNameLimit),
+    branch: z.string().min(1).max(4_096).optional(),
   }),
   save: z.object({
     projectId,

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { realpath, rmdir, stat } from 'node:fs/promises';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import {
   branchRefusals,
@@ -40,7 +40,15 @@ import {
   type RecipeRevision,
 } from '../environment/recipe';
 import { suggestRecipe } from '../environment/suggest';
-import { addWorktree, AlreadyExists, findBranch, git, listBranches } from '../git/git';
+import {
+  addWorktree,
+  AlreadyExists,
+  branchName,
+  findBranch,
+  git,
+  listBranches,
+  parseWorktreeList,
+} from '../git/git';
 import { childEnvironment } from '../process/environment';
 import { inTransaction } from '../storage/database';
 import { Catalog, type ProjectRecord, type WorkspaceRecord } from './catalog';
@@ -258,44 +266,56 @@ export class WorkspaceManager {
     if (await isGone(project.root)) throw new WorkspaceError(this.#goneMessage(project));
     const env = await this.#gitEnv();
     const listed = await listBranches(project.root, { env, limit: branchLimit });
-    const folders = await this.#workspaceFolders();
-    return Promise.all(
-      listed.map(async ({ name, commit, worktree }) => ({
-        name,
-        commit: commit.slice(0, 7),
-        holder: worktree === undefined ? null : await this.#holder(worktree, folders),
-      })),
-    );
+    const holderOf = await this.#holders(project, env);
+    return listed.map(({ name, commit, worktree }) => ({
+      name,
+      commit: commit.slice(0, 7),
+      holder: worktree === undefined ? null : holderOf(worktree),
+    }));
   }
 
-  /** Each workspace's name by its folder's real path, which is how Git lists a worktree. */
-  async #workspaceFolders(): Promise<Map<string, string>> {
-    const folders = new Map<string, string>();
+  /** Describes the folder that has a branch checked out, by the path Git lists it under. */
+  async #holders(
+    project: ProjectRecord,
+    env: NodeJS.ProcessEnv,
+  ): Promise<(worktree: string) => BranchHolder> {
+    // A worktree's own folder may be gone, so it is named by its parent's real path, which is
+    // how it was added.
+    const listedAs = (path: string) =>
+      realpath(path).catch(async () =>
+        join(await realpath(dirname(path)).catch(() => dirname(path)), basename(path)),
+      );
+    const workspaces = new Map<string, string>();
     for (const record of this.#catalog.workspaces()) {
-      folders.set(await realpath(record.path).catch(() => record.path), record.name);
+      workspaces.set(await listedAs(record.path), record.name);
     }
-    return folders;
-  }
-
-  async #holder(worktree: string, folders: ReadonlyMap<string, string>): Promise<BranchHolder> {
-    return {
+    const prunable = new Set(
+      parseWorktreeList(
+        await git(['worktree', 'list', '--porcelain', '-z'], { cwd: project.root, env }),
+      )
+        .filter((entry) => entry.prunable)
+        .map((entry) => entry.path),
+    );
+    return (worktree) => ({
       displayPath: displayPath(worktree, this.#options.home),
-      workspace: folders.get(worktree) ?? null,
-      gone: await isGone(worktree),
-    };
+      workspace: workspaces.get(worktree) ?? null,
+      gone: prunable.has(worktree),
+    });
   }
 
   /** The commit of a local branch that no folder has checked out. Any other is refused. */
-  async #freeBranch(
-    project: ProjectRecord,
-    name: string,
-    env: NodeJS.ProcessEnv | undefined,
-  ): Promise<string> {
-    const branch = await findBranch(project.root, name, env === undefined ? {} : { env });
+  async #freeBranch(project: ProjectRecord, name: string, env: NodeJS.ProcessEnv): Promise<string> {
+    const branch = await findBranch(project.root, name, { env });
     if (!branch) throw new WorkspaceError(`${project.name} has no branch named ${name}.`);
+    if (branch.aliasOf !== undefined) {
+      const own = branchName(branch.aliasOf);
+      throw new WorkspaceError(
+        `${name} is another name for ${own}. Start the workspace on ${own}.`,
+      );
+    }
     if (branch.worktree !== undefined) {
-      const holder = await this.#holder(branch.worktree, await this.#workspaceFolders());
-      throw new WorkspaceError(branchRefusals.checkedOut(name, holder));
+      const holderOf = await this.#holders(project, env);
+      throw new WorkspaceError(branchRefusals.checkedOut(name, holderOf(branch.worktree)));
     }
     return branch.commit;
   }
@@ -305,13 +325,18 @@ export class WorkspaceManager {
     const others = this.#catalog.workspaces();
     const siblings = others.filter((other) => other.projectId === record.projectId);
     const onBranch = siblings.find((other) => other.branch === record.branch);
+    const inFolder = others.find((other) => other.path === record.path);
+    const folder = displayPath(record.path, this.#options.home);
+    const folderTaken = `${inFolder?.name ?? 'Another workspace'} has the folder ${folder}. ${rename}`;
     if (!existing) {
-      // A renamed workspace keeps its branch and folder, so its name no longer says it holds them.
-      const taken =
-        onBranch && workspaceSlug(onBranch.name) !== record.branch
-          ? `${onBranch.name} already uses the branch ${record.branch}`
-          : `A workspace named ${record.branch} already exists`;
-      return `${taken} in ${project.name}. ${rename}`;
+      // A renamed workspace keeps its branch and folder, so its name no longer says it holds
+      // them. One made on a branch that was there has a folder its branch does not name.
+      const renamed = (other: WorkspaceRecord) => workspaceSlug(other.name) !== record.branch;
+      if (onBranch && renamed(onBranch)) {
+        return `${onBranch.name} already uses the branch ${record.branch} in ${project.name}. ${rename}`;
+      }
+      if (!onBranch && inFolder && renamed(inFolder)) return folderTaken;
+      return `A workspace named ${record.branch} already exists in ${project.name}. ${rename}`;
     }
     if (siblings.some((other) => other.name === record.name)) {
       return `${nameRefusals.taken(project.name, record.name)} ${rename}`;
@@ -325,9 +350,7 @@ export class WorkspaceManager {
           : 'Choose another branch.';
       return `${onBranch.name} was created on the branch ${record.branch}, and a branch has one workspace. ${wayOut}`;
     }
-    const inFolder = others.find((other) => other.path === record.path);
-    const folder = displayPath(record.path, this.#options.home);
-    return `${inFolder?.name ?? 'Another workspace'} has the folder ${folder}. ${rename}`;
+    return folderTaken;
   }
 
   /**
@@ -385,16 +408,13 @@ export class WorkspaceManager {
       this.#leases.release(record.id);
       this.#catalog.deleteWorkspace(record.id);
       const message = error instanceof Error ? error.message : String(error);
-      // The folder comes from the name. A branch that exists can be the workspace's as it is.
+      if (!(error instanceof AlreadyExists)) throw new WorkspaceError(message, { cause: error });
+      // The folder comes from the name. A branch that no folder has can be the workspace's as it is.
       const wayOut =
-        error instanceof AlreadyExists
-          ? error.taken === 'folder'
-            ? ` ${rename}`
-            : ' Give the workspace another name, or start it on that branch.'
-          : '';
-      throw new WorkspaceError(error instanceof AlreadyExists ? `${message}.${wayOut}` : message, {
-        cause: error,
-      });
+        error.taken === 'free-branch'
+          ? 'Give the workspace another name, or start it on that branch.'
+          : rename;
+      throw new WorkspaceError(`${message}. ${wayOut}`, { cause: error });
     } finally {
       this.#creating.delete(record.id);
     }

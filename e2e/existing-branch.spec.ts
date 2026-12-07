@@ -144,5 +144,25 @@ test('a workspace starts on a branch that exists, the form says which branch and
     await expect(rowOf(page, 'Sneak')).toHaveCount(0);
     expect(existsSync(made!.path.replace(/feature-login$/, 'sneak'))).toBe(false);
     expect(refs()).toBe(before);
+
+    // A branch whose name is longer than a workspace's can be. The form's own name is cut to
+    // what a name can hold, and the workspace is created on the whole branch.
+    const long = `long/${'a'.repeat(150)}/${'b'.repeat(150)}`;
+    git(root, 'branch', long);
+    await page.keyboard.press(newWorkspaceChord);
+    await expect(nameField).toBeFocused();
+    await form.getByRole('button', { name: 'Use an existing branch…' }).click();
+    await expect(picker.getByRole('combobox')).toBeFocused();
+    await page.keyboard.type('long/');
+    await page.keyboard.press('Enter');
+    await expect(nameField).toHaveValue(long.slice(0, 200));
+    await expect(nameField).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect
+      .poll(async () => {
+        const all = await page.evaluate(() => window.disnodo.workspaces.list());
+        return all.find(({ branch }) => branch === long)?.checkout.kind;
+      })
+      .toBe('ready');
   });
 });

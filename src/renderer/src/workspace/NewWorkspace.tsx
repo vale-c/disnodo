@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   branchRefusals,
+  workspaceNameLimit,
   workspaceSlug,
   type BranchHolder,
   type BranchInfo,
@@ -72,13 +73,13 @@ export function NewWorkspace({
   };
 
   /** Whether the name is the form's own, taken from the branch, and not one that was typed. */
-  const namedForBranch = name === existing?.name;
+  const namedForBranch = existing !== undefined && name === nameFor(existing);
 
   const take = (branch: BranchInfo) => {
     setExisting(branch);
     setError(undefined);
     // A workspace is named for its branch until it is given a name.
-    if (name.trim() === '' || namedForBranch) setName(branch.name);
+    if (name.trim() === '' || namedForBranch) setName(nameFor(branch));
   };
 
   const submit = async (event: React.SyntheticEvent<HTMLFormElement>) => {
@@ -114,7 +115,7 @@ export function NewWorkspace({
         aria-label="Workspace name"
         placeholder="What are you working on?"
         value={name}
-        maxLength={200}
+        maxLength={workspaceNameLimit}
         spellCheck={false}
         autoComplete="off"
         // The form exists to take this name, so it takes focus when it opens.
@@ -210,6 +211,8 @@ export function NewWorkspace({
   );
 }
 
+/** The name a workspace takes from its branch, no longer than a name can be. */
+const nameFor = (branch: BranchInfo) => branch.name.slice(0, workspaceNameLimit);
 /** Where a branch is checked out, in the few words the list has room for. */
 const heldNote = ({ workspace, displayPath, gone }: BranchHolder) =>
   `in ${workspace ?? displayPath}${gone ? ', folder gone' : ''}`;
