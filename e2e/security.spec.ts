@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { openedInBrowser } from './launch';
 import { launchWorkspace, type LaunchedWorkspace } from './workspace';
 import { testShellEnv, waitForTerminal } from './terminal-helpers';
 
@@ -23,7 +24,15 @@ test('renderer is served from the app scheme with no Node access', async () => {
   expect(exposure).toEqual({
     require: 'undefined',
     process: 'undefined',
-    bridgeKeys: ['platform', 'terminal', 'preview', 'workspaces', 'toggleDevTools', 'onCommand'],
+    bridgeKeys: [
+      'platform',
+      'terminal',
+      'preview',
+      'workspaces',
+      'toggleDevTools',
+      'openLink',
+      'onCommand',
+    ],
   });
 });
 
@@ -80,4 +89,51 @@ test('new windows and foreign navigation are denied', async () => {
     if (session) window.disnodo.terminal.input(session.id, 'echo still-streaming-$((40 + 2))\r');
   });
   await waitForTerminal(page, /still-streaming-42/);
+});
+
+test('only web addresses leave for the browser, and the window names no command', async () => {
+  const { app, window: page, workspace } = launched;
+  // Whatever the window sends, the runtime decides. Each of these can start a program.
+  for (const address of [
+    'file:///etc/passwd',
+    'javascript:alert(1)',
+    'vscode://file/etc/passwd',
+    'smb://host/share',
+    'mailto:someone@example.com',
+    'data:text/html,<script>alert(1)</script>',
+    '/usr/bin/true',
+    '',
+  ]) {
+    expect(await page.evaluate((sent) => window.disnodo.openLink(sent), address), address).toEqual({
+      ok: false,
+      error: 'Disnodo opens only http and https links.',
+    });
+  }
+  expect(await openedInBrowser(app)).toEqual([]);
+  // What is handed over is the address as the runtime read it.
+  expect(await page.evaluate(() => window.disnodo.openLink('https://example.com/a b'))).toEqual({
+    ok: true,
+    value: undefined,
+  });
+  expect(await openedInBrowser(app)).toEqual(['https://example.com/a%20b']);
+
+  // An editor is one of a fixed list. A file or a command line is not a payload any handler reads.
+  for (const editor of ['/bin/sh', 'sh -c id', 'code --wait', '../../bin/sh']) {
+    await expect(
+      page.evaluate(([id, named]) => window.disnodo.workspaces.openInEditor(id, named as never), [
+        workspace.id,
+        editor,
+      ] as const),
+      editor,
+    ).rejects.toThrow();
+    await expect(
+      page.evaluate((named) => window.disnodo.workspaces.chooseEditor(named as never), editor),
+      editor,
+    ).rejects.toThrow();
+  }
+  // A workspace that serves no page has none to open, whatever the window holds.
+  expect(await page.evaluate((id) => window.disnodo.workspaces.openPage(id), workspace.id)).toEqual(
+    { ok: false, error: 'That workspace is not serving a page.' },
+  );
+  expect(await openedInBrowser(app)).toEqual(['https://example.com/a%20b']);
 });

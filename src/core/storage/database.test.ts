@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, describe, expect, it } from 'vitest';
-import { openDatabase } from './database';
+import { openDatabase, schemaVersion } from './database';
 
 const folders: string[] = [];
 afterEach(async () => {
@@ -53,7 +53,7 @@ function writeSchema3(file: string): void {
 }
 
 describe('openDatabase', () => {
-  it('gives each workspace the place it had when a schema 3 file moves to 4, and keeps a copy of the old file', async () => {
+  it('gives each workspace the place it had when a schema 3 file moves on, and keeps a copy of the old file', async () => {
     const folder = await mkdtemp(join(tmpdir(), 'disnodo-db-'));
     folders.push(folder);
     const file = join(folder, 'state.db');
@@ -66,7 +66,7 @@ describe('openDatabase', () => {
     before.close();
 
     const db = openDatabase(file);
-    expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: 4 });
+    expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: schemaVersion });
     const now = db
       .prepare('SELECT project_id, id, name, position FROM workspaces ORDER BY position')
       .all();
@@ -103,7 +103,7 @@ describe('openDatabase', () => {
     writeSchema2(file);
 
     const db = openDatabase(file);
-    expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: 4 });
+    expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: schemaVersion });
     expect(db.prepare('SELECT id, name FROM workspaces').all()).toEqual([
       { id: 'w1', name: 'one' },
     ]);
@@ -125,16 +125,17 @@ describe('openDatabase', () => {
     folders.push(folder);
     const file = join(folder, 'state.db');
     const db = openDatabase(file);
-    db.exec('PRAGMA user_version = 5');
+    const newer = schemaVersion + 1;
+    db.exec(`PRAGMA user_version = ${newer}`);
     db.close();
-    expect(() => openDatabase(file)).toThrow(/schema 5/);
+    expect(() => openDatabase(file)).toThrow(new RegExp(`schema ${newer}`));
 
     const left = new DatabaseSync(file, { readOnly: true });
-    expect(left.prepare('PRAGMA user_version').get()).toEqual({ user_version: 5 });
+    expect(left.prepare('PRAGMA user_version').get()).toEqual({ user_version: newer });
     expect(
       left.prepare("SELECT name FROM sqlite_master WHERE name = 'kept_sessions'").all(),
     ).toEqual([{ name: 'kept_sessions' }]);
     left.close();
-    expect(existsSync(`${file}.schema-5.bak`)).toBe(false);
+    expect(existsSync(`${file}.schema-${newer}.bak`)).toBe(false);
   });
 });

@@ -11,6 +11,11 @@ export interface LaunchedApp {
   close(): Promise<void>;
 }
 
+/** The addresses the app handed to the default browser, in order. */
+export function openedInBrowser(app: ElectronApplication): Promise<string[]> {
+  return app.evaluate(() => (globalThis as { openedInBrowser?: string[] }).openedInBrowser ?? []);
+}
+
 export interface LaunchOptions {
   readonly chromiumArgs?: readonly string[];
   /** A packaged app's executable instead of the built app. */
@@ -55,6 +60,15 @@ export async function launchApp(
   // Main-process console output, attached to the test report for diagnosis.
   const mainLog: string[] = [];
   app.on('console', (message) => mainLog.push(`[${message.type()}] ${message.text()}`));
+  // No test reaches the developer's own browser. What the app hands over is recorded instead.
+  await app.evaluate(({ shell }) => {
+    const opened: string[] = [];
+    (globalThis as { openedInBrowser?: string[] }).openedInBrowser = opened;
+    shell.openExternal = (url: string) => {
+      opened.push(url);
+      return Promise.resolve();
+    };
+  });
   if (!headed) {
     // Headless Electron aborts (SIGTRAP) on a native message box. A dialog no
     // test answered is logged and accepted instead, and close() reports it.
