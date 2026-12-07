@@ -34,6 +34,18 @@ Start with frictionless local execution, then reliable attention and integrated 
 
 Not initial goals: a proprietary agent, general-purpose IDE, mandatory cloud/accounts/telemetry, container orchestration, project management suite, autonomous workflow platform, marketplace, mobile client or distributed infrastructure. Reconsider adjacent capabilities only with evidence and explicit product approval. Cooperative development isolation is not a security sandbox.
 
+## Open hypotheses
+
+These are candidates beyond the current strategy. None is scope. A hypothesis becomes a milestone only with evidence from use and explicit product approval.
+
+**Live session brief.** This is a working name, and "semantic observability" names the same idea. We suspect that a developer who supervises agents sees much activity and little of its purpose. Tool calls, commands, file edits and a working indicator show that an agent is busy, not what it is trying to do, so the developer leaves their own work to read the agent's terminal or its transcript. The hypothesis is that a brief for each session reduces those visits. The brief is short, current and in plain language. It says what the agent is doing, why, what it has found and what is still unresolved. It complements attention, which says when the developer is needed, and verification, which shows what the agent accomplished.
+
+The hypothesis is unvalidated. Demand, achievable accuracy and cost are unknown, and the mechanism, name, placement and appearance are open. The brief earns a place only if those visits and their context switches go down in use, and if its statements hold when checked against the session. `ROADMAP.md` proposes an optional feasibility spike to test it. Any version keeps these limits:
+
+- The developer reads the brief when they choose. It is not a chat or a notification stream, and it never raises attention.
+- What Disnodo observed, what the agent reported and what was inferred stay visibly apart, as observed and reported status do today. Neither a reported intent nor an inference reads as verified progress.
+- The brief is optional and never delays a terminal or an agent. It is provider-agnostic where practical. It needs no additional subscription and no heavy infrastructure, and it sends no session content anywhere unless the developer chooses that.
+
 ## Success
 
 Compare real workflows against relevant alternatives on comparable workloads: task setup, response to an agent request, reaching the correct preview, reviewing and refining changes, resuming interrupted work and concurrent use. Measure time, manual interactions, context switches, errors, attention accuracy, perceived cognitive load, switching/input latency and whole-application resource consumption. For attention, measure what a glance at the sidebar can name, false alarms, how long a request waits and attention events per hour. Record reasons users prefer or leave the product. Establish baselines before making superiority claims. Never trade correctness or clarity for a faster demo. No silent data loss, incorrect previews or misleading status.
