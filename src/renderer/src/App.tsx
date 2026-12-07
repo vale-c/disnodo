@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useState } from 'react';
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
 import { Group, Panel, Separator, useDefaultLayout, usePanelRef } from 'react-resizable-panels';
 import type { PanelImperativeHandle } from 'react-resizable-panels';
 import type { CommandResult } from '@shared/ipc';
@@ -11,7 +11,13 @@ import {
   type CommandId,
 } from '@shared/keymap';
 import type { TerminalSessionId } from '@shared/terminal';
-import { isForgettable, type AgentId, type ProjectId, type WorkspaceId } from '@shared/workspace';
+import {
+  isForgettable,
+  type AgentId,
+  type ProjectId,
+  type WorkspaceId,
+  type WorkspaceInfo,
+} from '@shared/workspace';
 import styles from './App.module.css';
 import { platform, shortcutLabel } from './platform';
 import { usePreviewState } from './preview/usePreviewState';
@@ -267,9 +273,21 @@ export function App() {
     else newWorkspace(added.id);
   };
 
-  const created = async (id: WorkspaceId) => {
+  /** What is on screen now, for work that finishes later than the render that started it. */
+  const onScreen = useRef(selection);
+  useLayoutEffect(() => {
+    onScreen.current = selection;
+  });
+
+  /** A workspace the developer waited for is selected. One they left for other work only appears. */
+  const created = async (made: WorkspaceInfo) => {
     await refresh();
-    selectWorkspace(id);
+    const now = onScreen.current;
+    if (now?.kind === 'new' && now.projectId === made.projectId) selectWorkspace(made.id);
+  };
+
+  const creationFailed = (name: string, error: string) => {
+    setNotice(`Creating ${name} failed: ${error}`);
   };
 
   const archive = (id: WorkspaceId) => void attempt(api.workspaces.archive(id));
@@ -601,7 +619,8 @@ export function App() {
               <NewWorkspace
                 key={project.id}
                 project={project}
-                onCreated={(id) => void created(id)}
+                onCreated={(made) => void created(made)}
+                onAbandonedFailure={creationFailed}
                 onCancel={
                   hasOtherWork
                     ? () => {

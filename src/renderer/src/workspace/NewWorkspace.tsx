@@ -1,25 +1,40 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   workspaceSlug,
   type ProjectInfo,
   type RecipeStatus,
-  type WorkspaceId,
+  type WorkspaceInfo,
 } from '@shared/workspace';
 import { Button } from '../ui/Button';
 import styles from './Placeholder.module.css';
 
 interface NewWorkspaceProps {
   readonly project: ProjectInfo;
-  readonly onCreated: (id: WorkspaceId) => void;
+  /** Called when the workspace exists, even if this form was left meanwhile. */
+  readonly onCreated: (workspace: WorkspaceInfo) => void;
+  /** Called with the reason when creating `name` failed after this form was left. */
+  readonly onAbandonedFailure: (name: string, error: string) => void;
   /** Absent when there is nothing to go back to. */
   readonly onCancel: (() => void) | undefined;
 }
 
 /** Names a workspace, saying what creating it will make and run. */
-export function NewWorkspace({ project, onCreated, onCancel }: NewWorkspaceProps) {
+export function NewWorkspace({
+  project,
+  onCreated,
+  onAbandonedFailure,
+  onCancel,
+}: NewWorkspaceProps) {
   const [name, setName] = useState('');
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string>();
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const slug = workspaceSlug(name.trim());
   const placeholder = '…';
 
@@ -30,8 +45,10 @@ export function NewWorkspace({ project, onCreated, onCancel }: NewWorkspaceProps
     setError(undefined);
     const result = await window.disnodo.workspaces.create(project.id, name);
     setPending(false);
-    if (result.ok) onCreated(result.value.id);
-    else setError(result.error);
+    if (result.ok) onCreated(result.value);
+    // A form that is gone has nowhere to show its error.
+    else if (mounted.current) setError(result.error);
+    else onAbandonedFailure(name.trim(), result.error);
   };
 
   return (
