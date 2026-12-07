@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { afterEach, describe, expect, it } from 'vitest';
+import { isAlive } from '../environment/fixture';
 import { OwnedProcess, supervisorScript } from './owned-process';
 
 const started: OwnedProcess[] = [];
@@ -104,12 +105,3 @@ describe('OwnedProcess', () => {
     await rm(dirname(pidFile), { recursive: true });
   });
 });
-
-function isAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
-}

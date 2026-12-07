@@ -31,7 +31,7 @@ const lockfiles: readonly (readonly [string, PackageManager])[] = [
  */
 export async function suggestRecipe(
   projectRoot: string,
-  env?: NodeJS.ProcessEnv,
+  env: NodeJS.ProcessEnv,
 ): Promise<RecipeDraft> {
   const files = await ignoredEnvFiles(projectRoot, env);
   const manifest = await readManifest(join(projectRoot, 'package.json'));
@@ -78,7 +78,7 @@ async function readManifest(file: string): Promise<z.infer<typeof packageJson> |
 }
 
 /** `.env`, `.env.local` and the like at the root that Git ignores, so a worktree lacks them. */
-async function ignoredEnvFiles(root: string, env?: NodeJS.ProcessEnv): Promise<string[]> {
+async function ignoredEnvFiles(root: string, env: NodeJS.ProcessEnv): Promise<string[]> {
   const names: string[] = [];
   for (const name of (await readdir(root)).sort()) {
     if (/^\.env(\..+)?$/.test(name) && (await isRegularFile(join(root, name)))) names.push(name);
@@ -89,7 +89,7 @@ async function ignoredEnvFiles(root: string, env?: NodeJS.ProcessEnv): Promise<s
   try {
     const output = await git(['check-ignore', '--', ...names], {
       cwd: root,
-      ...(env === undefined ? {} : { env }),
+      env,
     });
     return output.split('\n').filter(Boolean);
   } catch {

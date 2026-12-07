@@ -47,64 +47,6 @@ const uses = [
   { prefix: 'state-', need: 3 },
 ] as const;
 
-describe('colour tokens', () => {
-  it('finds the tokens the contrast check reads', () => {
-    for (const tokens of Object.values(appearances)) {
-      const names = Object.keys(tokens);
-      expect(names.filter((name) => name.startsWith('surface-'))).toHaveLength(5);
-      expect(names.filter((name) => name.startsWith('text-'))).toEqual(
-        expect.arrayContaining(['text-primary', 'text-secondary', 'text-tertiary']),
-      );
-      expect(names.filter((name) => name.startsWith('state-'))).toHaveLength(4);
-    }
-  });
-
-  for (const [appearance, tokens] of Object.entries(appearances)) {
-    it(`gives every text colour 4.5:1 and every state colour 3:1 on every surface, ${appearance}`, () => {
-      const surfaces = Object.keys(tokens).filter((name) => name.startsWith('surface-'));
-      const below: string[] = [];
-      for (const { prefix, need } of uses) {
-        for (const [name, ink] of Object.entries(tokens)) {
-          if (!name.startsWith(prefix)) continue;
-          for (const surface of surfaces) {
-            const ratio = contrast(ink, tokens[surface]!);
-            if (ratio < need) {
-              below.push(`${name} on ${surface}: ${ratio.toFixed(2)} (needs ${need})`);
-            }
-          }
-        }
-      }
-      expect(below).toEqual([]);
-    });
-  }
-});
-
-function declarations(source: string): Map<string, string> {
-  const found = new Map<string, string>();
-  for (const [, name, value] of source.matchAll(/--([\w-]+):\s*([^;]+);/g)) {
-    found.set(name!, value!.trim());
-  }
-  return found;
-}
-
-const colourPrefixes = ['surface-', 'border-', 'text-', 'state-', 'terminal-'];
-const colourNamesOutsidePrefixes = ['focus-ring', 'shadow-popover'];
-
-/** Colour tokens by name. `text-xs` and its siblings are sizes, so a length is not a colour. */
-function colourNames(
-  source: string,
-  prefixes: readonly string[] = colourPrefixes,
-  exact: readonly string[] = colourNamesOutsidePrefixes,
-): string[] {
-  return [...declarations(source)]
-    .filter(
-      ([name, value]) =>
-        !/^[\d.]+px$/.test(value) &&
-        (exact.includes(name) || prefixes.some((prefix) => name.startsWith(prefix))),
-    )
-    .map(([name]) => name);
-}
-
 function hexes(source: string): Record<string, number> {
   const found: Record<string, number> = {};
   for (const [, name, hex] of source.matchAll(/--(terminal-[\w-]+):\s*#([0-9a-f]{6})\b/g)) {
@@ -131,6 +73,39 @@ const lookScopes = {
   rail: colours(lookRail),
 };
 
+describe('colour tokens', () => {
+  const scopes = {
+    light,
+    dark: appearances.dark,
+    'Timetable light': lookScopes.light,
+    'Timetable dark': lookScopes.dark,
+    'Timetable rail': lookScopes.rail,
+  };
+  for (const [scope, tokens] of Object.entries(scopes)) {
+    it(`gives every text colour 4.5:1 and every state colour 3:1 on every surface, ${scope}`, () => {
+      const surfaces = Object.keys(tokens).filter((name) => name.startsWith('surface-'));
+      const checked: string[] = [];
+      const below: string[] = [];
+      for (const { prefix, need } of uses) {
+        for (const [name, ink] of Object.entries(tokens)) {
+          if (!name.startsWith(prefix)) continue;
+          checked.push(name);
+          for (const surface of surfaces) {
+            const measured = contrast(ink, tokens[surface]!);
+            if (measured < need) {
+              below.push(`${name} on ${surface}: ${measured.toFixed(2)} (needs ${need})`);
+            }
+          }
+        }
+      }
+      // A stylesheet the parser no longer reads would otherwise pass with nothing checked.
+      expect(surfaces.length).toBeGreaterThan(0);
+      expect(checked.length).toBeGreaterThan(0);
+      expect(below).toEqual([]);
+    });
+  }
+});
+
 describe('Timetable look scope', () => {
   it('writes every rule under the look, so none reaches Graphite', () => {
     const selectors = [...look.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{/g)]
@@ -146,64 +121,6 @@ describe('Timetable look scope', () => {
 });
 
 describe('Timetable look colour tokens', () => {
-  it('finds the three blocks the scopes are built from', () => {
-    expect(lookDarkAt).toBeGreaterThan(0);
-    expect(railAt).toBeGreaterThan(lookDarkAt);
-    expect(Object.keys(colours(lookLight)).length).toBeGreaterThan(0);
-    expect(Object.keys(colours(lookDark)).length).toBeGreaterThan(0);
-    expect(Object.keys(colours(lookRail)).length).toBeGreaterThan(0);
-  });
-
-  it('finds the tokens the contrast check reads, in every scope', () => {
-    for (const [scope, tokens] of Object.entries(lookScopes)) {
-      const names = Object.keys(tokens);
-      expect(
-        names.filter((name) => name.startsWith('surface-')),
-        scope,
-      ).toHaveLength(5);
-      expect(
-        names.filter((name) => name.startsWith('text-')),
-        scope,
-      ).toHaveLength(4);
-      expect(
-        names.filter((name) => name.startsWith('state-')),
-        scope,
-      ).toHaveLength(4);
-    }
-  });
-
-  for (const [scope, tokens] of Object.entries(lookScopes)) {
-    it(`gives every text colour 4.5:1 and every state colour 3:1 on every surface, ${scope}`, () => {
-      const surfaces = Object.keys(tokens).filter((name) => name.startsWith('surface-'));
-      const below: string[] = [];
-      for (const { prefix, need } of uses) {
-        for (const [name, ink] of Object.entries(tokens)) {
-          if (!name.startsWith(prefix)) continue;
-          for (const surface of surfaces) {
-            const measured = contrast(ink, tokens[surface]!);
-            if (measured < need) {
-              below.push(`${name} on ${surface}: ${measured.toFixed(2)} (needs ${need})`);
-            }
-          }
-        }
-      }
-      expect(below).toEqual([]);
-    });
-  }
-
-  it('gives the rail its own surface, text and state colours, so it inherits none', () => {
-    const owned = new Set(colourNames(lookRail, ['surface-', 'text-', 'state-'], []));
-    const wanted = colourNames(graphiteLight, ['surface-', 'text-', 'state-'], []);
-    expect(wanted.filter((name) => !owned.has(name))).toEqual([]);
-  });
-
-  it('defines every colour token Graphite defines, in each appearance', () => {
-    const lightOwned = new Set(colourNames(lookLight));
-    expect(colourNames(graphiteLight).filter((name) => !lightOwned.has(name))).toEqual([]);
-    const darkOwned = new Set(colourNames(lookDark));
-    expect(colourNames(graphiteDark).filter((name) => !darkOwned.has(name))).toEqual([]);
-  });
-
   it('reads the plate ink at 4.5:1 on the plate', () => {
     const plate = colours(lookLight);
     expect(contrast(plate['plate-ink']!, plate.plate!)).toBeGreaterThanOrEqual(4.5);

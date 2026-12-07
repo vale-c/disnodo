@@ -91,3 +91,32 @@ export async function hashFile(path: string): Promise<string> {
     .update(await readFile(path))
     .digest('hex');
 }
+
+export function isAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Asks the OS for a currently free port on `host`. Nothing reserves it: a
+ * caller must still handle a bind failure.
+ */
+export async function findFreePort(host = '127.0.0.1'): Promise<number> {
+  const server = createServer();
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, host, resolve);
+  });
+  const address = server.address();
+  await new Promise<void>((resolve) => {
+    server.close(() => {
+      resolve();
+    });
+  });
+  if (address === null || typeof address === 'string') throw new Error('No port assigned');
+  return address.port;
+}

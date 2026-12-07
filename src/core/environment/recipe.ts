@@ -72,14 +72,9 @@ export class RecipeConflictError extends Error {}
 
 /**
  * Reads the recipe from the project's trusted root, the main checkout, never
- * from a workspace an agent could edit. Undefined when the project has none.
+ * from a workspace an agent could edit, with the revision it was read at.
+ * `loaded` is undefined when the project has none; a malformed recipe throws.
  */
-export async function loadRecipe(projectRoot: string): Promise<LoadedRecipe | undefined> {
-  const text = await readRecipe(join(projectRoot, recipePath));
-  return text === undefined ? undefined : parseRecipe(text);
-}
-
-/** The recipe and the revision it was read at; a malformed recipe throws. */
 export async function readRecipeFile(
   projectRoot: string,
 ): Promise<{ readonly revision: RecipeRevision; readonly loaded: LoadedRecipe | undefined }> {

@@ -79,22 +79,6 @@ export interface CreateTerminalRequest {
   readonly agent?: AgentId | undefined;
 }
 
-export interface SessionRequest {
-  readonly id: string;
-}
-
-export interface TerminalInputRequest extends SessionRequest {
-  readonly data: string;
-}
-
-export interface TerminalResizeRequest extends SessionRequest {
-  readonly size: TerminalSize;
-}
-
-export interface TerminalAckRequest extends SessionRequest {
-  readonly chars: number;
-}
-
 /** Payloads the runtime sends to the renderer, by channel. */
 export interface RendererEvents {
   [channels.terminalEvent]: TerminalEvent;
