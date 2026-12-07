@@ -29,10 +29,12 @@ const question = 'Round half-even or half-up?';
 const rateLimit = 'Rate limited';
 
 const tree = (page: Page) => page.getByRole('navigation', { name: 'Workspaces' });
-/** A usable workspace's row, found by the name it prints. */
+/** A workspace's row button, whatever its state: the first thing in its list item. A session's sits in the item itself. */
+const workspaceRows = 'li > div > button:first-child';
+/** A workspace's row, found by the name it prints. */
 const rowOf = (page: Page, name: string): Locator =>
   tree(page)
-    .locator('button[data-rows]')
+    .locator(workspaceRows)
     .filter({ has: page.getByText(name, { exact: true }) });
 
 /** What the row prints besides the workspace's name: the need and its fact, the other needs and the service. */
@@ -45,15 +47,17 @@ async function reading(row: Locator, name: string): Promise<string> {
 const listSessions = (page: Page): Promise<TerminalSessionInfo[]> =>
   page.evaluate(() => window.disnodo.terminal.list());
 
-/** Every usable row's box, by the folder its title names. */
+/** Every workspace row's box, by the folder its title names. */
 const rowBoxes = (page: Page) =>
-  page.evaluate(() =>
-    Object.fromEntries(
-      [...document.querySelectorAll('nav button[data-rows]')].map((button) => {
-        const { x, y, width, height } = button.getBoundingClientRect();
-        return [button.getAttribute('title') ?? '', { x, y, width, height }];
-      }),
-    ),
+  page.evaluate(
+    (rows) =>
+      Object.fromEntries(
+        [...document.querySelectorAll(`nav ${rows}`)].map((button) => {
+          const { x, y, width, height } = button.getBoundingClientRect();
+          return [button.getAttribute('title') ?? '', { x, y, width, height }];
+        }),
+      ),
+    workspaceRows,
   );
 
 /** Waits until the window follows the appearance. */
@@ -101,7 +105,7 @@ async function startSession(page: Page, name: string, choice: 'Claude Code' | 'T
   await waitForTerminal(page, choice === 'Terminal' ? /\$/ : /status protocol supported/);
 }
 
-test('eight workspaces in seven states read differently, a forged report is a claim, and no row moves', async () => {
+test('eight workspaces in seven states read differently, a forged report is a claim, and no row moves or changes size', async () => {
   const shim = await createAgentShim();
   const agents = await createRepo();
   const serving = await createRepo({ recipe: { run: 'sleep 1; exit 3' } });
@@ -134,13 +138,21 @@ test('eight workspaces in seven states read differently, a forged report is a cl
     const names = Object.keys(made);
     expect(names).toHaveLength(8);
 
-    // A row's height, in every state any step below passes through.
     // Creating a workspace runs its setup first, so a row is usable only a moment later.
-    await expect(tree(page).locator('button[data-rows]')).toHaveCount(8);
+    await expect(tree(page).locator('button[data-needs]')).toHaveCount(8);
+
+    // A ninth, archived at once: a row that is not usable keeps the same box.
+    await createWorkspace(page, projects[0], 'Shelved');
+    await tree(page).getByRole('button', { name: 'Archive Shelved' }).click();
+    await tree(page).locator('summary').click();
+    await expect(rowOf(page, 'Shelved')).toHaveAttribute('data-archived', 'true');
+    await expect(rowOf(page, 'Shelved')).not.toHaveAttribute('data-needs');
+
+    // A row's height, in every state any step below passes through.
     const heights = new Set<number>();
     const checkHeights = async () => {
       const boxes = Object.values(await rowBoxes(page));
-      expect(boxes).toHaveLength(8);
+      expect(boxes).toHaveLength(9);
       for (const box of boxes) heights.add(box.height);
       expect([...heights]).toHaveLength(1);
     };

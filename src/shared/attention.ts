@@ -7,6 +7,7 @@
 import type {
   BlockedKind,
   ProgramRecord,
+  ReportSource,
   TerminalSessionId,
   TerminalSessionInfo,
 } from './terminal';
@@ -57,9 +58,19 @@ export interface Need {
 
 export type Activity =
   | { readonly kind: 'none' }
-  | { readonly kind: 'working'; readonly who: string; readonly progress?: number }
+  | {
+      readonly kind: 'working';
+      readonly who: string;
+      readonly source: ReportSource;
+      readonly progress?: number;
+    }
   /** Says working, and has printed nothing since `since`. */
-  | { readonly kind: 'quiet'; readonly who: string; readonly since: number }
+  | {
+      readonly kind: 'quiet';
+      readonly who: string;
+      readonly source: ReportSource;
+      readonly since: number;
+    }
   /** Blocked on the user. */
   | { readonly kind: 'waiting'; readonly who: string };
 
@@ -112,15 +123,19 @@ export function environmentNeeds(environment: EnvironmentState): Need[] {
 
 /** Quiet, else working, else waiting on the user, else none. */
 export function sessionActivity(session: TerminalSessionInfo): Activity {
+  // Nothing runs in a terminal whose process has exited, whatever its records say.
+  if (session.status.kind === 'exited') return { kind: 'none' };
   const working = session.programs.filter((record) => record.state === 'working');
   // The agent's record speaks for the session; otherwise the one updated last.
   const record = working.find((candidate) => candidate.source === 'agent') ?? working.at(-1);
   if (record !== undefined) {
-    const who = whoReported(session, record);
-    if (session.quietSince !== undefined) return { kind: 'quiet', who, since: session.quietSince };
+    const reported = { who: whoReported(session, record), source: record.source };
+    if (session.quietSince !== undefined) {
+      return { kind: 'quiet', ...reported, since: session.quietSince };
+    }
     return {
       kind: 'working',
-      who,
+      ...reported,
       ...(record.progress !== undefined && { progress: record.progress }),
     };
   }
@@ -148,21 +163,6 @@ const needOrder: Record<NeedKind, number> = {
 /** Blocked, then ready, then claim, in a fixed order of kinds; equal kinds keep their order. */
 export function sortNeeds(needs: readonly Need[]): Need[] {
   return [...needs].sort((a, b) => needOrder[a.kind] - needOrder[b.kind]);
-}
-
-/** The `app` of a record, inherited from its nearest ancestor of the same source that names one. */
-export function programApp(
-  records: readonly ProgramRecord[],
-  record: ProgramRecord,
-): string | undefined {
-  const byId = new Map(
-    records.filter((other) => other.source === record.source).map((other) => [other.id, other]),
-  );
-  for (let id: string | undefined = record.id; id !== undefined; id = parentId(id)) {
-    const app = byId.get(id)?.app;
-    if (app !== undefined) return app;
-  }
-  return undefined;
 }
 
 /** "exit 1" or "signal SIGKILL". */
@@ -228,13 +228,8 @@ function firstText(...texts: readonly (string | undefined)[]): string | undefine
   return texts.find((text) => text !== undefined && text.trim() !== '');
 }
 
+/** The agent by the name Disnodo gave it; anything else by the job Disnodo saw, never by the name it reports. */
 function whoReported(session: TerminalSessionInfo, record: ProgramRecord): string {
   if (record.source === 'agent' && session.agent !== undefined) return agentNames[session.agent];
-  return programApp(session.programs, record) ?? record.reporter ?? 'a program';
-}
-
-function parentId(id: string): string | undefined {
-  if (id === '') return undefined;
-  const slash = id.lastIndexOf('/');
-  return slash < 0 ? '' : id.slice(0, slash);
+  return record.reporter ?? 'a program';
 }

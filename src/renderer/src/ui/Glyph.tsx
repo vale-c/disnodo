@@ -52,7 +52,6 @@ const diamond = {
   height: 6.2,
   rx: 0.8,
   transform: 'rotate(45 6 6)',
-  pathLength: 12,
 };
 
 const shapes: Record<GlyphState, React.ReactNode> = {
@@ -81,5 +80,8 @@ const shapes: Record<GlyphState, React.ReactNode> = {
     </>
   ),
   'need-ready': <rect className={styles.outline} {...diamond} />,
-  'need-claim': <rect className={`${styles.outline} ${styles.dashed}`} {...diamond} />,
+  // A path length of 12 with dashes of 2 and 1 puts one gap on each side.
+  'need-claim': (
+    <rect className={styles.outline} {...diamond} pathLength={12} strokeDasharray="2 1" />
+  ),
 };
