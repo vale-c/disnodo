@@ -14,6 +14,9 @@ import { PortLeases } from './leases';
 import { isPortFree } from './ports';
 import { loadRecipe, RecipeApprovals, type Recipe } from './recipe';
 
+/** Stands for a stamp whose value the test does not know, and is checked where it matters. */
+const aTimestamp = expect.any(Number) as number;
+
 const cleanups: (() => unknown)[] = [];
 afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
@@ -108,11 +111,20 @@ describe('workspace environments', { timeout: 30_000 }, () => {
     const other: Server = await listen(lease.ports[0]!);
     cleanups.push(() => new Promise((resolve) => other.close(resolve)));
 
+    const before = Date.now();
     expect(await environment.start(await approved(context))).toEqual({
       kind: 'port-conflict',
       ports: [lease.ports[0]],
     });
-    expect(environment.state).toEqual({ phase: 'port-conflict', ports: [lease.ports[0]] });
+    const { state } = environment;
+    expect(state).toEqual({
+      phase: 'port-conflict',
+      since: aTimestamp,
+      ports: [lease.ports[0]],
+    });
+    expect(state.phase === 'port-conflict' && state.since).toBeGreaterThanOrEqual(before);
+    await delay(20);
+    expect(environment.state).toEqual(state);
     expect(environment.service).toBeUndefined();
     expect(other.listening).toBe(true);
   });
@@ -123,7 +135,11 @@ describe('workspace environments', { timeout: 30_000 }, () => {
     const failed = await environment.setup(await approved(context));
     expect(failed).toMatchObject({ kind: 'failed', exit: { code: 3, signal: null } });
     expect(failed.kind === 'failed' && failed.output).toContain('setup-broke');
-    expect(environment.state).toEqual({ phase: 'setup-failed', exit: { code: 3, signal: null } });
+    expect(environment.state).toEqual({
+      phase: 'setup-failed',
+      since: aTimestamp,
+      exit: { code: 3, signal: null },
+    });
     expect(environment.output().text).toContain('setup-broke');
 
     await context.fixture.writeRecipe(fixtureRecipe);
@@ -268,7 +284,11 @@ describe('workspace environments', { timeout: 30_000 }, () => {
       kind: 'failed',
       exit: null,
     });
-    expect(environment.state).toEqual({ phase: 'setup-failed', exit: null });
+    expect(environment.state).toEqual({
+      phase: 'setup-failed',
+      since: aTimestamp,
+      exit: null,
+    });
   });
 
   it('finds the page on a port the service holds, even one outside its lease', async () => {
@@ -406,10 +426,18 @@ describe('workspace environments', { timeout: 30_000 }, () => {
       .toMatchObject({ phase: 'running', page: { port: lease.ports[0] } });
     const states: string[] = [];
     const watch = setInterval(() => states.push(environment.state.phase), 5);
+    const killedAt = Date.now();
     process.kill(-environment.service!.group, 'SIGKILL');
     await expect.poll(() => environment.state.phase).toBe('exited');
     clearInterval(watch);
-    expect(environment.state).toEqual({ phase: 'exited', exit: { code: null, signal: 'SIGKILL' } });
+    expect(environment.state).toEqual({
+      phase: 'exited',
+      since: aTimestamp,
+      exit: { code: null, signal: 'SIGKILL' },
+    });
+    expect(environment.state.phase === 'exited' && environment.state.since).toBeGreaterThanOrEqual(
+      killedAt,
+    );
     expect(states).not.toContain('idle');
     expect(environment.output().text).toContain('Ended by SIGKILL');
     // Stopping an exited service clears it, and it starts again.
@@ -462,11 +490,25 @@ describe('workspace environments', { timeout: 30_000 }, () => {
 
     const stillBound = { kind: 'ports-still-bound', ports: [port] };
     expect(await environment.stop()).toEqual(stillBound);
+    const held = environment.state;
     // The stopped command's exit, reported once its output closes, changes nothing.
     await delay(600);
-    expect(environment.state).toEqual({ phase: 'ports-still-bound', ports: [port] });
+    expect(environment.state).toEqual({
+      phase: 'ports-still-bound',
+      since: aTimestamp,
+      ports: [port],
+    });
+    expect(environment.state).toEqual(held);
+    // Stopping again finds the same request, not a new one.
     expect(await environment.stop()).toEqual(stillBound);
+    expect(environment.state).toEqual(held);
     expect(await environment.start(recipe)).toEqual({ kind: 'port-conflict', ports: [port] });
+    const conflict = environment.state;
+    // A new phase takes a new stamp.
+    if (conflict.phase !== 'port-conflict' || held.phase !== 'ports-still-bound') {
+      throw new Error(`expected port-conflict after ports-still-bound, got ${conflict.phase}`);
+    }
+    expect(conflict.since).toBeGreaterThan(held.since);
     expect(await environment.stop()).toEqual(stillBound);
 
     killEscaped();

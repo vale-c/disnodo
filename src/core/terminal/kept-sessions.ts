@@ -32,13 +32,14 @@ export function remainsOf(info: TerminalSessionInfo): PastSessionInfo | undefine
     createdAt: info.createdAt,
     ...(info.agent !== undefined && { agent: info.agent }),
     ...(info.endedDuring !== undefined && { endedDuring: info.endedDuring }),
+    ...(info.endedAt !== undefined && { endedAt: info.endedAt }),
     programs,
   };
 }
 
 /** The part of what remains that decides whether the stored copy is out of date. */
 export function remainsSignature(left: PastSessionInfo): string {
-  return JSON.stringify([left.programs, left.endedDuring, left.status.lastSeen]);
+  return JSON.stringify([left.programs, left.endedDuring, left.endedAt, left.status.lastSeen]);
 }
 
 export interface KeptSessionStore {
@@ -57,6 +58,8 @@ const programRecord = z.object({
   message: z.string().exactOptional(),
   source: z.enum(['agent', 'unverified']),
   reporter: z.string().exactOptional(),
+  // Rows written before records were stamped have none; 0 sorts them as the oldest.
+  since: z.number().default(0),
 });
 
 const keptInfo = z
@@ -73,6 +76,7 @@ const keptInfo = z
     createdAt: z.number(),
     agent: z.enum(['claude', 'codex']).exactOptional(),
     endedDuring: z.enum(['working', 'blocked']).exactOptional(),
+    endedAt: z.number().exactOptional(),
     programs: z.array(programRecord),
   })
   .refine(

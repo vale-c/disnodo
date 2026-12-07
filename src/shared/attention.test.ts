@@ -33,7 +33,12 @@ const record = (
   source: ReportSource,
   reported: ReportedProgram,
   reporter?: string,
-): ProgramRecord => ({ ...reported, source, ...(reporter !== undefined && { reporter }) });
+): ProgramRecord => ({
+  ...reported,
+  source,
+  since: 0,
+  ...(reporter !== undefined && { reporter }),
+});
 const byAgent = (reported: ReportedProgram) => record('agent', reported, 'claude');
 const claimed = (reported: ReportedProgram, reporter?: string) =>
   record('unverified', reported, reporter);
@@ -41,6 +46,10 @@ const claimed = (reported: ReportedProgram, reporter?: string) =>
 const agentSession = (...programs: ProgramRecord[]) => session({ agent: 'claude', programs });
 
 const times = (count: number, value: string) => Array.from({ length: count }, () => value);
+
+const workspaceId = 'workspace' as WorkspaceId;
+const needsOf = (environment: EnvironmentState) => environmentNeeds(workspaceId, environment);
+const need = (kind: NeedKind, fact: string): Need => ({ kind, fact, since: 0, key: fact });
 
 const kindAndFact = (needs: readonly Need[]) => needs.map(({ kind, fact }) => [kind, fact]);
 
@@ -64,6 +73,7 @@ describe('needKinds', () => {
 describe('sessionNeeds and environmentNeeds', () => {
   const exited = (code: number | null, signal: string | null): EnvironmentState => ({
     phase: 'exited',
+    since: 0,
     exit: { code, signal },
   });
   type Row = readonly [
@@ -157,31 +167,31 @@ describe('sessionNeeds and environmentNeeds', () => {
       sessionNeeds(session({ agent: 'claude', endedDuring: 'blocked' })),
       [['stopped', 'ended while it waited, no report']],
     ],
-    ['service exit 1', environmentNeeds(exited(1, null)), [['server', 'exit 1']]],
-    ['service killed', environmentNeeds(exited(null, 'SIGKILL')), [['server', 'signal SIGKILL']]],
+    ['service exit 1', needsOf(exited(1, null)), [['server', 'exit 1']]],
+    ['service killed', needsOf(exited(null, 'SIGKILL')), [['server', 'signal SIGKILL']]],
     [
       'ports in use',
-      environmentNeeds({ phase: 'port-conflict', ports: [41000] }),
+      needsOf({ phase: 'port-conflict', since: 0, ports: [41000] }),
       [['server', 'ports in use']],
     ],
     [
       'ports held',
-      environmentNeeds({ phase: 'ports-still-bound', ports: [41000] }),
+      needsOf({ phase: 'ports-still-bound', since: 0, ports: [41000] }),
       [['server', 'ports held']],
     ],
     [
       'setup failed with an exit code',
-      environmentNeeds({ phase: 'setup-failed', exit: { code: 1, signal: null } }),
+      needsOf({ phase: 'setup-failed', since: 0, exit: { code: 1, signal: null } }),
       [['setup', 'failed, exit 1']],
     ],
     [
       'setup failed with a signal',
-      environmentNeeds({ phase: 'setup-failed', exit: { code: null, signal: 'SIGTERM' } }),
+      needsOf({ phase: 'setup-failed', since: 0, exit: { code: null, signal: 'SIGTERM' } }),
       [['setup', 'failed, signal SIGTERM']],
     ],
     [
       'setup failed before any process ran',
-      environmentNeeds({ phase: 'setup-failed', exit: null }),
+      needsOf({ phase: 'setup-failed', since: 0, exit: null }),
       [['setup', 'failed']],
     ],
     ...claimRows,
@@ -202,13 +212,13 @@ describe('sessionNeeds and environmentNeeds', () => {
       sessionNeeds(session({ programs: [claimed({ id: '', state: 'idle' })] })),
       [],
     ],
-    ['service exit 0', environmentNeeds(exited(0, null)), []],
-    ['service idle', environmentNeeds({ phase: 'idle' }), []],
-    ['service stopping', environmentNeeds({ phase: 'stopping' }), []],
-    ['service setting up', environmentNeeds({ phase: 'setting-up', since: 0 }), []],
+    ['service exit 0', needsOf(exited(0, null)), []],
+    ['service idle', needsOf({ phase: 'idle' }), []],
+    ['service stopping', needsOf({ phase: 'stopping' }), []],
+    ['service setting up', needsOf({ phase: 'setting-up', since: 0 }), []],
     [
       'service running',
-      environmentNeeds({
+      needsOf({
         phase: 'running',
         since: 0,
         page: { url: 'http://localhost:1/', port: 1 },
@@ -224,7 +234,7 @@ describe('sessionNeeds and environmentNeeds', () => {
   it('points a session need at its session and an environment need at nothing', () => {
     const [need] = sessionNeeds(agentSession(byAgent({ id: '', state: 'done' })));
     expect(need?.sessionId).toBe('session');
-    expect(environmentNeeds(exited(1, null))[0]).not.toHaveProperty('sessionId');
+    expect(needsOf(exited(1, null))[0]).not.toHaveProperty('sessionId');
   });
 
   it('never gives a claim the blocked level, whatever it claims', () => {
@@ -259,6 +269,75 @@ describe('sessionNeeds and environmentNeeds', () => {
   });
 });
 
+describe('a need names when it arose and which request it is', () => {
+  const stamped = (reported: ReportedProgram, since: number, source: ReportSource = 'agent') => ({
+    ...record(source, reported, 'claude'),
+    since,
+  });
+
+  it('takes a record need from its record, keyed by session, source, id and stamp', () => {
+    const needs = sessionNeeds(
+      session({
+        agent: 'claude',
+        programs: [
+          stamped({ id: '', state: 'blocked', kind: 'permission' }, 40),
+          stamped({ id: 'a/b', state: 'done' }, 50),
+          stamped({ id: '', state: 'done' }, 60, 'unverified'),
+        ],
+      }),
+    );
+    expect(needs.map(({ since, key }) => ({ since, key }))).toEqual([
+      { since: 40, key: 'session/record/agent//40' },
+      { since: 50, key: 'session/record/agent/a/b/50' },
+      { since: 60, key: 'session/record/unverified//60' },
+    ]);
+  });
+
+  it('gives a record that is replaced another key', () => {
+    const keyAt = (since: number) =>
+      sessionNeeds(agentSession(stamped({ id: '', state: 'done' }, since)))[0]?.key;
+    expect(keyAt(1)).not.toBe(keyAt(2));
+    expect(keyAt(1)).toBe(keyAt(1));
+  });
+
+  it('dates an observed end by its stamp, or by the session when it has none', () => {
+    const [seen] = sessionNeeds(session({ endedDuring: 'working', endedAt: 700, createdAt: 5 }));
+    expect([seen?.since, seen?.key]).toEqual([700, 'session/ended/700']);
+    const [unstamped] = sessionNeeds(session({ endedDuring: 'working', createdAt: 5 }));
+    expect([unstamped?.since, unstamped?.key]).toEqual([5, 'session/ended/5']);
+  });
+
+  it('dates what a past session was doing by the session, under one key', () => {
+    const [need] = sessionNeeds(
+      session({ status: { kind: 'past', lastSeen: 'working' }, createdAt: 9 }),
+    );
+    expect([need?.since, need?.key]).toEqual([9, 'session/last-seen']);
+  });
+
+  it('keys an environment need by workspace, phase and when the phase began', () => {
+    const phases: readonly [EnvironmentState, string][] = [
+      [{ phase: 'setup-failed', since: 11, exit: null }, 'setup-failed/11'],
+      [{ phase: 'exited', since: 12, exit: { code: 1, signal: null } }, 'exited/12'],
+      [{ phase: 'port-conflict', since: 13, ports: [1] }, 'port-conflict/13'],
+      [{ phase: 'ports-still-bound', since: 14, ports: [1] }, 'ports-still-bound/14'],
+    ];
+    for (const [environment, tail] of phases) {
+      const [need] = needsOf(environment);
+      expect([need?.since, need?.key]).toEqual([
+        Number(tail.split('/')[1]),
+        `workspace/environment/${tail}`,
+      ]);
+    }
+  });
+
+  it('keeps the workspaces apart', () => {
+    const environment: EnvironmentState = { phase: 'port-conflict', since: 3, ports: [1] };
+    expect(environmentNeeds('a' as WorkspaceId, environment)[0]?.key).not.toBe(
+      environmentNeeds('b' as WorkspaceId, environment)[0]?.key,
+    );
+  });
+});
+
 describe('sortNeeds', () => {
   const order: NeedKind[] = [
     'approve',
@@ -274,7 +353,7 @@ describe('sortNeeds', () => {
   ];
 
   it('puts blocked first, then ready, then claim, in a fixed order of kinds', () => {
-    const shuffled = [...order].reverse().map((kind): Need => ({ kind, fact: kind }));
+    const shuffled = [...order].reverse().map((kind) => need(kind, kind));
     expect(sortNeeds(shuffled).map((need) => need.kind)).toEqual(order);
     const levels = sortNeeds(shuffled).map((need) => needKinds[need.kind].level);
     expect(levels).toEqual([...times(4, 'blocked'), ...times(5, 'ready'), 'claim']);
@@ -282,10 +361,10 @@ describe('sortNeeds', () => {
 
   it('keeps arrival order within a kind and leaves its input alone', () => {
     const needs: Need[] = [
-      { kind: 'result', fact: 'first' },
-      { kind: 'approve', fact: 'a' },
-      { kind: 'result', fact: 'second' },
-      { kind: 'approve', fact: 'b' },
+      need('result', 'first'),
+      need('approve', 'a'),
+      need('result', 'second'),
+      need('approve', 'b'),
     ];
     expect(sortNeeds(needs).map((need) => need.fact)).toEqual(['a', 'b', 'first', 'second']);
     expect(needs.map((need) => need.fact)).toEqual(['first', 'a', 'second', 'b']);

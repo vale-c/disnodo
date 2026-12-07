@@ -51,6 +51,8 @@ export type ReportedProgram = ProgramState & {
 export type ProgramRecord = ReportedProgram & {
   readonly source: ReportSource;
   readonly reporter?: string;
+  /** When the record took its present state, kind and words, in epoch ms. Progress alone does not move it. */
+  readonly since: number;
 };
 
 export interface TerminalSessionInfo {
@@ -68,6 +70,8 @@ export interface TerminalSessionInfo {
    * Kept until the session closes.
    */
   readonly endedDuring?: 'working' | 'blocked';
+  /** When `endedDuring` was seen, in epoch ms. */
+  readonly endedAt?: number;
   /**
    * When output stopped, once a working program has been silent past the host's
    * quiet threshold.

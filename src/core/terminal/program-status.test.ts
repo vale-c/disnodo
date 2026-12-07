@@ -13,15 +13,18 @@ import {
 
 const base64 = (text: string) => Buffer.from(text, 'utf8').toString('base64');
 
+type Writer = Omit<ReportWriter, 'at'>;
+
 function apply(
   bodies: readonly string[],
   records: readonly ProgramRecord[] = [],
-  writer: ReportWriter = { source: 'unverified' },
+  writer: Writer = { source: 'unverified' },
+  at = 0,
 ) {
   return bodies.reduce((current, body) => {
     const report = parseProgramReport(body);
     return report && report.kind !== 'query'
-      ? applyProgramReport(current, report, writer)
+      ? applyProgramReport(current, report, { ...writer, at })
       : current;
   }, records);
 }
@@ -98,14 +101,16 @@ describe('parseProgramReport', () => {
 });
 
 describe('applyProgramReport', () => {
-  const agent: ReportWriter = { source: 'agent', reporter: 'claude' };
-  const unverified: ReportWriter = { source: 'unverified', reporter: 'tail' };
+  const agent: Writer = { source: 'agent', reporter: 'claude' };
+  const unverified: Writer = { source: 'unverified', reporter: 'tail' };
 
   it('replaces a record completely with each report and stamps who wrote it', () => {
     expect(apply(['state=working:app=codex:progress=5', 'state=idle'], [], agent)).toEqual([
-      { id: '', state: 'idle', source: 'agent', reporter: 'claude' },
+      { id: '', state: 'idle', source: 'agent', reporter: 'claude', since: 0 },
     ]);
-    expect(apply(['state=idle'])).toEqual([{ id: '', state: 'idle', source: 'unverified' }]);
+    expect(apply(['state=idle'])).toEqual([
+      { id: '', state: 'idle', source: 'unverified', since: 0 },
+    ]);
   });
 
   it('never lets a malformed id overwrite the root record', () => {
@@ -131,7 +136,9 @@ describe('applyProgramReport', () => {
   it('returns the same records when a report repeats what is already there', () => {
     const records = apply(['state=working:app=codex', 'state=blocked:id=startup/trust']);
     expect(apply(['state=working:app=codex', 'state=clear:id=nothing'], records)).toBe(records);
-    expect(applyProgramReport([], { kind: 'clear', id: undefined }, agent)).toHaveLength(0);
+    expect(
+      applyProgramReport([], { kind: 'clear', id: undefined }, { ...agent, at: 0 }),
+    ).toHaveLength(0);
   });
 
   it('keeps the most recently updated records within the limit', () => {
@@ -147,8 +154,15 @@ describe('applyProgramReport', () => {
     const records = apply(['state=blocked:kind=permission'], [], agent);
     const next = apply(['state=idle'], records, unverified);
     expect(next).toEqual([
-      { id: '', state: 'blocked', kind: 'permission', source: 'agent', reporter: 'claude' },
-      { id: '', state: 'idle', source: 'unverified', reporter: 'tail' },
+      {
+        id: '',
+        state: 'blocked',
+        kind: 'permission',
+        source: 'agent',
+        reporter: 'claude',
+        since: 0,
+      },
+      { id: '', state: 'idle', source: 'unverified', reporter: 'tail', since: 0 },
     ]);
     const again = apply(['state=done'], next, agent);
     expect(again.map((record) => [record.source, record.state])).toEqual([
@@ -207,6 +221,58 @@ describe('applyProgramReport', () => {
     expect(apply(['state=working'], records, { source: 'agent' })).not.toBe(records);
   });
 
+  describe('since', () => {
+    const at = (body: string, records: readonly ProgramRecord[], time: number) =>
+      apply([body], records, agent, time);
+    const sinceOf = (records: readonly ProgramRecord[], id = '') =>
+      records.find((record) => record.id === id)?.since;
+
+    it('stamps a new record with the time of its report', () => {
+      expect(sinceOf(at('state=working', [], 100))).toBe(100);
+    });
+
+    it('returns the same records, and keeps since, for an identical report at a later time', () => {
+      const records = at('state=blocked:kind=permission:msg=' + base64('Run it?'), [], 100);
+      const again = at('state=blocked:kind=permission:msg=' + base64('Run it?'), records, 900);
+      expect(again).toBe(records);
+      expect(sinceOf(again)).toBe(100);
+    });
+
+    it('keeps since when only progress changes', () => {
+      const records = at('state=working:progress=10', [], 100);
+      const next = at('state=working:progress=60', records, 900);
+      expect(next).not.toBe(records);
+      expect(next[0]).toMatchObject({ progress: 60, since: 100 });
+      expect(sinceOf(at('state=working', next, 950))).toBe(100);
+    });
+
+    it.each([
+      ['a new message', 'state=done:msg=' + base64('second')],
+      ['a new title', 'state=done:msg=' + base64('first') + ':title=' + base64('t')],
+      ['a new state', 'state=error:msg=' + base64('first')],
+    ])('stamps the record again for %s', (_name, body) => {
+      const records = at('state=done:msg=' + base64('first'), [], 100);
+      expect(sinceOf(at(body, records, 900))).toBe(900);
+    });
+
+    it('stamps the record again for a new blocked kind', () => {
+      const records = at('state=blocked:kind=permission', [], 100);
+      expect(sinceOf(at('state=blocked:kind=question', records, 900))).toBe(900);
+    });
+
+    it('stamps again when a state ends and returns, not when it is repeated', () => {
+      const first = at('state=blocked', [], 100);
+      const worked = at('state=working', first, 200);
+      expect(sinceOf(at('state=blocked', worked, 300))).toBe(300);
+    });
+
+    it('leaves the other records as they were', () => {
+      const records = at('state=done:id=b', at('state=done:id=a', [], 100), 200);
+      const next = at('state=error:id=a', records, 300);
+      expect([sinceOf(next, 'a'), sinceOf(next, 'b')]).toEqual([300, 200]);
+    });
+  });
+
   it('keeps at most 32 characters of the reporter', () => {
     const [record] = apply(['state=idle'], [], { source: 'unverified', reporter: 'x'.repeat(40) });
     expect(record?.reporter).toBe('x'.repeat(32));
@@ -221,7 +287,7 @@ describe('applyProgramReport', () => {
     expect(named('\u202Eedoc\u202C\x1b[31m\n')).toBe('?edoc???31m?');
     // A job whose name ends in a slash has no base name.
     expect(apply(['state=idle'], [], { source: 'unverified', reporter: '' })).toEqual([
-      { id: '', state: 'idle', source: 'unverified' },
+      { id: '', state: 'idle', source: 'unverified', since: 0 },
     ]);
   });
 });
