@@ -74,8 +74,6 @@ export function TerminalView({ sessionId, place, keyboard, focusRequest }: Termi
       lineHeight: 1.25,
       cursorBlink: true,
       cursorStyle: 'bar',
-      // With a peek open two terminals are on screen. Only the one with the keyboard shows a caret.
-      cursorInactiveStyle: 'none',
       scrollback: 5_000,
       macOptionIsMeta: true,
       theme: readTheme(),
@@ -158,6 +156,19 @@ export function TerminalView({ sessionId, place, keyboard, focusRequest }: Termi
     if (terminalRef.current) terminalRef.current.options.theme = readTheme();
   }, [colorScheme, look]);
 
+  // With a peek open two terminals are on screen, and only the one with the keyboard shows a
+  // caret. Alone on screen, a terminal that lost the keyboard keeps its outline. This runs
+  // before the blur below, which is what draws the caret's row again.
+  const shown = place !== 'hidden';
+  useLayoutEffect(() => {
+    const terminal = terminalRef.current;
+    if (!terminal) return;
+    terminal.options.cursorInactiveStyle = shown && !keyboard ? 'none' : 'outline';
+    // xterm reads the style only when it draws the caret's row.
+    const row = terminal.buffer.active.cursorY;
+    terminal.refresh(row, row);
+  }, [shown, keyboard]);
+
   // Chromium takes focus from a hidden element only at the next frame. Keys that
   // arrive before then would reach this session while another workspace is shown.
   // The terminal a peek takes the keyboard from stays on screen, and gives it up as early.
@@ -173,7 +184,6 @@ export function TerminalView({ sessionId, place, keyboard, focusRequest }: Termi
   });
   // Only on arriving or on request. A terminal that is on screen when a peek closes does not
   // take the keyboard back by itself: closing puts it where it was, which may be elsewhere.
-  const shown = place !== 'hidden';
   useEffect(() => {
     if (shown) takeKeyboard();
   }, [shown, focusRequest]);
