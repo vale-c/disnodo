@@ -357,16 +357,17 @@ describe('topNeed', () => {
     });
   });
 
-  it('reads a need that is put off as later, with its own word and fact as the fact', () => {
+  it('reads a need that is put off as later before its own word, and keeps its fact', () => {
     expect(topNeed(need('a', 'approve', 'rm -rf build'), true)).toEqual({
       level: 'later',
-      word: 'later',
-      fact: 'approve · rm -rf build',
+      word: 'later approve',
+      fact: 'rm -rf build',
       source: 'reported',
     });
     expect(topNeed(need('c', 'claim', 'done'), true)).toMatchObject({
       level: 'later',
-      fact: 'claim · done',
+      word: 'later claim',
+      fact: 'done',
     });
   });
 });
@@ -381,13 +382,13 @@ describe('needMarks', () => {
     });
   });
 
-  it('draws a need that is put off with the later glyph, and says later after its word', () => {
+  it('draws a need that is put off with the later glyph, and says later before its word', () => {
     expect(needMarks([needs[1]!, needs[0]!], later('a'), 3)).toEqual({
       glyphs: ['need-ready', 'later'],
-      label: 'result, approve later',
+      label: 'result, later approve',
     });
     expect(needMarks([needs[0]!, needs[1]!], later('a', 'b'), 3).label).toBe(
-      'approve later, result later',
+      'later approve, later result',
     );
   });
 
