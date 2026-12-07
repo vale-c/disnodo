@@ -44,6 +44,15 @@ const migrations: readonly string[] = [
      workspace_id TEXT NOT NULL REFERENCES workspaces (id) ON DELETE CASCADE,
      info TEXT NOT NULL
    );`,
+  // A workspace's place among its project's workspaces. The rows keep the order they had,
+  // which was by creation.
+  `ALTER TABLE workspaces ADD COLUMN position INTEGER NOT NULL DEFAULT 0;
+   UPDATE workspaces SET position = (
+     SELECT COUNT(*) FROM workspaces AS earlier
+     WHERE earlier.project_id = workspaces.project_id
+       AND (earlier.created_at < workspaces.created_at
+         OR (earlier.created_at = workspaces.created_at AND earlier.id < workspaces.id))
+   );`,
 ];
 
 /**
@@ -89,6 +98,19 @@ export function openDatabase(file: string): DatabaseSync {
     return db;
   } catch (error) {
     db.close();
+    throw error;
+  }
+}
+
+/** Runs `change` so that all of it is stored or none of it is. */
+export function inTransaction<T>(db: DatabaseSync, change: () => T): T {
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const result = change();
+    db.exec('COMMIT');
+    return result;
+  } catch (error) {
+    db.exec('ROLLBACK');
     throw error;
   }
 }

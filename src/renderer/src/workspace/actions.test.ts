@@ -20,6 +20,7 @@ const workspace = (patch: Partial<WorkspaceInfo> = {}): WorkspaceInfo => ({
 const project = (run: string): ProjectInfo => ({
   id: 'p' as ProjectId,
   name: 'shop',
+  gone: false,
   displayRoot: '~/shop',
   base: 'main',
   workspacesDisplayRoot: '~/w/shop',

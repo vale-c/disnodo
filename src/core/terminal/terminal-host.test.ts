@@ -999,6 +999,39 @@ describe('kept sessions', () => {
     expect(counting.all()[0]?.title).toBe('title 12');
   });
 
+  it("holds a given name over the program's titles, stores it at once, and returns the program's title when cleared", async () => {
+    const counting = new CountingStore(openStore());
+    const host = createHost({ keptSessions: counting });
+    const info = host.create({
+      workspaceId,
+      cwd: tmpdir(),
+      size,
+      ...(await agentScript(
+        `printf '${report('state=done')}'; printf '\\033]0;first\\007'; sleep 0.5; printf '\\033]0;second\\007'; sleep 30`,
+      )),
+    });
+    const title = () => host.list()[0]?.title;
+    await until(() => title() === 'first');
+    await until(() => counting.puts === 1);
+
+    host.rename(info.id, '  API server ');
+    expect(title()).toBe('API server');
+    // Stored without waiting for a record to change or for a clean quit.
+    expect(counting.puts).toBe(2);
+    expect(counting.all()[0]?.title).toBe('API server');
+
+    // The program's next title arrives and changes nothing the user reads.
+    await new Promise((resolve) => setTimeout(resolve, 900));
+    expect(title()).toBe('API server');
+    expect(counting.all()[0]?.title).toBe('API server');
+
+    host.rename(info.id, '   ');
+    expect(title()).toBe('second');
+    host.rename(info.id, 'kept');
+    await host.shutdown({ graceMs: 200 });
+    expect(createHost({ keptSessions: counting }).list()[0]?.title).toBe('kept');
+  });
+
   it('deletes nothing when it shuts down, whatever the sessions do while they end', async () => {
     const store = openStore();
     const host = createHost({ keptSessions: store });

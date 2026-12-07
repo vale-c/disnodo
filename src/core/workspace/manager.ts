@@ -38,6 +38,7 @@ import {
 import { suggestRecipe } from '../environment/suggest';
 import { addWorktree, AlreadyExists, git } from '../git/git';
 import { childEnvironment } from '../process/environment';
+import { inTransaction } from '../storage/database';
 import { Catalog, type ProjectRecord, type WorkspaceRecord } from './catalog';
 import { WorkspaceError } from './errors';
 import { displayPath } from './naming';
@@ -176,6 +177,61 @@ export class WorkspaceManager {
     this.#emitChange();
   }
 
+  /**
+   * Forgets a project that has no workspaces, or whose folder is gone, along with its
+   * workspaces. Only Disnodo's records go: no file and no folder is changed. `beforeRemoval`
+   * runs with the workspaces once nothing refuses, before any record is deleted. Returns the
+   * workspace folders that stay on disk, with the home directory abbreviated.
+   */
+  async forgetProject(
+    id: ProjectId,
+    beforeRemoval?: (workspaces: readonly WorkspaceId[]) => void,
+  ): Promise<string[]> {
+    const project = this.#project(id);
+    const own = () => this.#catalog.workspaces().filter((record) => record.projectId === id);
+    const gone = await isGone(project.root);
+    const records = own();
+    if (records.length > 0 && !gone) {
+      throw new WorkspaceError(`${project.name} still has workspaces, so Disnodo keeps it.`);
+    }
+    for (const record of records) {
+      if (this.#creating.has(record.id)) {
+        throw new WorkspaceError(`${record.name} is still being created.`);
+      }
+      const closing = this.#closing.get(record.id);
+      if (closing) throw new WorkspaceError(`${record.name} is being ${closing}.`);
+    }
+    for (const record of records) this.#closing.set(record.id, 'forgotten');
+    try {
+      for (const record of records) await this.#stopCompletely(record.id, 'forget the project');
+      const folders = await Promise.all(
+        records.map(async (record) => ((await isGone(record.path)) ? [] : [record.path])),
+      );
+      // Read again with nothing awaited after it: what is deleted is what was stopped.
+      const now = own();
+      if (now.length !== records.length || now.some((record) => this.#creating.has(record.id))) {
+        throw new WorkspaceError(`${project.name} gained a workspace meanwhile. Try again.`);
+      }
+      beforeRemoval?.(records.map((record) => record.id));
+      inTransaction(this.#options.db, () => {
+        for (const record of records) {
+          this.#leases.release(record.id);
+          this.#catalog.deleteWorkspace(record.id);
+        }
+        this.#approvals.forget(id);
+        this.#catalog.deleteProject(id);
+      });
+      for (const record of records) {
+        this.#environments.delete(record.id);
+        this.#checkouts.delete(record.id);
+      }
+      this.#emitChange();
+      return folders.flat().map((folder) => displayPath(folder, this.#options.home));
+    } finally {
+      for (const record of records) this.#closing.delete(record.id);
+    }
+  }
+
   async workspaces(): Promise<WorkspaceInfo[]> {
     const fingerprints = new Map<ProjectId, string | null>();
     for (const project of this.#catalog.projects()) {
@@ -215,9 +271,15 @@ export class WorkspaceManager {
       setupFingerprint: null,
     };
     if (!this.#catalog.insertWorkspace(record)) {
-      throw new WorkspaceError(
-        `A workspace named ${slug} already exists in ${project.name}. ${rename}`,
-      );
+      // A renamed workspace keeps its branch and folder, so its name no longer says it holds them.
+      const holder = this.#catalog
+        .workspaces()
+        .find((other) => other.projectId === projectId && other.branch === slug);
+      const taken =
+        holder && workspaceSlug(holder.name) !== slug
+          ? `${holder.name} already uses the branch ${slug}`
+          : `A workspace named ${slug} already exists`;
+      throw new WorkspaceError(`${taken} in ${project.name}. ${rename}`);
     }
     this.#creating.add(record.id);
     try {
@@ -240,6 +302,32 @@ export class WorkspaceManager {
       console.error(`[workspace] ${record.name} did not start`, error);
     });
     return this.#workspaceInfo(record, null);
+  }
+
+  /**
+   * Changes the name the workspace is read by. Its branch and its folder keep theirs. An empty
+   * name, or one another workspace of the project has, is refused.
+   */
+  rename(id: WorkspaceId, name: string): void {
+    const record = this.#record(id);
+    const trimmed = name.trim();
+    if (trimmed === record.name) return;
+    if (trimmed === '') throw new WorkspaceError('A workspace needs a name.');
+    if (!this.#catalog.renameWorkspace(id, trimmed)) {
+      const project = this.#project(record.projectId);
+      throw new WorkspaceError(`${project.name} already has a workspace named ${trimmed}.`);
+    }
+    this.#emitChange();
+  }
+
+  /**
+   * Moves the workspace one place among its project's workspaces that are not archived. At the
+   * end of the list nothing changes.
+   */
+  move(id: WorkspaceId, towards: 'start' | 'end'): void {
+    const record = this.#record(id);
+    if (record.archivedAt !== null) throw new WorkspaceError(`${record.name} is archived.`);
+    if (this.#catalog.moveWorkspace(id, towards)) this.#emitChange();
   }
 
   /** Runs setup again with the approved recipe. */
@@ -284,12 +372,12 @@ export class WorkspaceManager {
    * while processes the service left behind still hold its ports: the
    * environment is what keeps reporting them.
    */
-  async #stopCompletely(id: WorkspaceId, action: string): Promise<StopResult> {
+  async #stopCompletely(id: WorkspaceId, retry: string): Promise<StopResult> {
     const stopped = await this.stop(id);
     if (stopped.kind === 'ports-still-bound') {
       const ports = stopped.ports.join(', ');
       throw new WorkspaceError(
-        `Processes the service left behind still hold port${stopped.ports.length === 1 ? '' : 's'} ${ports}. End them, then ${action} the workspace again.`,
+        `Processes the service left behind still hold port${stopped.ports.length === 1 ? '' : 's'} ${ports}. End them, then ${retry} again.`,
       );
     }
     return stopped;
@@ -302,7 +390,7 @@ export class WorkspaceManager {
   async archive(id: WorkspaceId): Promise<StopResult> {
     this.#record(id);
     return this.#closingAs(id, 'archived', async () => {
-      const stopped = await this.#stopCompletely(id, 'archive');
+      const stopped = await this.#stopCompletely(id, 'archive the workspace');
       this.#catalog.setArchived(id, Date.now());
       this.#emitChange();
       return stopped;
@@ -334,7 +422,7 @@ export class WorkspaceManager {
       );
     }
     await this.#closingAs(id, 'forgotten', async () => {
-      await this.#stopCompletely(id, 'forget');
+      await this.#stopCompletely(id, 'forget the workspace');
       beforeRemoval?.();
       this.#environments.delete(id);
       await rmdir(record.path).catch(() => undefined);
@@ -432,13 +520,15 @@ export class WorkspaceManager {
 
   async #projectInfo(project: ProjectRecord): Promise<ProjectInfo> {
     const env = await this.#gitEnv();
-    const [{ recipe, revision }, base] = await Promise.all([
+    const [{ recipe, revision }, base, gone] = await Promise.all([
       this.#recipeStatus(project),
       currentBase(project.root, env).catch(() => ''),
+      isGone(project.root),
     ]);
     return {
       id: project.id,
       name: project.name,
+      gone,
       displayRoot: displayPath(project.root, this.#options.home),
       base,
       workspacesDisplayRoot: displayPath(
