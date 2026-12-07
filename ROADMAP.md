@@ -77,6 +77,49 @@ Answer these in order. A recommendation to defer or drop may come early. A recom
 
 The spike ends with a recorded recommendation to build, defer or drop. The recommendation gives its evidence and names the simplest mechanism that met the criteria. The user decides what follows.
 
+**Proposed usability pass between M2 and M3: everyday operations.** This pass is a proposal from 2026-12-07. It is not a milestone and not part of M2 or M3, and it starts only when the user approves it. The proposal is to run it after M2's gate and before M3 begins. M3 says to begin building Disnodo in itself, and that work needs the plain operations. If the user declines or defers it, M3 proceeds as written. M3's scope and gate do not change, and no milestone's gate depends on the pass. The pass and the two feasibility spikes are independent, and each can run without the others. `PRODUCT.md` sorts the candidates into essential, polish and not scope, under "Everyday operations". `DESIGN.md` gives the rules the operations follow, under the same heading.
+
+The pass closes a gap in what the rows of the sidebar can do. At commit 6805791 a project can be added and cannot be removed. A workspace can be created, archived and restored, and it cannot be renamed, reordered or removed. Forget clears only a workspace whose folder is already gone. A session takes the title its program gives it. No row has a menu of its actions, and "Open workspace folder" exists only in the palette. The window opens at 1360 by 860 on every launch. The app opens no address outside itself, so a link printed in a terminal leads nowhere. Nobody has used Disnodo for a whole day yet, so none of this is observed friction. The pass takes only operations that established developer tools offer for the same kind of object, and that the code shows are absent.
+
+The pass is seven changes. Each is one small pull request. None changes the schema of the state file, and none deletes a file. They come in order of risk, lowest first, and each names what it touches.
+
+1. **Actions at the row.** A project row, a workspace row and a session row each open a menu of their own actions, by pointer and by key. The menu holds the actions that the palette offers for that object, with the same names and keys. Window only. The M1 review left one proposal open that fits here, a single hook for workspace actions shared by the palette and the run pane. One list of actions for each object can feed the palette, the menu and the row's buttons.
+2. **Archive has a way back.** The notice after an archive names the workspace and offers Restore. Window only.
+3. **Copy path and branch.** A workspace offers "Copy path" and "Copy branch name". No new IPC call.
+4. **Window bounds.** The window reopens with the size, position and maximized state it had. Main process only.
+5. **Rename in place.** A workspace and a session can be renamed where the name is read. A workspace's new name changes its label only, because the catalog stores the name apart from the branch and the folder. A session's given name holds when its program sets another title. One new IPC call each.
+6. **Open in the default browser.** A link in terminal output opens in the default browser, and so does the page of a running workspace. Only `http` and `https` addresses open, and the main process decides, not the window. One new IPC call at a security boundary, so the IPC rules of `ARCHITECTURE.md` apply.
+7. **Forget a project.** A project with no workspaces, or whose folder is gone, can be forgotten. Forgetting removes Disnodo's records and changes nothing on disk. One new IPC call that deletes records.
+
+Gate for the pass, verified through the UI with fixtures:
+
+- Every action in a row's menu is in the palette under the same name. The menu opens by pointer and by key, `Esc` closes it, and focus returns to where it was.
+- A rename takes at most 3 interactions. `Esc` keeps the old name, and no key typed during a rename reaches a terminal. The branch and the folder are unchanged, and the name survives a relaunch. An empty name, or a name that another workspace of the project shows, is refused with the reason.
+- A session's given name holds after its program sets a title, and clearing it returns the program's title.
+- After a relaunch the window has the bounds it had. Bounds saved on a display that is gone open on a display that is there.
+- A link opens in the default browser at a shell prompt and while an agent's interface is on screen. An address with another scheme opens nothing.
+- One action after an archive restores the workspace.
+- Forgetting a project changes no file in its folder or in its workspaces' folders, and asks before it ends a running job.
+- No change in the pass moves a row, moves focus or changes the terminal's bounds in response to a background event. M2's gate still passes, in both looks while the Timetable trial lasts.
+- With one workspace and nothing waiting, the window's elements by role and name equal M2's, apart from additions the change names.
+
+The pass does not grow. An item that needs a new dependency other than an xterm.js addon, a new screen or a design decision that the documents do not cover leaves the pass and is recorded as a finding. Friction met in daily use goes on the polish list in `PRODUCT.md`, and the user decides when it is worth a change. Items 3 and 6 are not M3's external tool integration. Opening a workspace in an editor or another tool stays in M3. A key that returns to the workspace shown before is not in the pass. Back exists only after Next today, and whether Back grows to cover a slot key or a row click belongs to M2 and to the user. A second history beside Back would be worse than none.
+
+Three more operations are essential and larger. They are not part of the pass, and each needs the user's approval of its own.
+
+- **Reorder.** A workspace moves up or down one place within its project, by a key and from its menu. The digits follow, and the order survives a relaunch. Reorder needs a stored position, and so a migration of the state file.
+- **Start from an existing branch.** A workspace can start from a branch that exists. Starting from an existing branch changes what the creation form states, so it changes what M1 built.
+- **Remove a workspace.** An archived workspace can be removed. Its folder is deleted and its branch stays. `ARCHITECTURE.md` sets the rule under "Workspace lifecycle". Permanent removal is separate and explicit, it is safe against staged, unstaged, untracked, ignored or unmerged work and locks, and it is never forced by default. Until removal exists, a worktree removed outside Disnodo shows as missing and Forget clears it, as M1 verified. A branch that stays is reachable only outside Disnodo until a workspace can start from it.
+
+If removal is approved, its gate holds these lines. They come from that rule and from faults that users of other tools reported.
+
+- The question names the folder and says that the branch stays. It says that ignored files, such as installed dependencies and copied environment files, go with the folder.
+- Removal refuses while the worktree has staged, unstaged or untracked changes or a lock, and names them. No option forces it.
+- Cancel changes nothing, and one question asks one thing.
+- Removal acts only on a folder that Git lists as this workspace's worktree.
+- A removal that Git refuses leaves everything in place and shows Git's reason in full. Submodules and locks are cases to test.
+- A removal that succeeds leaves no part of the folder on disk and frees the workspace's port lease.
+
 **M3: Verification loop.** Git changed files and readable diff, correct preview, clear process/environment status and available check evidence, retry, external tool integration, safe archive and recovery. Test the inspect/refine loop without losing context; distinguish inspection, review and completion. Use real projects and begin building the ADE in itself as soon as practical.
 
 **M4: Daily-use hardening.** Compare real workflows against relevant alternatives using PRODUCT.md; track workflow friction, cognitive load, latency, memory, reliability and reasons for switching tools. Fix high-impact issues before expanding scope. Prioritize remote execution, deeper review/preview capabilities and persistent runtimes based on evidence.
