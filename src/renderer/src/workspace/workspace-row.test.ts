@@ -7,7 +7,7 @@ import type {
   TerminalSessionInfo,
 } from '@shared/terminal';
 import type { EnvironmentState, ProjectId, WorkspaceId, WorkspaceInfo } from '@shared/workspace';
-import { headOfLine, serviceState, workspaceRow, type WorkspaceRow } from './workspace-row';
+import { serviceState, workspaceRow, type WorkspaceRow } from './workspace-row';
 
 const exit = (code: number | null, signal: string | null = null) => ({ code, signal });
 const page = { url: 'http://localhost:1/', port: 1 };
@@ -300,39 +300,5 @@ describe('workspaceRow', () => {
       agent(byAgent({ id: '', state: 'blocked' })),
     ]);
     expect(row.kind).toBe('unavailable');
-  });
-});
-
-describe('headOfLine', () => {
-  const id = (name: string) => name as WorkspaceId;
-  const blocked = workspaceRow(workspace(), [
-    agent(byAgent({ id: '', state: 'blocked', kind: 'permission' })),
-  ]);
-  const ready = workspaceRow(workspace(), [agent(byAgent({ id: '', state: 'done' }))]);
-
-  it('leads with the first blocked row when two are blocked', () => {
-    const rows = [
-      { id: id('one'), row: blocked },
-      { id: id('two'), row: blocked },
-    ];
-    expect(headOfLine(rows)).toBe('one');
-  });
-
-  it('skips a ready row that comes before a blocked one', () => {
-    const rows = [
-      { id: id('one'), row: ready },
-      { id: id('two'), row: blocked },
-    ];
-    expect(headOfLine(rows)).toBe('two');
-  });
-
-  it('leads with nothing when no row is blocked', () => {
-    const rows = [
-      { id: id('one'), row: ready },
-      { id: id('two'), row: { kind: 'archived' } as const },
-      { id: id('three'), row: { kind: 'unavailable', text: 'missing' } as const },
-    ];
-    expect(headOfLine(rows)).toBeUndefined();
-    expect(headOfLine([])).toBeUndefined();
   });
 });

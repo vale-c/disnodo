@@ -10,13 +10,17 @@ import { IconButton } from '../ui/IconButton';
 import { Kbd } from '../ui/Kbd';
 import type { Selection } from '../workspace/selection';
 import { slotOf, slotOrder } from '../workspace/slots';
-import { headOfLine, workspaceRow, type WorkspaceRow } from '../workspace/workspace-row';
+import type { WorkspaceRow } from '../workspace/workspace-row';
 import styles from './Sidebar.module.css';
 
 interface SidebarProps {
   readonly projects: readonly ProjectInfo[];
   readonly workspaces: readonly WorkspaceInfo[];
   readonly sessions: readonly TerminalSessionInfo[];
+  /** What each workspace's row says, computed once for the sidebar and the docket. */
+  readonly rows: ReadonlyMap<WorkspaceId, WorkspaceRow>;
+  /** The workspace the Timetable look plates. */
+  readonly headId: WorkspaceId | undefined;
   readonly selection: Selection | undefined;
   readonly activeSessionId: TerminalSessionId | undefined;
   readonly onSelectWorkspace: (id: WorkspaceId) => void;
@@ -33,18 +37,9 @@ interface SidebarProps {
  * The tree keeps the order work was created in, so nothing moves on its own.
  */
 export function Sidebar(props: SidebarProps) {
-  const { projects, workspaces, selection, onAddProject, onOpenPalette } = props;
+  const { projects, workspaces, rows, headId, selection, onAddProject, onOpenPalette } = props;
   const paletteShortcut = shortcutLabel('palette.toggle');
   const order = slotOrder(projects, workspaces);
-  const head = headOfLine(
-    order.map((workspace) => ({
-      id: workspace.id,
-      row: workspaceRow(
-        workspace,
-        props.sessions.filter((session) => session.workspaceId === workspace.id),
-      ),
-    })),
-  );
 
   return (
     <aside className={styles.sidebar} data-surface="rail">
@@ -81,15 +76,21 @@ export function Sidebar(props: SidebarProps) {
                 </IconButton>
               </div>
               <ul className={styles.list}>
-                {active.map((workspace) => (
-                  <WorkspaceItem
-                    key={workspace.id}
-                    workspace={workspace}
-                    head={workspace.id === head}
-                    slot={slotOf(order, workspace.id)}
-                    {...props}
-                  />
-                ))}
+                {active.map((workspace) => {
+                  const row = rows.get(workspace.id);
+                  return (
+                    row && (
+                      <WorkspaceItem
+                        key={workspace.id}
+                        workspace={workspace}
+                        row={row}
+                        head={workspace.id === headId}
+                        slot={slotOf(order, workspace.id)}
+                        {...props}
+                      />
+                    )
+                  );
+                })}
                 {drafting && (
                   <li className={styles.item} data-active>
                     <span className={styles.itemButton} data-draft data-rows="two">
@@ -109,15 +110,21 @@ export function Sidebar(props: SidebarProps) {
                     Archived <span className={styles.count}>{archived.length}</span>
                   </summary>
                   <ul className={styles.list}>
-                    {archived.map((workspace) => (
-                      <WorkspaceItem
-                        key={workspace.id}
-                        workspace={workspace}
-                        head={false}
-                        slot={undefined}
-                        {...props}
-                      />
-                    ))}
+                    {archived.map((workspace) => {
+                      const row = rows.get(workspace.id);
+                      return (
+                        row && (
+                          <WorkspaceItem
+                            key={workspace.id}
+                            workspace={workspace}
+                            row={row}
+                            head={false}
+                            slot={undefined}
+                            {...props}
+                          />
+                        )
+                      );
+                    })}
                   </ul>
                 </details>
               )}
@@ -140,6 +147,7 @@ const maxMarks = 3;
 
 function WorkspaceItem({
   workspace,
+  row,
   head,
   slot,
   sessions,
@@ -151,12 +159,12 @@ function WorkspaceItem({
   onArchive,
 }: SidebarProps & {
   readonly workspace: WorkspaceInfo;
+  readonly row: WorkspaceRow;
   readonly head: boolean;
   readonly slot: SlotNumber | undefined;
 }) {
   const own = sessions.filter((session) => session.workspaceId === workspace.id);
   const selected = selection?.kind === 'workspace' && selection.id === workspace.id;
-  const row = workspaceRow(workspace, own);
   const archivable = !workspace.archived && workspace.checkout.kind === 'ready';
 
   return (

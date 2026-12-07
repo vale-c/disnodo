@@ -7,6 +7,7 @@ import {
   slotCommand,
   slotNumbers,
   slotOfCommand,
+  type AppCommandId,
   type KeyPress,
 } from './keymap';
 
@@ -42,6 +43,76 @@ describe('keymap', () => {
     expect(formatChord(chordFor('palette.toggle', 'darwin')!, 'darwin')).toBe('⌘K');
     expect(formatChord(chordFor('palette.toggle', 'linux')!, 'linux')).toBe('Ctrl+Shift+P');
     expect(formatChord(chordFor('terminal.focus', 'linux')!, 'linux')).toBe('Ctrl+`');
+  });
+
+  describe('requests', () => {
+    it('puts Next on Ctrl+Shift+J, or ⌘J, and Back on Ctrl+Shift+H, or ⇧⌘J', () => {
+      expect(commandForKey(press('KeyJ', { ctrl: true, shift: true }), 'linux')).toBe(
+        'request.next',
+      );
+      expect(commandForKey(press('KeyH', { ctrl: true, shift: true }), 'linux')).toBe(
+        'request.back',
+      );
+      expect(commandForKey(press('KeyJ', { meta: true }), 'darwin')).toBe('request.next');
+      expect(commandForKey(press('KeyJ', { meta: true, shift: true }), 'darwin')).toBe(
+        'request.back',
+      );
+      expect(formatChord(chordFor('request.next', 'linux')!, 'linux')).toBe('Ctrl+Shift+J');
+      expect(formatChord(chordFor('request.back', 'linux')!, 'linux')).toBe('Ctrl+Shift+H');
+      expect(formatChord(chordFor('request.next', 'darwin')!, 'darwin')).toBe('⌘J');
+      expect(formatChord(chordFor('request.back', 'darwin')!, 'darwin')).toBe('⇧⌘J');
+    });
+
+    it('leaves each platform the other one’s chord, and ⌘H to macOS', () => {
+      expect(commandForKey(press('KeyJ', { meta: true }), 'linux')).toBeUndefined();
+      expect(commandForKey(press('KeyJ', { ctrl: true, shift: true }), 'darwin')).toBeUndefined();
+      expect(commandForKey(press('KeyH', { meta: true }), 'darwin')).toBeUndefined();
+      expect(commandForKey(press('KeyJ', { ctrl: true }), 'linux')).toBeUndefined();
+    });
+  });
+
+  it('gives no two commands the same chord on any platform', () => {
+    // A record, so a new command cannot be added without being listed here.
+    const application: Record<AppCommandId, true> = {
+      'palette.toggle': true,
+      'workspace.new': true,
+      'terminal.new': true,
+      'terminal.close': true,
+      'terminal.next': true,
+      'terminal.previous': true,
+      'terminal.focus': true,
+      'request.next': true,
+      'request.back': true,
+      'sidebar.toggle': true,
+      'preview.toggle': true,
+      'preview.reload': true,
+      'preview.devtools': true,
+    };
+    const commands = [
+      ...(Object.keys(application) as AppCommandId[]),
+      ...slotNumbers.map(slotCommand),
+    ];
+    for (const platform of ['darwin', 'linux', 'win32'] as const) {
+      const held = commands.flatMap((command) => {
+        const chord = chordFor(command, platform);
+        return chord ? [{ command, chord }] : [];
+      });
+      for (const { command, chord } of held) {
+        expect(
+          commandForKey(
+            {
+              code: chord.code,
+              ctrl: Boolean(chord.ctrl),
+              meta: Boolean(chord.meta),
+              shift: Boolean(chord.shift),
+              alt: Boolean(chord.alt),
+            },
+            platform,
+          ),
+          `${command} on ${platform}`,
+        ).toBe(command);
+      }
+    }
   });
 
   describe('slots', () => {

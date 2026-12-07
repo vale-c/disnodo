@@ -23,11 +23,15 @@ import { Welcome } from './shell/Welcome';
 import { setLook, useLook } from './theme';
 import { hasScreen, sessionToShow } from './terminal/session-state';
 import { useTerminalSessions } from './terminal/useTerminalSessions';
+import type { Landing } from './workspace/attending';
+import { docketRows } from './workspace/docket';
 import { NewWorkspace } from './workspace/NewWorkspace';
 import { PastSessionNote } from './workspace/PastSessionNote';
 import { resolveSelection, type Selection } from './workspace/selection';
 import { slotOf, slotOrder } from './workspace/slots';
+import { useAttending } from './workspace/useAttending';
 import { useAgents, useWorkspaces } from './workspace/useWorkspaces';
+import { workspaceRow } from './workspace/workspace-row';
 import { WorkspaceNext, WorkspaceStart } from './workspace/WorkspaceStart';
 
 const selectedKey = 'disnodo:workspace';
@@ -44,6 +48,9 @@ const commandTitles: Record<Exclude<AppCommandId, 'palette.toggle'>, string> = {
   'terminal.next': 'Next terminal',
   'terminal.previous': 'Previous terminal',
   'terminal.focus': 'Focus terminal',
+  'request.next': 'Next request',
+  // The palette names the place it goes to.
+  'request.back': 'Back',
   'sidebar.toggle': 'Toggle sidebar',
   'preview.toggle': 'Toggle run pane',
   'preview.reload': 'Reload preview',
@@ -180,6 +187,40 @@ export function App() {
     focusTerminal();
   };
 
+  /** Choosing the workspace on screen again would close its recipe editor. */
+  const visitWorkspace = (id: WorkspaceId) => {
+    if (id === workspace?.id) focusTerminal();
+    else selectWorkspace(id);
+  };
+
+  const land = ({ selection: target, sessionId, output }: Landing) => {
+    if (sessionId !== undefined) selectSession(sessionId);
+    else if (target.kind === 'workspace') visitWorkspace(target.id);
+    else choose(target);
+    if (output) {
+      setRunView('output');
+      requestPanel('preview', 'expand');
+    }
+  };
+
+  const rows = new Map(
+    workspaces.map((candidate) => [
+      candidate.id,
+      workspaceRow(
+        candidate,
+        allSessions.filter((session) => session.workspaceId === candidate.id),
+      ),
+    ]),
+  );
+  const attending = useAttending({
+    rows: docketRows(order, rows),
+    projects,
+    selection,
+    activeId,
+    sessions: allSessions,
+    land,
+  });
+
   /** Runs a command, showing its failure if it has one. */
   const attempt = async <T,>(command: Promise<CommandResult<T>>): Promise<T | undefined> => {
     setNotice(undefined);
@@ -245,9 +286,7 @@ export function App() {
       const target = slot && order[slot - 1];
       if (!target) return;
       setPaletteOpen(false);
-      // Choosing the workspace on screen again would close its recipe editor.
-      if (target.id === workspace?.id) focusTerminal();
-      else selectWorkspace(target.id);
+      visitWorkspace(target.id);
       return;
     }
     if (command !== 'palette.toggle') setPaletteOpen(false);
@@ -272,6 +311,12 @@ export function App() {
         break;
       case 'terminal.focus':
         focusTerminal();
+        break;
+      case 'request.next':
+        attending.next();
+        break;
+      case 'request.back':
+        attending.goBack();
         break;
       case 'sidebar.toggle':
         requestPanel('sidebar', 'toggle');
@@ -331,6 +376,10 @@ export function App() {
       case 'terminal.previous':
       case 'terminal.focus':
         return workspaceSessions.length > 0;
+      case 'request.next':
+        return attending.docket.line.length > 0;
+      case 'request.back':
+        return attending.back !== undefined;
       case 'preview.reload':
       case 'preview.devtools':
         return Boolean(page);
@@ -350,7 +399,10 @@ export function App() {
   const paletteCommands: PaletteCommand[] = [
     ...(Object.keys(commandTitles) as PaletteCommandId[]).filter(available).map((command) => ({
       id: command,
-      title: commandTitles[command],
+      title:
+        command === 'request.back'
+          ? `Back to ${attending.back?.name ?? ''}`
+          : commandTitles[command],
       shortcut: shortcutLabel(command),
       run: () => {
         run(command);
@@ -477,6 +529,8 @@ export function App() {
             projects={projects}
             workspaces={workspaces}
             sessions={allSessions}
+            rows={rows}
+            headId={attending.head}
             selection={selection}
             activeSessionId={activeId}
             onSelectWorkspace={selectWorkspace}
@@ -497,6 +551,11 @@ export function App() {
             activeId={activeId}
             context={workspace?.name ?? project?.name}
             focusRequest={focusRequest}
+            docket={attending.docket}
+            back={attending.back}
+            onNext={attending.next}
+            onBack={attending.goBack}
+            onFocusTerminal={focusTerminal}
             sidebarCollapsed={sidebarCollapsed}
             previewCollapsed={previewCollapsed}
             onNewTerminal={usable ? () => void newSession() : undefined}

@@ -8,10 +8,14 @@
 //
 // Then each line it reads (ending in Enter) is a command:
 //   state=...      emit `OSC 7501 ; <line> ST` verbatim
+//   ask <kind> <text>  print <text> as a question and report a blocked request of that
+//                  kind with the same words; the next single key, with no Enter, answers it
+//                  and the agent goes back to working
 //   bel            ring the bell
 //   flood <n> ...  emit the same report n times
 //   quit           say bye and exit normally
 //   crash          die with SIGKILL, leaving any report it made behind
+import { Buffer } from 'node:buffer';
 import process from 'node:process';
 import { clearTimeout, setTimeout } from 'node:timers';
 
@@ -29,6 +33,7 @@ process.stdout.write(`${esc}]11;?\x07${esc}[c${esc}[>0q${esc}[?u${esc}]7501;?${s
 let replies = '';
 let decided = false;
 let line = '';
+let asking = false;
 
 const decide = (supported) => {
   decided = true;
@@ -49,6 +54,11 @@ process.stdin.on('data', (chunk) => {
     chunk = replies.slice(sentinel.index + sentinel[0].length);
   }
   for (const char of chunk) {
+    if (asking) {
+      asking = false;
+      process.stdout.write(`${esc}]7501;state=working${st}\r\nanswered ${char}\r\n> `);
+      continue;
+    }
     if (char !== '\r') {
       line += char;
       continue;
@@ -63,6 +73,16 @@ function run(command) {
   if (verb === 'quit') {
     process.stdout.write('bye\r\n');
     process.exit(0);
+  }
+  if (verb === 'ask') {
+    const [kind, ...words] = rest;
+    const text = words.join(' ');
+    const message = Buffer.from(text).toString('base64');
+    asking = true;
+    process.stdout.write(
+      `${esc}]7501;state=blocked:kind=${kind}:msg=${message}${st}\r\n${text} (any key) `,
+    );
+    return;
   }
   if (verb === 'crash') process.kill(process.pid, 'SIGKILL');
   if (verb === 'bel') process.stdout.write('\x07');
