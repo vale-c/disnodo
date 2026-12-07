@@ -18,10 +18,6 @@ interface RepoOptions {
   readonly app?: boolean;
   /** Writes `.disnodo/environment.json`, untracked, in the main checkout. */
   readonly recipe?: Partial<RecipeDraft>;
-  /** Extra files left untracked in the main checkout. */
-  readonly untracked?: Record<string, string>;
-  /** Changes the files before they are committed. */
-  readonly prepare?: ((root: string) => Promise<void>) | undefined;
 }
 
 /** A Git repository with one commit on `main`, in a temporary folder. */
@@ -32,7 +28,6 @@ export async function createRepo(options: RepoOptions = {}): Promise<FixtureRepo
   } else {
     await writeFile(join(root, 'README.md'), '# Fixture\n');
   }
-  await options.prepare?.(root);
   const git = (...args: string[]) =>
     execFileSync(
       'git',
@@ -48,9 +43,6 @@ export async function createRepo(options: RepoOptions = {}): Promise<FixtureRepo
   if (options.recipe) {
     await mkdir(join(root, '.disnodo'));
     await writeFile(join(root, '.disnodo/environment.json'), JSON.stringify(options.recipe));
-  }
-  for (const [name, content] of Object.entries(options.untracked ?? {})) {
-    await writeFile(join(root, name), content);
   }
   return { root, remove: () => rm(root, { recursive: true, force: true }) };
 }
