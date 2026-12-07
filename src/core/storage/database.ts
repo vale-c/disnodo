@@ -38,6 +38,12 @@ const migrations: readonly string[] = [
      UNIQUE (project_id, name),
      UNIQUE (project_id, branch)
    );`,
+  // `info` is JSON.
+  `CREATE TABLE kept_sessions (
+     id TEXT PRIMARY KEY,
+     workspace_id TEXT NOT NULL REFERENCES workspaces (id) ON DELETE CASCADE,
+     info TEXT NOT NULL
+   );`,
 ];
 
 /**

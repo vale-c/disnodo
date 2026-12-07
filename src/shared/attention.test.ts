@@ -296,6 +296,49 @@ describe('sortNeeds', () => {
   });
 });
 
+describe('a session from an earlier run', () => {
+  const past = (patch: Partial<TerminalSessionInfo> = {}) =>
+    session({ agent: 'claude', status: { kind: 'past' }, ...patch });
+
+  it('names what it left, with the text it kept', () => {
+    expect(
+      kindAndFact(
+        sessionNeeds(
+          past({ programs: [byAgent({ id: '', state: 'done', message: 'Rebased onto main' })] }),
+        ),
+      ),
+    ).toEqual([['result', 'Rebased onto main']]);
+  });
+
+  it('says an agent that was working or waiting was not seen to end', () => {
+    expect(
+      kindAndFact(sessionNeeds(past({ status: { kind: 'past', lastSeen: 'working' } }))),
+    ).toEqual([['stopped', 'was mid-turn when Disnodo ended']]);
+    expect(
+      kindAndFact(sessionNeeds(past({ status: { kind: 'past', lastSeen: 'blocked' } }))),
+    ).toEqual([['stopped', 'was waiting when Disnodo ended']]);
+  });
+
+  it('keeps the words for an end that was observed', () => {
+    expect(kindAndFact(sessionNeeds(past({ endedDuring: 'blocked' })))).toEqual([
+      ['stopped', 'ended while it waited, no report'],
+    ]);
+  });
+
+  it('is never working or waiting, whatever its records say', () => {
+    expect(
+      sessionActivity(
+        past({
+          programs: [byAgent({ id: '', state: 'working' }), byAgent({ id: 'x', state: 'blocked' })],
+        }),
+      ),
+    ).toEqual({ kind: 'none' });
+    expect(sessionActivity(past({ status: { kind: 'past', lastSeen: 'working' } }))).toEqual({
+      kind: 'none',
+    });
+  });
+});
+
 describe('sessionActivity', () => {
   it('is none when nothing says working or blocked on the user', () => {
     expect(sessionActivity(session())).toEqual({ kind: 'none' });

@@ -14,6 +14,11 @@ export interface SessionLine {
   readonly text: string;
 }
 
+/** A past session was kept without its screen, so there is no terminal to show. */
+export function hasScreen(session: TerminalSessionInfo): boolean {
+  return session.status.kind !== 'past';
+}
+
 export function clockTime(epochMs: number): string {
   const time = new Date(epochMs);
   return `${String(time.getHours()).padStart(2, '0')}:${String(time.getMinutes()).padStart(2, '0')}`;
@@ -52,6 +57,8 @@ export function sessionLine(session: TerminalSessionInfo): SessionLine {
     const { level, word } = needKinds[need.kind];
     return { glyph: needGlyphs[level], text: word };
   }
+  // Never "running": a past session with nothing left has only where it is from to say.
+  if (status.kind === 'past') return { glyph: 'idle', text: 'from an earlier run' };
   const activity = sessionActivity(session);
   switch (activity.kind) {
     case 'quiet':

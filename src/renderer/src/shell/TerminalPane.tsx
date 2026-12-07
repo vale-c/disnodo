@@ -2,7 +2,7 @@ import { PanelLeftOpen, PanelRightOpen, Plus } from 'lucide-react';
 import type { ReactNode } from 'react';
 import type { TerminalSessionId, TerminalSessionInfo } from '@shared/terminal';
 import { shortcutLabel } from '../platform';
-import { sessionLine } from '../terminal/session-state';
+import { hasScreen, sessionLine } from '../terminal/session-state';
 import { TerminalView } from '../terminal/TerminalView';
 import { Glyph } from '../ui/Glyph';
 import { IconButton } from '../ui/IconButton';
@@ -21,7 +21,7 @@ interface TerminalPaneProps {
   readonly onNewTerminal: (() => void) | undefined;
   readonly onShowSidebar: () => void;
   readonly onShowPreview: () => void;
-  /** Shown when no session is active. */
+  /** Shown when no session is active, or the active one has no screen. */
   readonly children: ReactNode;
 }
 
@@ -84,7 +84,7 @@ export function TerminalPane({
         )}
       </header>
       <div className={styles.body}>
-        {sessions.map((session) => (
+        {sessions.filter(hasScreen).map((session) => (
           <TerminalView
             key={session.id}
             sessionId={session.id}
@@ -92,7 +92,7 @@ export function TerminalPane({
             focusRequest={focusRequest}
           />
         ))}
-        {!active && children}
+        {!(active && hasScreen(active)) && children}
       </div>
     </section>
   );

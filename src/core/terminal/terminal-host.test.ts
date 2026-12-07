@@ -1,11 +1,14 @@
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Terminal as HeadlessTerminal } from '@xterm/headless';
 import { afterEach, describe, expect, it } from 'vitest';
-import { flowHighWatermark, type TerminalExit } from '@shared/terminal';
+import { flowHighWatermark, type TerminalExit, type TerminalSessionId } from '@shared/terminal';
 import { enableUnicode11 } from '@shared/unicode-widths';
-import type { WorkspaceId } from '@shared/workspace';
+import type { ProjectId, WorkspaceId } from '@shared/workspace';
+import { openDatabase } from '../storage/database';
+import { Catalog } from '../workspace/catalog';
+import { KeptSessions, type KeptSessionStore, type PastSessionInfo } from './kept-sessions';
 import { TerminalHost, terminalEnvironment } from './terminal-host';
 import type { TerminalSession, TerminalSink } from './terminal-session';
 
@@ -13,7 +16,9 @@ const workspaceId = 'test-workspace' as WorkspaceId;
 
 const hosts: TerminalHost[] = [];
 
-function createHost(options: { readonly quietAfterMs?: number } = {}): TerminalHost {
+function createHost(
+  options: { readonly quietAfterMs?: number; readonly keptSessions?: KeptSessionStore } = {},
+): TerminalHost {
   const host = new TerminalHost({
     baseEnv: { ...process.env, PS1: '$ ' },
     platform: 'linux',
@@ -796,6 +801,259 @@ describe('program status', () => {
     await until(() => host.list()[0]?.programs[0]?.state === 'idle');
     await new Promise((resolve) => setTimeout(resolve, 200));
     expect(changes).toBeLessThanOrEqual(3);
+  });
+});
+
+describe('kept sessions', () => {
+  const size = { cols: 80, rows: 24 };
+  const report = (body: string) => `\\033]7501;${body}\\033\\134`;
+  const folders: string[] = [];
+  afterEach(async () => {
+    await Promise.all(folders.splice(0).map((folder) => rm(folder, { recursive: true })));
+  });
+  /**
+   * An agent that runs `script` as a file, so its launch process is never
+   * replaced and everything it writes counts as the agent's.
+   */
+  const agentScript = async (script: string) => {
+    const folder = await mkdtemp(join(tmpdir(), 'disnodo-agent-'));
+    folders.push(folder);
+    const file = join(folder, 'agent.sh');
+    await writeFile(file, script);
+    return { command: { file: '/bin/sh', args: [file] }, agent: 'claude' as const };
+  };
+
+  function openStore(): KeptSessions {
+    const db = openDatabase(':memory:');
+    const catalog = new Catalog(db);
+    catalog.addProject({ id: 'p1' as ProjectId, root: '/repo', name: 'repo', createdAt: 1 });
+    catalog.insertWorkspace({
+      id: workspaceId,
+      projectId: 'p1' as ProjectId,
+      name: 'one',
+      branch: 'one',
+      path: '/repo/one',
+      baseCommit: 'abc',
+      createdAt: 2,
+      archivedAt: null,
+      setupFingerprint: null,
+    });
+    return new KeptSessions(db);
+  }
+
+  const past: PastSessionInfo = {
+    id: 'past-1' as TerminalSessionId,
+    workspaceId,
+    title: 'Claude Code',
+    cwd: '/repo/one',
+    size,
+    status: { kind: 'past', lastSeen: 'blocked' },
+    createdAt: 1,
+    agent: 'claude',
+    programs: [{ id: '', state: 'done', message: 'Rebased', source: 'agent' }],
+  };
+
+  /** A store that counts what the host asks of it. */
+  class CountingStore implements KeptSessionStore {
+    puts = 0;
+    deletes = 0;
+    readonly #inner: KeptSessionStore;
+    constructor(inner: KeptSessionStore) {
+      this.#inner = inner;
+    }
+    all = () => this.#inner.all();
+    put(session: PastSessionInfo): void {
+      this.puts += 1;
+      this.#inner.put(session);
+    }
+    delete(id: TerminalSessionId): void {
+      this.deletes += 1;
+      this.#inner.delete(id);
+    }
+  }
+
+  it('lists sessions from before this run first, with no process, and closes them for good', () => {
+    const store = openStore();
+    store.put(past);
+    const host = createHost({ keptSessions: store });
+    const changes: number[] = [];
+    host.onChange(() => changes.push(1));
+    const live = host.create({ workspaceId, cwd: tmpdir(), size, command: sh('sleep 5') });
+
+    expect(host.list().map(({ id }) => id)).toEqual([past.id, live.id]);
+    expect(host.list()[0]).toEqual(past);
+    expect(host.get(past.id)).toBeUndefined();
+
+    host.close(past.id);
+    expect(host.list().map(({ id }) => id)).toEqual([live.id]);
+    expect(store.all()).toEqual([]);
+    expect(changes.length).toBeGreaterThan(1);
+    host.close(past.id);
+  });
+
+  it('keeps a session that reported a result, and drops the row when it is closed', async () => {
+    const store = openStore();
+    const host = createHost({ keptSessions: store });
+    const info = host.create({
+      workspaceId,
+      cwd: tmpdir(),
+      size,
+      ...(await agentScript(`printf '${report('state=done:msg=UmViYXNlZA==')}'; sleep 30`)),
+    });
+    await until(() => store.all().length === 1);
+    expect(store.all()[0]).toMatchObject({
+      id: info.id,
+      status: { kind: 'past' },
+      programs: [{ state: 'done', message: 'Rebased', source: 'agent' }],
+    });
+
+    host.close(info.id);
+    expect(store.all()).toEqual([]);
+  });
+
+  it('drops the row once the agent has moved on and nothing remains', async () => {
+    const counting = new CountingStore(openStore());
+    const host = createHost({ keptSessions: counting });
+    host.create({
+      workspaceId,
+      cwd: tmpdir(),
+      size,
+      ...(await agentScript(
+        `printf '${report('state=done')}'; sleep 0.4; printf '${report('state=idle')}'; sleep 30`,
+      )),
+    });
+    await until(() => counting.all().length === 1);
+    await until(() => host.list()[0]?.programs[0]?.state === 'idle');
+    await until(() => counting.all().length === 0);
+    expect(counting.deletes).toBe(1);
+  });
+
+  it('keeps an agent that was mid-turn as `lastSeen`, and a later relaunch lists it', async () => {
+    const store = openStore();
+    const host = createHost({ keptSessions: store });
+    host.create({
+      workspaceId,
+      cwd: tmpdir(),
+      size,
+      ...(await agentScript(`printf '${report('state=blocked:kind=question')}'; sleep 30`)),
+    });
+    await until(() => store.all().length === 1);
+    expect(store.all()[0]?.status).toEqual({ kind: 'past', lastSeen: 'blocked' });
+    await host.shutdown({ graceMs: 200 });
+
+    const relaunched = createHost({ keptSessions: store });
+    expect(relaunched.list()).toHaveLength(1);
+    expect(relaunched.list()[0]?.status).toEqual({ kind: 'past', lastSeen: 'blocked' });
+  });
+
+  it('writes nothing for a plain session, an idle agent, or a title that changes', async () => {
+    const counting = new CountingStore(openStore());
+    const host = createHost({ keptSessions: counting });
+    host.create({
+      workspaceId,
+      cwd: tmpdir(),
+      size,
+      ...(await agentScript(
+        `printf '${report('state=idle')}'; for n in 1 2 3 4 5 6 7 8 9 10 11 12; do printf '\\033]0;title '$n'\\007'; sleep 0.06; done; sleep 30`,
+      )),
+    });
+    host.create({ workspaceId, cwd: tmpdir(), size, command: sh('sleep 30') });
+    await until(() => host.list().some((session) => session.title === 'title 12'));
+    expect(counting.puts).toBe(0);
+    expect(counting.deletes).toBe(0);
+  });
+
+  it('writes once for a record, not again for the title changes after it', async () => {
+    const counting = new CountingStore(openStore());
+    const host = createHost({ keptSessions: counting });
+    host.create({
+      workspaceId,
+      cwd: tmpdir(),
+      size,
+      ...(await agentScript(
+        `printf '${report('state=done')}'; for n in 1 2 3 4 5 6 7 8 9 10 11 12; do printf '\\033]0;title '$n'\\007'; sleep 0.06; done; sleep 30`,
+      )),
+    });
+    await until(() => host.list().some((session) => session.title === 'title 12'));
+    expect(counting.puts).toBe(1);
+  });
+
+  it('deletes nothing when it shuts down, whatever the sessions do while they end', async () => {
+    const store = openStore();
+    const host = createHost({ keptSessions: store });
+    // On hangup it clears every record and lingers, as an agent that tidies up would.
+    host.create({
+      workspaceId,
+      cwd: tmpdir(),
+      size,
+      ...(await agentScript(
+        `trap 'printf "${report('state=clear')}"; sleep 0.5; exit 0' HUP; printf '${report('state=done:msg=UmViYXNlZA==')}${report('state=working:id=turn')}'; while :; do sleep 0.1; done`,
+      )),
+    });
+    host.create({
+      workspaceId,
+      cwd: tmpdir(),
+      size,
+      ...(await agentScript(`printf '${report('state=blocked:kind=permission')}'; sleep 30`)),
+    });
+    await until(() => store.all().length === 2);
+    const before = store.all();
+
+    await host.shutdown({ graceMs: 2_000 });
+    expect(store.all()).toEqual(before);
+  });
+
+  it('keeps a report that arrived just before the host shut down', async () => {
+    const store = openStore();
+    const host = createHost({ keptSessions: store });
+    const info = host.create({
+      workspaceId,
+      cwd: tmpdir(),
+      size,
+      ...(await agentScript(
+        `sleep 0.3; printf '${report('state=done:msg=UmViYXNlZA==')}'; sleep 30`,
+      )),
+    });
+    await until(() => host.list()[0]?.programs.length === 1);
+    await host.shutdown({ graceMs: 200 });
+    expect(store.all().map(({ id }) => id)).toEqual([info.id]);
+  });
+
+  it('keeps going, and says so, when the store cannot write, and writes at the next change', async () => {
+    const store = openStore();
+    let failures = 1;
+    const failingOnce: KeptSessionStore = {
+      all: () => store.all(),
+      put: (session) => {
+        if (failures-- > 0) throw new Error('disk full');
+        store.put(session);
+      },
+      delete: (id) => {
+        store.delete(id);
+      },
+    };
+    const errors: unknown[][] = [];
+    const original = console.error;
+    console.error = (...args: unknown[]) => errors.push(args);
+    try {
+      const host = createHost({ keptSessions: failingOnce });
+      host.create({
+        workspaceId,
+        cwd: tmpdir(),
+        size,
+        ...(await agentScript(
+          `printf '${report('state=done')}'; sleep 0.5; printf '\\033]0;renamed\\007'; sleep 30`,
+        )),
+      });
+      await until(() => errors.length === 1);
+      expect(host.list()[0]?.status.kind).toBe('running');
+      expect(store.all()).toEqual([]);
+      // Nothing about the record changed, but it was never stored, so the next change stores it.
+      await until(() => store.all().length === 1);
+      expect(errors).toHaveLength(1);
+    } finally {
+      console.error = original;
+    }
   });
 });
 

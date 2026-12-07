@@ -6,7 +6,7 @@ import type {
   TerminalSessionInfo,
 } from '@shared/terminal';
 import type { WorkspaceId } from '@shared/workspace';
-import { clockTime, sessionLine } from './session-state';
+import { clockTime, hasScreen, sessionLine } from './session-state';
 
 const agentSession = (
   programs: readonly ProgramRecord[],
@@ -98,7 +98,33 @@ describe('sessionLine', () => {
       'active',
       'working 40%',
     ],
+    [
+      'a result kept from before the app started',
+      agentSession([byAgent({ id: '', state: 'done' })], { status: { kind: 'past' } }),
+      'need-ready',
+      'result',
+    ],
+    [
+      'a request that was open when the app ended',
+      agentSession([], { status: { kind: 'past', lastSeen: 'blocked' } }),
+      'need-ready',
+      'stopped',
+    ],
+    [
+      'a kept error over a kept claim',
+      agentSession([claimed({ id: '', state: 'done' }), byAgent({ id: 'b', state: 'error' })], {
+        status: { kind: 'past' },
+      }),
+      'need-ready',
+      'error',
+    ],
     ['nothing reported', agentSession([]), 'live', 'running'],
+    [
+      'an earlier run that left no need, never as running',
+      agentSession([], { status: { kind: 'past' } }),
+      'idle',
+      'from an earlier run',
+    ],
     ['idle', agentSession([byAgent({ id: '', state: 'idle', app: 'codex' })]), 'live', 'running'],
     [
       'an unverified working report, which raises nothing',
@@ -151,5 +177,15 @@ describe('clockTime', () => {
   it('prints local time on 24 hours with two digits', () => {
     expect(clockTime(new Date(2026, 11, 7, 4, 5).getTime())).toBe('04:05');
     expect(clockTime(new Date(2026, 11, 7, 23, 59).getTime())).toBe('23:59');
+  });
+});
+
+describe('hasScreen', () => {
+  it('is false only for a session from an earlier run', () => {
+    expect(hasScreen(agentSession([]))).toBe(true);
+    expect(
+      hasScreen(agentSession([], { status: { kind: 'exited', exitCode: 0, signal: null } })),
+    ).toBe(true);
+    expect(hasScreen(agentSession([], { status: { kind: 'past' } }))).toBe(false);
   });
 });
