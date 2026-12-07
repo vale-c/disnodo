@@ -72,8 +72,10 @@ export function Sidebar(props: SidebarProps) {
                 ))}
                 {drafting && (
                   <li className={styles.item} data-active>
-                    <span className={styles.itemButton} data-draft>
-                      <Glyph state="unknown" />
+                    <span className={styles.itemButton} data-draft data-rows="two">
+                      <span className={styles.lead}>
+                        <Glyph state="unknown" />
+                      </span>
                       <span className={styles.itemTitle}>New workspace</span>
                     </span>
                   </li>

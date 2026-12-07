@@ -1,9 +1,30 @@
+import type * as Fs from 'node:fs';
+import { tmpdir } from 'node:os';
 import { Terminal as HeadlessTerminal } from '@xterm/headless';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ProgramRecord } from '@shared/terminal';
+import type { WorkspaceId } from '@shared/workspace';
+import { TerminalHost } from './terminal-host';
 import { ProgramStatus } from './terminal-session';
 
+const procfs = vi.hoisted(() => ({ failing: false }));
+
+vi.mock('node:fs', async (importOriginal) => {
+  const actual = await importOriginal<typeof Fs>();
+  const readFileSync = ((path: unknown, ...rest: unknown[]) => {
+    if (procfs.failing && typeof path === 'string' && path.endsWith('/cmdline')) {
+      throw Object.assign(new Error('EMFILE: too many open files'), { code: 'EMFILE' });
+    }
+    return Reflect.apply(actual.readFileSync, actual, [path, ...rest]) as unknown;
+  }) as typeof actual.readFileSync;
+  return { ...actual, readFileSync };
+});
+
 const report = (body: string) => `\x1b]7501;${body}\x1b\\`;
+
+afterEach(() => {
+  procfs.failing = false;
+});
 
 describe('ProgramStatus', () => {
   it('keeps a result parsed after the terminal process exited, and no report of work', async () => {
@@ -32,6 +53,38 @@ describe('ProgramStatus', () => {
     } finally {
       status.dispose();
       terminal.dispose();
+    }
+  });
+});
+
+describe('an agent session whose launch cannot be read for a while', () => {
+  it('still credits the agent once the read works again', async () => {
+    const host = new TerminalHost({ baseEnv: { ...process.env, PS1: '$ ' }, platform: 'linux' });
+    try {
+      procfs.failing = true;
+      host.create({
+        workspaceId: 'test-workspace' as WorkspaceId,
+        cwd: tmpdir(),
+        size: { cols: 80, rows: 24 },
+        command: {
+          file: '/bin/sh',
+          args: [
+            '-i',
+            '-c',
+            // The report as `printf` writes it: ESC and the closing backslash in octal.
+            `sh -c 'sleep 1.6; printf "\\033]7501;state=done\\033\\134"; sleep 0.5'; exec /bin/sh`,
+          ],
+        },
+        agent: 'claude',
+      });
+      // Past the launch check, which runs once a second and fails this time.
+      await new Promise((resolve) => setTimeout(resolve, 1_300));
+      procfs.failing = false;
+      await vi.waitFor(() => {
+        expect(host.list()[0]?.programs).toMatchObject([{ state: 'done', source: 'agent' }]);
+      }, 3_000);
+    } finally {
+      await host.shutdown({ graceMs: 200 });
     }
   });
 });
