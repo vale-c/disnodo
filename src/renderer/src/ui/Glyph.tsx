@@ -7,19 +7,14 @@ import styles from './Glyph.module.css';
 export type GlyphState =
   | 'live'
   | 'active'
-  /** A request that blocks an agent: a filled diamond. */
   | 'attention'
   | 'success'
   | 'failure'
   | 'idle'
   | 'unknown'
-  /** An agent waits on the user. */
   | 'paused'
-  /** A program says it works and has printed nothing for a long while. */
   | 'quiet'
-  /** Something to look at, from the ready level: a hollow diamond. */
   | 'need-ready'
-  /** A report nothing confirms: a dashed hollow diamond. */
   | 'need-claim';
 
 interface GlyphProps {

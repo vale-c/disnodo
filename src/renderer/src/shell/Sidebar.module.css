@@ -113,11 +113,6 @@
   color: var(--text-tertiary);
 }
 
-/*
- * A workspace is two lines whatever its state, usable or not, so no event can
- * change its height: the lead mark, the name and the need marks, then the top
- * need, the other needs and the service. Nothing here transitions.
- */
 .itemButton[data-rows] {
   display: grid;
   grid-template-columns: 12px minmax(0, 1fr) auto;
@@ -158,7 +153,6 @@
   white-space: nowrap;
 }
 
-/* Only the fact gives way: the word, the count of other needs and the service keep their room. */
 .fact {
   flex: 1;
   min-width: 0;
@@ -191,7 +185,6 @@
   font-weight: 400;
 }
 
-/* What a program said is set apart from what Disnodo saw. */
 .fact[data-source='reported'] {
   font-style: italic;
 }
@@ -206,7 +199,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* In a one-line row the title and the status share what room there is. */
 .itemTitle {
   flex: 1 1 auto;
   min-width: 0;
@@ -242,7 +234,7 @@
   padding-right: var(--space-2);
 }
 
-/* Covers the end of the row's second line while shown, so the name keeps its full width. */
+/* Overlays the row's second line while shown. */
 .hoverAction {
   position: absolute;
   right: 3px;

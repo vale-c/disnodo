@@ -18,10 +18,8 @@ import { launchApp, type LaunchedApp } from './launch';
 import type { TerminalSessionInfo } from '../src/shared/terminal';
 import type { WorkspaceInfo } from '../src/shared/workspace';
 
-// M2's gate, in the real window: eight fixture workspaces, each in one of the
-// states the sidebar must tell apart, read on rows that are not selected. The
-// agents are the status fixture behind a `claude` shim, started from the start
-// view, so their reports are the ones Disnodo can vouch for.
+// M2's gate in the real window: eight workspaces, each in one state the sidebar
+// must tell apart, read on unselected rows.
 
 const encode = (text: string) => Buffer.from(text).toString('base64');
 const approval = 'Run pnpm add stripe';
@@ -29,15 +27,13 @@ const question = 'Round half-even or half-up?';
 const rateLimit = 'Rate limited';
 
 const tree = (page: Page) => page.getByRole('navigation', { name: 'Workspaces' });
-/** A workspace's row button, whatever its state: the first thing in its list item. A session's sits in the item itself. */
+/** A workspace's row button is the first thing in its list item. A session's sits in the item itself. */
 const workspaceRows = 'li > div > button:first-child';
-/** A workspace's row, found by the name it prints. */
 const rowOf = (page: Page, name: string): Locator =>
   tree(page)
     .locator(workspaceRows)
     .filter({ has: page.getByText(name, { exact: true }) });
 
-/** What the row prints besides the workspace's name: the need and its fact, the other needs and the service. */
 async function reading(row: Locator, name: string): Promise<string> {
   const text = await row.evaluate((button) => button.textContent);
   expect(text.startsWith(name)).toBe(true);
@@ -47,7 +43,6 @@ async function reading(row: Locator, name: string): Promise<string> {
 const listSessions = (page: Page): Promise<TerminalSessionInfo[]> =>
   page.evaluate(() => window.disnodo.terminal.list());
 
-/** Every workspace row's box, by the folder its title names. */
 const rowBoxes = (page: Page) =>
   page.evaluate(
     (rows) =>
@@ -60,7 +55,6 @@ const rowBoxes = (page: Page) =>
     workspaceRows,
   );
 
-/** Waits until the window follows the appearance. */
 const inAppearance = async (page: Page, theme: 'light' | 'dark') => {
   await page.waitForFunction(
     (dark) => matchMedia('(prefers-color-scheme: dark)').matches === dark,
@@ -69,17 +63,12 @@ const inAppearance = async (page: Page, theme: 'light' | 'dark') => {
   await painted(page);
 };
 
-/** Waits until what changed has been drawn. */
 const painted = (page: Page) =>
   page.evaluate(
     () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
   );
 
-/**
- * Pairs below their minimum that a design decision, not a token or a few
- * lines of CSS, has to settle. Each names the measured ratio. Empty means the
- * window meets 4.5:1 for text and 3:1 for glyphs wherever the test looks.
- */
+/** Each entry names its measured ratio. */
 const knownBelow: readonly {
   readonly what: string;
   readonly sample: string;
@@ -92,13 +81,11 @@ const isBelow = (measurement: Measurement) =>
     ({ what, sample }) => what === measurement.what && sample === measurement.sample,
   );
 
-/** The two states the contrast is measured in: a workspace's own row selected, and a session's. */
 const views = [
   { selected: 'Server down', hovered: 'Billing approval' },
   { selected: 'Typed by hand', hovered: 'Typed by hand' },
 ] as const;
 
-/** Selects the workspace and starts a session from its start view. */
 async function startSession(page: Page, name: string, choice: 'Claude Code' | 'Terminal') {
   await rowOf(page, name).click();
   await openTerminal(page, choice);
@@ -158,11 +145,9 @@ test('eight workspaces in seven states read differently, a forged report is a cl
     };
     await checkHeights();
 
-    /** Sends a command to the fixture agent the way a test types into the focused terminal. */
     const say = (command: string) => typeInTerminal(page, command);
     const level = (name: string) => rowOf(page, name).getAttribute('data-needs');
 
-    // Approval: working now, blocked later, while it is not on screen.
     await startSession(page, 'Billing approval', 'Claude Code');
     await say('state=working');
     await expect(rowOf(page, 'Billing approval')).toHaveAttribute('data-needs', 'none');
@@ -171,13 +156,11 @@ test('eight workspaces in seven states read differently, a forged report is a cl
       .toBe('working');
     await checkHeights();
 
-    // A question: blocked at once.
     await startSession(page, 'Rounding question', 'Claude Code');
     await say(`state=blocked:kind=question:msg=${encode(question)}`);
     await expect.poll(() => level('Rounding question')).toBe('blocked');
     await checkHeights();
 
-    // A turn that ends: working, seen from another row, and a result later.
     await startSession(page, 'Invoice result', 'Claude Code');
     await say('state=working');
     await expect
@@ -185,9 +168,7 @@ test('eight workspaces in seven states read differently, a forged report is a cl
       .toBe('working');
     await checkHeights();
 
-    // An error report.
     await startSession(page, 'Quota error', 'Claude Code');
-    // The result row is no longer selected: it still says working, and nothing is needed.
     await expect(rowOf(page, 'Invoice result')).toHaveAttribute('data-needs', 'none');
     const working = await reading(rowOf(page, 'Invoice result'), 'Invoice result');
     expect(working).toBe('working');
@@ -195,7 +176,6 @@ test('eight workspaces in seven states read differently, a forged report is a cl
     await expect.poll(() => level('Quota error')).toBe('ready');
     await checkHeights();
 
-    // An agent that dies mid-turn, without a report.
     await startSession(page, 'Migration stopped', 'Claude Code');
     await say('state=working');
     await expect
@@ -206,19 +186,16 @@ test('eight workspaces in seven states read differently, a forged report is a cl
     await expect.poll(() => level('Migration stopped')).toBe('ready');
     await checkHeights();
 
-    // A program the user ran by hand reports: a claim, whoever it says it is.
     await startSession(page, 'Typed by hand', 'Terminal');
     await say(statusAgentCommand);
     await waitForTerminal(page, /status protocol \w+/);
     await say('state=blocked:kind=permission');
     await expect.poll(() => level('Typed by hand')).toBe('claim');
     await checkHeights();
-    // The terminal's own line says the same word.
     await expect(
       page.getByRole('list', { name: 'Typed by hand sessions' }).getByRole('listitem'),
     ).toContainText('claim');
 
-    // Both services and setup ended on their own before any of this.
     await expect.poll(() => level('Server down')).toBe('ready');
     await expect.poll(() => level('Setup failed')).toBe('ready');
     await checkHeights();
@@ -231,8 +208,6 @@ test('eight workspaces in seven states read differently, a forged report is a cl
       return session;
     };
 
-    // Events in the background must not move anything: the agents of two rows that are not
-    // on screen change state.
     const before = await rowBoxes(page);
     const blockedReport = `state=blocked:kind=permission:msg=${encode(approval)}`;
     await page.evaluate(
@@ -247,8 +222,6 @@ test('eight workspaces in seven states read differently, a forged report is a cl
     expect(await rowBoxes(page)).toEqual(before);
     await checkHeights();
 
-    // The readings, on rows that are not selected: the claim's row is selected for the
-    // others and another row for the claim.
     const expectations = [
       ['Billing approval', `approve ${approval}`, 'blocked', 'approve'],
       ['Rounding question', `answer ${question}`, 'blocked', 'answer'],
@@ -274,11 +247,8 @@ test('eight workspaces in seven states read differently, a forged report is a cl
       await expect(row).not.toHaveAttribute('aria-current', 'true');
       expect(await reading(row, name), name).toBe(text);
       await expect(row).toHaveAttribute('data-needs', needs);
-      // The marks name the words they stand for.
       await expect(row.getByRole('img', { name: words, exact: true })).toHaveCount(1);
     };
-    // The seven readings and the claim, as they print, with working: nine different texts.
-    // The claim is read with another row selected, as it was selected itself until now.
     const seen = await Promise.all(expectations.map(([name]) => reading(rowOf(page, name), name)));
     await rowOf(page, 'Server down').click();
     seen.push(await reading(rowOf(page, claim[0]), claim[0]), working);
@@ -287,7 +257,6 @@ test('eight workspaces in seven states read differently, a forged report is a cl
     for (const row of expectations) await verify(row);
     await rowOf(page, 'Server down').click();
     await verify(claim);
-    // A forged report never shows as blocked, on the row or anywhere in the sidebar.
     const handRow = rowOf(page, 'Typed by hand');
     await expect(handRow).toHaveAttribute('data-needs', 'claim');
     await expect(
@@ -298,14 +267,11 @@ test('eight workspaces in seven states read differently, a forged report is a cl
     expect(sessionOf('Typed by hand').programs.map(({ source, state }) => [source, state])).toEqual(
       [['unverified', 'blocked']],
     );
-    // The blocked row, by contrast, does carry the blocked mark.
     const blocked = rowOf(page, 'Billing approval');
     await expect(blocked.locator('svg[data-state="attention"]')).toHaveCount(1);
     await expect(blocked.locator('svg[data-state="paused"]')).toHaveCount(1);
     await checkHeights();
 
-    // What the window paints with all of this on screen, in both appearances: with a
-    // row selected and another under the pointer, so text meets the selected and the hover ground.
     const captureDir = process.env['DISNODO_CAPTURE_DIR'];
     if (captureDir) await mkdir(captureDir, { recursive: true });
     for (const theme of ['light', 'dark'] as const) {
@@ -318,7 +284,6 @@ test('eight workspaces in seven states read differently, a forged report is a cl
         const measured = await measureContrast(page);
         const where = `${theme}, ${view.selected} selected, ${view.hovered} hovered`;
         expect(measured.filter(isBelow), where).toEqual([]);
-        // The measure must have met every kind of ink and ground this state puts on screen.
         expect(
           measured.filter(({ kind }) => kind === 'glyph').map(({ sample }) => sample),
           where,
@@ -390,7 +355,6 @@ test('a program that says it works and goes quiet is told apart from one that is
     await expect.poll(() => reading(row, 'Fixture work')).toBe('working');
     await expect(row.getByRole('img', { name: 'Claude Code working', exact: true })).toHaveCount(1);
 
-    // The fixture prints nothing from here on.
     const minute = (time: number) =>
       new Date(time).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
     const started = Date.now();
@@ -399,7 +363,6 @@ test('a program that says it works and goes quiet is told apart from one that is
     expect([minute(started - 5_000), minute(started), minute(Date.now())]).toContain(clock);
     await expect(row.getByRole('img', { name: 'Claude Code quiet', exact: true })).toHaveCount(1);
 
-    // Output of any kind ends it.
     await typeInTerminal(page, 'bel');
     await expect.poll(() => reading(row, 'Fixture work')).toBe('working');
     await expect(row.getByRole('img', { name: 'Claude Code working', exact: true })).toHaveCount(1);

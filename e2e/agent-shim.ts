@@ -3,23 +3,18 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { testShellEnv } from './terminal-helpers';
 
-/** The stand-in agent CLI: it reports its status with OSC 7501, and each line it reads is a command. */
 export const statusAgentFixture = join(process.cwd(), 'e2e/fixtures/status-agent.mjs');
 
-/** The fixture as a command a shell can run. */
 export const statusAgentCommand = `'${process.execPath}' '${statusAgentFixture}'`;
 
 export interface AgentShim {
-  /** Environment for `launchApp`: a login shell that finds `claude`. */
   readonly env: Record<string, string>;
   remove(): Promise<void>;
 }
 
 /**
- * Makes `claude` resolve to the status fixture, the way the app's own start
- * view finds the real one: through the login shell's PATH. The app itself
- * starts without the shim on PATH. Only a session started as an agent has
- * reports Disnodo can vouch for, so tests that need an agent go through this.
+ * Makes `claude` resolve to the status fixture through the login shell's PATH,
+ * as the app finds the real one.
  */
 export async function createAgentShim(): Promise<AgentShim> {
   const bin = await mkdtemp(join(tmpdir(), 'disnodo-bin-'));

@@ -14,20 +14,18 @@ export interface SessionLine {
   readonly text: string;
 }
 
-/** "14:32": local time, 24 hours. */
 export function clockTime(epochMs: number): string {
   const time = new Date(epochMs);
   return `${String(time.getHours()).padStart(2, '0')}:${String(time.getMinutes()).padStart(2, '0')}`;
 }
 
-/** The mark of a need, by its level. Each is a diamond, and each a different one. */
 export const needGlyphs: Record<NeedLevel, GlyphState> = {
   blocked: 'attention',
   ready: 'need-ready',
   claim: 'need-claim',
 };
 
-/** What a program is doing, in a few words. Empty when it waits on the user or does nothing. */
+/** Empty when it waits or does nothing. */
 export function activityText(activity: Activity): string {
   switch (activity.kind) {
     case 'quiet':
@@ -40,13 +38,7 @@ export function activityText(activity: Activity): string {
   }
 }
 
-/**
- * A short, factual line: how the process ended ("exit 2", "signal 9"),
- * otherwise the need that presses most, in the word the workspace row prints
- * for it ("approve", "result", "claim"), otherwise what the program does
- * ("working 40%", "no output since 14:32"), otherwise "running". A finished
- * turn is not finished work, so its word is "result" and never "done".
- */
+/** A short, factual line. A finished turn says "result", never "done". */
 export function sessionLine(session: TerminalSessionInfo): SessionLine {
   const { status } = session;
   if (status.kind === 'exited') {

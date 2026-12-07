@@ -5,27 +5,20 @@ export const minimumRatio = { text: 4.5, glyph: 3 } as const;
 
 export interface Measurement {
   readonly kind: 'text' | 'glyph';
-  /** Where it sits and what it is, without the build's hashed class names. */
   readonly what: string;
-  /** The text, or the glyph's state. */
   readonly sample: string;
   readonly ratio: number;
   readonly need: number;
-  /** The ground it is painted on. */
   readonly ground: 'selected' | 'hover' | 'plain';
   readonly foreground: string;
   readonly background: string;
 }
 
 /**
- * Contrast of everything the window paints, by use: each visible piece of
- * text against the ground under it at 4.5:1, each state glyph at 3:1. The
- * terminal's screen is left out, and the preview is a native view outside
- * the page; the app owns neither.
- *
- * Computed styles come back as `oklch()` strings, so colours are painted on a
- * canvas and read back as the pixels they become, with every translucent
- * ground composited in order.
+ * Contrast of everything the window paints: text at 4.5:1, glyphs at 3:1. The
+ * terminal screen and the native preview view are out of scope. Computed styles
+ * are `oklch()` strings, so colours are painted on a canvas and read back as
+ * pixels.
  */
 export function measureContrast(page: Page): Promise<Measurement[]> {
   return page.evaluate(({ text: textMinimum, glyph: glyphMinimum }): Measurement[] => {
@@ -67,7 +60,7 @@ export function measureContrast(page: Page): Promise<Measurement[]> {
       ancestors(node)
         .map((at) => getComputedStyle(at).backgroundColor)
         .filter((colour) => colour !== 'rgba(0, 0, 0, 0)' && colour !== 'transparent');
-    /** Visible: painted, not clipped away by a scrolling or hidden-overflow ancestor, and not see-through. */
+    /** Painted, not clipped by an ancestor, and not see-through. */
     const shown = (node: Element): boolean => {
       const box = node.getBoundingClientRect();
       if (box.width < 2 || box.height < 2) return false;

@@ -27,10 +27,7 @@ export type ProgramState =
   | { readonly state: 'working'; readonly progress?: number }
   | { readonly state: 'blocked'; readonly kind?: BlockedKind; readonly progress?: number };
 
-/**
- * Who wrote a report: the agent Disnodo started in this session, or anything
- * else that can write to the terminal, such as `cat` on a crafted file.
- */
+/** Who wrote a report: the agent Disnodo started, or anything else that writes to the terminal. */
 export type ReportSource = 'agent' | 'unverified';
 
 /**
@@ -44,13 +41,8 @@ export type ReportedProgram = ProgramState & {
   readonly message?: string;
 };
 
-/**
- * A report plus what Disnodo saw when it arrived. Records are kept per
- * `(source, id)`, so a report from one source never replaces another's.
- */
 export type ProgramRecord = ReportedProgram & {
   readonly source: ReportSource;
-  /** The job that had the terminal when the report arrived, for example "tail". */
   readonly reporter?: string;
 };
 
@@ -63,19 +55,15 @@ export interface TerminalSessionInfo {
   readonly size: TerminalSize;
   readonly status: TerminalStatus;
   readonly createdAt: number;
-  /** The agent Disnodo started this session with. */
   readonly agent?: AgentId;
   /**
-   * Disnodo saw the agent's job end while its last report said this: the
-   * launch shell had replaced itself or exited when the unfinished record was
-   * dropped. It stays until the session closes. After the agent ends, nothing
-   * that writes to the terminal can be the agent, so nothing clears it.
+   * The state the agent's last unfinished record was in when its job ended.
+   * Kept until the session closes.
    */
   readonly endedDuring?: 'working' | 'blocked';
   /**
-   * When output stopped, once a program that says it is working has printed
-   * nothing for the host's quiet threshold. The next output clears it, and so
-   * does the last `working` record going away.
+   * When output stopped, once a working program has been silent past the host's
+   * quiet threshold.
    */
   readonly quietSince?: number;
   /** What programs in the terminal last reported about themselves, least recent first. */

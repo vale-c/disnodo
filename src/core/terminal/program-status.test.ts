@@ -13,7 +13,6 @@ import {
 
 const base64 = (text: string) => Buffer.from(text, 'utf8').toString('base64');
 
-/** Applies report bodies in order, as `writer` wrote them, skipping any the spec says to ignore. */
 function apply(
   bodies: readonly string[],
   records: readonly ProgramRecord[] = [],
@@ -27,7 +26,6 @@ function apply(
   }, records);
 }
 
-/** What the parser reads from report bodies, before any writer is known. */
 function parsed(bodies: readonly string[]) {
   return bodies.flatMap((body) => {
     const report = parseProgramReport(body);
@@ -152,7 +150,6 @@ describe('applyProgramReport', () => {
       { id: '', state: 'blocked', kind: 'permission', source: 'agent', reporter: 'claude' },
       { id: '', state: 'idle', source: 'unverified', reporter: 'tail' },
     ]);
-    // And the agent's next report replaces its own record, not the claim.
     const again = apply(['state=done'], next, agent);
     expect(again.map((record) => [record.source, record.state])).toEqual([
       ['unverified', 'idle'],
@@ -174,7 +171,6 @@ describe('applyProgramReport', () => {
     ]);
     const afterClearAll = apply(['state=clear'], records, unverified);
     expect(afterClearAll.map((record) => record.source)).toEqual(['agent', 'agent', 'agent']);
-    // The agent clears only what it wrote.
     expect(apply(['state=clear'], records, agent).map((record) => record.source)).toEqual([
       'unverified',
     ]);
