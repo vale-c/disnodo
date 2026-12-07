@@ -238,6 +238,20 @@ describe('applyProgramReport', () => {
       expect(sinceOf(again)).toBe(100);
     });
 
+    it('keeps since when the agent says the same from another foreground job, or from none', () => {
+      const body = 'state=blocked:kind=permission';
+      const records = at(body, [], 100);
+      const fromChild = apply([body], records, { source: 'agent', reporter: 'node' }, 500);
+      expect(fromChild[0]).toMatchObject({ reporter: 'node', since: 100 });
+      expect(sinceOf(apply([body], fromChild, { source: 'agent' }, 900))).toBe(100);
+    });
+
+    it('stamps a claim again when another program makes it, because the row names the program', () => {
+      const records = apply(['state=done'], [], unverified, 100);
+      const next = apply(['state=done'], records, { source: 'unverified', reporter: 'node' }, 900);
+      expect(sinceOf(next)).toBe(900);
+    });
+
     it('keeps since when only progress changes', () => {
       const records = at('state=working:progress=10', [], 100);
       const next = at('state=working:progress=60', records, 900);

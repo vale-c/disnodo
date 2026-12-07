@@ -290,15 +290,19 @@ function isBlockedKind(value: string | undefined): value is BlockedKind {
 
 /** Never compares `since`: it says when a record changed, not what it holds. */
 function sameRecord(a: ProgramRecord, b: ProgramRecord): boolean {
-  return sameWords(a, b) && progressOf(a) === progressOf(b);
+  return sameWords(a, b) && a.reporter === b.reporter && progressOf(a) === progressOf(b);
 }
 
-/** Everything but progress, which a program may report often without anything new to say. */
+/**
+ * What a request reads as. Progress is left out, because a program may report it often with
+ * nothing new to say. So is the job behind the agent's report: it is not printed, and a child
+ * of the agent, or no job at all once the agent has exited, can deliver the same words.
+ */
 function sameWords(a: ProgramRecord, b: ProgramRecord): boolean {
   return (
     a.id === b.id &&
     a.source === b.source &&
-    a.reporter === b.reporter &&
+    (a.source === 'agent' || a.reporter === b.reporter) &&
     a.state === b.state &&
     a.app === b.app &&
     a.title === b.title &&
