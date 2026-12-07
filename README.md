@@ -29,6 +29,7 @@ Disnodo is a desktop app for software work with coding agents. Its goal is one w
 - **Command palette.** Press <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd> to search every command and its shortcut.
 - **Actions at the row.** Right-click a project, a workspace, or a session for what you can do to it, such as copying a workspace's path or its branch name. The palette offers the same actions under the same names. After an archive, a notice offers to restore the workspace.
 - **Names and order.** Rename a workspace or a terminal in its row: <kbd>Enter</kbd> keeps the new name and <kbd>Esc</kbd> keeps the old one. A workspace's branch and folder keep theirs. Move a workspace up or down in its project, and its number key follows. A project with no workspaces, or whose folder is gone, can be forgotten, which changes no file.
+- **Outside tools.** <kbd>Ctrl</kbd>+click a link in a terminal to open it in your browser (<kbd>Cmd</kbd>+click on macOS). Hover first to see where it leads. Open a running workspace's page in your browser, or its folder in your editor, from its row's menu or the palette. Disnodo offers the editors it finds on your PATH and remembers the one you use.
 
 <p align="center">
   <picture>

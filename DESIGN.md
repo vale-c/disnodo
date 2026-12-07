@@ -26,7 +26,7 @@ Restore workspace context on navigation, including supported sessions, layout, t
 
 ## Everyday operations
 
-These rules govern the usability pass in `ROADMAP.md`. The user approved the pass on 2026-12-07. Its first two slices, row actions and names and order, are built.
+These rules govern the usability pass in `ROADMAP.md`. The user approved the pass on 2026-12-07. Its first three slices, row actions, names and order and outside tools, are built.
 
 - **Object first, then action.** Every action on a project, a workspace or a session is offered at the object, in a menu that opens by pointer and by key, and in the palette. An action has one name, one rule for when it is available and one behaviour, wherever it is offered. A menu is never the only route to an action. A shortcut is for an action used many times a day, and most actions have none. Showing the actions beside the object spares the developer from recalling a command. A right press opens the menu at the pointer, and `Shift+F10` or the menu key opens it at a row that holds the keyboard. A press outside ends the menu and does nothing else. The list is the one the menu opened with, so a background event moves no item under the pointer.
 - **Rename where the name is read.** `Enter` keeps the new name. `Esc`, a command and a press elsewhere keep the old one. While a name is edited, no key reaches a terminal. A name that cannot be kept leaves the field open and says why. The field keeps the row's height.
@@ -34,6 +34,7 @@ These rules govern the usability pass in `ROADMAP.md`. The user approved the pas
 - **One meaning for each verb.** Close ends a session, or clears what an ended session left. Stop ends a service. Archive puts a workspace away, ends what runs in it and keeps every file. Restore brings the workspace back and starts nothing. The sessions and services that Archive ended stay ended, so nothing calls Restore an undo. Forget drops Disnodo's record and changes nothing on disk. Remove deletes a folder from disk.
 - **Two kinds of return.** Back answers attention. It returns to the place that Next left, with its caret and draft. Previous workspace answers ordinary navigation. It returns to the workspace shown before, by whatever route the developer left it. They are separate commands with separate keys.
 - **Focus goes back.** When a menu, a rename or a question ends, focus returns to where it was. Keys typed straight after reach nothing else.
+- **A link is followed on purpose.** `Ctrl`+click follows a link in a terminal, `Cmd`+click on macOS. A plain click belongs to the program on screen and to selecting text. Under the pointer a link shows the address it opens, with the host set apart, wrapped and never cut. The note lies over the output, so the terminal keeps its size, and it is never under the pointer.
 - **Count the interactions.** Before a change to a frequent task, count its key presses and pointer actions. The change must not raise the count.
 
 ## Layout and behavior
