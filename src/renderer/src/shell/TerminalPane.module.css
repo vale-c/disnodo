@@ -36,8 +36,9 @@
 
 .title {
   /* The title yields before the workspace's name does. */
-  flex-shrink: 8;
-  min-width: 0;
+  flex-shrink: 30;
+  /* Enough to read as a cut name. Its glyph alone would pass for one of the docket's. */
+  min-width: 3ch;
   overflow: hidden;
   font-weight: 500;
   text-overflow: ellipsis;

@@ -46,14 +46,10 @@ export function DocketButton({
       className={styles.docket}
       aria-label={name}
       title={titled(name, shortcut)}
-      onClick={() => {
-        // With no terminal to take focus, it goes to the page, not back to this button.
-        ref.current?.blur();
-        onPress();
-      }}
+      onClick={onPress}
     >
       {parts.map(({ level, count, word }) => (
-        <span key={level} className={styles.part}>
+        <span key={level} className={styles.part} data-part={level}>
           <Glyph state={level === 'later' ? 'later' : needGlyphs[level]} />
           <span className={styles.count}>{count}</span> <span className={styles.word}>{word}</span>
         </span>
@@ -78,10 +74,7 @@ export function BackButton({
       className={styles.back}
       aria-label={label}
       title={titled(label, shortcut)}
-      onClick={() => {
-        ref.current?.blur();
-        onPress();
-      }}
+      onClick={onPress}
     >
       <CornerUpLeft />
       <span className={styles.backName}>{name}</span>
