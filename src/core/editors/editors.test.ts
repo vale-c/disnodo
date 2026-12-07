@@ -47,7 +47,7 @@ describe('editors', () => {
     expect(chosenEditor(undefined, found)).toBeNull();
   });
 
-  it('starts the launcher on the folder as one argument, without the host variables', async () => {
+  it('starts the launcher on the folder as one argument, apart from the app and without its variables', async () => {
     root = await realpath(await mkdtemp(join(tmpdir(), 'disnodo-editors-')));
     const folder = join(root, 'a folder; echo $(injected) "quoted"');
     await mkdir(folder);
@@ -55,7 +55,9 @@ describe('editors', () => {
     const file = await launcher(
       root,
       'code',
-      `{ printf '%s\\n' "$#" "$1" "$PWD" "\${ELECTRON_RUN_AS_NODE-unset}" "$KEPT"; } > '${record}.part' && mv '${record}.part' '${record}'`,
+      // The last line says whether it leads a process group of its own.
+      `group=$(ps -o pgid= -p $$ | tr -d ' '); [ "$group" = "$$" ] && own=leads || own=follows
+{ printf '%s\\n' "$#" "$1" "$PWD" "\${ELECTRON_RUN_AS_NODE-unset}" "$KEPT" "$own"; } > '${record}.part' && mv '${record}.part' '${record}'`,
     );
     await openFolder({ id: 'vscode', name: 'VS Code', file }, folder, {
       PATH: process.env['PATH'],
@@ -64,7 +66,7 @@ describe('editors', () => {
     });
     await expect
       .poll(() => readFile(record, 'utf8').catch(() => ''))
-      .toBe(`1\n${folder}\n${folder}\nunset\nkept\n`);
+      .toBe(`1\n${folder}\n${folder}\nunset\nkept\nleads\n`);
   });
 
   it('fails when the launcher cannot start', async () => {
