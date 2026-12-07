@@ -276,6 +276,7 @@ Resource use with several workspaces was measured once, through the harness, hea
 - A workspace moves one place at a time, from its menu or the palette. Nothing is dragged, and projects keep the order they were added in.
 - A project whose folder is on a drive that is not mounted reads as gone, because its path does not exist. "Forget project" is then offered. It changes no file, but adding the project again does not bring back its workspaces' records.
 - A project that has workspaces and whose folder is there cannot be forgotten until M3 can remove a workspace.
+- A project folder that cannot be read is not called gone. Its workspaces read as not checked, where they used to read as missing, and a creation there fails in Git's words.
 - Forgetting a workspace or a project closes its terminals before it deletes the records. If that write fails, the records stay and the terminals are closed.
 - No request can be dismissed short of closing its session. A result stays ready until its agent moves on, and a failed service until it starts again. Later quiets it. Whether to add a dismissal is the user's call.
 - Back exists only after Next, so a slot key or a row click leaves no way back. Back does not restore a name typed into the new-workspace form, and it leaves the run pane as Next opened it. In a pane of about 556 px with all three counts shown, the Timetable look cuts Back's name to one letter, and the tooltip still gives it in full. Reaching Back's place by another route ends the walk, so the next Next starts from the head of the line.
