@@ -47,7 +47,7 @@ export function StartChoices({ agents, onStart, label }: StartChoicesProps) {
         ))}
       </div>
       {agents.length === 0 && (
-        <p className={styles.hint} data-voice="detail">
+        <p className={styles.hint}>
           Claude Code and Codex appear here when your login shell can find them.
         </p>
       )}

@@ -8,8 +8,6 @@ interface RenameFieldProps {
   readonly name: string;
   readonly placeholder?: string | undefined;
   readonly className?: string | undefined;
-  /** The voice the name is read in, so the field sets it in the same type. */
-  readonly voice?: 'name' | undefined;
   /** Takes the text as the new name. False when it is refused; the field then stays. */
   readonly onCommit: (text: string) => boolean;
   /** The edit ended without a new name: `Esc`, the same text, or the keyboard left. */
@@ -21,7 +19,7 @@ interface RenameFieldProps {
  * keeps the old one. While it holds the keyboard, no key reaches anything else.
  */
 export function RenameField(props: RenameFieldProps) {
-  const { label, name, placeholder, className, voice, onCommit, onEnd } = props;
+  const { label, name, placeholder, className, onCommit, onEnd } = props;
   // Set once: a title that changes while it is edited must not replace what was typed.
   const [text, setText] = useState(name);
   const [began] = useState(name);
@@ -50,7 +48,6 @@ export function RenameField(props: RenameFieldProps) {
       ref={input}
       className={className ? `${styles.field} ${className}` : styles.field}
       type="text"
-      data-voice={voice}
       aria-label={label}
       aria-invalid={refused || undefined}
       placeholder={placeholder}

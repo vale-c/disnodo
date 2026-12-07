@@ -59,7 +59,7 @@ Polish, for later, each with the reason it waits:
 
 Not scope, each with the reason:
 
-- Key rebinding. Strong defaults come first. The chords that shadow a program's keys stay recorded limits. A settings panel for theme, default agent, editor and look is M3 scope, approved on 2026-12-07.
+- Key rebinding. Strong defaults come first. The chords that shadow a program's keys stay recorded limits. A settings panel for theme, default agent and editor is M3 scope, approved on 2026-12-07.
 - A trash or a retention period for removed worktrees. Archive is the state that can be restored, and retention is new stored machinery.
 - Pinning, sort modes and any list that sorts itself. A row's place is its address.
 - Acting on several rows at once. Nothing suggests a need with a handful of workspaces.

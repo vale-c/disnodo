@@ -1,8 +1,5 @@
 @import '@fontsource-variable/inter/opsz.css';
-@import '@fontsource-variable/archivo/wdth.css';
-@import '@fontsource-variable/archivo/wdth-italic.css';
 @import './tokens.css';
-@import './timetable.css';
 
 *,
 *::before,
