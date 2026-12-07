@@ -145,6 +145,15 @@ test('eight workspaces in seven states read differently, a forged report is a cl
     };
     await checkHeights();
 
+    // The placeholder for a workspace that is not made yet has the same box.
+    await tree(page)
+      .getByRole('button', { name: `New workspace in ${projects[0].name}`, exact: true })
+      .click();
+    const draft = tree(page).locator('[data-draft]');
+    expect((await draft.boundingBox())?.height).toBe([...heights][0]);
+    await rowOf(page, 'Billing approval').click();
+    await expect(draft).toHaveCount(0);
+
     const say = (command: string) => typeInTerminal(page, command);
     const level = (name: string) => rowOf(page, name).getAttribute('data-needs');
 

@@ -219,6 +219,10 @@ describe('applyProgramReport', () => {
     expect(named('Claude Code')).toBe('Claude?Code');
     expect(named('node says "done". x')).toBe('node?says??done?.?x');
     expect(named('\u202Eedoc\u202C\x1b[31m\n')).toBe('?edoc???31m?');
+    // A job whose name ends in a slash has no base name.
+    expect(apply(['state=idle'], [], { source: 'unverified', reporter: '' })).toEqual([
+      { id: '', state: 'idle', source: 'unverified' },
+    ]);
   });
 });
 
@@ -254,6 +258,10 @@ describe('decideSource', () => {
     expect(decide({ read: [...spawned, 'extra'] })).toBe('unverified');
     expect(decide({ read: ['/bin/sh', '-i', '-c', 'cat crafted'] })).toBe('unverified');
     expect(decide({ read: 'exited' })).toBe('unverified');
+  });
+
+  it('does not vouch for a report when the read failed', () => {
+    expect(decide({ read: 'unreadable' })).toBe('unverified');
   });
 
   it('credits no one when the launch had no arguments to recognise it by', () => {

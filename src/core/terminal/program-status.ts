@@ -134,7 +134,7 @@ export function applyProgramReport(
   const stamped: ProgramRecord = {
     ...report.record,
     source: writer.source,
-    ...(writer.reporter !== undefined && { reporter: reporterName(writer.reporter) }),
+    ...(writer.reporter && { reporter: reporterName(writer.reporter) }),
   };
   const existing = records.find(
     (candidate) => candidate.source === writer.source && candidate.id === stamped.id,
@@ -155,7 +155,8 @@ export function withoutSource(
   return remaining.length === records.length ? records : remaining;
 }
 
-export type LaunchRead = 'exited' | 'unavailable' | readonly string[];
+/** `unreadable`: the read failed while the process may still be there, so it says nothing. */
+export type LaunchRead = 'exited' | 'unavailable' | 'unreadable' | readonly string[];
 
 /**
  * Credits a report to the agent while the spawned process still ends with its
@@ -172,9 +173,8 @@ export function decideSource(session: {
   if (!session.agent || session.ended) return 'unverified';
   const { read, launchArgs } = session;
   if (read === 'unavailable') return 'agent';
-  if (read === 'exited' || launchArgs.length === 0 || read.length < launchArgs.length) {
-    return 'unverified';
-  }
+  if (read === 'exited' || read === 'unreadable') return 'unverified';
+  if (launchArgs.length === 0 || read.length < launchArgs.length) return 'unverified';
   const tail = read.slice(read.length - launchArgs.length);
   return tail.every((arg, i) => arg === launchArgs[i]) ? 'agent' : 'unverified';
 }

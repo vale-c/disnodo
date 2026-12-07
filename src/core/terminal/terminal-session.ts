@@ -217,7 +217,7 @@ export class TerminalSession {
   #watchLaunch(): void {
     if (!existsSync('/proc/self')) return;
     this.#launchWatch = setInterval(() => {
-      if (this.#reportSource() !== 'agent') this.#endLaunch();
+      this.#reportSource();
     }, launchCheckMs);
   }
 
@@ -227,20 +227,19 @@ export class TerminalSession {
     this.#launchWatch = undefined;
   }
 
+  /** Who a report arriving now comes from. Closes the latch when the launch is seen gone. */
   #reportSource(): ReportSource {
-    const agent = this.#info.agent !== undefined;
+    if (this.#info.agent === undefined || this.#launchEnded) return 'unverified';
+    const read = readLaunchArguments(this.#pty.pid);
     const source = decideSource({
-      agent,
+      agent: true,
       launchArgs: this.#launchArgs,
-      read: agent && !this.#launchEnded ? this.#readLaunch() : 'unavailable',
-      ended: this.#launchEnded,
+      read,
+      ended: false,
     });
-    this.#launchEnded = agent && source === 'unverified';
+    // A failed read vouches for nothing and settles nothing: the next read decides.
+    if (source === 'unverified' && read !== 'unreadable') this.#endLaunch();
     return source;
-  }
-
-  #readLaunch(): LaunchRead {
-    return this.#info.status.kind === 'running' ? readLaunchArguments(this.#pty.pid) : 'exited';
   }
 
   #checkQuiet(working: boolean): void {
@@ -613,15 +612,17 @@ class PrivateModes {
   }
 }
 
-/**
- /** Reads `/proc/<pid>/cmdline`. */
+/** Reads `/proc/<pid>/cmdline`. */
 function readLaunchArguments(pid: number): LaunchRead {
   try {
     const text = readFileSync(`/proc/${pid}/cmdline`, 'utf8');
     // Arguments end with NUL; a zombie has none.
     return text === '' ? [] : (text.endsWith('\0') ? text.slice(0, -1) : text).split('\0');
-  } catch {
-    return existsSync('/proc/self') ? 'exited' : 'unavailable';
+  } catch (error) {
+    if (!existsSync('/proc/self')) return 'unavailable';
+    // Only a missing process has exited. Too many open files, say, would end the agent's credit for nothing.
+    const code = error instanceof Error && 'code' in error ? error.code : undefined;
+    return code === 'ENOENT' || code === 'ESRCH' ? 'exited' : 'unreadable';
   }
 }
 
