@@ -32,12 +32,12 @@ interface TerminalViewProps {
  */
 const followsLink = (event: MouseEvent) => (platform === 'darwin' ? event.metaKey : event.ctrlKey);
 const followGesture = platform === 'darwin' ? '⌘ click' : 'Ctrl+click';
-/** How close to the bottom edge a link is before the note about it moves to the top. */
-const noteClearance = 96;
+/** How much of an address after its host the note shows. The host is always shown whole. */
+const shownAfterHost = 160;
 
 /**
  * The link under the pointer: the address it opens, in three parts so that the host can be
- * told from what surrounds it, and whether the link is by the bottom edge.
+ * told from what surrounds it, and whether the pointer is in the lower half of the terminal.
  */
 interface HoveredLink {
   readonly scheme: string;
@@ -99,12 +99,14 @@ export function TerminalView(props: TerminalViewProps) {
     if (address === undefined || !container) return;
     const { protocol, host } = new URL(address);
     const scheme = `${protocol}//`;
-    const fromBottom = container.getBoundingClientRect().bottom - event.clientY;
+    const rest = address.slice(scheme.length + host.length);
+    const { top, bottom } = container.getBoundingClientRect();
     setLink({
       scheme,
       host,
-      rest: address.slice(scheme.length + host.length),
-      low: fromBottom < noteClearance,
+      rest: rest.length > shownAfterHost ? `${rest.slice(0, shownAfterHost)}…` : rest,
+      // The note takes the half the pointer is not in, so it is never under it.
+      low: event.clientY > (top + bottom) / 2,
     });
   });
   const colorScheme = useColorScheme();
