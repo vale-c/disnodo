@@ -26,6 +26,7 @@ const workspace = (id: string): WorkspaceInfo => ({
   projectId: 'p' as ProjectId,
   name: id,
   branch: id,
+  path: `/home/dev/${id}`,
   displayPath: `~/${id}`,
   archived: false,
   checkout: { kind: 'ready', branch: id },

@@ -75,6 +75,7 @@ const workspace = (patch: Partial<WorkspaceInfo> = {}): WorkspaceInfo => ({
   projectId: 'p' as ProjectId,
   name: 'fix-login',
   branch: 'fix-login',
+  path: '/home/dev/w/fix-login',
   displayPath: '~/w/fix-login',
   archived: false,
   checkout: { kind: 'ready', branch: 'fix-login' },
