@@ -6,7 +6,7 @@ import type {
   TerminalSessionInfo,
 } from '@shared/terminal';
 import type { WorkspaceId } from '@shared/workspace';
-import { clockTime, hasScreen, sessionLine } from './session-state';
+import { clockTime, hasScreen, sessionLine, sessionToShow } from './session-state';
 
 const agentSession = (
   programs: readonly ProgramRecord[],
@@ -187,5 +187,26 @@ describe('hasScreen', () => {
       hasScreen(agentSession([], { status: { kind: 'exited', exitCode: 0, signal: null } })),
     ).toBe(true);
     expect(hasScreen(agentSession([], { status: { kind: 'past' } }))).toBe(false);
+  });
+});
+
+describe('sessionToShow', () => {
+  const past = agentSession([], { id: 'past' as TerminalSessionId, status: { kind: 'past' } });
+  const first = agentSession([], { id: 'first' as TerminalSessionId });
+  const second = agentSession([], { id: 'second' as TerminalSessionId });
+
+  it('shows the session the workspace last showed, whatever its kind', () => {
+    expect(sessionToShow([past, first, second], second.id)).toBe(second);
+    expect(sessionToShow([past, first], past.id)).toBe(past);
+  });
+
+  it('lands on a terminal before what an earlier run left, once the last one shown is gone', () => {
+    expect(sessionToShow([past, first, second], 'closed' as TerminalSessionId)).toBe(first);
+    expect(sessionToShow([past, first], undefined)).toBe(first);
+  });
+
+  it('shows what an earlier run left when the workspace has no terminal', () => {
+    expect(sessionToShow([past], undefined)).toBe(past);
+    expect(sessionToShow([], undefined)).toBeUndefined();
   });
 });
