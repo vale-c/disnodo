@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
@@ -129,6 +129,43 @@ describe('forgetting a project', { timeout: 40_000 }, () => {
     expect(count(db, 'port_leases')).toBe(1);
     // Nothing was marked as closing: the workspace still archives.
     await manager.archive(created.id);
+  });
+
+  it.skipIf(process.getuid?.() === 0)(
+    'keeps a project whose folder cannot be read: it may still be there',
+    async () => {
+      const { fixture, manager } = await setUp();
+      const other = await createFixture();
+      cleanups.push(() => other.remove());
+      const project = await manager.addProject(other.project);
+      await manager.createWorkspace(project.id, 'unreadable');
+      // As when the drive it is on needs a password again, or its permissions changed.
+      await chmod(other.root, 0o000);
+      cleanups.push(() => chmod(other.root, 0o700));
+      expect((await manager.projects()).map((info) => info.gone)).toEqual([false]);
+      await expect(manager.forgetProject(project.id)).rejects.toThrow(/still has workspaces/);
+      await manager.refresh();
+      // Not seen gone, so its workspace cannot be forgotten either.
+      expect((await manager.workspaces()).map((info) => info.checkout.kind)).toEqual(['unknown']);
+      expect(existsSync(join(fixture.root, 'workspaces/project/unreadable'))).toBe(true);
+    },
+  );
+
+  it('refuses a creation that the forgetting of its project overtook, in words', async () => {
+    const { fixture, manager } = await setUp();
+    const project = await manager.addProject(fixture.project);
+    const [created, forgotten] = await Promise.allSettled([
+      manager.createWorkspace(project.id, 'late'),
+      manager.forgetProject(project.id),
+    ]);
+    expect(forgotten.status).toBe('fulfilled');
+    expect(created).toMatchObject({
+      status: 'rejected',
+      reason: { message: 'That project is no longer in Disnodo.' },
+    });
+    expect(await manager.projects()).toEqual([]);
+    expect(await manager.workspaces()).toEqual([]);
+    expect(existsSync(join(fixture.root, 'workspaces/project/late'))).toBe(false);
   });
 
   it('forgets a project with no workspaces and changes no file', async () => {

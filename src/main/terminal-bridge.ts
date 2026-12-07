@@ -21,7 +21,8 @@ const schemas = {
     agent: z.enum(['claude', 'codex']).optional(),
   }),
   session: sessionRequest,
-  rename: z.object({ id: sessionId, name: z.string().max(200) }),
+  // A program's title can be long, and the user may keep most of it; the session cuts the name.
+  rename: z.object({ id: sessionId, name: z.string().max(4_096) }),
   input: z.object({
     id: sessionId,
     data: z.string().max(maxInputLength),

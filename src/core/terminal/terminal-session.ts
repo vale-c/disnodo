@@ -53,6 +53,21 @@ export interface TerminalAttachment {
   readonly detach: () => void;
 }
 
+/** A given name is a label for a row. Anything longer is cut. */
+const maxNameLength = 200;
+const characters = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+
+/** The first `limit` characters as a reader counts them, so none is cut in half. */
+function clipped(text: string, limit: number): string {
+  let kept = '';
+  let count = 0;
+  for (const { segment } of characters.segment(text)) {
+    if (count++ === limit) break;
+    kept += segment;
+  }
+  return kept;
+}
+
 /** Scrollback kept by the runtime mirror and replayed on reattach. */
 const mirrorScrollback = 5_000;
 /** Session changes within this long reach listeners as one notification. */
@@ -197,7 +212,7 @@ export class TerminalSession {
    * a title. An empty name returns the program's title.
    */
   rename(name: string): void {
-    this.#givenName = name.trim() || undefined;
+    this.#givenName = clipped(name.trim(), maxNameLength) || undefined;
     this.#update({ title: this.#givenName ?? this.#programTitle });
   }
 
