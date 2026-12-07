@@ -41,6 +41,11 @@ export function CommandPalette({ open, commands, onClose }: CommandPaletteProps)
       dialog.showModal();
     } else if (!open && dialog.open) {
       dialog.close();
+      // Closing hands focus back to where it was. If that element was hidden in this
+      // same commit, focus would stay in the closed dialog until the next frame, and
+      // Enter would still run a command.
+      const focused = document.activeElement;
+      if (focused instanceof HTMLElement && dialog.contains(focused)) focused.blur();
     }
   }, [open]);
 
