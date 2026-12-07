@@ -10,7 +10,8 @@ const closeTerminalChord = mac ? 'Meta+w' : 'Control+Shift+w';
 
 const frame = (page: Page) => page.getByRole('complementary', { name: /^Peek at / });
 const peeked = (page: Page) => page.locator('[data-peek="terminal"] [data-testid="terminal"]');
-const own = (page: Page) => page.locator('div:not([data-peek]) > [data-testid="terminal"]:visible');
+const own = (page: Page) =>
+  page.locator('div:not([data-peek]) > div > [data-testid="terminal"]:visible');
 const textOf = async (terminal: ReturnType<typeof own>) =>
   ((await terminal.locator('.xterm-rows').textContent()) ?? '').replaceAll(' ', ' ');
 

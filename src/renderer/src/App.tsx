@@ -12,6 +12,7 @@ import {
   type CommandId,
 } from '@shared/keymap';
 import type { TerminalSessionId } from '@shared/terminal';
+import { maxAddressLength } from '@shared/web-address';
 import {
   currentBranch,
   nameRefusals,
@@ -395,6 +396,13 @@ export function App() {
     });
     focusTerminal();
   };
+
+  /**
+   * Asks the runtime to open a link from a terminal. A program can mark megabytes as one
+   * address. One character past what the runtime opens is enough for it to refuse in its words.
+   */
+  const openLink = (address: string) =>
+    attempt(api.openLink(address.slice(0, maxAddressLength + 1)));
 
   /** Opens the workspace's folder in the editor, which makes that editor the choice. */
   const openInEditor = async (target: WorkspaceInfo, editor: EditorId) => {
@@ -864,7 +872,7 @@ export function App() {
             onNext={attending.next}
             onBack={attending.goBack}
             onFocusTerminal={focusTerminal}
-            onOpenLink={(address) => void attempt(api.openLink(address))}
+            onOpenLink={(address) => void openLink(address)}
             sidebarCollapsed={sidebarCollapsed}
             previewCollapsed={previewCollapsed}
             onNewTerminal={usable ? () => void newSession() : undefined}

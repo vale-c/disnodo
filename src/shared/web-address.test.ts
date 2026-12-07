@@ -8,6 +8,30 @@ describe('webAddress', () => {
     expect(webAddress('HTTPS://Example.com')).toBe('https://example.com/');
     // What opens is what the parser read, not the text that was printed.
     expect(webAddress(' https://example.com\n')).toBe('https://example.com/');
+    expect(webAddress('https://example.com\\@evil.example/')).toBe(
+      'https://example.com/@evil.example/',
+    );
+  });
+
+  it('leaves out a name and password, so nothing before the host can pass for it', () => {
+    expect(webAddress('https://accounts.example.com@evil.example/sign-in')).toBe(
+      'https://evil.example/sign-in',
+    );
+    expect(webAddress('http://user:secret@localhost:8080/a?b#c')).toBe(
+      'http://localhost:8080/a?b#c',
+    );
+  });
+
+  it('gives the same address when given its own answer', () => {
+    for (const raw of [
+      'https://user@EXAMPLE.com/a b?c=d e#f g',
+      'http://[::1]:3000',
+      'https://bücher.example/straße',
+    ]) {
+      const once = webAddress(raw);
+      expect(once).toBeDefined();
+      expect(webAddress(once!)).toBe(once);
+    }
   });
 
   it('passes nothing else', () => {
@@ -24,6 +48,8 @@ describe('webAddress', () => {
       '',
       'https://',
       `https://example.com/${'a'.repeat(8_192)}`,
+      // Short as text, too long once escaped.
+      `https://example.com/${'é'.repeat(2_000)}`,
     ]) {
       expect(webAddress(raw), raw).toBeUndefined();
     }

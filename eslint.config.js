@@ -17,6 +17,13 @@ const ipcImport = {
     'Register handlers through IpcRouter (src/main/ipc.ts) and expose them in src/preload/index.ts, so every channel validates its sender and payload.',
 };
 
+/** One function hands an address to the system, after checking that it is a web address. */
+const outsideOpen = {
+  selector: "MemberExpression[property.name='openExternal']",
+  message:
+    'Open an address through openInBrowser (src/main/browser.ts), which hands over only http and https.',
+};
+
 /** Nothing the runtime owns is removed by force or with its contents. */
 const destructive = [
   ...['callee.name', 'callee.property.name'].map((callee) => ({
@@ -105,20 +112,29 @@ export default tseslint.config(
     languageOptions: { globals: globals.node },
   },
   // A later block replaces an earlier one's options for the same rule, so each
-  // file matches at most one of these three.
+  // file matches at most one of these four.
   {
     files: ['src/**/*.{ts,tsx}'],
     ignores: ['src/core/**', 'src/main/**', 'src/preload/index.ts'],
-    rules: { 'no-restricted-syntax': ['error', ipcImport] },
+    rules: { 'no-restricted-syntax': ['error', ipcImport, outsideOpen] },
   },
   {
     files: ['src/core/**/*.ts', 'src/main/**/*.ts'],
-    ignores: ['**/*.test.ts', 'src/core/environment/fixture.ts', 'src/main/ipc.ts'],
-    rules: { 'no-restricted-syntax': ['error', ipcImport, ...destructive] },
+    ignores: [
+      '**/*.test.ts',
+      'src/core/environment/fixture.ts',
+      'src/main/ipc.ts',
+      'src/main/browser.ts',
+    ],
+    rules: { 'no-restricted-syntax': ['error', ipcImport, ...destructive, outsideOpen] },
   },
   {
     files: ['src/main/ipc.ts'],
-    rules: { 'no-restricted-syntax': ['error', ...destructive] },
+    rules: { 'no-restricted-syntax': ['error', ...destructive, outsideOpen] },
+  },
+  {
+    files: ['src/main/browser.ts'],
+    rules: { 'no-restricted-syntax': ['error', ipcImport, ...destructive] },
   },
   {
     files: ['**/*.test.ts', 'e2e/**/*.ts'],
