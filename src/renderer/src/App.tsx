@@ -19,6 +19,7 @@ import {
   type AgentId,
   type ProjectId,
   type ProjectInfo,
+  type Removal,
   type WorkspaceId,
   type WorkspaceInfo,
 } from '@shared/workspace';
@@ -57,6 +58,7 @@ import { PastSessionNote } from './workspace/PastSessionNote';
 import { noTrail, previousOf, trailTo } from './workspace/previous';
 import { resolveSelection, type Selection } from './workspace/selection';
 import { slotOf, slotOrder } from './workspace/slots';
+import { DeleteWorkspace } from './workspace/DeleteWorkspace';
 import { useAttending } from './workspace/useAttending';
 import { usePeek } from './workspace/usePeek';
 import { useAgents, useEditors, useWorkspaces } from './workspace/useWorkspaces';
@@ -150,6 +152,9 @@ export function App() {
   const [notice, setNotice] = useState<Notice>();
   const [focusRequest, setFocusRequest] = useState(0);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [deleting, setDeleting] = useState<{ workspace: WorkspaceInfo; removal: Removal } | null>(
+    null,
+  );
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [previewCollapsed, setPreviewCollapsed] = useState(false);
   const [panelRequest, setPanelRequest] = useState<PanelRequest>();
@@ -502,6 +507,11 @@ export function App() {
       case 'forget':
         await attempt(api.workspaces.forget(id));
         break;
+      case 'delete': {
+        const removal = await attempt(api.workspaces.removal(id));
+        if (removal) setDeleting({ workspace: target, removal });
+        break;
+      }
     }
   };
 
@@ -986,7 +996,7 @@ export function App() {
             editingRecipe={editingRecipe}
             onEditRecipe={setEditingRecipe}
             // A press on the native page reaches no element here, so it could not end a menu.
-            overlay={peeked ? 'full' : paletteOpen || rowMenus.row ? 'partial' : 'none'}
+            overlay={peeked ? 'full' : paletteOpen || rowMenus.row || deleting ? 'partial' : 'none'}
             onCollapse={() => {
               requestPanel('preview', 'collapse');
             }}
@@ -994,6 +1004,21 @@ export function App() {
         </Panel>
       </Group>
       {palette}
+      <DeleteWorkspace
+        target={deleting}
+        onClose={() => {
+          setDeleting(null);
+        }}
+        onDelete={async (target, discard) => {
+          const result = await api.workspaces.delete(target.id, discard);
+          setDeleting(null);
+          setNotice(
+            result.ok
+              ? { tone: 'done', text: `Deleted ${target.name}. Its branch stays.` }
+              : { tone: 'failure', text: result.error },
+          );
+        }}
+      />
     </div>
   );
 }

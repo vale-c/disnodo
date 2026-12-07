@@ -17,6 +17,7 @@ import {
   type ProjectInfo,
   type RecipeDraft,
   type RecipeStatus,
+  type Removal,
   type WorkspaceId,
   type WorkspaceInfo,
 } from '@shared/workspace';
@@ -49,6 +50,7 @@ import {
   git,
   listBranches,
   parseWorktreeList,
+  type WorktreeEntry,
 } from '../git/git';
 import { childEnvironment } from '../process/environment';
 import { inTransaction } from '../storage/database';
@@ -71,6 +73,8 @@ export interface WorkspaceManagerOptions {
 const rename = 'Give the workspace another name.';
 /** Local branches offered for a workspace to start on, the ones committed to last. */
 const branchLimit = 500;
+
+type Closing = 'archived' | 'forgotten' | 'deleted';
 
 /** Why a start or setup did not run. */
 export type Refusal =
@@ -95,7 +99,7 @@ export class WorkspaceManager {
   /** Workspaces whose worktree is being added; only the creation knows their checkout. */
   readonly #creating = new Set<WorkspaceId>();
   /** Workspaces being archived or forgotten, which nothing may start meanwhile. */
-  readonly #closing = new Map<WorkspaceId, 'archived' | 'forgotten'>();
+  readonly #closing = new Map<WorkspaceId, Closing>();
   readonly #changeListeners = new Set<() => void>();
   readonly #outputListeners = new Set<(id: WorkspaceId) => void>();
   readonly #commandEnv: Promise<Record<string, string>>;
@@ -561,12 +565,117 @@ export class WorkspaceManager {
     });
   }
 
-  /** Runs `close` with the workspace marked as closing, so nothing starts in it meanwhile. */
-  async #closingAs<T>(
+  /**
+   * What deleting the workspace would remove: its uncommitted changes and Git's lock, if any.
+   * Jobs are the bridge's to add.
+   */
+  async removal(id: WorkspaceId): Promise<Omit<Removal, 'jobs'>> {
+    const { record, project } = this.#deletable(id);
+    const entry = await this.#worktreeEntry(record, project);
+    return { changes: await this.#changes(record.path), locked: entry.locked ?? null };
+  }
+
+  /**
+   * Deletes the workspace's worktree folder and forgets the workspace. The branch stays. With
+   * uncommitted changes it refuses, unless `discard` names exactly the changes there are now,
+   * which the user saw and chose to lose. It never deletes a locked worktree, and acts only on
+   * a folder Git lists as a worktree of the project. `beforeRemoval` runs once nothing refuses.
+   */
+  async remove(
     id: WorkspaceId,
-    closing: 'archived' | 'forgotten',
-    close: () => Promise<T>,
-  ): Promise<T> {
+    discard: readonly string[] | null,
+    beforeRemoval?: () => void,
+  ): Promise<void> {
+    const { record, project } = this.#deletable(id);
+    await this.#closingAs(id, 'deleted', async () => {
+      const entry = await this.#worktreeEntry(record, project);
+      if (entry.locked !== undefined) {
+        throw new WorkspaceError(
+          `Git has ${record.name}'s worktree locked${entry.locked ? `: ${entry.locked}` : ''}. Unlock it with git worktree unlock, then delete it again.`,
+        );
+      }
+      const changes = await this.#changes(record.path);
+      if (changes.length > 0 && discard === null) {
+        throw new WorkspaceError(
+          `${record.name} has uncommitted changes, so it was not deleted: ${changes.join(', ')}.`,
+        );
+      }
+      if (discard !== null && !sameItems(changes, discard)) {
+        throw new WorkspaceError(
+          `${record.name}'s changes moved on since you looked, so nothing was deleted. Look again before deleting it.`,
+        );
+      }
+      // Terminals end first: a server in one may hold the workspace's ports.
+      beforeRemoval?.();
+      await this.#stopCompletely(id, 'delete the workspace');
+      this.#environments.delete(id);
+      // The one force: it discards only the changes the user was shown and chose to lose.
+      // eslint-disable-next-line no-restricted-syntax
+      const force = changes.length > 0 ? ['--force'] : [];
+      try {
+        await git(['worktree', 'remove', ...force, entry.path], {
+          cwd: project.root,
+          env: await this.#gitEnv(),
+          timeoutMs: 120_000,
+        });
+      } catch (error) {
+        await this.refresh();
+        throw new WorkspaceError(error instanceof Error ? error.message : String(error));
+      }
+      this.#leases.release(id);
+      this.#catalog.deleteWorkspace(id);
+      this.#checkouts.delete(id);
+      this.#emitChange();
+    });
+  }
+
+  /** A workspace with a checkout, whose folder deletion can remove. */
+  #deletable(id: WorkspaceId): { record: WorkspaceRecord; project: ProjectRecord } {
+    const record = this.#record(id);
+    if (this.#checkouts.get(id)?.kind !== 'ready') {
+      throw new WorkspaceError(
+        `${record.name} has no checkout to delete. ${forgetting({ name: record.name, archived: record.archivedAt !== null })} instead.`,
+      );
+    }
+    return { record, project: this.#project(record.projectId) };
+  }
+
+  /** Git's entry for the workspace's folder; deletion acts on no folder Git does not list. */
+  async #worktreeEntry(record: WorkspaceRecord, project: ProjectRecord): Promise<WorktreeEntry> {
+    const output = await git(['worktree', 'list', '--porcelain', '-z'], {
+      cwd: project.root,
+      env: await this.#gitEnv(),
+    });
+    const path = await realpath(record.path);
+    const entry = parseWorktreeList(output).find((found) => found.path === path);
+    if (!entry || entry.path === project.root) {
+      throw new WorkspaceError(
+        `Git does not list ${record.path} as a worktree of ${project.name}, so Disnodo will not delete it.`,
+      );
+    }
+    return entry;
+  }
+
+  /** Uncommitted changes in a worktree, ignored files aside, as `XY path`. */
+  async #changes(path: string): Promise<string[]> {
+    const output = await git(['status', '--porcelain=v1', '-z', '--untracked-files=all'], {
+      cwd: path,
+      env: await this.#gitEnv(),
+    });
+    const changes: string[] = [];
+    const fields = output.split('\0');
+    for (let index = 0; index < fields.length; index++) {
+      const field = fields[index] ?? '';
+      if (field === '') continue;
+      changes.push(field);
+      // A rename or copy is followed by the path it came from.
+      if (field.startsWith('R') || field.startsWith('C')) index++;
+    }
+    return changes;
+  }
+
+  /** Runs `close` with the workspace marked as closing, so nothing starts in it meanwhile. */
+  async #closingAs<T>(id: WorkspaceId, closing: Closing, close: () => Promise<T>): Promise<T> {
     const already = this.#closing.get(id);
     if (already) throw new WorkspaceError(`${this.#record(id).name} is being ${already}.`);
     this.#closing.set(id, closing);
@@ -784,4 +893,10 @@ function isGone(folder: string): Promise<boolean> {
       'code' in error &&
       (error.code === 'ENOENT' || error.code === 'ENOTDIR'),
   );
+}
+
+function sameItems(a: readonly string[], b: readonly string[]): boolean {
+  if (a.length !== b.length) return false;
+  const sorted = [...b].sort();
+  return [...a].sort().every((item, index) => item === sorted[index]);
 }
