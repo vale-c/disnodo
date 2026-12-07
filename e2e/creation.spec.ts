@@ -64,6 +64,16 @@ test('a creation the developer left for other work adds its row and changes noth
       await expect(page.getByRole('alert')).toHaveCount(0);
     });
     expect(await landed(page)).toBe('Alpha');
+
+    // A second form for the same project is not the one that was waited at.
+    await startCreating(page, 'Slower');
+    await page.keyboard.press(slotChord(1));
+    await page.keyboard.press(newWorkspaceChord);
+    const name = page.getByRole('textbox', { name: 'Workspace name' });
+    await name.fill('Draft');
+    await expect(rowOf(page, 'Slower')).toBeVisible({ timeout: 20_000 });
+    await expect(name).toHaveValue('Draft');
+    await expect(name).toBeFocused();
   });
 });
 

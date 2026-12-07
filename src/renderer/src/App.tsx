@@ -279,10 +279,10 @@ export function App() {
     onScreen.current = selection;
   });
 
-  const created = async (made: WorkspaceInfo) => {
+  const created = async (made: WorkspaceInfo, waited: boolean) => {
     await refresh();
     const now = onScreen.current;
-    if (now?.kind === 'new' && now.projectId === made.projectId) selectWorkspace(made.id);
+    if (waited && now?.kind === 'new' && now.projectId === made.projectId) selectWorkspace(made.id);
   };
 
   const creationFailed = (name: string, error: string) => {
@@ -618,7 +618,7 @@ export function App() {
               <NewWorkspace
                 key={project.id}
                 project={project}
-                onCreated={(made) => void created(made)}
+                onCreated={(made, waited) => void created(made, waited)}
                 onAbandonedFailure={creationFailed}
                 onCancel={
                   hasOtherWork

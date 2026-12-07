@@ -11,7 +11,8 @@ import styles from './Placeholder.module.css';
 interface NewWorkspaceProps {
   readonly project: ProjectInfo;
   /** Called when the workspace exists, even if this form was left meanwhile. */
-  readonly onCreated: (workspace: WorkspaceInfo) => void;
+  /** `waited` is false when this form was left before the creation finished. */
+  readonly onCreated: (workspace: WorkspaceInfo, waited: boolean) => void;
   readonly onAbandonedFailure: (name: string, error: string) => void;
   /** Absent when there is nothing to go back to. */
   readonly onCancel: (() => void) | undefined;
@@ -44,7 +45,7 @@ export function NewWorkspace({
     setError(undefined);
     const result = await window.disnodo.workspaces.create(project.id, name);
     setPending(false);
-    if (result.ok) onCreated(result.value);
+    if (result.ok) onCreated(result.value, mounted.current);
     else if (mounted.current) setError(result.error);
     else onAbandonedFailure(name.trim(), result.error);
   };
