@@ -511,13 +511,16 @@ export class WorkspaceManager {
   /**
    * Stops everything the workspace runs and archives it. The worktree, the
    * branch and every file in it stay, and so do the lease and the output.
+   * `afterArchive` runs only once the workspace is archived: a refused archive
+   * keeps everything earlier runs left.
    */
-  async archive(id: WorkspaceId): Promise<StopResult> {
+  async archive(id: WorkspaceId, afterArchive?: () => void): Promise<StopResult> {
     this.#record(id);
     return this.#closingAs(id, 'archived', async () => {
       const stopped = await this.#stopCompletely(id, 'archive the workspace');
       this.#catalog.setArchived(id, Date.now());
       this.#emitChange();
+      afterArchive?.();
       return stopped;
     });
   }
