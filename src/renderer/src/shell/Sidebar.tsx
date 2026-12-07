@@ -48,30 +48,26 @@ export interface RowActions {
 /** The name being edited in its row, and what the field there reports. */
 export interface RowRename {
   readonly target: RenameTarget | undefined;
-  readonly took: (from: Element | null) => void;
   /** Takes the text as the name. False when it is refused and the reason has been said. */
   readonly commit: (text: string) => boolean;
-  readonly end: (ending: RenameEnding) => void;
+  readonly end: (ending: RenameEnding, of: RenameTarget) => void;
 }
 
 /** The field that stands where the row's name is read, while that name is edited. */
-function renameField(
-  { rename }: SidebarProps,
-  kind: RenameTarget['kind'],
-  id: string,
-  name: string,
-) {
-  if (rename.target?.kind !== kind || rename.target.id !== id) return undefined;
+function renameField({ rename }: SidebarProps, target: RenameTarget, name: string) {
+  const edited = rename.target;
+  if (edited?.kind !== target.kind || edited.id !== target.id) return undefined;
   return (
     <RenameField
       className={styles.itemTitle}
       label={`Name of ${name}`}
       name={name}
-      voice={kind === 'workspace' ? 'name' : undefined}
-      placeholder={kind === 'session' ? 'Title from the program' : undefined}
-      onTook={rename.took}
+      voice={target.kind === 'workspace' ? 'name' : undefined}
+      placeholder={target.kind === 'session' ? 'Title from the program' : undefined}
       onCommit={rename.commit}
-      onEnd={rename.end}
+      onEnd={(ending) => {
+        rename.end(ending, target);
+      }}
     />
   );
 }
@@ -230,7 +226,7 @@ function WorkspaceItem(
   const archive = pick(actions, 'archive');
   const needs = row.kind === 'usable' ? deferredLast(row.needs, deferred) : [];
   const [top] = needs;
-  const field = renameField(props, 'workspace', workspace.id, workspace.name);
+  const field = renameField(props, { kind: 'workspace', id: workspace.id }, workspace.name);
   const content = (
     <WorkspaceRowContent
       title={
@@ -265,7 +261,11 @@ function WorkspaceItem(
         actions={actions}
         {...menuOf(props, `workspace:${workspace.id}`)}
         row={
-          <div className={styles.item} data-active={(selected && own.length === 0) || undefined} />
+          <div
+            className={styles.item}
+            data-row
+            data-active={(selected && own.length === 0) || undefined}
+          />
         }
       >
         {field ? (
@@ -305,7 +305,11 @@ function WorkspaceItem(
             const active = session.id === activeSessionId;
             const sessionActions = props.actions.session(session);
             const close = pick(sessionActions, 'close');
-            const sessionField = renameField(props, 'session', session.id, session.title);
+            const sessionField = renameField(
+              props,
+              { kind: 'session', id: session.id },
+              session.title,
+            );
             const sessionContent = (
               <>
                 <Glyph state={line.glyph} label={line.text} />
@@ -323,7 +327,7 @@ function WorkspaceItem(
                 label={`Actions for ${session.title}`}
                 actions={sessionActions}
                 {...menuOf(props, `session:${session.id}`)}
-                row={<li className={styles.item} data-active={active || undefined} />}
+                row={<li className={styles.item} data-row data-active={active || undefined} />}
               >
                 {sessionField ? (
                   <div className={styles.itemButton}>{sessionContent}</div>

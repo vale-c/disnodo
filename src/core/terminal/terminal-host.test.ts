@@ -1027,6 +1027,9 @@ describe('kept sessions', () => {
 
     host.rename(info.id, '   ');
     expect(title()).toBe('second');
+    // A name longer than a row can use is cut between characters, never inside one.
+    host.rename(info.id, `${'a'.repeat(199)}👩‍👩‍👧tail`);
+    expect(title()).toBe(`${'a'.repeat(199)}👩‍👩‍👧`);
     host.rename(info.id, 'kept');
     await host.shutdown({ graceMs: 200 });
     expect(createHost({ keptSessions: counting }).list()[0]?.title).toBe('kept');

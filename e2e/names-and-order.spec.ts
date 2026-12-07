@@ -108,6 +108,17 @@ test('a name is edited where it is read, and no key typed meanwhile or straight 
       await page.keyboard.press('Enter');
       await expect(session).toContainText('from the program');
       expect(await focusNow(page)).toEqual(keyboardInTerminal);
+
+      // Begun with the keyboard on a row, the edit gives the keyboard back to that row.
+      const second = page.locator('nav button[data-slot="2"]');
+      await second.focus();
+      await page.keyboard.press('Shift+F10');
+      await menu(page).getByRole('menuitem', { name: 'Rename workspace' }).click();
+      await expect(field(page)).toBeFocused();
+      await page.keyboard.type('Third');
+      await page.keyboard.press('Enter');
+      await expect(second).toBeFocused();
+      await expect(second).toContainText('Third');
     },
   );
 });

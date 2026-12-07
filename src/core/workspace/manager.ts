@@ -271,6 +271,8 @@ export class WorkspaceManager {
       archivedAt: null,
       setupFingerprint: null,
     };
+    // The project may have been forgotten while Git was asked for its commit.
+    this.#project(projectId);
     if (!this.#catalog.insertWorkspace(record)) {
       // A renamed workspace keeps its branch and folder, so its name no longer says it holds them.
       const holder = this.#catalog
@@ -644,10 +646,16 @@ export class WorkspaceManager {
   }
 }
 
-/** Whether the folder no longer exists. */
+/**
+ * Whether the folder was seen not to exist. One that cannot be read, such as a folder the
+ * user has no permission for, may still be there, so it is not gone.
+ */
 function isGone(folder: string): Promise<boolean> {
   return stat(folder).then(
     () => false,
-    () => true,
+    (error: unknown) =>
+      error instanceof Error &&
+      'code' in error &&
+      (error.code === 'ENOENT' || error.code === 'ENOTDIR'),
   );
 }

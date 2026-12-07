@@ -10,8 +10,6 @@ interface RenameFieldProps {
   readonly className?: string | undefined;
   /** The voice the name is read in, so the field sets it in the same type. */
   readonly voice?: 'name' | undefined;
-  /** Called once the field holds the keyboard, with what held it before. */
-  readonly onTook: (from: Element | null) => void;
   /** Takes the text as the new name. False when it is refused; the field then stays. */
   readonly onCommit: (text: string) => boolean;
   /** The edit ended without a new name: `Esc`, the same text, or the keyboard left. */
@@ -23,32 +21,29 @@ interface RenameFieldProps {
  * keeps the old one. While it holds the keyboard, no key reaches anything else.
  */
 export function RenameField(props: RenameFieldProps) {
-  const { label, name, placeholder, className, voice, onTook, onCommit, onEnd } = props;
+  const { label, name, placeholder, className, voice, onCommit, onEnd } = props;
   // Set once: a title that changes while it is edited must not replace what was typed.
   const [text, setText] = useState(name);
   const [began] = useState(name);
   const [refused, setRefused] = useState(false);
   const input = useRef<HTMLInputElement>(null);
 
-  const took = useEffectEvent(onTook);
   useLayoutEffect(() => {
-    const field = input.current;
-    if (!field) return;
-    took(document.activeElement);
-    field.focus();
-    field.select();
+    input.current?.focus();
+    input.current?.select();
   }, []);
 
   // A row that goes away takes its field with it, and no blur is reported for it.
   const onGone = useEffectEvent(() => {
     onEnd('focus-left');
   });
-  useEffect(
-    () => () => {
-      onGone();
-    },
-    [],
-  );
+  useEffect(() => {
+    const field = input.current;
+    return () => {
+      // React also runs this once on a field that stays, when it checks effects in development.
+      if (!field?.isConnected) onGone();
+    };
+  }, []);
 
   return (
     <input
