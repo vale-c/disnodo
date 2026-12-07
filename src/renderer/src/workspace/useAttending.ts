@@ -20,6 +20,7 @@ import {
   toggleLater,
   type Docket,
   type DocketRow,
+  type Place,
 } from './docket';
 import type { Selection } from './selection';
 
@@ -50,8 +51,11 @@ export interface Attending {
   readonly next: () => void;
   readonly goBack: () => void;
   readonly laterTitle: string | undefined;
-  /** Puts off the requests on screen, or takes them up again. Does nothing with none on screen. */
-  readonly later: () => void;
+  /**
+   * Puts off the requests at a place, or takes them up again. The place is the one on screen
+   * unless another is given. Does nothing with no request there.
+   */
+  readonly later: (at?: Place) => void;
 }
 
 function readDeferred(): string | null {
@@ -115,9 +119,9 @@ export function useAttending({
   };
 
   const present = requestsAt(docket.line, here);
-  const later = () => {
-    if (present.length === 0) return;
-    const next = toggleLater(docket.line, here, deferred);
+  const later = (at: Place | undefined = here) => {
+    if (requestsAt(docket.line, at).length === 0) return;
+    const next = toggleLater(docket.line, at, deferred);
     setDeferred(next);
     sessionStorage.setItem(deferredKey, JSON.stringify([...next]));
   };
