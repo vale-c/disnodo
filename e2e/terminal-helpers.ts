@@ -38,8 +38,13 @@ export async function waitForTerminal(page: Page, pattern: RegExp): Promise<RegE
 export async function killSessions(page: Page | undefined): Promise<void> {
   await page
     ?.evaluate(async () => {
-      for (const { id, status } of await window.disnodo.terminal.list())
-        if (status.kind !== 'past') await window.disnodo.terminal.kill(id);
+      const running = async () =>
+        (await window.disnodo.terminal.list()).filter(({ status }) => status.kind === 'running');
+      for (const { id } of await running()) await window.disnodo.terminal.kill(id);
+      // `kill` sends the signal and returns. Until the shell is gone its job still counts as running.
+      const deadline = Date.now() + 5_000;
+      while ((await running()).length > 0 && Date.now() < deadline)
+        await new Promise((resolve) => setTimeout(resolve, 20));
     })
     .catch(() => undefined);
 }
