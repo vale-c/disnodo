@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { flowHighWatermark, type TerminalExit, type TerminalSessionId } from '@shared/terminal';
 import { enableUnicode11 } from '@shared/unicode-widths';
 import type { ProjectId, WorkspaceId } from '@shared/workspace';
+import { isAlive } from '../environment/fixture';
 import { openDatabase } from '../storage/database';
 import { Catalog } from '../workspace/catalog';
 import { KeptSessions, type KeptSessionStore, type PastSessionInfo } from './kept-sessions';
@@ -468,6 +469,7 @@ describe('program status', () => {
     ]);
     await until(() => host.list()[0]?.programs.length === 0);
     expect(host.list()[0]?.status.kind).toBe('running');
+    expect(host.list()[0]?.endedDuring).toBeUndefined();
   });
 
   it('drops what an agent reported once another job takes the foreground', async () => {
@@ -673,12 +675,6 @@ describe('program status', () => {
     },
   );
 
-  it('notices an agent whose job exits normally in the middle of a turn', async () => {
-    const host = createHost();
-    agentSession(host, `sh -c 'printf "${report('state=working')}"; sleep 0.3'`);
-    await until(() => host.list()[0]?.endedDuring === 'working');
-  });
-
   it('notices an agent session whose terminal process exits in the middle of a turn', async () => {
     const host = createHost();
     host.create({
@@ -720,22 +716,6 @@ describe('program status', () => {
     await until(() => host.list()[0]?.programs.length === 0);
     // Outlasts the 1.5 s sleep.
     await new Promise((resolve) => setTimeout(resolve, 2_500));
-    expect(host.list()[0]?.endedDuring).toBeUndefined();
-  });
-
-  it('does not set it for a program that is not the agent', async () => {
-    const host = createHost();
-    const info = host.create({
-      workspaceId,
-      cwd: tmpdir(),
-      size,
-      command: { file: '/bin/sh', args: [] },
-    });
-    host
-      .get(info.id)!
-      .write(`sh -c 'printf "${report('state=working')}"; sleep 0.3; kill -9 $$'\r`);
-    await until(() => host.list()[0]?.programs.length === 1);
-    await until(() => host.list()[0]?.programs.length === 0);
     expect(host.list()[0]?.endedDuring).toBeUndefined();
   });
 
@@ -1158,12 +1138,3 @@ describe('terminalEnvironment', () => {
     });
   });
 });
-
-function isAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
-}

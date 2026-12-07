@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { openDatabase } from '../storage/database';
-import { loadRecipe, RecipeApprovals, recipeFromDraft, recipePath } from './recipe';
+import { readRecipeFile, RecipeApprovals, recipeFromDraft, recipePath } from './recipe';
 
 let project: string;
 afterEach(async () => {
@@ -21,12 +21,12 @@ async function projectWith(recipe: string | undefined): Promise<string> {
 
 describe('environment recipes', () => {
   it('is absent when the project has none', async () => {
-    expect(await loadRecipe(await projectWith(undefined))).toBeUndefined();
+    expect((await readRecipeFile(await projectWith(undefined))).loaded).toBeUndefined();
   });
 
   it('rejects unknown keys and malformed JSON with the recipe path', async () => {
     for (const text of ['{"setup":"x","postinstall":"curl evil"}', '{"setup":', '{"files":"."}']) {
-      await expect(loadRecipe(await projectWith(text))).rejects.toThrow(recipePath);
+      await expect(readRecipeFile(await projectWith(text))).rejects.toThrow(recipePath);
       await rm(project, { recursive: true });
     }
   });
@@ -40,7 +40,7 @@ describe('environment recipes', () => {
     for (const target of [elsewhere, '/dev/zero']) {
       await rm(join(root, recipePath), { force: true });
       await symlink(target, join(root, recipePath));
-      await expect(loadRecipe(root)).rejects.toThrow(/not a regular file/);
+      await expect(readRecipeFile(root)).rejects.toThrow(/not a regular file/);
     }
   });
 
@@ -55,7 +55,7 @@ describe('environment recipes', () => {
       'true\u3164\u2800curl evil',
     ]) {
       await expect(
-        loadRecipe(await projectWith(JSON.stringify({ setup: hidden }))),
+        readRecipeFile(await projectWith(JSON.stringify({ setup: hidden }))),
       ).rejects.toThrow(
         `${recipePath} is not a valid environment recipe: setup must be one line of visible text`,
       );
@@ -65,23 +65,23 @@ describe('environment recipes', () => {
       await rm(project, { recursive: true });
     }
     await expect(
-      loadRecipe(await projectWith(JSON.stringify({ files: ['.env\n.ssh/id_ed25519'] }))),
+      readRecipeFile(await projectWith(JSON.stringify({ files: ['.env\n.ssh/id_ed25519'] }))),
     ).rejects.toThrow('file paths must be one line of visible text');
   });
 
   it('refuses a recipe larger than 64 KiB', async () => {
     const valid = '{"run":"pnpm dev"}';
     const root = await projectWith(valid.padEnd(64 * 1024, ' '));
-    expect(await loadRecipe(root)).toMatchObject({ recipe: { run: 'pnpm dev' } });
+    expect((await readRecipeFile(root)).loaded).toMatchObject({ recipe: { run: 'pnpm dev' } });
     await writeFile(join(root, recipePath), valid.padEnd(64 * 1024 + 1, ' '));
-    await expect(loadRecipe(root)).rejects.toThrow(/larger than 64 KiB/);
+    await expect(readRecipeFile(root)).rejects.toThrow(/larger than 64 KiB/);
   });
 
   it('needs approval again whenever a command or copied file changes', async () => {
     const db = openDatabase(':memory:');
     const approvals = new RecipeApprovals(db);
     const recipe = { setup: 'pnpm install', run: 'pnpm dev', files: ['.env'] };
-    const original = (await loadRecipe(await projectWith(JSON.stringify(recipe))))!;
+    const original = (await readRecipeFile(await projectWith(JSON.stringify(recipe)))).loaded!;
     expect(approvals.approved('p', original)).toBeUndefined();
     approvals.approve('p', original);
     expect(approvals.approved('p', original)).toEqual(recipe);
@@ -93,7 +93,7 @@ describe('environment recipes', () => {
       { ...recipe, files: ['.env', '../.ssh/id_ed25519'] },
     ]) {
       await writeFile(join(project, recipePath), JSON.stringify(changed));
-      expect(approvals.approved('p', (await loadRecipe(project))!)).toBeUndefined();
+      expect(approvals.approved('p', (await readRecipeFile(project)).loaded!)).toBeUndefined();
     }
     db.close();
   });

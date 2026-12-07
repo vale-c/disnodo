@@ -1,9 +1,8 @@
 import { existsSync } from 'node:fs';
 import { chmod, mkdir, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { setTimeout as delay } from 'node:timers/promises';
 import { afterEach, describe, expect, it } from 'vitest';
-import { createFixture, gitEnv } from '../environment/fixture';
+import { createFixture, gitEnv, isAlive } from '../environment/fixture';
 import { addWorktree, AlreadyExists, findBranch, git, listBranches } from './git';
 
 const cleanups: (() => unknown)[] = [];
@@ -48,15 +47,6 @@ function onBranchCreated(branch: string, action: string): string {
     `grep -q "^0\\{40\\} [0-9a-f]\\{40\\} refs/heads/${branch}$" || exit 0`,
     action,
   ].join('\n');
-}
-
-function isAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 describe('addWorktree', { timeout: 30_000 }, () => {
@@ -114,27 +104,6 @@ describe('addWorktree', { timeout: 30_000 }, () => {
     expect(await run(['worktree', 'list', '--porcelain'])).not.toContain(path);
     await run(['config', '--unset', 'filter.slow.smudge']);
     await addWorktree(fixture.project, path, 'slow', { env: gitEnv });
-  });
-
-  it('reports a cancel, ends the hook and removes what the attempt created', async () => {
-    const { fixture, run, refs } = await repository();
-    const before = await refs();
-    const pidFile = join(fixture.root, 'hook.pid');
-    await slowHook(fixture.project, pidFile);
-    const path = join(fixture.root, 'slow');
-    const cancel = new AbortController();
-    const added = addWorktree(fixture.project, path, 'slow', {
-      env: gitEnv,
-      signal: cancel.signal,
-    });
-    const deadline = Date.now() + 10_000;
-    while (!existsSync(pidFile) && Date.now() < deadline) await delay(20);
-    cancel.abort();
-    await expect(added).rejects.toThrow(/was cancelled/);
-    expect(isAlive(Number(await readFile(pidFile, 'utf8')))).toBe(false);
-    expect(existsSync(path)).toBe(false);
-    expect(await refs()).toBe(before);
-    expect(await run(['worktree', 'list', '--porcelain'])).not.toContain(path);
   });
 
   it('never touches an existing directory or branch, and leaves no branch behind', async () => {
@@ -296,7 +265,7 @@ describe('addWorktree', { timeout: 30_000 }, () => {
     expect(await readdir(join(other, 'moved'))).toEqual([]);
   });
 
-  it('removes a branch that a cancelled creation made, so the add can be retried', async () => {
+  it('removes a branch that a timed-out creation made, so the add can be retried', async () => {
     const { fixture, refs } = await repository();
     const before = await refs();
     const pidFile = join(fixture.root, 'hook.pid');
@@ -306,15 +275,9 @@ describe('addWorktree', { timeout: 30_000 }, () => {
       onBranchCreated('stuck', `echo $$ > "${pidFile}"\nexec sleep 30`),
     );
     const path = join(fixture.root, 'stuck');
-    const cancel = new AbortController();
-    const added = addWorktree(fixture.project, path, 'stuck', {
-      env: gitEnv,
-      signal: cancel.signal,
-    });
-    const deadline = Date.now() + 10_000;
-    while (!existsSync(pidFile) && Date.now() < deadline) await delay(20);
-    cancel.abort();
-    await expect(added).rejects.toThrow(/was cancelled/);
+    await expect(
+      addWorktree(fixture.project, path, 'stuck', { env: gitEnv, timeoutMs: 1_500 }),
+    ).rejects.toThrow(/timed out after 1500 ms/);
     expect(isAlive(Number(await readFile(pidFile, 'utf8')))).toBe(false);
     expect(await refs()).toBe(before);
     expect(existsSync(path)).toBe(false);

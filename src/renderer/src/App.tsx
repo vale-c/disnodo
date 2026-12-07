@@ -25,7 +25,7 @@ import {
 import styles from './App.module.css';
 import { platform, shortcutLabel } from './platform';
 import { usePreviewState } from './preview/usePreviewState';
-import { RunPane, type RunView } from './run/RunPane';
+import { isRunning, RunPane, type RunView } from './run/RunPane';
 import { CommandPalette, type PaletteCommand } from './shell/CommandPalette';
 import { Sidebar, type RowActions } from './shell/Sidebar';
 import { PeekFrame } from './shell/PeekFrame';
@@ -719,9 +719,7 @@ export function App() {
   const contextual = (title: string, enabled: unknown, action: () => void) =>
     enabled ? [{ id: title, title, run: action }] : [];
 
-  const environment = workspace?.environment.phase;
-  const running =
-    environment === 'setting-up' || environment === 'running' || environment === 'stopping';
+  const running = workspace !== undefined && isRunning(workspace.environment);
 
   const commandTitle = (command: PaletteCommandId): string => {
     if (command === 'request.back') return `Back to ${attending.back?.name ?? ''}`;
