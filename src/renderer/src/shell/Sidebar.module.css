@@ -126,7 +126,21 @@
   padding: var(--space-1) var(--space-2);
 }
 
-.itemButton[data-rows] > .itemTitle {
+.itemButton[data-rows] > .changes {
+  display: flex;
+  gap: 3px;
+  font-family: var(--font-mono);
+}
+
+.changes [data-kind='added'] {
+  color: color-mix(in oklch, var(--state-success) 80%, var(--text-tertiary));
+}
+
+.changes [data-kind='deleted'] {
+  color: color-mix(in oklch, var(--state-danger) 80%, var(--text-tertiary));
+}
+
+.itemTitle {
   grid-area: name;
 }
 

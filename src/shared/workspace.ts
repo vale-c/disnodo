@@ -217,3 +217,31 @@ export interface Removal {
   /** Jobs running in the workspace's terminals, which deleting ends. */
   readonly jobs: readonly string[];
 }
+
+/** A file that differs between a workspace's starting point and its working tree. */
+export interface ChangedFile {
+  readonly path: string;
+  /** The path before a rename. */
+  readonly oldPath: string | null;
+  readonly status: 'added' | 'modified' | 'deleted' | 'renamed';
+  /** Lines added and deleted; null for a binary file or one too many to count. */
+  readonly additions: number | null;
+  readonly deletions: number | null;
+}
+
+export interface ChangeSummary {
+  readonly fileCount: number;
+  readonly additions: number;
+  readonly deletions: number;
+}
+
+/** A workspace's work against its base branch: commits and uncommitted changes together. */
+export interface WorkspaceChanges extends ChangeSummary {
+  /** The branch compared with. */
+  readonly base: string;
+  readonly files: readonly ChangedFile[];
+  /** A unified patch of the changes, untracked files included. */
+  readonly patch: string;
+  /** The patch leaves out some files because the change set is too large. */
+  readonly truncated: boolean;
+}

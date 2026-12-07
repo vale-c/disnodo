@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { needKinds, type Need } from '@shared/attention';
 import type { SlotNumber } from '@shared/keymap';
 import type { TerminalSessionId, TerminalSessionInfo } from '@shared/terminal';
-import type { ProjectInfo, WorkspaceId, WorkspaceInfo } from '@shared/workspace';
+import type { ChangeSummary, ProjectInfo, WorkspaceId, WorkspaceInfo } from '@shared/workspace';
 import { shortcutLabel, slotAriaShortcut } from '../platform';
 import { sessionLine } from '../terminal/session-state';
 import { Glyph } from '../ui/Glyph';
@@ -24,6 +24,8 @@ interface SidebarProps {
   readonly workspaces: readonly WorkspaceInfo[];
   readonly sessions: readonly TerminalSessionInfo[];
   readonly rows: ReadonlyMap<WorkspaceId, WorkspaceRow>;
+  /** Changed files and lines against the base branch, by workspace. */
+  readonly changes: Partial<Record<WorkspaceId, ChangeSummary>>;
   /** The keys of the requests put off; a row prints them after the others, as later. */
   readonly deferred: ReadonlySet<string>;
   readonly headId: WorkspaceId | undefined;
@@ -240,6 +242,7 @@ function WorkspaceItem(
       needs={needs}
       deferred={deferred}
       head={head}
+      change={props.changes[workspace.id]}
     />
   );
   const rowState = {
@@ -367,7 +370,9 @@ function WorkspaceRowContent({
   needs,
   deferred,
   head,
+  change,
 }: {
+  readonly change?: ChangeSummary | undefined;
   /** The workspace's name, or the field it is edited in. */
   readonly title: ReactNode;
   readonly row: WorkspaceRow;
@@ -423,6 +428,16 @@ function WorkspaceRowContent({
                   {others[0] && others.length === 1
                     ? `+${needKinds[others[0].kind].word}`
                     : `+${others.length}`}
+                </span>
+              )}
+              {change && change.fileCount > 0 && (
+                <span
+                  className={styles.changes}
+                  title={`${change.fileCount} ${change.fileCount === 1 ? 'file' : 'files'} changed`}
+                >
+                  {change.additions > 0 && <span data-kind="added">+{change.additions}</span>}
+                  {change.deletions > 0 && <span data-kind="deleted">−{change.deletions}</span>}
+                  {change.additions === 0 && change.deletions === 0 && `${change.fileCount}f`}
                 </span>
               )}
               {row.serviceText && <span className={styles.service}>{row.serviceText}</span>}

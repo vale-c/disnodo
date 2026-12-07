@@ -26,7 +26,9 @@ import {
 import styles from './App.module.css';
 import { platform, shortcutLabel } from './platform';
 import { usePreviewState } from './preview/usePreviewState';
-import { isRunning, RunPane, type RunView } from './run/RunPane';
+import type { DiffStyle } from './changes/ChangesView';
+import { useChangeSummaries } from './changes/useChanges';
+import { isRunning, RunPane, type RunTab, type RunView } from './run/RunPane';
 import { CommandPalette, type PaletteCommand } from './shell/CommandPalette';
 import { Sidebar, type RowActions } from './shell/Sidebar';
 import { PeekFrame } from './shell/PeekFrame';
@@ -69,6 +71,8 @@ const selectedKey = 'disnodo:workspace';
 /** Per workspace, the session last shown; sessionStorage survives renderer reloads. */
 const activeSessionsKey = 'disnodo:active-sessions';
 const initialSize = { cols: 80, rows: 24 };
+/** Whether diffs show unified or side by side, across launches. */
+const diffStyleKey = 'disnodo:diff-style';
 /** How long a notice stays on screen. */
 const noticeMs = 8_000;
 /** A notice that only confirms covers the terminal's last lines, so it goes sooner. */
@@ -101,6 +105,7 @@ const commandTitles: Record<Exclude<AppCommandId, 'palette.toggle'>, string> = {
   'preview.toggle': 'Toggle run pane',
   'preview.reload': 'Reload preview',
   'preview.devtools': 'Preview developer tools',
+  'changes.toggle': 'Show changes',
 };
 
 /** Panes manage their own scrolling; a scrollbar on a panel would steal space from the terminal. */
@@ -148,6 +153,11 @@ export function App() {
   );
   const [trail, setTrail] = useState(noTrail);
   const [runView, setRunView] = useState<RunView>('page');
+  const [runTab, setRunTab] = useState<RunTab>('run');
+  const changeSummaries = useChangeSummaries();
+  const [diffStyle, setDiffStyle] = useState<DiffStyle>(() =>
+    localStorage.getItem(diffStyleKey) === 'split' ? 'split' : 'unified',
+  );
   const [editingRecipe, setEditingRecipe] = useState(false);
   const [notice, setNotice] = useState<Notice>();
   const [focusRequest, setFocusRequest] = useState(0);
@@ -651,6 +661,10 @@ export function App() {
       case 'preview.devtools':
         void api.preview.toggleDevTools();
         break;
+      case 'changes.toggle':
+        setRunTab(runTab === 'changes' && !previewCollapsed ? 'run' : 'changes');
+        requestPanel('preview', 'expand');
+        break;
     }
   };
 
@@ -862,6 +876,7 @@ export function App() {
             workspaces={workspaces}
             sessions={allSessions}
             rows={rows}
+            changes={changeSummaries}
             deferred={attending.deferred}
             headId={attending.head}
             selection={selection}
@@ -993,6 +1008,13 @@ export function App() {
             preview={preview}
             view={runView}
             onViewChange={setRunView}
+            tab={runTab}
+            onTabChange={setRunTab}
+            diffStyle={diffStyle}
+            onDiffStyleChange={(style) => {
+              localStorage.setItem(diffStyleKey, style);
+              setDiffStyle(style);
+            }}
             editingRecipe={editingRecipe}
             onEditRecipe={setEditingRecipe}
             // A press on the native page reaches no element here, so it could not end a menu.
