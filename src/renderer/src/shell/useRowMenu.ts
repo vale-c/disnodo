@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { returnKeyboard } from './return-keyboard';
 
 interface Open {
   readonly row: string;
@@ -38,13 +39,8 @@ export function useRowMenu(onFocusLost: () => void): RowMenus {
     const ended = latest.current;
     if (!ended) return;
     set(undefined);
-    const held = ended.caret;
     const giveBack = () => {
-      if (held instanceof HTMLElement && held !== document.body && held.checkVisibility()) {
-        held.focus();
-      } else {
-        onFocusLost();
-      }
+      returnKeyboard(ended.caret, onFocusLost);
     };
     if (ending !== 'focus-left') giveBack();
     if (ending === 'done') return;

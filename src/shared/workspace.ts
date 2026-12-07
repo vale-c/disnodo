@@ -112,6 +112,12 @@ export interface WorkspaceInfo {
   readonly environment: EnvironmentState;
 }
 
+/** Why a name cannot be a workspace's. The window and the runtime refuse in the same words. */
+export const nameRefusals = {
+  empty: 'A workspace needs a name.',
+  taken: (project: string, name: string) => `${project} already has a workspace named ${name}.`,
+} as const;
+
 /** The branch checked out in the workspace, or the one Disnodo created when Git reports none. */
 export function currentBranch(workspace: WorkspaceInfo): string {
   const { checkout } = workspace;
