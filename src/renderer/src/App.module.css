@@ -36,6 +36,19 @@
   overflow-wrap: anywhere;
 }
 
+/* Done, and how to take it back: no failure's red, and the way back at the end of the line. */
+.notice[data-tone='done'] {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  border-left-color: var(--border-strong);
+}
+
+.notice[data-tone='done'] > span {
+  flex: 1;
+  min-width: 0;
+}
+
 /* The peek frame covers this panel, and more when the panel is narrow or collapsed. */
 .runPanel {
   anchor-name: --run-pane;

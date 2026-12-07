@@ -1,5 +1,6 @@
 import type { AgentId, AgentInfo, WorkspaceInfo } from '@shared/workspace';
 import { Button } from '../ui/Button';
+import { workspaceActionTitles } from './actions';
 import styles from './Placeholder.module.css';
 import { StartChoices } from './StartChoices';
 
@@ -51,7 +52,7 @@ export function WorkspaceNext({
         </p>
         <div className={styles.actions}>
           <Button variant="primary" onClick={onRestore}>
-            Restore
+            {workspaceActionTitles.restore}
           </Button>
         </div>
       </>
@@ -74,7 +75,7 @@ export function WorkspaceNext({
         </p>
         <div className={styles.actions}>
           <Button variant="primary" onClick={onForget}>
-            Forget workspace
+            {workspaceActionTitles.forget}
           </Button>
         </div>
       </>
