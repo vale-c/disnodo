@@ -4,12 +4,14 @@
  * physical keys (`KeyboardEvent.code`) so they survive keyboard layouts.
  * Outside macOS, application chords use Ctrl+Shift, like terminal emulators,
  * leaving plain Ctrl combinations to the shell. Slots use Alt with a digit, as
- * terminal emulators do for tabs.
+ * terminal emulators do for tabs, and the digit no slot has returns to the
+ * workspace shown before.
  */
 
 export type AppCommandId =
   | 'palette.toggle'
   | 'workspace.new'
+  | 'workspace.previous'
   | 'terminal.new'
   | 'terminal.close'
   | 'terminal.next'
@@ -56,6 +58,11 @@ interface Binding {
 const appBindings: Readonly<Record<AppCommandId, Binding>> = {
   'palette.toggle': { mac: { code: 'KeyK', meta: true }, other: ctrlShift('KeyP') },
   'workspace.new': { mac: { code: 'KeyN', meta: true }, other: ctrlShift('KeyN') },
+  // Beside the slot keys, with their modifier.
+  'workspace.previous': {
+    mac: { code: 'Digit0', meta: true },
+    other: { code: 'Digit0', alt: true },
+  },
   'terminal.new': { mac: { code: 'KeyT', meta: true }, other: ctrlShift('KeyT') },
   'terminal.close': { mac: { code: 'KeyW', meta: true }, other: ctrlShift('KeyW') },
   'terminal.next': both({ code: 'Tab', ctrl: true }),

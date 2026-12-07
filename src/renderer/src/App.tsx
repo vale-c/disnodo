@@ -54,6 +54,7 @@ import type { Landing } from './workspace/attending';
 import { docketRows } from './workspace/docket';
 import { NewWorkspace } from './workspace/NewWorkspace';
 import { PastSessionNote } from './workspace/PastSessionNote';
+import { noTrail, previousOf, trailTo } from './workspace/previous';
 import { resolveSelection, type Selection } from './workspace/selection';
 import { slotOf, slotOrder } from './workspace/slots';
 import { useAttending } from './workspace/useAttending';
@@ -82,6 +83,7 @@ interface Notice {
 
 const commandTitles: Record<Exclude<AppCommandId, 'palette.toggle'>, string> = {
   'workspace.new': 'New workspace',
+  'workspace.previous': 'Previous workspace',
   'terminal.new': 'New terminal',
   'terminal.close': 'Close terminal',
   'terminal.next': 'Next terminal',
@@ -142,6 +144,7 @@ export function App() {
       {},
     ),
   );
+  const [trail, setTrail] = useState(noTrail);
   const [runView, setRunView] = useState<RunView>('page');
   const [editingRecipe, setEditingRecipe] = useState(false);
   const [notice, setNotice] = useState<Notice>();
@@ -173,6 +176,9 @@ export function App() {
   const activeSession = sessionToShow(workspaceSessions, remembered ?? undefined);
   const activeId = activeSession?.id;
   const shownWorkspace = workspace?.id ?? null;
+  /** Where Previous workspace goes. Nowhere, once that workspace is forgotten. */
+  const previousId = previousOf(trail, workspace?.id);
+  const previous = workspaces.find((candidate) => candidate.id === previousId);
   const page = workspace?.environment.phase === 'running' ? workspace.environment.page : null;
 
   useEffect(() => {
@@ -211,6 +217,8 @@ export function App() {
   const renaming = useRename(focusTerminal);
 
   const choose = (next: Selection) => {
+    // Every way out of a workspace passes here, so this is where Previous workspace learns of it.
+    setTrail((current) => trailTo(current, workspace?.id, next));
     localStorage.setItem(selectedKey, JSON.stringify(next));
     setChosen(next);
     setRunView('page');
@@ -589,6 +597,10 @@ export function App() {
       case 'workspace.new':
         newWorkspace();
         break;
+      case 'workspace.previous':
+        // Lands as Back does, and leaving for it makes this workspace the previous one.
+        if (previous) land({ selection: { kind: 'workspace', id: previous.id } });
+        break;
       case 'terminal.new':
         void newSession();
         break;
@@ -679,6 +691,8 @@ export function App() {
     switch (command) {
       case 'workspace.new':
         return projects.length > 0;
+      case 'workspace.previous':
+        return previous !== undefined;
       case 'terminal.new':
         return Boolean(usable);
       case 'terminal.close':
