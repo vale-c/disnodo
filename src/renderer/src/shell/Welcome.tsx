@@ -2,12 +2,13 @@ import { Button } from '../ui/Button';
 import styles from '../workspace/Placeholder.module.css';
 
 interface WelcomeProps {
-  readonly error: string | undefined;
+  /** What the last action said: why it failed, or what it did. */
+  readonly notice: { readonly tone: 'failure' | 'done'; readonly text: string } | undefined;
   readonly onAddProject: () => void;
 }
 
 /** The first run: nothing to show until there is a project. */
-export function Welcome({ error, onAddProject }: WelcomeProps) {
+export function Welcome({ notice, onAddProject }: WelcomeProps) {
   return (
     <main className={styles.welcome}>
       <div className={styles.view}>
@@ -23,9 +24,14 @@ export function Welcome({ error, onAddProject }: WelcomeProps) {
             Choose folder…
           </Button>
         </div>
-        {error && (
+        {notice?.tone === 'failure' && (
           <p className={styles.error} role="alert">
-            {error}
+            {notice.text}
+          </p>
+        )}
+        {notice?.tone === 'done' && (
+          <p className={styles.detail} role="status">
+            {notice.text}
           </p>
         )}
       </div>

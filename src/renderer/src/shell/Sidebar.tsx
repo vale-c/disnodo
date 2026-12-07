@@ -1,4 +1,5 @@
 import { Archive, FolderPlus, Plus, X } from 'lucide-react';
+import type { ReactNode } from 'react';
 import { needKinds, type Need } from '@shared/attention';
 import type { SlotNumber } from '@shared/keymap';
 import type { TerminalSessionId, TerminalSessionInfo } from '@shared/terminal';
@@ -8,12 +9,14 @@ import { sessionLine } from '../terminal/session-state';
 import { Glyph } from '../ui/Glyph';
 import { IconButton } from '../ui/IconButton';
 import { Kbd } from '../ui/Kbd';
+import { RenameField } from '../ui/RenameField';
 import { RowMenu, type RowAction } from '../ui/RowMenu';
 import type { WorkspaceAction } from '../workspace/actions';
 import type { Selection } from '../workspace/selection';
 import { slotOf, slotOrder } from '../workspace/slots';
 import { deferredLast, needMarks, topNeed, type WorkspaceRow } from '../workspace/workspace-row';
 import styles from './Sidebar.module.css';
+import type { RenameEnding, RenameTarget } from './useRename';
 import type { MenuEnding, RowMenus } from './useRowMenu';
 
 interface SidebarProps {
@@ -31,14 +34,46 @@ interface SidebarProps {
   /** What can be done to each object. A row's menu lists all of it, and its buttons run entries of it. */
   readonly actions: RowActions;
   readonly menus: RowMenus;
+  readonly rename: RowRename;
   readonly onAddProject: () => void;
   readonly onOpenPalette: () => void;
 }
 
 export interface RowActions {
-  readonly project: (project: ProjectInfo) => readonly RowAction<'new-workspace'>[];
+  readonly project: (project: ProjectInfo) => readonly RowAction<'new-workspace' | 'forget'>[];
   readonly workspace: (workspace: WorkspaceInfo) => readonly RowAction<WorkspaceAction>[];
-  readonly session: (session: TerminalSessionInfo) => readonly RowAction<'close'>[];
+  readonly session: (session: TerminalSessionInfo) => readonly RowAction<'rename' | 'close'>[];
+}
+
+/** The name being edited in its row, and what the field there reports. */
+export interface RowRename {
+  readonly target: RenameTarget | undefined;
+  readonly took: (from: Element | null) => void;
+  /** Takes the text as the name. False when it is refused and the reason has been said. */
+  readonly commit: (text: string) => boolean;
+  readonly end: (ending: RenameEnding) => void;
+}
+
+/** The field that stands where the row's name is read, while that name is edited. */
+function renameField(
+  { rename }: SidebarProps,
+  kind: RenameTarget['kind'],
+  id: string,
+  name: string,
+) {
+  if (rename.target?.kind !== kind || rename.target.id !== id) return undefined;
+  return (
+    <RenameField
+      className={styles.itemTitle}
+      label={`Name of ${name}`}
+      name={name}
+      voice={kind === 'workspace' ? 'name' : undefined}
+      placeholder={kind === 'session' ? 'Title from the program' : undefined}
+      onTook={rename.took}
+      onCommit={rename.commit}
+      onEnd={rename.end}
+    />
+  );
 }
 
 /** The entry a row's own button runs, when the object offers it now. */
@@ -195,6 +230,33 @@ function WorkspaceItem(
   const archive = pick(actions, 'archive');
   const needs = row.kind === 'usable' ? deferredLast(row.needs, deferred) : [];
   const [top] = needs;
+  const field = renameField(props, 'workspace', workspace.id, workspace.name);
+  const content = (
+    <WorkspaceRowContent
+      title={
+        field ?? (
+          <span className={styles.itemTitle} data-voice="name">
+            {workspace.name}
+          </span>
+        )
+      }
+      row={row}
+      needs={needs}
+      deferred={deferred}
+      head={head}
+    />
+  );
+  const rowState = {
+    'data-archived': workspace.archived || undefined,
+    'data-needs':
+      row.kind === 'usable'
+        ? top
+          ? topNeed(top, deferred.has(top.key)).level
+          : 'none'
+        : undefined,
+    'data-rows': 'two',
+    'data-slot': slot,
+  };
 
   return (
     <li>
@@ -206,34 +268,26 @@ function WorkspaceItem(
           <div className={styles.item} data-active={(selected && own.length === 0) || undefined} />
         }
       >
-        <button
-          type="button"
-          className={styles.itemButton}
-          aria-current={selected ? 'true' : undefined}
-          data-archived={workspace.archived || undefined}
-          data-needs={
-            row.kind === 'usable'
-              ? top
-                ? topNeed(top, deferred.has(top.key)).level
-                : 'none'
-              : undefined
-          }
-          data-rows="two"
-          data-slot={slot}
-          aria-keyshortcuts={slot && slotAriaShortcut(slot)}
-          title={workspace.displayPath}
-          onClick={() => {
-            onSelectWorkspace(workspace.id);
-          }}
-        >
-          <WorkspaceRowContent
-            name={workspace.name}
-            row={row}
-            needs={needs}
-            deferred={deferred}
-            head={head}
-          />
-        </button>
+        {field ? (
+          // A text field cannot sit inside a button, so the row is not one while its name is edited.
+          <div className={styles.itemButton} {...rowState}>
+            {content}
+          </div>
+        ) : (
+          <button
+            type="button"
+            className={styles.itemButton}
+            aria-current={selected ? 'true' : undefined}
+            {...rowState}
+            aria-keyshortcuts={slot && slotAriaShortcut(slot)}
+            title={workspace.displayPath}
+            onClick={() => {
+              onSelectWorkspace(workspace.id);
+            }}
+          >
+            {content}
+          </button>
+        )}
         {archive && (
           <IconButton
             className={styles.hoverAction}
@@ -251,6 +305,18 @@ function WorkspaceItem(
             const active = session.id === activeSessionId;
             const sessionActions = props.actions.session(session);
             const close = pick(sessionActions, 'close');
+            const sessionField = renameField(props, 'session', session.id, session.title);
+            const sessionContent = (
+              <>
+                <Glyph state={line.glyph} label={line.text} />
+                {sessionField ?? <span className={styles.itemTitle}>{session.title}</span>}
+                {line.text !== 'running' && (
+                  <span className={styles.itemStatus} data-voice="detail">
+                    {line.text}
+                  </span>
+                )}
+              </>
+            );
             return (
               <RowMenu
                 key={session.id}
@@ -259,22 +325,20 @@ function WorkspaceItem(
                 {...menuOf(props, `session:${session.id}`)}
                 row={<li className={styles.item} data-active={active || undefined} />}
               >
-                <button
-                  type="button"
-                  className={styles.itemButton}
-                  aria-current={active ? 'true' : undefined}
-                  onClick={() => {
-                    onSelectSession(session.id);
-                  }}
-                >
-                  <Glyph state={line.glyph} label={line.text} />
-                  <span className={styles.itemTitle}>{session.title}</span>
-                  {line.text !== 'running' && (
-                    <span className={styles.itemStatus} data-voice="detail">
-                      {line.text}
-                    </span>
-                  )}
-                </button>
+                {sessionField ? (
+                  <div className={styles.itemButton}>{sessionContent}</div>
+                ) : (
+                  <button
+                    type="button"
+                    className={styles.itemButton}
+                    aria-current={active ? 'true' : undefined}
+                    onClick={() => {
+                      onSelectSession(session.id);
+                    }}
+                  >
+                    {sessionContent}
+                  </button>
+                )}
                 {close && (
                   <IconButton
                     className={styles.itemAction}
@@ -294,13 +358,14 @@ function WorkspaceItem(
 }
 
 function WorkspaceRowContent({
-  name,
+  title,
   row,
   needs,
   deferred,
   head,
 }: {
-  readonly name: string;
+  /** The workspace's name, or the field it is edited in. */
+  readonly title: ReactNode;
   readonly row: WorkspaceRow;
   /** The row's needs, those put off last. */
   readonly needs: readonly Need[];
@@ -314,9 +379,7 @@ function WorkspaceRowContent({
           <span className={styles.lead}>
             <Glyph state="idle" label="archived" />
           </span>
-          <span className={styles.itemTitle} data-voice="name">
-            {name}
-          </span>
+          {title}
         </>
       );
     case 'unavailable':
@@ -325,9 +388,7 @@ function WorkspaceRowContent({
           <span className={styles.lead}>
             <Glyph state="unknown" label={row.text || 'not checked'} />
           </span>
-          <span className={styles.itemTitle} data-voice="name">
-            {name}
-          </span>
+          {title}
           {row.text && (
             <span className={styles.detail} data-voice="detail">
               <span className={styles.fact}>{row.text}</span>
@@ -342,9 +403,7 @@ function WorkspaceRowContent({
           <span className={styles.lead}>
             <Glyph state={row.lead.glyph} label={row.lead.label} />
           </span>
-          <span className={styles.itemTitle} data-voice="name">
-            {name}
-          </span>
+          {title}
           {top && <NeedMarks needs={needs} deferred={deferred} />}
           <span className={styles.detail} data-voice="detail">
             {top ? (

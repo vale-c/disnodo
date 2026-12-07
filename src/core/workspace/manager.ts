@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import {
   isForgettable,
+  nameRefusals,
   workspaceSlug,
   type CheckoutState,
   type EnvironmentState,
@@ -312,10 +313,9 @@ export class WorkspaceManager {
     const record = this.#record(id);
     const trimmed = name.trim();
     if (trimmed === record.name) return;
-    if (trimmed === '') throw new WorkspaceError('A workspace needs a name.');
+    if (trimmed === '') throw new WorkspaceError(nameRefusals.empty);
     if (!this.#catalog.renameWorkspace(id, trimmed)) {
-      const project = this.#project(record.projectId);
-      throw new WorkspaceError(`${project.name} already has a workspace named ${trimmed}.`);
+      throw new WorkspaceError(nameRefusals.taken(this.#project(record.projectId).name, trimmed));
     }
     this.#emitChange();
   }

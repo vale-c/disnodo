@@ -17,6 +17,7 @@ import {
   paletteChord,
   reading,
   rowOf,
+  runFromPalette,
   startSession,
   tree,
 } from './sidebar-helpers';
@@ -228,6 +229,31 @@ for (const how of ['quit', 'kill'] as const) {
         await painted(page);
         await capture(app, page, join(captureDir, 'durable-min-width.png'));
       }
+      await run.close();
+    });
+  });
+}
+
+for (const how of ['quit', 'kill'] as const) {
+  test(`after ${how === 'quit' ? 'quitting' : 'a SIGKILL'}, a session still has the name the user gave it`, async () => {
+    test.setTimeout(90_000);
+    await withWorld(['Result one'], async (world, first) => {
+      const page = first.window;
+      await seed(page, 'Result one');
+      // Named after its last report, so nothing but the name is left to store.
+      await runFromPalette(page, 'Rename terminal', /Rename terminal/);
+      await page.keyboard.type('Reviewer');
+      await page.keyboard.press('Enter');
+      await expect
+        .poll(async () => (await listSessions(page)).map(({ title }) => title))
+        .toEqual(['Reviewer']);
+      await ended[how](first);
+
+      const run = await world.relaunch();
+      await expectKept(run.window, ['Result one'], 'the named session');
+      expect((await listSessions(run.window)).map(({ title }) => title)).toEqual(['Reviewer']);
+      await rowOf(run.window, 'Result one').click();
+      await expect(run.window.getByRole('heading', { name: 'Reviewer' })).toBeVisible();
       await run.close();
     });
   });

@@ -13,8 +13,10 @@ import {
 import type { TerminalSessionId } from '@shared/terminal';
 import {
   currentBranch,
+  nameRefusals,
   type AgentId,
   type ProjectId,
+  type ProjectInfo,
   type WorkspaceId,
   type WorkspaceInfo,
 } from '@shared/workspace';
@@ -26,6 +28,7 @@ import { CommandPalette, type PaletteCommand } from './shell/CommandPalette';
 import { Sidebar, type RowActions } from './shell/Sidebar';
 import { PeekFrame } from './shell/PeekFrame';
 import { TerminalPane } from './shell/TerminalPane';
+import { useRename, type RenameTarget } from './shell/useRename';
 import { useRowMenu } from './shell/useRowMenu';
 import { Welcome } from './shell/Welcome';
 import { setLook, useLook } from './theme';
@@ -33,7 +36,14 @@ import { hasScreen, sessionToShow } from './terminal/session-state';
 import { useTerminalSessions } from './terminal/useTerminalSessions';
 import { Button } from './ui/Button';
 import type { RowAction } from './ui/RowMenu';
-import { workspaceActions, workspaceActionTitles, type WorkspaceAction } from './workspace/actions';
+import {
+  isProjectForgettable,
+  projectActionTitles,
+  sessionActionTitles,
+  workspaceActions,
+  workspaceActionTitles,
+  type WorkspaceAction,
+} from './workspace/actions';
 import type { Landing } from './workspace/attending';
 import { docketRows } from './workspace/docket';
 import { NewWorkspace } from './workspace/NewWorkspace';
@@ -60,6 +70,8 @@ interface Notice {
   readonly tone: 'failure' | 'done';
   readonly text: string;
   readonly action?: RowAction;
+  /** Says where something is now, so it stays as long as a failure does. */
+  readonly lasting?: true;
 }
 
 const commandTitles: Record<Exclude<AppCommandId, 'palette.toggle'>, string> = {
@@ -169,7 +181,7 @@ export function App() {
 
   useEffect(() => {
     if (!notice) return;
-    const confirms = notice.tone === 'done' && !notice.action;
+    const confirms = notice.tone === 'done' && !notice.action && !notice.lasting;
     const timer = setTimeout(
       () => {
         setNotice(undefined);
@@ -189,6 +201,7 @@ export function App() {
     setFocusRequest((request) => request + 1);
   };
   const rowMenus = useRowMenu(focusTerminal);
+  const renaming = useRename(focusTerminal);
 
   const choose = (next: Selection) => {
     localStorage.setItem(selectedKey, JSON.stringify(next));
@@ -328,6 +341,53 @@ export function App() {
     }
   };
 
+  /** Edits a name where it is read, which needs its row on screen. */
+  const beginRename = (target: RenameTarget) => {
+    if (sidebarCollapsed) requestPanel('sidebar', 'expand');
+    renaming.begin(target);
+  };
+
+  /** Takes what the field holds as the name. False when it is refused, with the reason shown. */
+  const commitRename = (text: string): boolean => {
+    const target = renaming.target;
+    const name = text.trim();
+    if (target?.kind === 'workspace') {
+      const renamed = workspaces.find((candidate) => candidate.id === target.id);
+      const owner = projects.find((candidate) => candidate.id === renamed?.projectId);
+      const taken = workspaces.some(
+        (other) =>
+          other.projectId === renamed?.projectId && other.id !== target.id && other.name === name,
+      );
+      const refusal =
+        name === '' ? nameRefusals.empty : taken && nameRefusals.taken(owner?.name ?? '', name);
+      if (refusal) {
+        setNotice({ tone: 'failure', text: refusal });
+        return false;
+      }
+    }
+    // The keyboard goes back before the name is sent, so keys typed next reach what was there.
+    renaming.end('done');
+    if (target?.kind === 'workspace') void attempt(api.workspaces.rename(target.id, name));
+    else if (target) void api.terminal.rename(target.id, name);
+    return true;
+  };
+
+  const forgetProject = async (target: ProjectInfo) => {
+    const folders = await attempt(api.workspaces.forgetProject(target.id));
+    // Null when the user kept the jobs that forgetting would have ended.
+    if (!folders) return;
+    const left =
+      folders.length === 0
+        ? ''
+        : ` Its ${folders.length === 1 ? 'workspace folder stays' : `${folders.length} workspace folders stay`} in ${target.workspacesDisplayRoot}.`;
+    setNotice({
+      tone: 'done',
+      text: `Forgot ${target.name}. No file was changed.${left}`,
+      lasting: true,
+    });
+    focusTerminal();
+  };
+
   /** Does one thing to a workspace. Every surface that offers the action runs it here. */
   const actOn = async (target: WorkspaceInfo, action: WorkspaceAction): Promise<void> => {
     const { id, name } = target;
@@ -346,6 +406,15 @@ export function App() {
       }
       case 'setup':
         await attempt(api.workspaces.setup(id));
+        break;
+      case 'rename':
+        beginRename({ kind: 'workspace', id });
+        break;
+      case 'move-up':
+        await attempt(api.workspaces.move(id, 'start'));
+        break;
+      case 'move-down':
+        await attempt(api.workspaces.move(id, 'end'));
         break;
       case 'reveal':
         await attempt(api.workspaces.reveal(id));
@@ -389,17 +458,39 @@ export function App() {
           newWorkspace(target.id);
         },
       },
+      ...(isProjectForgettable(target, workspaces)
+        ? [
+            {
+              id: 'forget' as const,
+              title: projectActionTitles.forget,
+              run: () => void forgetProject(target),
+            },
+          ]
+        : []),
     ],
     workspace: (target) =>
       workspaceActions(
         target,
         projects.find(({ id }) => id === target.projectId),
+        order.filter((listed) => listed.projectId === target.projectId),
       ).map((action) => ({
         id: action,
         title: workspaceActionTitles[action],
         run: () => void actOn(target, action),
       })),
     session: (target) => [
+      // What an earlier run left has no program, and its name is the one it ended with.
+      ...(hasScreen(target)
+        ? [
+            {
+              id: 'rename' as const,
+              title: sessionActionTitles.rename,
+              run: () => {
+                beginRename({ kind: 'session', id: target.id });
+              },
+            },
+          ]
+        : []),
       {
         id: 'close',
         title: commandTitles['terminal.close'],
@@ -409,8 +500,9 @@ export function App() {
   };
 
   const run = (command: CommandId) => {
-    // A command leaves no menu open over what it changes.
+    // A command leaves no menu open over what it changes, and no name half edited.
     rowMenus.dismiss();
+    renaming.end('done');
     if (peeked) {
       // The keyboard is in the peek, so a command about this terminal or this request means the peek.
       switch (command) {
@@ -585,12 +677,18 @@ export function App() {
     ...agents.flatMap((agent) =>
       contextual(`New ${agent.name} session`, usable, () => void newSession(agent.id)),
     ),
-    // The workspace on screen offers here what its row's menu offers.
+    // What is on screen offers here what its row's menu offers.
     ...(workspace ? rowActions.workspace(workspace) : []).map(({ id, title, run: act }) => ({
       id: `workspace.${id}`,
       title,
       run: act,
     })),
+    ...(activeSession ? rowActions.session(activeSession) : [])
+      .filter(({ id }) => id === 'rename')
+      .map(({ id, title, run: act }) => ({ id: `terminal.${id}`, title, run: act })),
+    ...(project ? rowActions.project(project) : [])
+      .filter(({ id }) => id === 'forget')
+      .map(({ id, title, run: act }) => ({ id: `project.${id}`, title, run: act })),
     ...contextual(runView === 'page' ? 'Show output' : 'Show page', usable && page, () => {
       setRunView(runView === 'page' ? 'output' : 'page');
       requestPanel('preview', 'expand');
@@ -651,7 +749,7 @@ export function App() {
   if (projects.length === 0) {
     return (
       <>
-        <Welcome error={notice?.text} onAddProject={() => void addProject()} />
+        <Welcome notice={notice} onAddProject={() => void addProject()} />
         {palette}
       </>
     );
@@ -695,6 +793,12 @@ export function App() {
             onSelectSession={selectSession}
             actions={rowActions}
             menus={rowMenus}
+            rename={{
+              target: renaming.target,
+              took: renaming.took,
+              commit: commitRename,
+              end: renaming.end,
+            }}
             onAddProject={() => void addProject()}
             onOpenPalette={() => {
               setPaletteOpen(true);
