@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
+import type { EditorChoice } from '@shared/editor';
 import type { AgentInfo, ProjectInfo, WorkspaceInfo } from '@shared/workspace';
+import { noEditors } from './actions';
 
 export interface WorkspaceCatalog {
   readonly projects: readonly ProjectInfo[];
@@ -57,4 +59,22 @@ export function useAgents(): readonly AgentInfo[] {
     };
   }, []);
   return agents;
+}
+
+/**
+ * Editors found on the login shell's PATH and the one chosen. `refresh` reads them again, after
+ * something here changed the choice.
+ */
+export function useEditors(): {
+  readonly editors: EditorChoice;
+  readonly refresh: () => Promise<void>;
+} {
+  const [editors, setEditors] = useState(noEditors);
+  const [refresh] = useState(() => async () => {
+    setEditors(await window.disnodo.workspaces.editors());
+  });
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
+  return { editors, refresh };
 }

@@ -1,6 +1,7 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
 import { Group, Panel, Separator, useDefaultLayout, usePanelRef } from 'react-resizable-panels';
 import type { PanelImperativeHandle } from 'react-resizable-panels';
+import { editorNames, type EditorId } from '@shared/editor';
 import type { CommandResult } from '@shared/ipc';
 import {
   commandForKey,
@@ -37,10 +38,14 @@ import { useTerminalSessions } from './terminal/useTerminalSessions';
 import { Button } from './ui/Button';
 import type { RowAction } from './ui/RowMenu';
 import {
+  editorChoices,
+  editorOf,
+  isEditorAction,
   isProjectForgettable,
   projectActionTitles,
   sessionActionTitles,
   workspaceActions,
+  workspaceActionTitle,
   workspaceActionTitles,
   type WorkspaceAction,
 } from './workspace/actions';
@@ -52,7 +57,7 @@ import { resolveSelection, type Selection } from './workspace/selection';
 import { slotOf, slotOrder } from './workspace/slots';
 import { useAttending } from './workspace/useAttending';
 import { usePeek } from './workspace/usePeek';
-import { useAgents, useWorkspaces } from './workspace/useWorkspaces';
+import { useAgents, useEditors, useWorkspaces } from './workspace/useWorkspaces';
 import { workspaceRow } from './workspace/workspace-row';
 import { WorkspaceNext, WorkspaceStart } from './workspace/WorkspaceStart';
 
@@ -122,6 +127,7 @@ export function App() {
   const api = window.disnodo;
   const { catalog, refresh } = useWorkspaces();
   const agents = useAgents();
+  const { editors, refresh: refreshEditors } = useEditors();
   const look = useLook();
   const sessions = useTerminalSessions();
   const preview = usePreviewState();
@@ -390,9 +396,39 @@ export function App() {
     focusTerminal();
   };
 
+  /** Opens the workspace's folder in the editor, which makes that editor the choice. */
+  const openInEditor = async (target: WorkspaceInfo, editor: EditorId) => {
+    const result = await api.workspaces.openInEditor(target.id, editor);
+    if (!result.ok) {
+      setNotice({ tone: 'failure', text: result.error });
+      return;
+    }
+    // Said once, when there was another it could have been.
+    if (editors.chosen === null && editors.found.length > 1) {
+      setNotice({
+        tone: 'done',
+        text: `Workspaces now open in ${editorNames[editor]}. The palette offers the others.`,
+      });
+    }
+    await refreshEditors();
+  };
+
+  const chooseEditor = async (editor: EditorId) => {
+    const result = await api.workspaces.chooseEditor(editor);
+    if (result.ok)
+      setNotice({ tone: 'done', text: `Workspaces now open in ${editorNames[editor]}.` });
+    else setNotice({ tone: 'failure', text: result.error });
+    await refreshEditors();
+  };
+
   /** Does one thing to a workspace. Every surface that offers the action runs it here. */
   const actOn = async (target: WorkspaceInfo, action: WorkspaceAction): Promise<void> => {
     const { id, name } = target;
+    if (isEditorAction(action)) {
+      const editor = editorOf(action);
+      if (editor) await openInEditor(target, editor);
+      return;
+    }
     switch (action) {
       case 'start':
         await attempt(api.workspaces.start(id));
@@ -420,6 +456,9 @@ export function App() {
         break;
       case 'reveal':
         await attempt(api.workspaces.reveal(id));
+        break;
+      case 'open-page':
+        await attempt(api.workspaces.openPage(id));
         break;
       case 'copy-path':
         await copy(target.path, `the path of ${name}`);
@@ -475,9 +514,10 @@ export function App() {
         target,
         projects.find(({ id }) => id === target.projectId),
         order.filter((listed) => listed.projectId === target.projectId),
+        editors,
       ).map((action) => ({
         id: action,
-        title: workspaceActionTitles[action],
+        title: workspaceActionTitle(action),
         run: () => void actOn(target, action),
       })),
     session: (target) => [
@@ -700,6 +740,11 @@ export function App() {
       requestPanel('preview', 'expand');
     }),
     { id: 'project.add', title: 'Add project', run: () => void addProject() },
+    ...editorChoices(editors).map(({ id, title }) => ({
+      id: `editor.${id}`,
+      title,
+      run: () => void chooseEditor(id),
+    })),
     ...order
       .filter((candidate) => candidate.id !== workspace?.id)
       .map((candidate) => {
@@ -819,6 +864,7 @@ export function App() {
             onNext={attending.next}
             onBack={attending.goBack}
             onFocusTerminal={focusTerminal}
+            onOpenLink={(address) => void attempt(api.openLink(address))}
             sidebarCollapsed={sidebarCollapsed}
             previewCollapsed={previewCollapsed}
             onNewTerminal={usable ? () => void newSession() : undefined}

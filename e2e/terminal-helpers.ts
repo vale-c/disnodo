@@ -13,6 +13,34 @@ export async function terminalText(page: Page): Promise<string> {
   return (text ?? '').replaceAll(' ', ' ');
 }
 
+/**
+ * A point inside `text` where the visible terminal shows it last: where a command printed it,
+ * not where it was typed. `row` is the height of one row there.
+ */
+export async function pointIn(
+  page: Page,
+  text: string,
+): Promise<{ x: number; y: number; row: number }> {
+  const at = await page.evaluate((needle) => {
+    const terminal = [...document.querySelectorAll<HTMLElement>('[data-testid="terminal"]')].find(
+      (candidate) => candidate.offsetParent !== null,
+    );
+    const rows = [...(terminal?.querySelectorAll('.xterm-rows > div') ?? [])];
+    // The renderer writes a space as a non-breaking one.
+    const shown = (candidate: Element) => candidate.textContent.replaceAll('\u00a0', ' ');
+    const row = rows.findLast((candidate) => shown(candidate).includes(needle));
+    const measure = terminal?.querySelector('.xterm-char-measure-element');
+    if (!row || !measure) return null;
+    const box = row.getBoundingClientRect();
+    // xterm measures one cell on a run of 32 characters.
+    const cell = measure.getBoundingClientRect().width / 32;
+    const column = shown(row).indexOf(needle);
+    return { x: box.left + (column + 2.5) * cell, y: box.top + box.height / 2, row: box.height };
+  }, text);
+  if (!at) throw new Error(`the terminal does not show ${text}`);
+  return at;
+}
+
 /** Types into the visible terminal and presses Enter. */
 export async function typeInTerminal(page: Page, command: string): Promise<void> {
   await page.locator('[data-testid="terminal"]:visible textarea').focus();
