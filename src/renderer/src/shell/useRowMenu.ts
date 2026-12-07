@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 
 interface Open {
   readonly row: string;
@@ -7,8 +7,8 @@ interface Open {
 }
 
 /**
- * How a menu ended. `focus-left`: the keyboard already went somewhere else, and stays there.
- * `pressed-outside`: by a press that lands on nothing else. `done`: by a key or by an item.
+ * How a menu ended. `done`: by a key, an item or a command. `pressed-outside`: by a press that
+ * lands on nothing else. `focus-left`: the keyboard went somewhere else, or the row went away.
  */
 export type MenuEnding = 'done' | 'pressed-outside' | 'focus-left';
 
@@ -27,12 +27,18 @@ export interface RowMenus {
  */
 export function useRowMenu(onFocusLost: () => void): RowMenus {
   const [open, setOpen] = useState<Open>();
+  // What the handlers act on. Two rows can report before the next render.
+  const latest = useRef<Open | undefined>(undefined);
+  const set = (next: Open | undefined) => {
+    latest.current = next;
+    setOpen(next);
+  };
 
   const end = (ending: MenuEnding) => {
-    if (!open) return;
-    setOpen(undefined);
-    if (ending === 'focus-left') return;
-    const held = open.caret;
+    const ended = latest.current;
+    if (!ended) return;
+    set(undefined);
+    const held = ended.caret;
     const giveBack = () => {
       if (held instanceof HTMLElement && held !== document.body && held.checkVisibility()) {
         held.focus();
@@ -40,10 +46,11 @@ export function useRowMenu(onFocusLost: () => void): RowMenus {
         onFocusLost();
       }
     };
-    giveBack();
-    if (ending !== 'pressed-outside') return;
-    // The press that ended the menu goes on to take the keyboard from whatever holds it.
-    // Nothing else wanted it, so it goes back once the press is over.
+    if (ending !== 'focus-left') giveBack();
+    if (ending === 'done') return;
+    // The press that ended the menu goes on to take the keyboard from whatever holds it, and
+    // a keyboard that left the menu may have gone nowhere. Once that has settled, a keyboard
+    // that nothing holds goes back.
     requestAnimationFrame(() => {
       if (document.activeElement === document.body) giveBack();
     });
@@ -52,11 +59,11 @@ export function useRowMenu(onFocusLost: () => void): RowMenus {
   return {
     row: open?.row,
     opened: (row, caret) => {
-      setOpen({ row, caret });
+      set({ row, caret });
     },
     // A row that another row's menu has replaced reports its own closing late.
     closed: (row, ending) => {
-      if (open?.row === row) end(ending);
+      if (latest.current?.row === row) end(ending);
     },
     dismiss: () => {
       end('done');
