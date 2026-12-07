@@ -1,7 +1,6 @@
-import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { basename, join } from 'node:path';
+import { basename } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
+import { createAgentShim, statusAgentCommand } from './agent-shim';
 import {
   terminalText,
   testShellEnv as shellEnv,
@@ -12,8 +11,6 @@ import { launchWorkspace, openTerminal, type LaunchedWorkspace } from './workspa
 
 // The fixture stands in for an agent CLI: it probes for the Program Status
 // Protocol the way Claude Code does, then emits the reports it is told to.
-const fixture = join(process.cwd(), 'e2e/fixtures/status-agent.mjs');
-const agent = `'${process.execPath}' '${fixture}'`;
 const sessionRow = (page: Page) =>
   page.getByRole('list', { name: 'Fixture work sessions' }).getByRole('listitem').first();
 const workspaceRow = (page: Page) =>
@@ -30,19 +27,9 @@ const needMarks = (page: Page) => workspaceRow(page).getByRole('img', { name: /a
  * reports Disnodo can vouch for.
  */
 async function launchAgentSession(): Promise<LaunchedWorkspace> {
-  const bin = await mkdtemp(join(tmpdir(), 'disnodo-bin-'));
-  const script = async (file: string, body: string) => {
-    await writeFile(join(bin, file), `#!/bin/sh\n${body}\n`);
-    await chmod(join(bin, file), 0o755);
-  };
-  await script('claude', `exec '${process.execPath}' '${fixture}'`);
-  // The app starts without bin on PATH; only its login shell adds it.
-  await script('login-shell', `PATH='${bin}':"$PATH"; export PATH\nexec '${shellEnv.SHELL}' "$@"`);
+  const shim = await createAgentShim();
   try {
-    const launched = await launchWorkspace(
-      { ...shellEnv, SHELL: join(bin, 'login-shell') },
-      { terminal: false },
-    );
+    const launched = await launchWorkspace(shim.env, { terminal: false });
     try {
       await openTerminal(launched.window, 'Claude Code');
     } catch (error) {
@@ -55,12 +42,12 @@ async function launchAgentSession(): Promise<LaunchedWorkspace> {
         try {
           await launched.close();
         } finally {
-          await rm(bin, { recursive: true, force: true });
+          await shim.remove();
         }
       },
     };
   } catch (error) {
-    await rm(bin, { recursive: true, force: true });
+    await shim.remove();
     throw error;
   }
 }
@@ -138,7 +125,7 @@ test('a report from a program the user typed is a claim and never blocks', async
   try {
     const { window: page } = launched;
     const row = sessionRow(page);
-    await typeInTerminal(page, agent);
+    await typeInTerminal(page, statusAgentCommand);
     await waitForTerminal(page, /status protocol \w+/);
     // The reporter is the job that had the terminal: Node, which runs the fixture.
     const reporter = basename(process.execPath).slice(0, 15);
