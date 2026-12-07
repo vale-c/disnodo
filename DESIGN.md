@@ -24,12 +24,13 @@ Restore workspace context on navigation, including supported sessions, layout, t
 
 ## Everyday operations
 
-These rules are proposed with the usability pass in `ROADMAP.md`. They describe nothing that is built yet, and they become design direction when the user approves the pass.
+These rules govern the usability pass in `ROADMAP.md`. The user approved the pass on 2026-12-07, and it is not built yet.
 
-- **Object first, then action.** Every action on a project, a workspace or a session is offered at the object, in a menu that opens by pointer and by key, and in the palette, with one name and one key. A menu is never the only route to an action, and it holds no action that the palette lacks. Showing the actions beside the object spares the developer from recalling a command.
+- **Object first, then action.** Every action on a project, a workspace or a session is offered at the object, in a menu that opens by pointer and by key, and in the palette. An action has one name, one rule for when it is available and one behaviour, wherever it is offered. A menu is never the only route to an action. A shortcut is for an action used many times a day, and most actions have none. Showing the actions beside the object spares the developer from recalling a command.
 - **Rename where the name is read.** `Enter` keeps the new name and `Esc` keeps the old one. While a name is edited, no key reaches a terminal.
 - **A way back before a question.** A slip is the right intention carried out wrong, such as a click on the wrong row's Archive. A way back answers a slip, so an action that loses nothing asks nothing and shows how to take it back. A mistake is the wrong intention, such as removing a workspace whose files are still needed. Only a statement of the loss answers a mistake. Ask before something is lost and at no other time. The question names what is lost and what is kept, asks one thing, and its Cancel changes nothing.
-- **One meaning for each verb.** Close ends a session, or clears what an ended session left. Stop ends a service. Archive puts a workspace away and keeps everything. Restore brings it back. Forget drops Disnodo's record and changes nothing on disk. Remove deletes a folder from disk.
+- **One meaning for each verb.** Close ends a session, or clears what an ended session left. Stop ends a service. Archive puts a workspace away, ends what runs in it and keeps every file. Restore brings the workspace back and starts nothing. The sessions and services that Archive ended stay ended, so nothing calls Restore an undo. Forget drops Disnodo's record and changes nothing on disk. Remove deletes a folder from disk.
+- **Two kinds of return.** Back answers attention. It returns to the place that Next left, with its caret and draft. Previous workspace answers ordinary navigation. It returns to the workspace shown before, by whatever route the developer left it. They are separate commands with separate keys.
 - **Focus goes back.** When a menu, a rename or a question ends, focus returns to where it was. Keys typed straight after reach nothing else.
 - **Count the interactions.** Before a change to a frequent task, count its key presses and pointer actions. The change must not raise the count.
 
