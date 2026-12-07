@@ -119,24 +119,130 @@ function signalGroup(group: number, signal: NodeJS.Signals | 0): boolean {
   }
 }
 
-/** A worktree path or branch that is already taken. */
-export class AlreadyExists extends Error {}
+/**
+ * A worktree path or branch that is already taken. `free-branch` is a branch that no worktree
+ * has checked out, so a worktree could still be added for it as it is.
+ */
+export class AlreadyExists extends Error {
+  constructor(
+    message: string,
+    readonly taken: 'folder' | 'branch' | 'free-branch',
+    options?: ErrorOptions,
+  ) {
+    super(message, options);
+  }
+}
+
+/** A branch that some worktree has checked out, so no other worktree can. */
+export class CheckedOut extends Error {}
+
+export interface LocalBranch {
+  readonly name: string;
+  readonly commit: string;
+  /** The worktree that has it checked out, when one has. Git allows one at a time. */
+  readonly worktree: string | undefined;
+  /**
+   * The ref this name points at, when it is a symbolic ref and so a second name for another
+   * branch. Git checks out the branch it points at, and does not count that as this name's
+   * checkout, so nothing above says whether a worktree has it.
+   */
+  readonly aliasOf: string | undefined;
+}
+
+const heads = 'refs/heads/';
+
+/** Reads the local branches under `pattern`, the one committed to last first. */
+async function readBranches(
+  repository: string,
+  pattern: string,
+  options: Omit<GitOptions, 'cwd'>,
+  limit?: number,
+): Promise<LocalBranch[]> {
+  const output = await git(
+    [
+      'for-each-ref',
+      '--sort=-committerdate',
+      ...(limit === undefined ? [] : [`--count=${String(limit)}`]),
+      // NUL after every field: a worktree's path may hold any other character.
+      '--format=%(refname)%00%(objectname)%00%(worktreepath)%00%(symref)%00',
+      pattern,
+    ],
+    { ...options, cwd: repository },
+  );
+  const fields = output.split('\0');
+  const branches: LocalBranch[] = [];
+  for (let index = 0; index + 3 < fields.length; index += 4) {
+    // Git ends each record with a newline, which lands before the next record's name.
+    const ref = (fields[index] ?? '').replace(/^\n/, '');
+    const worktree = fields[index + 2];
+    const symref = fields[index + 3];
+    if (!ref.startsWith(heads)) continue;
+    branches.push({
+      name: ref.slice(heads.length),
+      commit: fields[index + 1] ?? '',
+      worktree: worktree === '' ? undefined : worktree,
+      aliasOf: symref === '' ? undefined : symref,
+    });
+  }
+  return branches;
+}
 
 /**
- * Creates a worktree for a new branch. An existing path or branch is refused,
- * never forced. The directory and the branch are each claimed atomically
- * before Git runs, so of two overlapping calls for either, one wins and the
- * other fails without touching it. If the attempt fails, times out or is
- * cancelled, what it created is removed so it can be retried, but only what
- * it can show is its own: see `removeClaimed`.
+ * The repository's local branches, the one committed to last first, and no more than `limit`.
+ * A second name for another branch is left out: the branch is listed under its own name.
+ */
+export async function listBranches(
+  repository: string,
+  options: Omit<GitOptions, 'cwd'> & { readonly limit?: number } = {},
+): Promise<LocalBranch[]> {
+  const { limit, ...gitOptions } = options;
+  const read = await readBranches(repository, 'refs/heads', gitOptions, limit);
+  return read.filter((branch) => branch.aliasOf === undefined);
+}
+
+/** A ref's name as a branch's, where it is one. */
+export const branchName = (ref: string): string =>
+  ref.startsWith(heads) ? ref.slice(heads.length) : ref;
+
+/**
+ * The local branch with exactly this name. A name is matched as a ref and never read as a
+ * revision, so `main@{1}`, a tag or a remote's branch finds nothing. A second name for another
+ * branch is found, and says so in `aliasOf`.
+ */
+export async function findBranch(
+  repository: string,
+  name: string,
+  options: Omit<GitOptions, 'cwd'> = {},
+): Promise<LocalBranch | undefined> {
+  // The pattern also matches refs below it, such as refs/heads/feature/x for refs/heads/feature.
+  const found = await readBranches(repository, `${heads}${name}`, options);
+  return found.find((branch) => branch.name === name);
+}
+
+/** Which branch a new worktree checks out: a new one made at `base`, or one that exists. */
+type BranchSource =
+  | { readonly base?: string; readonly existing?: never }
+  | { readonly existing: true; readonly base?: never };
+
+/**
+ * Creates a worktree for a new branch, or with `existing` for a branch that is there. An
+ * existing path is refused, never forced. So is an existing branch when a new one was asked
+ * for, and a branch that another worktree has checked out. The directory and a new branch are
+ * each claimed atomically before Git runs, so of two overlapping calls for either, one wins
+ * and the other fails without touching it. If the attempt fails, times out or is cancelled,
+ * what it created is removed so it can be retried, but only what it can show is its own: see
+ * `removeClaimed`. A branch that was there before the call is never deleted.
+ *
+ * Git makes a branch itself when asked to check out a name that only a remote has. A branch
+ * that is deleted between this call's lookup and Git's checkout can come back that way.
  */
 export async function addWorktree(
   repository: string,
   path: string,
   branch: string,
-  options: Omit<GitOptions, 'cwd'> & { readonly base?: string } = {},
+  options: Omit<GitOptions, 'cwd'> & BranchSource = {},
 ): Promise<void> {
-  const { base = 'HEAD', ...gitOptions } = options;
+  const { base = 'HEAD', existing = false, ...gitOptions } = options;
   const invalid = new Error(`Invalid branch name: ${JSON.stringify(branch)}`);
   // A leading "-" would read as an option to Git commands that take the name.
   if (branch.startsWith('-')) throw invalid;
@@ -144,9 +250,29 @@ export async function addWorktree(
   // Fails for an invalid name. --branch also expands "@{-1}", so only a
   // name that comes back unchanged passes.
   if ((await run(['check-ref-format', '--branch', branch])).trim() !== branch) throw invalid;
-  const baseCommit = (
-    await run(['rev-parse', '--verify', '--end-of-options', `${base}^{commit}`])
-  ).trim();
+  const there = await findBranch(repository, branch, gitOptions);
+  if (existing) {
+    if (!there) throw new Error(`There is no branch named ${branch}`);
+    if (there.aliasOf !== undefined) {
+      // Git would check out the branch it points at, in a second worktree if one has it.
+      throw new Error(`${branch} is another name for ${branchName(there.aliasOf)}`);
+    }
+    if (there.worktree !== undefined) {
+      throw new CheckedOut(`${branch} is checked out in ${there.worktree}`);
+    }
+  } else if (there) {
+    // Seen before anything is claimed, so an interrupted creation below never takes a
+    // branch that was already there for its own.
+    const free = there.worktree === undefined && there.aliasOf === undefined;
+    throw new AlreadyExists(
+      `A branch named ${branch} already exists`,
+      free ? 'free-branch' : 'branch',
+    );
+  }
+  /** The commit this call makes the branch at. Undefined for a branch that is there already. */
+  const madeAt = existing
+    ? undefined
+    : (await run(['rev-parse', '--verify', '--end-of-options', `${base}^{commit}`])).trim();
 
   const target = resolvePath(repository, path);
   await mkdir(dirname(target), { recursive: true });
@@ -158,21 +284,23 @@ export async function addWorktree(
     await mkdir(worktree);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
-    throw new AlreadyExists(`${target} already exists`, { cause: error });
+    throw new AlreadyExists(`${target} already exists`, 'folder', { cause: error });
   }
-  const undo = () => removeClaimed(repository, worktree, branch, baseCommit, gitOptions.env);
+  const undo = () => removeClaimed(repository, worktree, branch, madeAt, gitOptions.env);
 
-  try {
-    // An empty old value creates the branch only if it does not exist yet.
-    // --no-deref keeps a symbolic ref from redirecting the write to its target.
-    await run(['update-ref', '--no-deref', `refs/heads/${branch}`, baseCommit, '']);
-  } catch (error) {
-    // Only an interrupted update may have created the branch; a failed one created nothing.
-    if (error instanceof GitInterrupted) throw await withUndo(error, undo);
-    await rmdir(worktree);
-    throw /already exists/i.test(String(error))
-      ? new AlreadyExists(`A branch named ${branch} already exists`, { cause: error })
-      : error;
+  if (madeAt !== undefined) {
+    try {
+      // An empty old value creates the branch only if it does not exist yet.
+      // --no-deref keeps a symbolic ref from redirecting the write to its target.
+      await run(['update-ref', '--no-deref', `${heads}${branch}`, madeAt, '']);
+    } catch (error) {
+      // Only an interrupted update may have created the branch; a failed one created nothing.
+      if (error instanceof GitInterrupted) throw await withUndo(error, undo);
+      await rmdir(worktree);
+      throw /already exists/i.test(String(error))
+        ? new AlreadyExists(`A branch named ${branch} already exists`, 'branch', { cause: error })
+        : error;
+    }
   }
   try {
     await run(['worktree', 'add', '--', worktree, branch]);
@@ -204,22 +332,26 @@ async function withUndo(error: unknown, undo: () => Promise<void>): Promise<unkn
  *   call's branch checked out and holds nothing but the checkout: no changed,
  *   untracked or ignored files. Git removes it and refuses a locked one.
  * - The directory is removed only while empty.
- * - The branch is deleted only while it still points at the base commit and
- *   no other worktree has it checked out, so no commit and no checkout is
- *   lost. A branch that an interrupted creation may have made counts as this
- *   call's. The checks and the deletion are separate Git commands, so a
- *   checkout of the branch that lands between them goes unseen.
+ * - The branch is deleted only when the call made it, which the caller says by
+ *   passing `madeAt`, the commit it made the branch at. That is never worked
+ *   out here from what the branch looks like: a branch that was there before
+ *   can sit at the same commit with no worktree. A branch the call made is
+ *   deleted only while it still points at that commit and no other worktree
+ *   has it checked out, so no commit and no checkout is lost. A branch that an
+ *   interrupted creation may have made counts as this call's. The checks and
+ *   the deletion are separate Git commands, so a checkout of the branch that
+ *   lands between them goes unseen.
  */
 async function removeClaimed(
   repository: string,
   worktree: string,
   branch: string,
-  baseCommit: string,
+  madeAt: string | undefined,
   env: NodeJS.ProcessEnv | undefined,
 ): Promise<void> {
   const undo = (args: readonly string[]) =>
     git(args, { cwd: repository, ...(env === undefined ? {} : { env }) });
-  const ref = `refs/heads/${branch}`;
+  const ref = `${heads}${branch}`;
   const checkedOut = new Map(
     parseWorktreeList(await undo(['worktree', 'list', '--porcelain', '-z'])).map((entry) => [
       entry.path,
@@ -247,13 +379,13 @@ async function removeClaimed(
     // ENOTEMPTY: with no registration of this call's, the contents are someone else's.
     if (code !== 'ENOENT' && code !== 'ENOTEMPTY') throw error;
   }
-  if ([...checkedOut.values()].includes(ref)) return;
+  if (madeAt === undefined || [...checkedOut.values()].includes(ref)) return;
   // The pattern also matches refs below it, such as refs/heads/feature/x for refs/heads/feature.
   const refs = await undo(['for-each-ref', '--format=%(refname) %(objectname)', ref]);
-  if (refs.split('\n').includes(`${ref} ${baseCommit}`)) {
+  if (refs.split('\n').includes(`${ref} ${madeAt}`)) {
     // The old value makes the deletion fail if the branch moved meanwhile;
     // --no-deref deletes a symbolic ref put in its place, never the target.
-    await undo(['update-ref', '--no-deref', '-d', ref, baseCommit]);
+    await undo(['update-ref', '--no-deref', '-d', ref, madeAt]);
   }
 }
 

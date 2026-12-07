@@ -78,7 +78,9 @@ const api: DisnodoApi = {
     approveRecipe: (projectId, fingerprint) =>
       ipcRenderer.invoke(channels.recipeApprove, { projectId, fingerprint }),
     list: () => ipcRenderer.invoke(channels.workspaceList),
-    create: (projectId, name) => ipcRenderer.invoke(channels.workspaceCreate, { projectId, name }),
+    create: (projectId, name, branch) =>
+      ipcRenderer.invoke(channels.workspaceCreate, { projectId, name, branch }),
+    branches: (id) => ipcRenderer.invoke(channels.workspaceBranches, { id }),
     start: (id) => ipcRenderer.invoke(channels.workspaceStart, { id }),
     stop: (id) => ipcRenderer.invoke(channels.workspaceStop, { id }),
     setup: (id) => ipcRenderer.invoke(channels.workspaceSetup, { id }),
