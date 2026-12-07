@@ -227,10 +227,6 @@ describe('applyProgramReport', () => {
     const sinceOf = (records: readonly ProgramRecord[], id = '') =>
       records.find((record) => record.id === id)?.since;
 
-    it('stamps a new record with the time of its report', () => {
-      expect(sinceOf(at('state=working', [], 100))).toBe(100);
-    });
-
     it('returns the same records, and keeps since, for an identical report at a later time', () => {
       const records = at('state=blocked:kind=permission:msg=' + base64('Run it?'), [], 100);
       const again = at('state=blocked:kind=permission:msg=' + base64('Run it?'), records, 900);

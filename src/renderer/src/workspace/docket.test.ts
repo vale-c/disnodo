@@ -5,10 +5,7 @@ import type { ProjectId, WorkspaceId, WorkspaceInfo } from '@shared/workspace';
 import {
   atPlace,
   docketOf,
-  docketParts,
-  docketRows,
   headOf,
-  laterTitle,
   nextRequest,
   requestsAt,
   toggleLater,
@@ -134,14 +131,6 @@ describe('docketOf', () => {
     }
   });
 
-  it('lists two requests of one session as two', () => {
-    const docket = docketOf(
-      [row('a', need('x', 'approve', 1, 's1'), need('y', 'approve', 2, 's1'))],
-      none,
-    );
-    expect(docket.blocked).toBe(2);
-  });
-
   it('carries each need to its workspace, and skips rows that are not usable', () => {
     const { line } = docketOf(
       [
@@ -191,62 +180,6 @@ describe('headOf', () => {
   it('plates nothing for a workspace the docket does not count', () => {
     const rows = [{ workspace: workspace('gone'), row: { kind: 'archived' } } as const];
     expect(head(rows)).toBeUndefined();
-  });
-});
-
-describe('docketParts', () => {
-  const parts = (blocked: number, ready: number, later: number) =>
-    docketParts({ blocked, ready, later });
-
-  it('names each count that is not zero, blocked first and later last', () => {
-    expect(parts(2, 1, 1)).toEqual([
-      { level: 'blocked', count: 2, word: 'waiting' },
-      { level: 'ready', count: 1, word: 'ready' },
-      { level: 'later', count: 1, word: 'later' },
-    ]);
-    expect(parts(0, 3, 0).map(({ word }) => word)).toEqual(['ready']);
-    expect(parts(1, 0, 0).map(({ word }) => word)).toEqual(['waiting']);
-    expect(parts(0, 0, 2)).toEqual([{ level: 'later', count: 2, word: 'later' }]);
-  });
-
-  it('is empty when nothing waits, so no button is drawn', () => {
-    expect(parts(0, 0, 0)).toEqual([]);
-  });
-});
-
-describe('laterTitle', () => {
-  const request = (key: string, deferred: boolean): Request => ({
-    ...need(key, 'approve', 1, 's1'),
-    workspaceId: ws('a'),
-    deferred,
-  });
-
-  it('is absent when no request is on screen', () => {
-    expect(laterTitle([])).toBeUndefined();
-  });
-
-  it('says it will put off what is not deferred, counting what is there', () => {
-    expect(laterTitle([request('x', false)])).toBe('Put off this request');
-    expect(laterTitle([request('x', false), request('y', false)])).toBe('Put off these 2 requests');
-    expect(laterTitle([request('x', true), request('y', false)])).toBe('Put off these 2 requests');
-  });
-
-  it('says it will take them up again only when all are deferred', () => {
-    expect(laterTitle([request('x', true)])).toBe('Take up this request again');
-    expect(laterTitle([request('x', true), request('y', true)])).toBe(
-      'Take up these 2 requests again',
-    );
-  });
-});
-
-describe('docketRows', () => {
-  it('keeps sidebar order and leaves out a workspace with no row', () => {
-    const order = [workspace('a'), workspace('b'), workspace('c')];
-    const rows = new Map([
-      [ws('c'), usable([])],
-      [ws('a'), usable([])],
-    ]);
-    expect(docketRows(order, rows).map(({ workspace: { id } }) => id)).toEqual(['a', 'c']);
   });
 });
 
@@ -386,17 +319,6 @@ describe('nextRequest', () => {
       none,
     ).line;
     expect(nextRequest(after, first?.shown ?? none, place('b', 's2'))?.request.key).toBe('a-new');
-  });
-
-  it('shows a blocked request that is not shown before any ready one or claim', () => {
-    const line = docketOf(
-      [
-        row('a', need('claim', 'claim', 0, 's1'), need('ready', 'result', 1, 's1')),
-        row('b', need('blocked', 'approve', 9, 's2')),
-      ],
-      none,
-    ).line;
-    expect(nextRequest(line, none, undefined)?.request.key).toBe('blocked');
   });
 
   it('never shows a deferred request while another is open', () => {

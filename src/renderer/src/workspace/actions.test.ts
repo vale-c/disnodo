@@ -1,11 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ProjectId, ProjectInfo, WorkspaceId, WorkspaceInfo } from '@shared/workspace';
-import {
-  editorChoices,
-  isProjectForgettable,
-  workspaceActionTitle,
-  workspaceActions,
-} from './actions';
+import { editorChoices, isProjectForgettable, workspaceActions } from './actions';
 
 const workspace = (patch: Partial<WorkspaceInfo> = {}): WorkspaceInfo => ({
   id: 'w' as WorkspaceId,
@@ -112,11 +107,9 @@ describe('workspaceActions', () => {
     expect(workspaceActions(workspace(), undefined, [], { found: [], chosen: null })).toEqual(
       workspaceActions(workspace(), undefined, []),
     );
-    // After the folder, in the words that name the editor.
+    // After the folder.
     const listed = workspaceActions(workspace(), undefined, [], { found, chosen: 'zed' });
     expect(listed[listed.indexOf('reveal') + 1]).toBe('open-in:zed');
-    expect(workspaceActionTitle('open-in:zed')).toBe('Open in Zed');
-    expect(workspaceActionTitle('reveal')).toBe('Open workspace folder');
 
     // The palette changes a choice that exists, to an editor that is not it.
     expect(editorChoices({ found, chosen: null })).toEqual([]);

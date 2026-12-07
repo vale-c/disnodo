@@ -91,8 +91,6 @@ export type EnvironmentState =
       readonly ports: readonly number[];
     };
 
-export type EnvironmentPhase = EnvironmentState['phase'];
-
 /** The folder that has a branch checked out. Git allows a branch one folder at a time. */
 export interface BranchHolder {
   /** The folder, with the home directory abbreviated to `~`. */

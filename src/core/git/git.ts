@@ -8,11 +8,10 @@ export interface GitOptions {
   readonly cwd: string;
   /** Base environment; Disnodo's own and repository-redirecting variables are always removed. */
   readonly env?: NodeJS.ProcessEnv;
-  readonly signal?: AbortSignal;
   readonly timeoutMs?: number;
 }
 
-/** A run ended by its deadline, its signal or its output limit; what it changed is unknown. */
+/** A run ended by its deadline or its output limit; what it changed is unknown. */
 class GitInterrupted extends Error {}
 
 /** Characters of standard output accepted; a run that writes more fails. */
@@ -22,7 +21,7 @@ const errorLimit = 64 * 1024;
 
 /**
  * Runs the native Git CLI and returns its standard output. Never prompts.
- * Git gets a process group of its own: a run that times out or is cancelled
+ * Git gets a process group of its own: a run that times out
  * ends the whole group, hooks and filters included, and settles only once
  * the group is empty.
  */
@@ -59,11 +58,6 @@ export function git(args: readonly string[], options: GitOptions): Promise<strin
     const timer = setTimeout(() => {
       interrupt(`timed out after ${timeoutMs} ms`);
     }, timeoutMs);
-    const cancel = () => {
-      interrupt('was cancelled');
-    };
-    options.signal?.addEventListener('abort', cancel, { once: true });
-    if (options.signal?.aborted) cancel();
 
     child.stdout.setEncoding('utf8').on('data', (chunk: string) => {
       stdout += chunk;
@@ -78,7 +72,6 @@ export function git(args: readonly string[], options: GitOptions): Promise<strin
     });
     child.once('close', (code, signal) => {
       clearTimeout(timer);
-      options.signal?.removeEventListener('abort', cancel);
       if (interrupted) {
         const { reason, ended } = interrupted;
         void ended.then((failure) => {
@@ -229,7 +222,7 @@ type BranchSource =
  * existing path is refused, never forced. So is an existing branch when a new one was asked
  * for, and a branch that another worktree has checked out. The directory and a new branch are
  * each claimed atomically before Git runs, so of two overlapping calls for either, one wins
- * and the other fails without touching it. If the attempt fails, times out or is cancelled,
+ * and the other fails without touching it. If the attempt fails or times out,
  * what it created is removed so it can be retried, but only what it can show is its own: see
  * `removeClaimed`. A branch that was there before the call is never deleted.
  *
@@ -324,7 +317,7 @@ async function withUndo(error: unknown, undo: () => Promise<void>): Promise<unkn
 }
 
 /**
- * Removes what a failed `addWorktree` created, after the caller's signal or
+ * Removes what a failed `addWorktree` created, after its
  * deadline has passed. Git deletes the checkout of an add it abandons, which
  * frees the path for another caller, so each step first shows ownership:
  *

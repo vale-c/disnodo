@@ -55,17 +55,16 @@ const vite = join(
 );
 
 /**
- * Serves the workspace with Vite on Electron's own Node, on `port` (the
- * workspace's PORT by default). `mode` marks the command line, so a test can
- * find the server's processes.
+ * Serves the workspace with Vite on Electron's own Node, on the workspace's
+ * PORT. `mode` marks the command line, so a test can find the server's processes.
  */
-export function viteCommand({ port = '"$PORT"', mode = 'development', root = '.' } = {}): string {
+export function viteCommand({ mode = 'development', root = '.' } = {}): string {
   return [
     'ELECTRON_RUN_AS_NODE=1',
     quote(electronPath as unknown as string),
     quote(vite),
     quote(root),
-    `--host 127.0.0.1 --port ${port} --strictPort --clearScreen false --mode ${mode}`,
+    `--host 127.0.0.1 --port "$PORT" --strictPort --clearScreen false --mode ${mode}`,
   ].join(' ');
 }
 
