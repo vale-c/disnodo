@@ -49,6 +49,12 @@ interface WorkspaceBridgeOptions {
 export function registerWorkspaceBridge(router: IpcRouter, options: WorkspaceBridgeOptions): void {
   const { manager, terminals, terminalBridge } = options;
 
+  const closeSessionsOf = (id: WorkspaceId) => {
+    for (const session of terminals.list()) {
+      if (session.workspaceId === id) terminalBridge.close(session.id);
+    }
+  };
+
   router.handle(channels.projectList, schemas.none, () => manager.projects());
   router.handle(channels.projectAdd, schemas.none, (_payload, contents) =>
     attempt(async () => {
@@ -87,8 +93,13 @@ export function registerWorkspaceBridge(router: IpcRouter, options: WorkspaceBri
       ) {
         return false;
       }
-      for (const session of sessions) terminalBridge.close(session.id);
+      // A server in one of its terminals may hold the workspace's ports, so they end first.
+      for (const session of sessions) {
+        if (terminals.get(session.id)) terminalBridge.close(session.id);
+      }
       await manager.archive(id);
+      // What earlier runs left goes only now: a refused archive keeps it.
+      closeSessionsOf(id);
       return true;
     }),
   );
@@ -99,7 +110,12 @@ export function registerWorkspaceBridge(router: IpcRouter, options: WorkspaceBri
     }),
   );
   router.handle(channels.workspaceForget, schemas.workspace, ({ id }) =>
-    attempt(() => manager.forget(id)),
+    // Sessions end before the record goes, so none can write for a workspace that is gone.
+    attempt(() =>
+      manager.forget(id, () => {
+        closeSessionsOf(id);
+      }),
+    ),
   );
   router.handle(channels.workspaceReveal, schemas.workspace, ({ id }) =>
     attempt(async () => {

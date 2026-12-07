@@ -267,7 +267,7 @@ describe('workspaces', { timeout: 40_000 }, () => {
   });
 
   it('shows a worktree deleted outside Disnodo as missing, and forgets it safely', async () => {
-    const { fixture, manager, project } = await approvedProject();
+    const { db, fixture, manager, project } = await approvedProject();
     const created = await manager.createWorkspace(project.id, 'gone');
     await waitFor(manager, created.id, { phase: 'running' });
     await manager.stop(created.id);
@@ -278,7 +278,12 @@ describe('workspaces', { timeout: 40_000 }, () => {
     await manager.refresh();
     expect((await workspace(manager, created.id)).checkout).toEqual({ kind: 'missing' });
     await expect(manager.start(created.id)).rejects.toThrow(/has no checkout/);
-    await manager.forget(created.id);
+    // What the hook removes hangs off the record, so the record must still be there.
+    const recordedAtHook: unknown[] = [];
+    await manager.forget(created.id, () => {
+      recordedAtHook.push(db.prepare('SELECT id FROM workspaces').all());
+    });
+    expect(recordedAtHook).toEqual([[{ id: created.id }]]);
     expect(await manager.workspaces()).toEqual([]);
     // Its branch, and any commits on it, stay.
     expect(await git(['branch', '--list', 'gone'], { cwd: fixture.project, env: gitEnv })).toMatch(
@@ -458,6 +463,12 @@ PATH='${path}' exec git "$@"
   it('refuses to forget a workspace that still has its checkout', async () => {
     const { manager, project } = await approvedProject();
     const created = await manager.createWorkspace(project.id, 'here');
-    await expect(manager.forget(created.id)).rejects.toThrow(/archive it instead/);
+    let ran = false;
+    await expect(
+      manager.forget(created.id, () => {
+        ran = true;
+      }),
+    ).rejects.toThrow(/archive it instead/);
+    expect(ran).toBe(false);
   });
 });
