@@ -1,4 +1,4 @@
-import { WebContentsView, session, type BrowserWindow, type WebContents } from 'electron';
+import { WebContentsView, session, type BrowserWindow } from 'electron';
 import { commandForKey, type CommandId, type Platform } from '@shared/keymap';
 import { originOf } from '@shared/origin';
 import type { PreviewBounds, PreviewState } from '@shared/preview';
@@ -77,10 +77,6 @@ export class PreviewController {
 
   get state(): PreviewState {
     return this.#state;
-  }
-
-  get webContents(): WebContents | undefined {
-    return this.#view?.webContents;
   }
 
   /** Shows `target`; the same target again changes nothing. */

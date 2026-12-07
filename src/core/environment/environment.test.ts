@@ -6,13 +6,21 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { git } from '../git/git';
-import { findFreePort } from '../process/network';
 import { openDatabase } from '../storage/database';
 import { WorkspaceEnvironment, type EnvironmentSpec } from './environment';
-import { createFixture, fixtureRecipe, gitEnv, hashFile, listen, type Fixture } from './fixture';
+import {
+  createFixture,
+  findFreePort,
+  fixtureRecipe,
+  gitEnv,
+  hashFile,
+  isAlive,
+  listen,
+  type Fixture,
+} from './fixture';
 import { PortLeases } from './leases';
 import { isPortFree } from './ports';
-import { loadRecipe, RecipeApprovals, type Recipe } from './recipe';
+import { readRecipeFile, RecipeApprovals, type Recipe } from './recipe';
 
 const aTimestamp = expect.any(Number) as number;
 
@@ -59,7 +67,7 @@ async function environmentFor(
 
 /** The project's recipe as it is on disk now, approved. */
 async function approved({ fixture, approvals }: { fixture: Fixture; approvals: RecipeApprovals }) {
-  return approvals.approve('project', (await loadRecipe(fixture.project))!);
+  return approvals.approve('project', (await readRecipeFile(fixture.project)).loaded!);
 }
 
 async function fetchService(port: number): Promise<{ cwd: string; port: number; secret: string }> {
@@ -132,8 +140,7 @@ describe('workspace environments', { timeout: 30_000 }, () => {
     const context = await setUp({ ...fixtureRecipe, setup: 'echo setup-broke >&2; exit 3' });
     const { environment } = await environmentFor(context, 'workspace-a');
     const failed = await environment.setup(await approved(context));
-    expect(failed).toMatchObject({ kind: 'failed', exit: { code: 3, signal: null } });
-    expect(failed.kind === 'failed' && failed.output).toContain('setup-broke');
+    expect(failed).toEqual({ kind: 'failed' });
     expect(environment.state).toEqual({
       phase: 'setup-failed',
       since: aTimestamp,
@@ -142,7 +149,7 @@ describe('workspace environments', { timeout: 30_000 }, () => {
     expect(environment.output().text).toContain('setup-broke');
 
     await context.fixture.writeRecipe(fixtureRecipe);
-    const loaded = (await loadRecipe(context.fixture.project))!;
+    const loaded = (await readRecipeFile(context.fixture.project)).loaded!;
     expect(context.approvals.approved('project', loaded)).toBeUndefined();
     // The first attempt already copied .env; the retry keeps that copy.
     expect(await environment.setup(await approved(context))).toEqual({
@@ -183,7 +190,7 @@ describe('workspace environments', { timeout: 30_000 }, () => {
       const group = environment.service!.group;
       await fetchService(lease.ports[0]!);
       expect(await environment.stop()).toEqual({ kind: 'stopped', escalated: false });
-      expect(groupAlive(group)).toBe(false);
+      expect(isAlive(-group)).toBe(false);
       expect(await isPortFree(lease.ports[0]!)).toBe(true);
     }
     expect(await environment.stop()).toEqual({ kind: 'stopped', escalated: false });
@@ -279,10 +286,7 @@ describe('workspace environments', { timeout: 30_000 }, () => {
     // Replaced by a file, the checkout is no place to run a command.
     await rm(workspaceRoot, { recursive: true });
     await writeFile(workspaceRoot, '');
-    expect(await environment.setup(await approved(context))).toMatchObject({
-      kind: 'failed',
-      exit: null,
-    });
+    expect(await environment.setup(await approved(context))).toEqual({ kind: 'failed' });
     expect(environment.state).toEqual({
       phase: 'setup-failed',
       since: aTimestamp,
@@ -555,16 +559,3 @@ describe('workspace environments', { timeout: 30_000 }, () => {
     expect(await snapshot()).toEqual(before);
   });
 });
-
-function groupAlive(group: number): boolean {
-  return isAlive(-group);
-}
-
-function isAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
-}

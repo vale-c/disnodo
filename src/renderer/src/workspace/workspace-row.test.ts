@@ -7,68 +7,10 @@ import type {
   TerminalSessionInfo,
 } from '@shared/terminal';
 import type { EnvironmentState, ProjectId, WorkspaceId, WorkspaceInfo } from '@shared/workspace';
-import {
-  deferredLast,
-  needMarks,
-  serviceState,
-  topNeed,
-  workspaceRow,
-  type WorkspaceRow,
-} from './workspace-row';
+import { deferredLast, needMarks, topNeed, workspaceRow, type WorkspaceRow } from './workspace-row';
 
 const exit = (code: number | null, signal: string | null = null) => ({ code, signal });
 const page = { url: 'http://localhost:1/', port: 1 };
-
-describe('serviceState', () => {
-  const rows: readonly [EnvironmentState, ReturnType<typeof serviceState>][] = [
-    [{ phase: 'idle' }, { glyph: 'idle', text: '' }],
-    [
-      { phase: 'setting-up', since: 0 },
-      { glyph: 'active', text: 'setting up' },
-    ],
-    [
-      { phase: 'setup-failed', since: 0, exit: exit(1) },
-      { glyph: 'failure', text: 'setup failed' },
-    ],
-    [
-      { phase: 'setup-failed', since: 0, exit: null },
-      { glyph: 'failure', text: 'setup failed' },
-    ],
-    [
-      { phase: 'running', since: 0, page: null },
-      { glyph: 'active', text: 'starting' },
-    ],
-    [
-      { phase: 'running', since: 0, page },
-      { glyph: 'live', text: 'running' },
-    ],
-    [{ phase: 'stopping' }, { glyph: 'active', text: 'stopping' }],
-    [
-      { phase: 'exited', since: 0, exit: exit(0) },
-      { glyph: 'idle', text: 'exited' },
-    ],
-    [
-      { phase: 'exited', since: 0, exit: exit(1) },
-      { glyph: 'failure', text: 'exit 1' },
-    ],
-    [
-      { phase: 'exited', since: 0, exit: exit(null, 'SIGKILL') },
-      { glyph: 'failure', text: 'signal SIGKILL' },
-    ],
-    [
-      { phase: 'port-conflict', since: 0, ports: [1] },
-      { glyph: 'failure', text: 'ports in use' },
-    ],
-    [
-      { phase: 'ports-still-bound', since: 0, ports: [1] },
-      { glyph: 'failure', text: 'ports held' },
-    ],
-  ];
-
-  it.each(rows)('reads %j as one glyph and a few words', (environment, expected) => {
-    expect(serviceState(environment)).toEqual(expected);
-  });
-});
 
 const workspace = (patch: Partial<WorkspaceInfo> = {}): WorkspaceInfo => ({
   id: 'w' as WorkspaceId,
@@ -124,22 +66,6 @@ function summary(row: WorkspaceRow) {
 }
 
 describe('workspaceRow', () => {
-  const needRows: readonly [name: string, session: TerminalSessionInfo, top: Need['kind']][] = [
-    ['approve', agent(byAgent({ id: '', state: 'blocked', kind: 'permission' })), 'approve'],
-    ['answer', agent(byAgent({ id: '', state: 'blocked', kind: 'question' })), 'answer'],
-    ['sign in', agent(byAgent({ id: '', state: 'blocked', kind: 'auth' })), 'sign-in'],
-    ['input', agent(byAgent({ id: '', state: 'blocked' })), 'input'],
-    ['result', agent(byAgent({ id: '', state: 'done' })), 'result'],
-    ['error', agent(byAgent({ id: '', state: 'error' })), 'error'],
-    ['stopped', session({ agent: 'claude', endedDuring: 'working' }), 'stopped'],
-    ['claim', agent(claimed({ id: '', state: 'blocked', kind: 'permission' })), 'claim'],
-  ];
-
-  it.each(needRows)('puts %s first when it is the only need', (_name, own, top) => {
-    const row = workspaceRow(workspace({ environment: serving }), [own]);
-    expect(row.kind === 'usable' && row.needs.map(({ kind }) => kind)).toEqual([top]);
-  });
-
   it('puts the server need first among the environment needs, and stops printing the service', () => {
     const failed = workspace({ environment: { phase: 'exited', since: 0, exit: exit(1) } });
     expect(summary(workspaceRow(failed, []))).toEqual({

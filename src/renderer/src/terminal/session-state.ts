@@ -33,7 +33,7 @@ export function sessionToShow(
   );
 }
 
-export function clockTime(epochMs: number): string {
+function clockTime(epochMs: number): string {
   const time = new Date(epochMs);
   return `${String(time.getHours()).padStart(2, '0')}:${String(time.getMinutes()).padStart(2, '0')}`;
 }

@@ -63,7 +63,7 @@ A `working` or `blocked` record means that a program is still running. Disnodo d
 
 Disnodo also notices an agent that ends without a report. When the agent's job ends while its last report said `working` or `blocked`, the session sets `endedDuring` to that state. Disnodo sets it only after it has seen the launch shell replace itself or the terminal process exit. It never sets it from terminal output, so a prompt mark from a program that the agent handed the terminal to does not count. Nothing a program writes clears it, and it stays until the session closes.
 
-A program that says it is working and prints nothing for 120 seconds is quiet. When that silence begins, the session sets `quietSince` to the time of the last output, and the next output clears it. Tests shorten the 120 seconds with `DISNODO_QUIET_AFTER_MS`.
+A program that says it is working and prints nothing for 120 seconds is quiet. When that silence begins, the session sets `quietSince` to the time of the last output, and the next output clears it.
 
 The sidebar turns these facts into a word that names the request. `src/shared/attention.ts` does this in one pure function, so a later ledger of requests can call the same code.
 

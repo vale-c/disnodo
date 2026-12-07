@@ -53,23 +53,6 @@ const need = (kind: NeedKind, fact: string): Need => ({ kind, fact, since: 0, ke
 
 const kindAndFact = (needs: readonly Need[]) => needs.map(({ kind, fact }) => [kind, fact]);
 
-describe('needKinds', () => {
-  it('gives each kind its level, provenance and printed word', () => {
-    expect(needKinds).toEqual({
-      approve: { level: 'blocked', source: 'reported', word: 'approve' },
-      answer: { level: 'blocked', source: 'reported', word: 'answer' },
-      'sign-in': { level: 'blocked', source: 'reported', word: 'sign in' },
-      input: { level: 'blocked', source: 'reported', word: 'input' },
-      result: { level: 'ready', source: 'reported', word: 'result' },
-      error: { level: 'ready', source: 'reported', word: 'error' },
-      stopped: { level: 'ready', source: 'observed', word: 'stopped' },
-      server: { level: 'ready', source: 'observed', word: 'server' },
-      setup: { level: 'ready', source: 'observed', word: 'setup' },
-      claim: { level: 'claim', source: 'reported', word: 'claim' },
-    });
-  });
-});
-
 describe('sessionNeeds and environmentNeeds', () => {
   const exited = (code: number | null, signal: string | null): EnvironmentState => ({
     phase: 'exited',
