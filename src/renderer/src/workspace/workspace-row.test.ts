@@ -107,7 +107,7 @@ function summary(row: WorkspaceRow) {
   return {
     lead: `${row.lead.glyph}: ${row.lead.label}`,
     needs: row.needs.map(({ kind }) => kind),
-    activity: row.activityText,
+    activity: row.activity.text,
     service: row.serviceText,
   };
 }
@@ -209,6 +209,18 @@ describe('workspaceRow', () => {
     expect(summary(progress)).toMatchObject({ activity: 'working 40%' });
   });
 
+  it('marks work as what a program said, and silence as what Disnodo saw', () => {
+    const source = (...sessions: TerminalSessionInfo[]) => {
+      const row = workspaceRow(workspace(), sessions);
+      return row.kind === 'usable' && row.activity.source;
+    };
+    expect(source(agent(byAgent({ id: '', state: 'working' })))).toBe('reported');
+    expect(source(session({ programs: [claimed({ id: '', state: 'working' })] }))).toBe('reported');
+    expect(source({ ...agent(byAgent({ id: '', state: 'working' })), quietSince })).toBe(
+      'observed',
+    );
+  });
+
   it('shows a program that went quiet before one that works', () => {
     const quiet = session({
       id: 'q' as TerminalSessionId,
@@ -235,13 +247,20 @@ describe('workspaceRow', () => {
     });
   });
 
-  it('names a program that is not the agent by what it said it was', () => {
-    const row = workspaceRow(workspace(), [
-      session({
-        programs: [claimed({ id: '', state: 'working', app: 'vitest' })],
-      }),
-    ]);
-    expect(summary(row)).toMatchObject({ lead: 'active: vitest working' });
+  it('quotes a program that is not the agent, so no name it takes reads as the agent at work', () => {
+    const posing = session({
+      programs: [{ ...claimed({ id: '', state: 'working', app: 'Codex' }), reporter: 'Codex' }],
+    });
+    expect(summary(workspaceRow(workspace(), [posing]))).toMatchObject({
+      lead: 'active: Codex says "working"',
+    });
+    expect(summary(workspaceRow(workspace(), [{ ...posing, quietSince }]))).toMatchObject({
+      lead: 'quiet: Codex says "working", quiet',
+    });
+    const real = session({ agent: 'codex', programs: [byAgent({ id: '', state: 'working' })] });
+    expect(summary(workspaceRow(workspace(), [real]))).toMatchObject({
+      lead: 'active: Codex working',
+    });
   });
 
   it('carries the fact and the session of the top need', () => {

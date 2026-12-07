@@ -8,7 +8,7 @@ import {
   type Activity,
   type Need,
 } from '@shared/attention';
-import type { TerminalSessionInfo } from '@shared/terminal';
+import type { ReportSource, TerminalSessionInfo } from '@shared/terminal';
 import type { EnvironmentState, WorkspaceInfo } from '@shared/workspace';
 import { activityText } from '../terminal/session-state';
 import type { GlyphState } from '../ui/Glyph';
@@ -56,8 +56,8 @@ export type WorkspaceRow =
       readonly lead: { readonly glyph: GlyphState; readonly label: string };
       /** Open needs, most pressing first. */
       readonly needs: readonly Need[];
-      /** What a program here is doing. Empty when nothing to say. The lead's label says who. */
-      readonly activityText: string;
+      /** What a program here is doing, and whether it said so itself. The text is empty when nothing to say. */
+      readonly activity: { readonly text: string; readonly source: 'observed' | 'reported' };
       /** The service's state in a few words. Empty when a need already states it. */
       readonly serviceText: string;
     };
@@ -86,7 +86,10 @@ export function workspaceRow(
     kind: 'usable',
     lead: lead(activity, service),
     needs,
-    activityText: activityText(activity),
+    activity: {
+      text: activityText(activity),
+      source: activity.kind === 'working' ? 'reported' : 'observed',
+    },
     serviceText: fromEnvironment.length > 0 ? '' : service.text,
   };
 }
@@ -110,12 +113,21 @@ function mostActive(activities: readonly Activity[]): Activity {
 function lead(activity: Activity, service: ServiceState): { glyph: GlyphState; label: string } {
   switch (activity.kind) {
     case 'quiet':
-      return { glyph: 'quiet', label: `${activity.who} quiet` };
+      return { glyph: 'quiet', label: named(activity, 'quiet', 'says "working", quiet') };
     case 'working':
-      return { glyph: 'active', label: `${activity.who} working` };
+      return { glyph: 'active', label: named(activity, 'working', 'says "working"') };
     case 'waiting':
       return { glyph: 'paused', label: `${activity.who} waiting` };
     case 'none':
       return { glyph: service.glyph, label: service.text || 'not running' };
   }
+}
+
+/** Only the agent is taken at its word. Anything else is quoted, the way a claim is. */
+function named(
+  activity: { readonly who: string; readonly source: ReportSource },
+  agent: string,
+  other: string,
+): string {
+  return `${activity.who} ${activity.source === 'agent' ? agent : other}`;
 }

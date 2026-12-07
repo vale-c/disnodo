@@ -114,9 +114,9 @@
 }
 
 /*
- * A usable workspace is two lines whatever its state, so no event can change
- * its height: the lead mark, the name and the need marks, then the top need,
- * the other needs and the service. Nothing here transitions.
+ * A workspace is two lines whatever its state, usable or not, so no event can
+ * change its height: the lead mark, the name and the need marks, then the top
+ * need, the other needs and the service. Nothing here transitions.
  */
 .itemButton[data-rows] {
   display: grid;
