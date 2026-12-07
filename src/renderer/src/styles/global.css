@@ -21,8 +21,7 @@ body {
   font-family: var(--font-ui);
   font-size: var(--text-md);
   line-height: var(--leading-normal);
-  /* Disambiguated l, I and 1 for identifiers, branch names and paths. */
-  font-feature-settings: 'ss04';
+  font-feature-settings: var(--font-features);
   -webkit-font-smoothing: antialiased;
   user-select: none;
   cursor: default;

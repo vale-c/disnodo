@@ -18,6 +18,9 @@
   --leading-tight: 16px;
   --leading-normal: 20px;
 
+  /* Disambiguated l, I and 1 for identifiers, branch names and paths. */
+  --font-features: 'ss04';
+
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
