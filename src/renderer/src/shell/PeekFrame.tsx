@@ -21,14 +21,12 @@ export function PeekFrame({ workspace, session }: PeekFrameProps) {
       className={styles.frame}
       aria-label={`Peek at ${workspace}`}
       {...{ [peekMark]: 'frame' }}
+      // A press on the frame must not take the keyboard out of the terminal laid over it.
+      onMouseDown={(event) => {
+        event.preventDefault();
+      }}
     >
-      <header
-        className={styles.header}
-        // A press on the header must not take the keyboard out of the terminal below it.
-        onMouseDown={(event) => {
-          event.preventDefault();
-        }}
-      >
+      <header className={styles.header}>
         <span className={styles.plate}>Peek</span>
         <span className={styles.workspace}>{workspace}</span>
         <Glyph state={line.glyph} label={line.text} />
