@@ -3,10 +3,11 @@
  * the native preview view so a shortcut works wherever focus is. Chords match
  * physical keys (`KeyboardEvent.code`) so they survive keyboard layouts.
  * Outside macOS, application chords use Ctrl+Shift, like terminal emulators,
- * leaving plain Ctrl combinations to the shell.
+ * leaving plain Ctrl combinations to the shell. Slots use Alt with a digit, as
+ * terminal emulators do for tabs.
  */
 
-export type CommandId =
+export type AppCommandId =
   | 'palette.toggle'
   | 'workspace.new'
   | 'terminal.new'
@@ -18,6 +19,11 @@ export type CommandId =
   | 'preview.toggle'
   | 'preview.reload'
   | 'preview.devtools';
+
+export const slotNumbers = [1, 2, 3, 4, 5, 6, 7, 8, 9] as const;
+export type SlotNumber = (typeof slotNumbers)[number];
+export type SlotCommandId = `workspace.slot.${SlotNumber}`;
+export type CommandId = AppCommandId | SlotCommandId;
 
 export type Platform = 'darwin' | 'linux' | 'win32' | 'other';
 
@@ -43,7 +49,7 @@ interface Binding {
   readonly other?: Chord;
 }
 
-const bindings: Readonly<Record<CommandId, Binding>> = {
+const appBindings: Readonly<Record<AppCommandId, Binding>> = {
   'palette.toggle': { mac: { code: 'KeyK', meta: true }, other: ctrlShift('KeyP') },
   'workspace.new': { mac: { code: 'KeyN', meta: true }, other: ctrlShift('KeyN') },
   'terminal.new': { mac: { code: 'KeyT', meta: true }, other: ctrlShift('KeyT') },
@@ -57,6 +63,26 @@ const bindings: Readonly<Record<CommandId, Binding>> = {
   'preview.devtools': {},
 };
 
+export function slotCommand(slot: SlotNumber): SlotCommandId {
+  return `workspace.slot.${slot}`;
+}
+
+export function slotOfCommand(command: CommandId): SlotNumber | undefined {
+  return slotNumbers.find((slot) => slotCommand(slot) === command);
+}
+
+export function isSlotCommand(command: CommandId): command is SlotCommandId {
+  return slotOfCommand(command) !== undefined;
+}
+
+/** Alt+n, or ⌘n on macOS, where Alt+n types a character. */
+const slotBindings: ReadonlyMap<SlotCommandId, Binding> = new Map(
+  slotNumbers.map((slot): [SlotCommandId, Binding] => {
+    const code = `Digit${slot}`;
+    return [slotCommand(slot), { mac: { code, meta: true }, other: { code, alt: true } }];
+  }),
+);
+
 function ctrlShift(code: string): Chord {
   return { code, ctrl: true, shift: true };
 }
@@ -66,24 +92,28 @@ function both(chord: Chord): Binding {
 }
 
 export function chordFor(command: CommandId, platform: Platform): Chord | undefined {
-  const binding = bindings[command];
+  const binding = isSlotCommand(command) ? slotBindings.get(command) : appBindings[command];
+  if (!binding) return undefined;
   return platform === 'darwin' ? binding.mac : binding.other;
 }
 
+function matches(chord: Chord | undefined, press: KeyPress): boolean {
+  return (
+    chord?.code === press.code &&
+    Boolean(chord.ctrl) === press.ctrl &&
+    Boolean(chord.meta) === press.meta &&
+    Boolean(chord.shift) === press.shift &&
+    Boolean(chord.alt) === press.alt
+  );
+}
+
 export function commandForKey(press: KeyPress, platform: Platform): CommandId | undefined {
-  for (const command of Object.keys(bindings) as CommandId[]) {
-    const chord = chordFor(command, platform);
-    if (
-      chord?.code === press.code &&
-      Boolean(chord.ctrl) === press.ctrl &&
-      Boolean(chord.meta) === press.meta &&
-      Boolean(chord.shift) === press.shift &&
-      Boolean(chord.alt) === press.alt
-    ) {
-      return command;
-    }
+  for (const command of Object.keys(appBindings) as AppCommandId[]) {
+    if (matches(chordFor(command, platform), press)) return command;
   }
-  return undefined;
+  return slotNumbers
+    .map(slotCommand)
+    .find((command) => matches(chordFor(command, platform), press));
 }
 
 const keyLabels: Readonly<Record<string, string>> = {
@@ -92,9 +122,25 @@ const keyLabels: Readonly<Record<string, string>> = {
   Tab: 'Tab',
 };
 
+function keyName(chord: Chord): string {
+  return keyLabels[chord.code] ?? chord.code.replace(/^(Key|Digit)/, '');
+}
+
+/** A chord as `aria-keyshortcuts` writes it, e.g. "Alt+3" or "Meta+3". */
+export function ariaChord(chord: Chord): string {
+  const parts = [
+    chord.ctrl && 'Control',
+    chord.alt && 'Alt',
+    chord.shift && 'Shift',
+    chord.meta && 'Meta',
+    keyName(chord),
+  ];
+  return parts.filter(Boolean).join('+');
+}
+
 /** Human-readable chord, e.g. "⌘K" or "Ctrl+Shift+P". */
 export function formatChord(chord: Chord, platform: Platform): string {
-  const key = keyLabels[chord.code] ?? chord.code.replace(/^(Key|Digit)/, '');
+  const key = keyName(chord);
   if (platform === 'darwin') {
     return `${chord.ctrl ? '⌃' : ''}${chord.alt ? '⌥' : ''}${chord.shift ? '⇧' : ''}${chord.meta ? '⌘' : ''}${key}`;
   }
