@@ -19,6 +19,7 @@ import { notifyPreviewChanged, registerPreviewBridge } from './preview-bridge';
 import { installQuitFlow } from './quit';
 import { applyAppSessionPolicy, applyGlobalWebContentsPolicy } from './security';
 import { registerTerminalBridge, type TerminalLauncher } from './terminal-bridge';
+import { rememberPlace, savedPlace } from './window-place';
 import { registerWorkspaceBridge } from './workspace-bridge';
 
 // The dev server URL is only honoured for unpackaged builds so an inherited
@@ -45,10 +46,16 @@ let preview: PreviewController | undefined;
 let shownWorkspace: WorkspaceId | null = null;
 let previewTarget: PreviewTarget | null = null;
 
-function openMainWindow(guardWindow: (window: BrowserWindow) => void): void {
+function openMainWindow(
+  guardWindow: (window: BrowserWindow) => void,
+  preferences: Preferences,
+): void {
+  const place = savedPlace(preferences);
   const window = new BrowserWindow({
     width: 1360,
     height: 860,
+    // Where it was. On a first run the system places it.
+    ...place?.bounds,
     minWidth: 760,
     minHeight: 480,
     show: false,
@@ -69,8 +76,11 @@ function openMainWindow(guardWindow: (window: BrowserWindow) => void): void {
     if (originOf(url) !== rendererOrigin) event.preventDefault();
   });
   window.once('ready-to-show', () => {
+    // Maximizing shows the window, so it waits until there is a page to show.
+    if (place?.maximized) window.maximize();
     window.show();
   });
+  rememberPlace(window, preferences);
   guardWindow(window);
   // Terminals live in this process, so a reloaded page reattaches with nothing lost.
   // A page that crashes again straight after reloading is left alone.
@@ -180,6 +190,7 @@ if (!app.requestSingleInstanceLock()) {
     registerAppProtocol();
     applyAppSessionPolicy(rendererOrigin);
     installApplicationMenu();
+    const preferences = new Preferences(db);
     const router = new IpcRouter(rendererOrigin);
     registerAppBridge(router, () => mainWindow);
     const launch: TerminalLauncher = async ({ workspaceId, size, agent }) => {
@@ -200,7 +211,7 @@ if (!app.requestSingleInstanceLock()) {
       terminals: host,
       terminalBridge,
       environment,
-      preferences: new Preferences(db),
+      preferences,
     });
     registerPreviewBridge(
       router,
@@ -220,10 +231,10 @@ if (!app.requestSingleInstanceLock()) {
     app.on('browser-window-focus', () => {
       void workspaces.refresh().catch(() => undefined);
     });
-    openMainWindow(guardWindow);
+    openMainWindow(guardWindow, preferences);
 
     app.on('activate', () => {
-      if (!mainWindow) openMainWindow(guardWindow);
+      if (!mainWindow) openMainWindow(guardWindow, preferences);
     });
   });
 
