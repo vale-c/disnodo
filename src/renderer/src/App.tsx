@@ -12,7 +12,7 @@ import {
 } from '@shared/keymap';
 import type { TerminalSessionId } from '@shared/terminal';
 import {
-  isForgettable,
+  currentBranch,
   type AgentId,
   type ProjectId,
   type WorkspaceId,
@@ -23,13 +23,17 @@ import { platform, shortcutLabel } from './platform';
 import { usePreviewState } from './preview/usePreviewState';
 import { RunPane, type RunView } from './run/RunPane';
 import { CommandPalette, type PaletteCommand } from './shell/CommandPalette';
-import { Sidebar } from './shell/Sidebar';
+import { Sidebar, type RowActions } from './shell/Sidebar';
 import { PeekFrame } from './shell/PeekFrame';
 import { TerminalPane } from './shell/TerminalPane';
+import { useRowMenu } from './shell/useRowMenu';
 import { Welcome } from './shell/Welcome';
 import { setLook, useLook } from './theme';
 import { hasScreen, sessionToShow } from './terminal/session-state';
 import { useTerminalSessions } from './terminal/useTerminalSessions';
+import { Button } from './ui/Button';
+import type { RowAction } from './ui/RowMenu';
+import { workspaceActions, workspaceActionTitles, type WorkspaceAction } from './workspace/actions';
 import type { Landing } from './workspace/attending';
 import { docketRows } from './workspace/docket';
 import { NewWorkspace } from './workspace/NewWorkspace';
@@ -46,8 +50,15 @@ const selectedKey = 'disnodo:workspace';
 /** Per workspace, the session last shown; sessionStorage survives renderer reloads. */
 const activeSessionsKey = 'disnodo:active-sessions';
 const initialSize = { cols: 80, rows: 24 };
-/** How long an action's failure stays on screen. */
+/** How long a notice stays on screen. */
 const noticeMs = 8_000;
+
+/** What the window says about the last action: why it failed, or that it is done and the way back. */
+interface Notice {
+  readonly tone: 'failure' | 'done';
+  readonly text: string;
+  readonly action?: RowAction;
+}
 
 const commandTitles: Record<Exclude<AppCommandId, 'palette.toggle'>, string> = {
   'workspace.new': 'New workspace',
@@ -112,7 +123,7 @@ export function App() {
   );
   const [runView, setRunView] = useState<RunView>('page');
   const [editingRecipe, setEditingRecipe] = useState(false);
-  const [notice, setNotice] = useState<string>();
+  const [notice, setNotice] = useState<Notice>();
   const [focusRequest, setFocusRequest] = useState(0);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -171,6 +182,7 @@ export function App() {
   const focusTerminal = () => {
     setFocusRequest((request) => request + 1);
   };
+  const rowMenus = useRowMenu(focusTerminal);
 
   const choose = (next: Selection) => {
     localStorage.setItem(selectedKey, JSON.stringify(next));
@@ -245,7 +257,7 @@ export function App() {
     setNotice(undefined);
     const result = await command;
     if (result.ok) return result.value;
-    setNotice(result.error);
+    setNotice({ tone: 'failure', text: result.error });
     return undefined;
   };
 
@@ -297,20 +309,102 @@ export function App() {
   };
 
   const creationFailed = (name: string, error: string) => {
-    setNotice(`Creating ${name} failed: ${error}`);
+    setNotice({ tone: 'failure', text: `Creating ${name} failed: ${error}` });
   };
 
-  const archive = (id: WorkspaceId) => void attempt(api.workspaces.archive(id));
-  const restore = (id: WorkspaceId) => void attempt(api.workspaces.restore(id));
-  const forget = (id: WorkspaceId) => void attempt(api.workspaces.forget(id));
+  const copy = async (text: string, what: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setNotice({ tone: 'done', text: `Copied ${what}.` });
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      setNotice({ tone: 'failure', text: `Copying ${what} failed: ${reason}` });
+    }
+  };
 
-  const restart = async (id: WorkspaceId) => {
-    const stopped = await api.workspaces.stop(id);
-    if (stopped.ok) await attempt(api.workspaces.start(id));
-    else setNotice(stopped.error);
+  /** Does one thing to a workspace. Every surface that offers the action runs it here. */
+  const actOn = async (target: WorkspaceInfo, action: WorkspaceAction): Promise<void> => {
+    const { id, name } = target;
+    switch (action) {
+      case 'start':
+        await attempt(api.workspaces.start(id));
+        break;
+      case 'stop':
+        await attempt(api.workspaces.stop(id));
+        break;
+      case 'restart': {
+        const stopped = await api.workspaces.stop(id);
+        if (stopped.ok) await attempt(api.workspaces.start(id));
+        else setNotice({ tone: 'failure', text: stopped.error });
+        break;
+      }
+      case 'setup':
+        await attempt(api.workspaces.setup(id));
+        break;
+      case 'reveal':
+        await attempt(api.workspaces.reveal(id));
+        break;
+      case 'copy-path':
+        await copy(target.path, `the path of ${name}`);
+        break;
+      case 'copy-branch':
+        await copy(currentBranch(target), `the branch name of ${name}`);
+        break;
+      case 'archive':
+        // False when the user kept the jobs that archiving would have ended.
+        if (await attempt(api.workspaces.archive(id))) {
+          setNotice({
+            tone: 'done',
+            text: `Archived ${name}. Restoring it brings back the workspace, not what was running in it.`,
+            action: {
+              id: 'restore',
+              title: workspaceActionTitles.restore,
+              run: () => void actOn(target, 'restore'),
+            },
+          });
+        }
+        break;
+      case 'restore':
+        await attempt(api.workspaces.restore(id));
+        break;
+      case 'forget':
+        await attempt(api.workspaces.forget(id));
+        break;
+    }
+  };
+
+  /** What can be done to each object. The rows, their menus and the palette all read this. */
+  const rowActions: RowActions = {
+    project: (target) => [
+      {
+        id: 'new-workspace',
+        title: commandTitles['workspace.new'],
+        run: () => {
+          newWorkspace(target.id);
+        },
+      },
+    ],
+    workspace: (target) =>
+      workspaceActions(
+        target,
+        projects.find(({ id }) => id === target.projectId),
+      ).map((action) => ({
+        id: action,
+        title: workspaceActionTitles[action],
+        run: () => void actOn(target, action),
+      })),
+    session: (target) => [
+      {
+        id: 'close',
+        title: commandTitles['terminal.close'],
+        run: () => void closeSession(target.id),
+      },
+    ],
   };
 
   const run = (command: CommandId) => {
+    // A command leaves no menu open over what it changes.
+    rowMenus.dismiss();
     if (peeked) {
       // The keyboard is in the peek, so a command about this terminal or this request means the peek.
       switch (command) {
@@ -464,7 +558,6 @@ export function App() {
     enabled ? [{ id: title, title, run: action }] : [];
 
   const environment = workspace?.environment.phase;
-  const runCommand = project?.recipe.kind === 'approved' ? project.recipe.recipe.run : '';
   const running =
     environment === 'setting-up' || environment === 'running' || environment === 'stopping';
 
@@ -486,46 +579,20 @@ export function App() {
     ...agents.flatMap((agent) =>
       contextual(`New ${agent.name} session`, usable, () => void newSession(agent.id)),
     ),
-    ...(usable
-      ? [
-          ...contextual('Start service', !running && Boolean(runCommand), () => {
-            void attempt(api.workspaces.start(workspace.id));
-          }),
-          ...contextual('Stop service', running, () => {
-            void attempt(api.workspaces.stop(workspace.id));
-          }),
-          ...contextual('Restart service', environment === 'running', () => {
-            void restart(workspace.id);
-          }),
-          ...contextual('Run setup again', !running, () => {
-            void attempt(api.workspaces.setup(workspace.id));
-          }),
-          ...contextual(runView === 'page' ? 'Show output' : 'Show page', page, () => {
-            setRunView(runView === 'page' ? 'output' : 'page');
-            requestPanel('preview', 'expand');
-          }),
-          ...contextual('Open workspace folder', true, () => {
-            void attempt(api.workspaces.reveal(workspace.id));
-          }),
-          ...contextual('Archive workspace', true, () => {
-            archive(workspace.id);
-          }),
-        ]
-      : []),
+    // The workspace on screen offers here what its row's menu offers.
+    ...(workspace ? rowActions.workspace(workspace) : []).map(({ id, title, run: act }) => ({
+      id: `workspace.${id}`,
+      title,
+      run: act,
+    })),
+    ...contextual(runView === 'page' ? 'Show output' : 'Show page', usable && page, () => {
+      setRunView(runView === 'page' ? 'output' : 'page');
+      requestPanel('preview', 'expand');
+    }),
     ...contextual('Edit recipe', project?.recipe.kind === 'approved' && !running, () => {
       setEditingRecipe(true);
       requestPanel('preview', 'expand');
     }),
-    ...contextual('Restore workspace', workspace?.archived, () => {
-      if (workspace) restore(workspace.id);
-    }),
-    ...contextual(
-      'Forget workspace',
-      workspace && !workspace.archived && isForgettable(workspace.checkout),
-      () => {
-        if (workspace) forget(workspace.id);
-      },
-    ),
     { id: 'project.add', title: 'Add project', run: () => void addProject() },
     ...order
       .filter((candidate) => candidate.id !== workspace?.id)
@@ -578,7 +645,7 @@ export function App() {
   if (projects.length === 0) {
     return (
       <>
-        <Welcome error={notice} onAddProject={() => void addProject()} />
+        <Welcome error={notice?.text} onAddProject={() => void addProject()} />
         {palette}
       </>
     );
@@ -620,9 +687,8 @@ export function App() {
             activeSessionId={activeId}
             onSelectWorkspace={selectWorkspace}
             onSelectSession={selectSession}
-            onCloseSession={(id) => void closeSession(id)}
-            onNewWorkspace={newWorkspace}
-            onArchive={archive}
+            actions={rowActions}
+            menus={rowMenus}
             onAddProject={() => void addProject()}
             onOpenPalette={() => {
               setPaletteOpen(true);
@@ -664,12 +730,8 @@ export function App() {
                   agents={agents}
                   startLabel="Start a new session in this workspace"
                   onStart={(agent) => void newSession(agent)}
-                  onRestore={() => {
-                    restore(workspace.id);
-                  }}
-                  onForget={() => {
-                    forget(workspace.id);
-                  }}
+                  onRestore={() => void actOn(workspace, 'restore')}
+                  onForget={() => void actOn(workspace, 'forget')}
                 />
               </PastSessionNote>
             ) : selection?.kind === 'new' && project ? (
@@ -693,19 +755,34 @@ export function App() {
                   workspace={workspace}
                   agents={agents}
                   onStart={(agent) => void newSession(agent)}
-                  onRestore={() => {
-                    restore(workspace.id);
-                  }}
-                  onForget={() => {
-                    forget(workspace.id);
-                  }}
+                  onRestore={() => void actOn(workspace, 'restore')}
+                  onForget={() => void actOn(workspace, 'forget')}
                 />
               )
             )}
           </TerminalPane>
           {notice && (
-            <p className={styles.notice} role="alert">
-              {notice}
+            <p
+              className={styles.notice}
+              role={notice.tone === 'failure' ? 'alert' : 'status'}
+              data-tone={notice.tone}
+            >
+              <span>{notice.text}</span>
+              {notice.action && (
+                <Button
+                  // A press must not take the keyboard out of the terminal.
+                  onMouseDown={(event) => {
+                    event.preventDefault();
+                  }}
+                  onClick={(event) => {
+                    // Reached by keyboard, the button holds it, and is about to go.
+                    if (document.activeElement === event.currentTarget) focusTerminal();
+                    notice.action?.run();
+                  }}
+                >
+                  {notice.action.title}
+                </Button>
+              )}
             </p>
           )}
         </Panel>
@@ -731,7 +808,8 @@ export function App() {
             onViewChange={setRunView}
             editingRecipe={editingRecipe}
             onEditRecipe={setEditingRecipe}
-            overlay={peeked ? 'full' : paletteOpen ? 'partial' : 'none'}
+            // A press on the native page reaches no element here, so it could not end a menu.
+            overlay={peeked ? 'full' : paletteOpen || rowMenus.row ? 'partial' : 'none'}
             onCollapse={() => {
               requestPanel('preview', 'collapse');
             }}

@@ -97,6 +97,9 @@ export interface WorkspaceInfo {
   readonly name: string;
   /** The branch Disnodo created for the workspace. */
   readonly branch: string;
+  /** The checkout's folder. */
+  readonly path: string;
+  /** `path` with the home directory abbreviated to `~`. */
   readonly displayPath: string;
   readonly archived: boolean;
   readonly checkout: CheckoutState;
@@ -105,6 +108,12 @@ export interface WorkspaceInfo {
   /** Setup succeeded for the current recipe's setup command and files. */
   readonly prepared: boolean;
   readonly environment: EnvironmentState;
+}
+
+/** The branch checked out in the workspace, or the one Disnodo created when Git reports none. */
+export function currentBranch(workspace: WorkspaceInfo): string {
+  const { checkout } = workspace;
+  return checkout.kind === 'ready' && checkout.branch !== null ? checkout.branch : workspace.branch;
 }
 
 /** Characters of a workspace's setup and service output kept, in the runtime and in the window. */

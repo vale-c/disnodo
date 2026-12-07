@@ -515,6 +515,7 @@ export class WorkspaceManager {
       projectId: record.projectId,
       name: record.name,
       branch: record.branch,
+      path: record.path,
       displayPath: displayPath(record.path, this.#options.home),
       archived: record.archivedAt !== null,
       checkout: this.#checkouts.get(record.id) ?? { kind: 'unknown' },

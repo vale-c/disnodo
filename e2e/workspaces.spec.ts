@@ -189,13 +189,17 @@ test('a folder becomes a running workspace through the window, and stops, archiv
     .poll(() => askedConfirmations(app))
     .toEqual(['Archive Fix login with sleep running?']);
   await expect(page.getByText('Archived. Its worktree, branch and files are kept')).toBeVisible();
+  // The notice offers the way back, and does not call it an undo.
+  const archived = page.getByRole('status');
+  await expect(archived).toContainText('Archived Fix login');
+  await expect(archived).not.toContainText(/undo/i);
   expect(await page.evaluate(() => window.disnodo.terminal.list())).toEqual([]);
   expect((await workspaces(page))[0]?.archived).toBe(true);
   expect(await readFile(join(worktree, 'notes.txt'), 'utf8')).toBe('kept\n');
   expect(branches(repo.root)).toContain('fix-login');
 
   // Restoring brings it back without starting anything.
-  await page.getByRole('button', { name: 'Restore' }).click();
+  await archived.getByRole('button', { name: 'Restore workspace' }).click();
   await expect(page.getByRole('group', { name: 'Start a session' })).toBeVisible();
   expect(await environmentOf(page, 'Fix login')).toEqual({ phase: 'idle' });
   expect(processesMentioning(mode)).toEqual([]);
