@@ -87,6 +87,7 @@ describe('keymap', () => {
     const application: Record<AppCommandId, true> = {
       'palette.toggle': true,
       'workspace.new': true,
+      'workspace.previous': true,
       'terminal.new': true,
       'terminal.close': true,
       'terminal.next': true,
@@ -155,8 +156,20 @@ describe('keymap', () => {
       expect(commandForKey(press('Digit3', { alt: true }), 'darwin')).toBeUndefined();
     });
 
-    it('does not take Digit0, the numpad, or a digit with other modifiers', () => {
-      expect(commandForKey(press('Digit0', { alt: true }), 'linux')).toBeUndefined();
+    it('gives the digit no slot has to Previous workspace, with the slots’ modifier', () => {
+      expect(commandForKey(press('Digit0', { alt: true }), 'linux')).toBe('workspace.previous');
+      expect(commandForKey(press('Digit0', { alt: true }), 'win32')).toBe('workspace.previous');
+      expect(commandForKey(press('Digit0', { meta: true }), 'darwin')).toBe('workspace.previous');
+      expect(commandForKey(press('Digit0', { meta: true }), 'linux')).toBeUndefined();
+      expect(commandForKey(press('Digit0', { alt: true }), 'darwin')).toBeUndefined();
+      expect(slotOfCommand('workspace.previous')).toBeUndefined();
+      expect(formatChord(chordFor('workspace.previous', 'linux')!, 'linux')).toBe('Alt+0');
+      expect(formatChord(chordFor('workspace.previous', 'darwin')!, 'darwin')).toBe('⌘0');
+    });
+
+    it('does not take the numpad, or a digit with other modifiers', () => {
+      expect(commandForKey(press('Numpad0', { alt: true }), 'linux')).toBeUndefined();
+      expect(commandForKey(press('Digit0', { alt: true, shift: true }), 'linux')).toBeUndefined();
       expect(commandForKey(press('Numpad3', { alt: true }), 'linux')).toBeUndefined();
       expect(commandForKey(press('Digit3', { ctrl: true, alt: true }), 'win32')).toBeUndefined();
       expect(commandForKey(press('Digit3', { alt: true, shift: true }), 'linux')).toBeUndefined();
