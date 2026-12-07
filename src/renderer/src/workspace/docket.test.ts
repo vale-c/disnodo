@@ -42,7 +42,6 @@ const usable = (needs: readonly Need[]): WorkspaceRow => ({
   serviceText: '',
 });
 
-/** A need whose key is its own name, so tests read as the order they expect. */
 const need = (key: string, kind: NeedKind, since: number, session?: string): Need => ({
   kind,
   fact: key,
@@ -543,7 +542,7 @@ describe('the docket over random worlds', () => {
 
   const placeOfRequest = (request: Request): Place => place(request.workspaceId, request.sessionId);
 
-  it('never closes a request by seeing it, and keeps the counts and the order honest', () => {
+  it('never drops a request that is put off, and keeps the counts and the order honest', () => {
     for (let seed = 1; seed <= runs; seed += 1) {
       const next = random(seed);
       const { rows, places } = world(next);
@@ -560,11 +559,15 @@ describe('the docket over random worlds', () => {
       for (let step = 0; step < 25; step += 1) {
         const docket = docketOf(rows, deferred);
         const label = `${at}, step ${step}`;
-        // 1. seeing resolves nothing
-        expect(new Set(keys(docket.line)), label).toEqual(openKeys);
-        // 2. the counts add up to the requests that are not claims
+        expect(
+          new Set(keys(docket.line)),
+          `${label}: putting off drops nothing from the line`,
+        ).toEqual(openKeys);
         const counted = docket.line.filter(({ kind }) => needKinds[kind].level !== 'claim');
-        expect(docket.blocked + docket.ready + docket.later, label).toBe(counted.length);
+        expect(
+          docket.blocked + docket.ready + docket.later,
+          `${label}: the counts add up to the requests that are not claims`,
+        ).toBe(counted.length);
 
         const operation = next();
         if (operation < 0.5) {
@@ -575,12 +578,17 @@ describe('the docket over random worlds', () => {
           }
           if (result === undefined) throw new Error(`${label}: no request from a non-empty line`);
           const open = docket.line.filter(({ deferred: later }) => !later);
-          // 3. a deferred request waits while anything else is open
-          if (open.length > 0) expect(result.request.deferred, label).toBe(false);
-          // 6. a blocked request that is not shown comes before any ready one or claim
+          if (open.length > 0)
+            expect(
+              result.request.deferred,
+              `${label}: a deferred request waits while anything else is open`,
+            ).toBe(false);
           const seen = new Set([...shown, ...keys(requestsAt(docket.line, here))]);
           if (open.some(({ key, kind }) => !seen.has(key) && needKinds[kind].level === 'blocked')) {
-            expect(needKinds[result.request.kind].level, label).toBe('blocked');
+            expect(
+              needKinds[result.request.kind].level,
+              `${label}: a blocked request that is not shown comes before any ready one or claim`,
+            ).toBe('blocked');
           }
           shown = result.shown;
           here = placeOfRequest(result.request);
@@ -599,7 +607,6 @@ describe('the docket over random worlds', () => {
       const { rows, places } = world(next);
       const { line } = docketOf(rows, none);
       const at = `seed ${seed * 7919}`;
-      // A place that holds no request, or the new-workspace form, which holds none.
       const empty = [undefined, ...places].filter((start) => requestsAt(line, start).length === 0);
       let here = empty[Math.floor(next() * empty.length)];
       let shown: ReadonlySet<string> = none;

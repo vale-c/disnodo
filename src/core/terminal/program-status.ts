@@ -117,10 +117,7 @@ export function reporterName(job: string): string {
   return job.slice(0, reporterLimit).replace(/[^A-Za-z0-9_.+-]/g, '?');
 }
 
-/**
- * Returns the same array when nothing changed. A changed record takes
- * `writer.at` as its `since`, unless only its progress changed.
- */
+/** Returns the same array when nothing changed. */
 export function applyProgramReport(
   records: readonly ProgramRecord[],
   report: Exclude<ProgramReport, { kind: 'query' }>,

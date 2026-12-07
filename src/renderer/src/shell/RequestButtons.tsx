@@ -6,7 +6,6 @@ import { Glyph } from '../ui/Glyph';
 import styles from './RequestButtons.module.css';
 
 interface RequestButtonProps {
-  /** The chord, written for this platform. */
   readonly shortcut: string | undefined;
   readonly onPress: () => void;
   /** Called when the button goes away while it holds focus, so focus is not left to the page. */
@@ -26,11 +25,9 @@ function useHandOffFocus(onHandOff: () => void) {
   return ref;
 }
 
-/** The title is the accessible name and the chord, as an icon button writes it. */
 const titled = (name: string, shortcut: string | undefined) =>
   shortcut ? `${name} (${shortcut})` : name;
 
-/** How many requests wait, and the way to the next one. Drawn only while some do. */
 export function DocketButton({
   parts,
   shortcut,
@@ -58,7 +55,6 @@ export function DocketButton({
   );
 }
 
-/** Returns to where Next first left from, named by that place. */
 export function BackButton({
   name,
   shortcut,

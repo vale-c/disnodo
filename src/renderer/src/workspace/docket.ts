@@ -3,7 +3,6 @@ import type { TerminalSessionId } from '@shared/terminal';
 import type { WorkspaceId, WorkspaceInfo } from '@shared/workspace';
 import type { WorkspaceRow } from './workspace-row';
 
-/** What the sidebar draws for one workspace, in sidebar order. */
 export interface DocketRow {
   readonly workspace: WorkspaceInfo;
   readonly row: WorkspaceRow;
@@ -17,20 +16,17 @@ export interface Request extends Need {
 export interface Docket {
   /** Every open request, in the order Next visits. */
   readonly line: readonly Request[];
-  /** Requests not deferred. */
   readonly blocked: number;
   readonly ready: number;
   /** Deferred blocked and ready requests. Claims are in the line and in no count. */
   readonly later: number;
 }
 
-/** What is on screen: a workspace, and the session shown in it if any. */
 export interface Place {
   readonly workspaceId: WorkspaceId;
   readonly sessionId?: TerminalSessionId;
 }
 
-/** The workspaces in sidebar order, each with the row the sidebar draws for it. */
 export function docketRows(
   order: readonly WorkspaceInfo[],
   rows: ReadonlyMap<WorkspaceId, WorkspaceRow>,
@@ -43,11 +39,6 @@ export function docketRows(
 
 const levelRank: Record<NeedLevel, number> = { blocked: 0, ready: 1, claim: 2 };
 
-/**
- * Every need the rows show, blocked then ready then claims, each by arrival,
- * ties by sidebar order and then by the row's own order. Deferred requests
- * follow in the same order. A need no row shows is not open.
- */
 export function docketOf(rows: readonly DocketRow[], deferred: ReadonlySet<string>): Docket {
   const found = rows.flatMap(({ workspace, row }, position) =>
     row.kind === 'usable'
@@ -81,7 +72,6 @@ export function docketOf(rows: readonly DocketRow[], deferred: ReadonlySet<strin
   return { line, blocked, ready, later };
 }
 
-/** Next and Later share this test, so they agree on what the developer is looking at. */
 export function atPlace(request: Request, here: Place | undefined): boolean {
   if (here?.workspaceId !== request.workspaceId) return false;
   return request.sessionId === undefined || request.sessionId === here.sessionId;
@@ -91,13 +81,7 @@ export function requestsAt(line: readonly Request[], here: Place | undefined): r
   return line.filter((request) => atPlace(request, here));
 }
 
-/**
- * The request Next shows, and the keys shown since the last Back, which the
- * caller keeps for the next call. Only requests that are not deferred are
- * candidates while any is open. Whatever is on screen counts as shown, so the
- * first candidate that is not shown comes next; once every candidate has been
- * shown the set starts again from what is on screen.
- */
+/** The caller keeps the returned `shown` and passes it to the next call. */
 export function nextRequest(
   line: readonly Request[],
   shown: ReadonlySet<string>,
@@ -125,9 +109,8 @@ export function nextRequest(
 }
 
 /**
- * Later for what is on screen: defers every request there, or takes them all
- * back up when each is already deferred. The result holds only keys that are
- * open now, so a deferral for a closed request does not linger.
+ * The result holds only keys that are open now, so a deferral for a closed
+ * request does not linger.
  */
 export function toggleLater(
   line: readonly Request[],
@@ -144,7 +127,7 @@ export function toggleLater(
   return next;
 }
 
-/** The workspace the Timetable look plates: that of the first request in line, if it is blocked and not deferred. */
+/** The workspace whose row the Timetable look plates. */
 export function headOf(docket: Docket): WorkspaceId | undefined {
   const [first] = docket.line;
   return first && !first.deferred && needKinds[first.kind].level === 'blocked'
@@ -158,7 +141,6 @@ export interface DocketPart {
   readonly word: 'waiting' | 'ready' | 'later';
 }
 
-/** What the docket button says: each count that is not zero, blocked first and deferred last. */
 export function docketParts({
   blocked,
   ready,
@@ -172,10 +154,6 @@ export function docketParts({
   return parts.filter(({ count }) => count > 0);
 }
 
-/**
- * What the palette calls Later for the requests on screen, saying what it
- * will do. Absent when none is on screen.
- */
 export function laterTitle(present: readonly Request[]): string | undefined {
   if (present.length === 0) return undefined;
   const take = present.every((request) => request.deferred);

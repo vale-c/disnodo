@@ -237,7 +237,6 @@ describe('KeptSessions', () => {
 
   it('reads a row written before records were stamped as the oldest', () => {
     const { db, store } = setUp();
-    // The way a row from before the stamp was written: no `since` on its records.
     const unstamped = JSON.stringify(kept('old'), (key, value: unknown) =>
       key === 'since' ? undefined : value,
     );

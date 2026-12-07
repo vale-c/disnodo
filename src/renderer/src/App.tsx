@@ -55,9 +55,9 @@ const commandTitles: Record<Exclude<AppCommandId, 'palette.toggle'>, string> = {
   'terminal.previous': 'Previous terminal',
   'terminal.focus': 'Focus terminal',
   'request.next': 'Next request',
-  // The palette names the place it goes to.
+  // Not shown: `commandTitle` builds this one.
   'request.back': 'Back',
-  // The palette says what it will do to what is on screen.
+  // Not shown: `commandTitle` builds this one.
   'request.later': 'Put off this request',
   'sidebar.toggle': 'Toggle sidebar',
   'preview.toggle': 'Toggle run pane',
@@ -279,7 +279,6 @@ export function App() {
     onScreen.current = selection;
   });
 
-  /** A workspace the developer waited for is selected. One they left for other work only appears. */
   const created = async (made: WorkspaceInfo) => {
     await refresh();
     const now = onScreen.current;

@@ -35,16 +35,12 @@ import {
 } from './sidebar-helpers';
 import { waitForTerminal } from './terminal-helpers';
 
-// M2 step 4, Later, in the real window: it puts off the requests on screen
-// without closing them, and a new report from the program ends the deferral.
-
 const rm = 'Run rm -rf build';
 /** In the order that switches the look each time, from Graphite. */
 const looks = ['Timetable', 'Graphite'] as const;
 const deferredKeys = (page: Page) =>
   page.evaluate(() => sessionStorage.getItem('disnodo:deferred'));
 
-/** Two blocked requests, Alpha's the older, with the window left on Charlie, who has none. */
 async function twoBlocked(world: World): Promise<void> {
   const { page } = world;
   for (const name of ['Alpha', 'Bravo', 'Charlie']) await startSession(page, name, 'Claude Code');
@@ -72,12 +68,10 @@ test('Later prints later in the row, counts the request apart, and Next leaves i
     await twoBlocked(world);
     await expect(docketButton(page)).toHaveAccessibleName('Next request: 2 waiting');
 
-    // Next goes to the older request, and Later puts it off where it is.
     await page.keyboard.press(nextChord);
     await expect.poll(() => landed(page)).toBe('Alpha');
     await page.keyboard.press(laterChord);
     await expect(rowOf(page, 'Alpha')).toHaveAttribute('data-needs', 'later');
-    // The key neither moves the window nor closes anything.
     expect(await landed(page)).toBe('Alpha');
     await expect(rowOf(page, 'Bravo')).toHaveAttribute('data-needs', 'blocked');
 
@@ -99,7 +93,6 @@ test('Later prints later in the row, counts the request apart, and Next leaves i
     }
     await expect(rowOf(page, 'Alpha').getByRole('img', { name: 'later approve' })).toHaveCount(1);
 
-    // From another workspace, Next goes to Bravo, and goes on staying there while Bravo is open.
     await page.keyboard.press(slotChord(3));
     await expect.poll(() => landed(page)).toBe('Charlie');
     await page.keyboard.press(nextChord);
@@ -108,7 +101,6 @@ test('Later prints later in the row, counts the request apart, and Next leaves i
     await painted(page);
     expect(await landed(page)).toBe('Bravo');
 
-    // Answered, Bravo leaves only the deferred request, which Next reaches now.
     await waitForTerminal(page, new RegExp(`${rm} \\(any key\\)`));
     await page.keyboard.press('y');
     await expect(rowOf(page, 'Bravo')).toHaveAttribute('data-needs', 'none');
@@ -153,12 +145,10 @@ test('a new report for the same record ends the deferral', async () => {
     await expect(rowOf(page, 'Alpha')).toHaveAttribute('data-needs', 'later');
     await expect(docketButton(page)).toHaveAccessibleName('Next request: 1 later');
 
-    // The program says the same again, and nothing changes.
     await say(page, alpha!.id, approval('First words'));
     await painted(page);
     await expect(rowOf(page, 'Alpha')).toHaveAttribute('data-needs', 'later');
 
-    // It says something else, and that is a new request.
     await say(page, alpha!.id, approval('Other words'));
     await expect(rowOf(page, 'Alpha')).toHaveAttribute('data-needs', 'blocked');
     expect(await reading(rowOf(page, 'Alpha'), 'Alpha')).toContain('approve Other words');
@@ -202,7 +192,6 @@ test('two requests in one session count as two, Later puts off both, and Next le
     await report(world, 'Bravo', result, 'ready');
     await expect(docketButton(page)).toHaveAccessibleName('Next request: 2 waiting, 1 ready');
 
-    // Both are shown by one landing, so the next Next is Bravo's result.
     await page.keyboard.press(nextChord);
     await expect.poll(() => landed(page)).toBe('Alpha');
     await page.keyboard.press(nextChord);
@@ -273,7 +262,6 @@ test('with no request on screen the palette has no Later command and the key cha
       await expect(docketButton(page)).toHaveAccessibleName('Next request: 1 waiting');
       expect(await landed(page)).toBe('Alpha');
 
-      // Where the request is, the command appears and says what it will do.
       await page.keyboard.press(nextChord);
       await expect.poll(() => landed(page)).toBe('Bravo');
       expect(await offered(page, 'Put off')).toEqual([

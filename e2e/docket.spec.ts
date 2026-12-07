@@ -45,9 +45,6 @@ import {
 } from './sidebar-helpers';
 import { terminalText, typeInTerminal, waitForTerminal } from './terminal-helpers';
 
-// M2 step 4 in the real window: the docket counts what waits, Next pulls the
-// next request in a stated order, and Back returns to the exact place.
-
 test('the docket counts blocked and ready requests, never a claim, and keeps the terminal and header where they are, in both looks and appearances', async () => {
   test.setTimeout(180_000);
   const long = 'Payments gateway migration';
@@ -71,7 +68,6 @@ test('the docket counts blocked and ready requests, never a claim, and keeps the
     const terminalBefore = await terminalBox(page);
     const headerBefore = await boxOf(header(page));
     await report(world, 'Bravo', approval('Run pnpm add stripe'), 'blocked');
-    // The docket is the first thing in the header to appear, and it moves nothing else.
     await expect(docketButton(page)).toHaveAccessibleName('Next request: 1 waiting');
     expect(await terminalBox(page)).toEqual(terminalBefore);
     expect(await boxOf(header(page))).toEqual(headerBefore);
@@ -86,10 +82,8 @@ test('the docket counts blocked and ready requests, never a claim, and keeps the
     await expect(docket).toHaveAttribute('title', /^Next request: 2 waiting, 1 ready \(.+\)$/);
     expect(await terminalBox(page)).toEqual(terminalBefore);
     expect(await boxOf(header(page))).toEqual(headerBefore);
-    // The claim stays out of the count in the sidebar's own words too.
     await expect(rowOf(page, long)).toHaveAttribute('data-needs', 'claim');
 
-    // Back appears once Next has moved the window.
     await page.keyboard.press(slotChord(1));
     await expect.poll(() => landed(page)).toBe(long);
     const docketAtHome = await boxOf(docket);
@@ -126,7 +120,6 @@ test('the docket counts blocked and ready requests, never a claim, and keeps the
         await useColorScheme(app, page, theme);
         await inAppearance(page, theme);
         await expect(docket).toHaveAccessibleName('Next request: 2 waiting, 1 ready');
-        // 2 waiting and 1 ready, though Bravo is the one on screen: seeing resolves nothing.
         await readHeader(`${look}, ${theme}`);
         if (captureDir) {
           await page.mouse.move(700, 500);
@@ -136,7 +129,7 @@ test('the docket counts blocked and ready requests, never a claim, and keeps the
       }
     }
 
-    // At the narrowest the pane gets, the words give way and nothing overflows.
+    // 760 is the window's minimum width, so the pane is at its narrowest.
     await app.evaluate(({ BrowserWindow }) => {
       BrowserWindow.getAllWindows()[0]?.setContentSize(760, 700);
     });
@@ -184,7 +177,6 @@ test('Next visits blocked requests by arrival, then ready ones, then the claim, 
     await report(world, 'Bravo', approval('Run rm -rf build'), 'blocked');
     await expect(docketButton(page)).toHaveAccessibleName('Next request: 2 waiting, 2 ready');
 
-    // Timetable's plate: the blocked request that arrived first, not the first row that is blocked.
     for (const look of ['Graphite', 'Timetable'] as const) {
       if (look === 'Timetable') await chooseLook(page, 'Timetable');
       await expect(page.locator('[data-head]')).toHaveCount(1);
@@ -208,7 +200,6 @@ test('Next visits blocked requests by arrival, then ready ones, then the claim, 
       await expect.poll(() => landed(page)).not.toBe(before ?? 'Foxtrot');
       visited.push(await landed(page));
     }
-    // The claim comes last, and the sixth press wraps to the first again.
     expect(visited).toEqual(['Charlie', 'Bravo', 'Echo', 'Delta', 'Alpha', 'Charlie']);
     await page.keyboard.press(backChord);
     await expect.poll(() => landed(page)).toBe('Foxtrot');
@@ -247,7 +238,6 @@ test('approving takes the Next key and one key in the prompt, and the prompt is 
 
       await page.keyboard.press(nextChord);
       await expect.poll(() => landed(page)).toBe('Bravo');
-      // What is on screen is the requesting session, showing what it asks, and nothing is resolved.
       await waitForTerminal(page, new RegExp(`${asking} \\(any key\\)`));
       await expect.poll(() => focusNow(page)).toEqual(keyboardInTerminal);
       expect(await reading(rowOf(page, 'Bravo'), 'Bravo')).toContain(`approve ${asking}`);
@@ -292,7 +282,6 @@ test('Back puts the caret and the draft where they were, after the window has be
       await expect.poll(() => focusNow(page)).toEqual(keyboardInTerminal);
       const typing = await page.evaluateHandle(() => document.activeElement);
 
-      // Eight reports arrive in Charlie while the developer is in Bravo.
       for (const line of [
         'state=working',
         'state=blocked:kind=question:msg=' + encode('One?'),
@@ -308,7 +297,6 @@ test('Back puts the caret and the draft where they were, after the window has be
       }
       await expect(rowOf(page, 'Charlie')).toHaveAttribute('data-needs', 'blocked');
       await expect(docketButton(page)).toHaveAccessibleName('Next request: 2 waiting');
-      // The count moved and the keyboard did not.
       expect(await typing.evaluate((element) => element === document.activeElement)).toBe(true);
       expect(await focusNow(page)).toEqual(keyboardInTerminal);
 
@@ -382,7 +370,6 @@ test('Back is offered only while it has somewhere to go, from the keys, the butt
       await expect(rowOf(page, 'Bravo')).toHaveAttribute('data-needs', 'blocked');
 
       const palette = page.getByRole('dialog', { name: 'Command palette' });
-      // Before Next: the docket is there, Back is not, in the window and in the palette.
       await expect(backButton(page)).toHaveCount(0);
       expect(await offered(page, 'Next request')).toHaveLength(1);
       expect(await offered(page, 'Back to')).toEqual([]);
@@ -394,12 +381,10 @@ test('Back is offered only while it has somewhere to go, from the keys, the butt
       await expect(backButton(page)).toHaveAttribute('title', /^Back to Alpha \(.+\)$/);
       expect(await offered(page, 'Back to')).toEqual([expect.stringContaining('Back to Alpha')]);
 
-      // After Back, it is gone again.
       await untilPaletteClosed(page, () => runFromPalette(page, 'Back to Alpha', /Back to Alpha/));
       await expect.poll(() => landed(page)).toBe('Alpha');
       await expect(backButton(page)).toHaveCount(0);
 
-      // The key works while the palette is open, and closes it, as a slot key does.
       await page.keyboard.press(paletteChord);
       await expect(palette).toBeVisible();
       await untilPaletteClosed(page, async () => {
@@ -409,7 +394,6 @@ test('Back is offered only while it has somewhere to go, from the keys, the butt
       await expect.poll(() => landed(page)).toBe('Bravo');
       await expect(backButton(page)).toHaveCount(1);
 
-      // Returning home by a slot key is the same place, so Back goes, and stays gone when the user leaves.
       await page.keyboard.press(slotChord(1));
       await expect.poll(() => landed(page)).toBe('Alpha');
       await expect(backButton(page)).toHaveCount(0);
@@ -418,7 +402,6 @@ test('Back is offered only while it has somewhere to go, from the keys, the butt
       await expect(backButton(page)).toHaveCount(0);
       expect(await offered(page, 'Back to')).toEqual([]);
 
-      // The form for a new workspace is a place too, and Back names it.
       await page.keyboard.press(newWorkspaceChord);
       await expect(tree(page).locator('[data-draft]')).toBeVisible();
       await page.keyboard.press(nextChord);
@@ -459,7 +442,6 @@ test('pressing the docket or Back leaves the keyboard in the terminal, and so do
       await expect.poll(() => focusNow(page)).toEqual(keyboardInTerminal);
       await expect(backButton(page)).toHaveCount(0);
 
-      // The last request is answered elsewhere while the docket holds focus.
       await docketButton(page).focus();
       await expect(docketButton(page)).toBeFocused();
       await say(page, bravo!.id, 'state=working');
@@ -587,7 +569,6 @@ test('a service that failed is a ready request, and Next shows its output and op
       'service-failed-line',
     );
     await expect(backButton(page)).toHaveAccessibleName('Back to Plain');
-    // Seeing the failure closes nothing.
     await expect(rowOf(page, 'Serving')).toHaveAttribute('data-needs', 'ready');
   });
 });
