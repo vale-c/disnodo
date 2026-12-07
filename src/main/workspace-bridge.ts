@@ -49,6 +49,21 @@ interface WorkspaceBridgeOptions {
 export function registerWorkspaceBridge(router: IpcRouter, options: WorkspaceBridgeOptions): void {
   const { manager, terminals, terminalBridge } = options;
 
+  /** Asks first when the action would end jobs running in the workspace's terminals. */
+  const mayEndJobsOf = async (
+    id: WorkspaceId,
+    kind: 'archive' | 'forget',
+    contents: WebContents,
+  ): Promise<boolean> => {
+    const jobs = terminals
+      .list()
+      .filter((session) => session.workspaceId === id)
+      .flatMap((session) => terminals.get(session.id)?.foregroundJob ?? []);
+    if (jobs.length === 0) return true;
+    const workspace = (await manager.workspaces()).find((info) => info.id === id)?.name ?? '';
+    return confirmEnding(contents, { kind, workspace, jobs });
+  };
+
   const closeSessionsOf = (id: WorkspaceId) => {
     for (const session of terminals.list()) {
       if (session.workspaceId === id) terminalBridge.close(session.id);
@@ -84,18 +99,12 @@ export function registerWorkspaceBridge(router: IpcRouter, options: WorkspaceBri
   );
   router.handle(channels.workspaceArchive, schemas.workspace, ({ id }, contents) =>
     attempt(async () => {
-      const name = (await manager.workspaces()).find((info) => info.id === id)?.name ?? '';
-      const sessions = terminals.list().filter((session) => session.workspaceId === id);
-      const jobs = sessions.flatMap((session) => terminals.get(session.id)?.foregroundJob ?? []);
-      if (
-        jobs.length > 0 &&
-        !(await confirmEnding(contents, { kind: 'archive', workspace: name, jobs }))
-      ) {
-        return false;
-      }
+      if (!(await mayEndJobsOf(id, 'archive', contents))) return false;
       // A server in one of its terminals may hold the workspace's ports, so they end first.
-      for (const session of sessions) {
-        if (terminals.get(session.id)) terminalBridge.close(session.id);
+      for (const session of terminals.list()) {
+        if (session.workspaceId === id && terminals.get(session.id)) {
+          terminalBridge.close(session.id);
+        }
       }
       await manager.archive(id);
       // What earlier runs left goes only now: a refused archive keeps it.
@@ -109,13 +118,14 @@ export function registerWorkspaceBridge(router: IpcRouter, options: WorkspaceBri
       return undefined;
     }),
   );
-  router.handle(channels.workspaceForget, schemas.workspace, ({ id }) =>
-    // Sessions end before the record goes, so none can write for a workspace that is gone.
-    attempt(() =>
-      manager.forget(id, () => {
+  router.handle(channels.workspaceForget, schemas.workspace, ({ id }, contents) =>
+    attempt(async () => {
+      if (!(await mayEndJobsOf(id, 'forget', contents))) return;
+      // Sessions end before the record goes, so none can write for a workspace that is gone.
+      await manager.forget(id, () => {
         closeSessionsOf(id);
-      }),
-    ),
+      });
+    }),
   );
   router.handle(channels.workspaceReveal, schemas.workspace, ({ id }) =>
     attempt(async () => {

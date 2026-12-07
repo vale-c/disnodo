@@ -3,7 +3,11 @@ import { BrowserWindow, dialog, type MessageBoxOptions, type WebContents } from 
 /** An action that would end jobs running in terminals. */
 export type Ending =
   | { readonly kind: 'close-terminal'; readonly job: string }
-  | { readonly kind: 'archive'; readonly workspace: string; readonly jobs: readonly string[] }
+  | {
+      readonly kind: 'archive' | 'forget';
+      readonly workspace: string;
+      readonly jobs: readonly string[];
+    }
   | { readonly kind: 'quit'; readonly jobs: readonly string[] };
 
 /**
@@ -39,6 +43,8 @@ function promptFor(ending: Ending, subject: string): { message: string; button: 
       return { message: `Quit with ${subject} running?`, button: 'Quit' };
     case 'archive':
       return { message: `Archive ${ending.workspace} with ${subject} running?`, button: 'Archive' };
+    case 'forget':
+      return { message: `Forget ${ending.workspace} with ${subject} running?`, button: 'Forget' };
     case 'close-terminal':
       return { message: `Close the terminal running ${subject}?`, button: 'Close terminal' };
   }
