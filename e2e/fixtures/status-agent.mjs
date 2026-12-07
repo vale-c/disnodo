@@ -11,10 +11,7 @@
 //   ask <kind> <text>  print <text> as a question and report a blocked request of that
 //                  kind with the same words; the next single key, with no Enter, answers it
 //                  and the agent goes back to working
-//   bel            ring the bell
-//   flood <n> ...  emit the same report n times
 //   quit           say bye and exit normally
-//   crash          die with SIGKILL, leaving any report it made behind
 import { Buffer } from 'node:buffer';
 import process from 'node:process';
 import { clearTimeout, setTimeout } from 'node:timers';
@@ -83,12 +80,6 @@ function run(command) {
       `${esc}]7501;state=blocked:kind=${kind}:msg=${message}${st}\r\n${text} (any key) `,
     );
     return;
-  }
-  if (verb === 'crash') process.kill(process.pid, 'SIGKILL');
-  if (verb === 'bel') process.stdout.write('\x07');
-  if (verb === 'flood') {
-    const report = `${esc}]7501;${rest[1]}${st}`;
-    process.stdout.write(report.repeat(Number(rest[0])));
   }
   if (verb.startsWith('state=')) process.stdout.write(`${esc}]7501;${command}${st}`);
   process.stdout.write(`ok ${command}\r\n> `);
