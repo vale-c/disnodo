@@ -10,7 +10,8 @@ import {
   waitForPreview,
 } from './preview-helpers';
 import { testShellEnv } from './terminal-helpers';
-import { launchWorkspace, viteCommand } from './workspace';
+import { rowOf } from './sidebar-helpers';
+import { createWorkspace, launchWorkspace, viteCommand } from './workspace';
 
 /** A workspace whose approved recipe serves the preview fixture with Vite. */
 const launchPreview = ({
@@ -131,6 +132,40 @@ test('application shortcuts work while the preview has focus', async () => {
       });
     }, darwin);
     await expect(page.getByRole('dialog', { name: 'Command palette' })).toBeVisible();
+  } finally {
+    await launched.close();
+  }
+});
+
+test('a slot key reaches its workspace while the preview has focus', async () => {
+  const launched = await launchPreview();
+  try {
+    const { app, window: page, project } = launched;
+    await waitForPreview(page);
+    await createWorkspace(page, project, 'Second');
+    await expect(rowOf(page, 'Second')).toHaveAttribute('data-slot', '2');
+    await expect(rowOf(page, 'Fixture work')).toHaveAttribute('aria-current', 'true');
+    const press = (digit: string) =>
+      app.evaluate(
+        ({ webContents }, { key, mac }) => {
+          const preview = webContents
+            .getAllWebContents()
+            .find((contents) => contents.getURL().startsWith('http://localhost:'))!;
+          preview.focus();
+          preview.sendInputEvent({
+            type: 'keyDown',
+            keyCode: key,
+            modifiers: mac ? ['meta'] : ['alt'],
+          });
+        },
+        { key: digit, mac: process.platform === 'darwin' },
+      );
+    await press('9');
+    await page.waitForTimeout(300);
+    await expect(rowOf(page, 'Fixture work')).toHaveAttribute('aria-current', 'true');
+    await press('2');
+    await expect(rowOf(page, 'Second')).toHaveAttribute('aria-current', 'true');
+    await expect(rowOf(page, 'Fixture work')).not.toHaveAttribute('aria-current');
   } finally {
     await launched.close();
   }
