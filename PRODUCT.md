@@ -36,7 +36,7 @@ Not initial goals: a proprietary agent, general-purpose IDE, mandatory cloud/acc
 
 ## Everyday operations
 
-This section is a proposal from 2026-12-07, made with the usability pass in `ROADMAP.md`. It becomes scope when the user approves the pass.
+The user approved the usability pass in `ROADMAP.md` on 2026-12-07. This section is its scope.
 
 A tool for daily use needs the plain operations on its own objects: rename, remove, reorder and open elsewhere. A developer who cannot rename or remove a thing works around the tool many times a day. These operations add no workflow. They serve the workflows above, mostly Coordinate, Resume or finish, and Compose. Sort each candidate into one of three groups.
 
@@ -44,11 +44,11 @@ A tool for daily use needs the plain operations on its own objects: rename, remo
 - **Polish.** The operation already has a route, and the candidate is a faster or more comfortable one.
 - **Not scope.** The candidate needs a new screen or new stored machinery, or it conflicts with a rule in these documents.
 
-The essential operations that are small are the seven in the pass. Three more are essential and larger: reorder, start a workspace from an existing branch, and remove a workspace. `ROADMAP.md` lists both groups with their gates.
+The essential operations are the five slices of the pass: row actions, names and order, outside tools, getting around, and starting a workspace from an existing branch. Permanent removal of a workspace is essential too. It belongs to M3's lifecycle work, under the safety rules of `ARCHITECTURE.md`.
 
 Polish, for later, each with the reason it waits:
 
-- Drag to reorder, and reordering projects. Keys and the menu come first.
+- Drag to reorder, and reordering projects. The menu and the palette move a workspace first.
 - Find in a terminal's scrollback. It helps in a shell and does little in an agent's full-screen interface.
 - Text size. One fixed size is a default that use has not tested yet.
 - Reopen a closed session. The process is gone, so reopening could only start a new session in the same workspace, and a new session is one action away already.
@@ -59,7 +59,7 @@ Polish, for later, each with the reason it waits:
 
 Not scope, each with the reason:
 
-- Key rebinding and a settings screen. Both need a new screen, and strong defaults come first. The chords that shadow a program's keys stay recorded limits.
+- Key rebinding and a settings screen. Both need a new screen, and strong defaults come first. The chords that shadow a program's keys stay recorded limits. The editor choice is one remembered value, not a settings screen.
 - A trash or a retention period for removed worktrees. Archive is the state that can be restored, and retention is new stored machinery.
 - Pinning, sort modes and any list that sorts itself. A row's place is its address.
 - Acting on several rows at once. Nothing suggests a need with a handful of workspaces.
