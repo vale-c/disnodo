@@ -56,15 +56,17 @@ test('a link in the output opens in the browser, at a prompt and in an interface
     await follow(page, 'https://example.com/printed');
     await opened(app).toEqual(['https://example.com/printed']);
 
-    // A link a program marks leads where it says, not where its words do.
+    // A link a program marks leads where it says, not where its words do or where a name
+    // before the host pretends. The note shows the address that opens, and its host apart.
     await typeInTerminal(
       page,
-      "printf '\\033]8;;https://example.com/marked?x=1\\033\\\\example.org docs\\033]8;;\\033\\\\\\n'",
+      "printf '\\033]8;;HTTPS://docs.example.org@EXAMPLE.com/marked?x=1\\033\\\\example.org docs\\033]8;;\\033\\\\\\n'",
     );
     await waitForTerminal(page, /^.*\n?.*example\.org docs\s*bash/s);
     await page.mouse.move(5, 5);
     await pointAt(page, 'example.org docs');
     await expect(note(page)).toHaveText(`${gesture} to open https://example.com/marked?x=1`);
+    await expect(note(page).locator('strong')).toHaveText('example.com');
     await follow(page, 'example.org docs');
     await opened(app).toEqual(['https://example.com/printed', 'https://example.com/marked?x=1']);
 

@@ -33,11 +33,16 @@ interface TerminalViewProps {
 const followsLink = (event: MouseEvent) => (platform === 'darwin' ? event.metaKey : event.ctrlKey);
 const followGesture = platform === 'darwin' ? '⌘ click' : 'Ctrl+click';
 /** How close to the bottom edge a link is before the note about it moves to the top. */
-const noteClearance = 56;
+const noteClearance = 96;
 
-/** The link under the pointer: where it leads, and whether it is by the bottom edge. */
+/**
+ * The link under the pointer: the address it opens, in three parts so that the host can be
+ * told from what surrounds it, and whether the link is by the bottom edge.
+ */
 interface HoveredLink {
-  readonly address: string;
+  readonly scheme: string;
+  readonly host: string;
+  readonly rest: string;
   readonly low: boolean;
 }
 
@@ -92,8 +97,15 @@ export function TerminalView(props: TerminalViewProps) {
     const address = webAddress(uri);
     const container = containerRef.current;
     if (address === undefined || !container) return;
+    const { protocol, host } = new URL(address);
+    const scheme = `${protocol}//`;
     const fromBottom = container.getBoundingClientRect().bottom - event.clientY;
-    setLink({ address, low: fromBottom < noteClearance });
+    setLink({
+      scheme,
+      host,
+      rest: address.slice(scheme.length + host.length),
+      low: fromBottom < noteClearance,
+    });
   });
   const colorScheme = useColorScheme();
   const look = useLook();
@@ -247,7 +259,9 @@ export function TerminalView(props: TerminalViewProps) {
         <div ref={containerRef} className={styles.viewport} data-testid="terminal" />
         {link && (
           <p className={styles.link} data-low={link.low || undefined} data-testid="link-note">
-            {followGesture} to open {link.address}
+            {followGesture} to open {link.scheme}
+            <strong>{link.host}</strong>
+            {link.rest}
           </p>
         )}
       </div>
