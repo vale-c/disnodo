@@ -100,6 +100,7 @@ export class TerminalSession {
   readonly #launchArgs: readonly string[];
   /** The launch process of an agent session has exited or replaced itself, for good. */
   #launchEnded = false;
+  #launchWatch: NodeJS.Timeout | undefined;
   #info: TerminalSessionInfo;
   /** When the process last wrote, in epoch milliseconds. */
   #lastOutput = Date.now();
@@ -168,6 +169,7 @@ export class TerminalSession {
       ...(spec.agent !== undefined && { agent: spec.agent }),
       programs: [],
     };
+    if (spec.agent !== undefined) this.#watchLaunch();
 
     this.#mirror.onTitleChange((title) => {
       this.#update({ title: title.trim() || this.#program });
@@ -212,9 +214,26 @@ export class TerminalSession {
   }
 
   /**
-   * Who a report arriving now comes from. Read only when a report arrives:
-   * between fork and exec the process still shows its parent's arguments.
+   * Closes the latch within a second of the launch shell replacing itself,
+   * whether or not a report arrives. A command the new shell `exec`s later
+   * could end with the launch arguments again. The first read comes a second
+   * after the spawn: between fork and exec a process still shows its parent's
+   * arguments.
    */
+  #watchLaunch(): void {
+    if (!existsSync('/proc/self')) return;
+    this.#launchWatch = setInterval(() => {
+      if (this.#reportSource() !== 'agent') this.#endLaunch();
+    }, launchCheckMs);
+  }
+
+  #endLaunch(): void {
+    this.#launchEnded = true;
+    clearInterval(this.#launchWatch);
+    this.#launchWatch = undefined;
+  }
+
+  /** Who a report arriving now comes from. */
   #reportSource(): ReportSource {
     const agent = this.#info.agent !== undefined;
     const source = decideSource({
@@ -248,13 +267,9 @@ export class TerminalSession {
   }
 
   #clearQuiet(): void {
-    if (this.#info.quietSince === undefined) return;
-    // Rebuilt without the key: an optional property cannot be set to undefined.
-    const next: { -readonly [K in keyof TerminalSessionInfo]: TerminalSessionInfo[K] } = {
-      ...this.#info,
-    };
-    delete next.quietSince;
-    this.#info = next;
+    const { quietSince, ...rest } = this.#info;
+    if (quietSince === undefined) return;
+    this.#info = rest;
     this.#notify();
   }
 
@@ -330,6 +345,7 @@ export class TerminalSession {
     this.kill();
     this.#disposed = true;
     clearTimeout(this.#notifyTimer);
+    clearInterval(this.#launchWatch);
     this.#programStatus.dispose();
     this.#attached.clear();
     this.#mirror.dispose();
@@ -360,9 +376,9 @@ export class TerminalSession {
 
   #exited(exit: TerminalExit): void {
     if (this.#disposed) return;
-    // The status first: a record dropped now is the agent's if its process has exited.
+    this.#endLaunch();
     this.#update({ status: { kind: 'exited', ...exit } satisfies TerminalStatus });
-    this.#programStatus.programExited();
+    this.#programStatus.terminalExited();
     for (const attached of this.#attached) {
       if (!attached.pending) attached.sink.exit(exit);
     }
@@ -397,11 +413,12 @@ export class TerminalSession {
 
 /** How often to check whether a program that reported work is still in the foreground. */
 const foregroundCheckMs = 1_000;
+const launchCheckMs = 1_000;
 /** A query can be answered at most this often; a `cat`ed file full of queries gets one reply. */
 const probeReplyIntervalMs = 100;
 
 /** A job other than the terminal's own program that has the terminal. */
-interface ForegroundJob {
+export interface ForegroundJob {
   readonly name: string;
   /** Its process group, where procfs shows it. */
   readonly group?: number;
@@ -413,7 +430,7 @@ interface ForegroundJob {
   readonly ancestorGroups?: readonly number[];
 }
 
-interface ProgramStatusHost {
+export interface ProgramStatusHost {
   readonly changed: (programs: readonly ProgramRecord[]) => void;
   readonly foregroundJob: () => ForegroundJob | undefined;
   /** Who a report arriving now comes from. */
@@ -439,7 +456,7 @@ interface ProgramStatusHost {
  * agent's, the host is told, and decides from the launch process, never from
  * output, whether the agent's job has ended.
  */
-class ProgramStatus {
+export class ProgramStatus {
   readonly #host: ProgramStatusHost;
   readonly #probes = new ProgramStatusProbes();
   #records: readonly ProgramRecord[] = [];
@@ -447,6 +464,7 @@ class ProgramStatus {
   #reporter: ForegroundJob | undefined;
   #lastReply = -Infinity;
   #foregroundCheck: NodeJS.Timeout | undefined;
+  #terminalExited = false;
 
   constructor(terminal: HeadlessTerminal, host: ProgramStatusHost) {
     this.#host = host;
@@ -461,12 +479,12 @@ class ProgramStatus {
           records = this.#finished(records);
           this.#reporter = job;
         }
-        this.#set(
-          applyProgramReport(records, report, {
-            source: host.source(),
-            ...(job !== undefined && { reporter: job.name }),
-          }),
-        );
+        const next = applyProgramReport(records, report, {
+          source: host.source(),
+          ...(job !== undefined && { reporter: job.name }),
+        });
+        // xterm parses a write later, so a report can arrive after the process that wrote it exited.
+        this.#set(this.#terminalExited ? finishedRecords(next) : next);
       }
       return true;
     });
@@ -493,6 +511,12 @@ class ProgramStatus {
   /** The program that made the unfinished records is gone. */
   programExited(): void {
     this.#set(this.#finished(this.#records));
+  }
+
+  /** The terminal's own process is gone, and with it every program that could still be working. */
+  terminalExited(): void {
+    this.#terminalExited = true;
+    this.programExited();
   }
 
   dispose(): void {

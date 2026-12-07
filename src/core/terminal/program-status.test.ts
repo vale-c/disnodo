@@ -215,6 +215,15 @@ describe('applyProgramReport', () => {
     const [record] = apply(['state=idle'], [], { source: 'unverified', reporter: 'x'.repeat(40) });
     expect(record?.reporter).toBe('x'.repeat(32));
   });
+
+  it('keeps only plain characters of the reporter, which names itself', () => {
+    const named = (reporter: string) =>
+      apply(['state=idle'], [], { source: 'unverified', reporter })[0]?.reporter;
+    expect(named('python3.12')).toBe('python3.12');
+    expect(named('Claude Code')).toBe('Claude?Code');
+    expect(named('node says "done". x')).toBe('node?says??done?.?x');
+    expect(named('\u202Eedoc\u202C\x1b[31m\n')).toBe('?edoc???31m?');
+  });
 });
 
 describe('withoutSource', () => {
