@@ -95,6 +95,7 @@ describe('keymap', () => {
       'request.next': true,
       'request.back': true,
       'request.later': true,
+      'request.peek': true,
       'sidebar.toggle': true,
       'preview.toggle': true,
       'preview.reload': true,

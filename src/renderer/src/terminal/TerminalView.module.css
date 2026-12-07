@@ -33,3 +33,16 @@
 .root[hidden] {
   display: none;
 }
+
+/*
+ * The peeked terminal keeps its place in the tree and is laid over the peek frame's body. With no
+ * anchor it gets no size, so a broken anchor shows nothing and never resizes the session.
+ */
+.root[data-peek] {
+  position: fixed;
+  top: anchor(--peek-body top, 0);
+  left: anchor(--peek-body left, 0);
+  z-index: 2;
+  width: anchor-size(--peek-body width, 0);
+  height: anchor-size(--peek-body height, 0);
+}

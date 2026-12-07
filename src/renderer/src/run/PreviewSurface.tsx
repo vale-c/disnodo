@@ -5,16 +5,21 @@ import styles from './RunPane.module.css';
 
 interface PreviewSurfaceProps {
   readonly state: PreviewState | null | undefined;
-  /** An overlay covers the pane; the native view must step aside for it. */
-  readonly obscured: boolean;
+  /**
+   * What lies over the pane, for which the native view must step aside. Under a `partial`
+   * overlay a still image stands in for the page. A `full` one hides the page at once.
+   */
+  readonly overlay: Overlay;
 }
+
+export type Overlay = 'none' | 'partial' | 'full';
 
 /**
  * The service's page. The page itself is a native view the runtime draws
  * over this element; the surface keeps it aligned and swaps in a still image
  * whenever an overlay needs the space.
  */
-export function PreviewSurface({ state, obscured }: PreviewSurfaceProps) {
+export function PreviewSurface({ state, overlay }: PreviewSurfaceProps) {
   const surfaceRef = useRef<HTMLDivElement>(null);
   const [snapshot, setSnapshot] = useState<string | null>(null);
   const showsPage = Boolean(state?.target) && !state?.error;
@@ -22,7 +27,7 @@ export function PreviewSurface({ state, obscured }: PreviewSurfaceProps) {
 
   useLayoutEffect(() => {
     const surface = surfaceRef.current;
-    if (!surface || !showsPage || obscured) return;
+    if (!surface || !showsPage || overlay !== 'none') return;
     const report = () => {
       const rect = surface.getBoundingClientRect();
       api.setBounds(
@@ -42,10 +47,15 @@ export function PreviewSurface({ state, obscured }: PreviewSurfaceProps) {
       observer.disconnect();
       cancelAnimationFrame(clearSnapshot);
     };
-  }, [api, showsPage, obscured]);
+  }, [api, showsPage, overlay]);
+
+  // Before the frame that covers the page is painted: the native view draws over everything.
+  useLayoutEffect(() => {
+    if (overlay === 'full') api.setBounds(null);
+  }, [api, overlay]);
 
   useEffect(() => {
-    if (!obscured || !showsPage) return;
+    if (overlay !== 'partial' || !showsPage) return;
     let current = true;
     void api.capture().then((image) => {
       if (!current) return;
@@ -55,7 +65,7 @@ export function PreviewSurface({ state, obscured }: PreviewSurfaceProps) {
     return () => {
       current = false;
     };
-  }, [api, obscured, showsPage]);
+  }, [api, overlay, showsPage]);
 
   useEffect(() => {
     if (!showsPage) api.setBounds(null);

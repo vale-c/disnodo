@@ -11,7 +11,7 @@ import { IconButton } from '../ui/IconButton';
 import { useWorkspaceOutput } from '../workspace/useWorkspaceOutput';
 import { serviceState } from '../workspace/workspace-row';
 import { OutputView } from './OutputView';
-import { PreviewSurface } from './PreviewSurface';
+import { PreviewSurface, type Overlay } from './PreviewSurface';
 import { RecipeForm } from './RecipeForm';
 import styles from './RunPane.module.css';
 
@@ -27,7 +27,7 @@ interface RunPaneProps {
   readonly editingRecipe: boolean;
   readonly onEditRecipe: (editing: boolean) => void;
   /** An overlay covers the pane; the native view must step aside for it. */
-  readonly obscured: boolean;
+  readonly overlay: Overlay;
   readonly onCollapse: () => void;
 }
 
@@ -39,7 +39,7 @@ const pageHintAfterSeconds = 15;
  * one, and until then what the environment is doing and what to do next.
  */
 export function RunPane(props: RunPaneProps) {
-  const { project, workspace, preview, view, editingRecipe, obscured } = props;
+  const { project, workspace, preview, view, editingRecipe, overlay } = props;
   const api = window.disnodo.workspaces;
   const environment = workspace?.environment ?? idle;
   const output = useWorkspaceOutput(workspace?.id);
@@ -134,7 +134,7 @@ export function RunPane(props: RunPaneProps) {
       </header>
 
       {showsPage ? (
-        <PreviewSurface state={preview} obscured={obscured} />
+        <PreviewSurface state={preview} overlay={overlay} />
       ) : (
         <div className={styles.body}>
           {!project ? null : workspace && !usable ? (
