@@ -7,13 +7,31 @@ export interface PaletteCommand {
   readonly id: string;
   readonly title: string;
   readonly shortcut?: string | undefined;
+  /** A fact about it, said beside the title. */
+  readonly note?: string | undefined;
   readonly run: () => void;
 }
+
+/** What the palette says of itself, for a list of something other than commands. */
+export interface PaletteWords {
+  readonly label: string;
+  readonly placeholder: string;
+  readonly list: string;
+  readonly empty: string;
+}
+
+const commandWords: PaletteWords = {
+  label: 'Command palette',
+  placeholder: 'Type a command',
+  list: 'Commands',
+  empty: 'No matching commands',
+};
 
 interface CommandPaletteProps {
   readonly open: boolean;
   readonly commands: readonly PaletteCommand[];
   readonly onClose: () => void;
+  readonly words?: PaletteWords;
 }
 
 /**
@@ -21,7 +39,12 @@ interface CommandPaletteProps {
  * Escape closes it natively; it opens without animation because it is used
  * dozens of times a day.
  */
-export function CommandPalette({ open, commands, onClose }: CommandPaletteProps) {
+export function CommandPalette({
+  open,
+  commands,
+  onClose,
+  words = commandWords,
+}: CommandPaletteProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState(0);
@@ -82,7 +105,7 @@ export function CommandPalette({ open, commands, onClose }: CommandPaletteProps)
     <dialog
       ref={dialogRef}
       className={styles.dialog}
-      aria-label="Command palette"
+      aria-label={words.label}
       onClose={onClose}
       onClick={(event) => {
         // A click on the dialog element itself landed on the backdrop.
@@ -98,7 +121,7 @@ export function CommandPalette({ open, commands, onClose }: CommandPaletteProps)
           aria-controls={listId}
           aria-autocomplete="list"
           aria-activedescendant={active ? optionId(listId, active.id) : undefined}
-          placeholder="Type a command"
+          placeholder={words.placeholder}
           spellCheck={false}
           autoComplete="off"
           value={query}
@@ -108,7 +131,7 @@ export function CommandPalette({ open, commands, onClose }: CommandPaletteProps)
           }}
           onKeyDown={onKeyDown}
         />
-        <ul id={listId} className={styles.list} role="listbox" aria-label="Commands">
+        <ul id={listId} className={styles.list} role="listbox" aria-label={words.list}>
           {matches.map((command, index) => (
             <li
               key={command.id}
@@ -124,11 +147,12 @@ export function CommandPalette({ open, commands, onClose }: CommandPaletteProps)
               }}
             >
               <span className={styles.title}>{command.title}</span>
+              {command.note && <span className={styles.note}>{command.note}</span>}
               {command.shortcut && <Kbd>{command.shortcut}</Kbd>}
             </li>
           ))}
         </ul>
-        {matches.length === 0 && <p className={styles.empty}>No matching commands</p>}
+        {matches.length === 0 && <p className={styles.empty}>{words.empty}</p>}
       </div>
     </dialog>
   );
