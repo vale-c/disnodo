@@ -1,5 +1,6 @@
 import { once } from 'node:events';
-import { expect, test, type ElectronApplication, type Page } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
+import { answerConfirmations, askedConfirmations } from './quit-helpers';
 import { launchWorkspace, type LaunchedWorkspace } from './workspace';
 import { processesMentioning } from './preview-helpers';
 import { testShellEnv, typeInTerminal, waitForTerminal } from './terminal-helpers';
@@ -31,21 +32,6 @@ const activeIndex = (page: Page) =>
   terminalItems(page).evaluateAll((items) =>
     items.findIndex((item) => item.querySelector('[aria-current="true"]')),
   );
-
-/** Answers every confirmation dialog with button `response` and records what was asked. */
-const answerConfirmations = (app: ElectronApplication, response: number) =>
-  app.evaluate(({ dialog }, answer) => {
-    const asked: string[] = [];
-    const stub = (...args: unknown[]) => {
-      const options = args.at(-1) as Electron.MessageBoxOptions;
-      asked.push(options.message);
-      return Promise.resolve({ response: answer, checkboxChecked: false });
-    };
-    dialog.showMessageBox = stub;
-    (globalThis as { asked?: string[] }).asked = asked;
-  }, response);
-const askedConfirmations = (app: ElectronApplication) =>
-  app.evaluate(() => (globalThis as { asked?: string[] }).asked ?? []);
 
 /** Whether keyboard focus is in the visible terminal. */
 const terminalFocused = (page: Page) =>
