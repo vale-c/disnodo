@@ -92,9 +92,12 @@ test('the docket counts blocked and ready requests, never a claim, and keeps the
     // Back appears once Next has moved the window.
     await page.keyboard.press(slotChord(1));
     await expect.poll(() => landed(page)).toBe(long);
+    const docketAtHome = await boxOf(docket);
     await page.keyboard.press(nextChord);
     await expect.poll(() => landed(page)).toBe('Bravo');
     await expect(backButton(page)).toHaveAccessibleName(`Back to ${long}`);
+    // A second press in the same spot is Next again, never Back.
+    expect(await boxOf(docket)).toEqual(docketAtHome);
 
     const captureDir = process.env['DISNODO_CAPTURE_DIR'];
     if (captureDir) await mkdir(captureDir, { recursive: true });
@@ -503,6 +506,13 @@ test('the terminal and the header keep their boxes when the docket and Back appe
       expect(during.newTerminal).toEqual(before.newTerminal);
       expect(during.context?.x).toBe(before.context?.x);
 
+      // A count that changes behind the developer moves no control they could be about to press.
+      const backDuring = await boxOf(backButton(page));
+      await report(world, 'Alpha', result, 'ready');
+      await expect(docketButton(page)).toHaveAccessibleName('Next request: 1 waiting, 1 ready');
+      expect(await boxOf(backButton(page))).toEqual(backDuring);
+      expect(await fixed()).toEqual(during);
+
       await page.keyboard.press(backChord);
       await expect.poll(() => landed(page)).toBe('Alpha');
       await expect(backButton(page)).toHaveCount(0);
@@ -570,8 +580,8 @@ test('a service that failed is a ready request, and Next shows its output and op
 
     await docketButton(page).click();
     await expect.poll(() => landed(page)).toBe('Serving');
-    // Serving has no terminal to take the keyboard, so it is not left on the button either.
-    await expect(docketButton(page)).not.toBeFocused();
+    // Serving has no terminal to take the keyboard, so it stays on the button and not on the page.
+    await expect(docketButton(page)).toBeFocused();
     await expect(page.getByRole('button', { name: 'Show run pane' })).toHaveCount(0);
     await expect(page.getByRole('region', { name: 'Run' }).getByRole('log')).toContainText(
       'service-failed-line',

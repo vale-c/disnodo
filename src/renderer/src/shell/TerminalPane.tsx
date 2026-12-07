@@ -82,7 +82,6 @@ export function TerminalPane({
             <span className={styles.title}>{active.title}</span>
           </>
         )}
-        <span className={styles.spacer} />
         {back && (
           <BackButton
             name={back.name}
@@ -91,6 +90,7 @@ export function TerminalPane({
             onHandOffFocus={onFocusTerminal}
           />
         )}
+        <span className={styles.spacer} />
         {parts.length > 0 && (
           <DocketButton
             parts={parts}
