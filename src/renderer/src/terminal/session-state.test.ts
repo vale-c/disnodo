@@ -27,10 +27,12 @@ const agentSession = (
 const byAgent = (record: ReportedProgram): ProgramRecord => ({
   ...record,
   source: 'agent',
+  since: 0,
 });
 const claimed = (record: ReportedProgram): ProgramRecord => ({
   ...record,
   source: 'unverified',
+  since: 0,
   reporter: 'tail',
 });
 

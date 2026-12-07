@@ -10,7 +10,7 @@ import type {
   TerminalSessionId,
   TerminalSessionInfo,
 } from './terminal';
-import { agentNames, type EnvironmentState, type ProcessExit } from './workspace';
+import { agentNames, type EnvironmentState, type ProcessExit, type WorkspaceId } from './workspace';
 
 export type NeedLevel = 'blocked' | 'ready' | 'claim';
 
@@ -46,6 +46,10 @@ export interface Need {
   readonly kind: NeedKind;
   readonly fact: string;
   readonly sessionId?: TerminalSessionId;
+  /** When it arose, in epoch ms. */
+  readonly since: number;
+  /** Names this request and no later one: a new report for the same record gets another. */
+  readonly key: string;
 }
 
 export type Activity =
@@ -69,42 +73,59 @@ export function sessionNeeds(session: TerminalSessionInfo): Need[] {
   const needs: Need[] = [];
   for (const record of session.programs) {
     const need = record.source === 'agent' ? agentNeed(record) : claimNeed(record);
-    if (need) needs.push({ ...need, sessionId: session.id });
+    if (!need) continue;
+    const key = `${session.id}/record/${record.source}/${record.id}/${record.since}`;
+    needs.push({ ...need, sessionId: session.id, since: record.since, key });
   }
   if (session.endedDuring !== undefined) {
     const fact =
       session.endedDuring === 'working'
         ? 'ended mid-turn, no report'
         : 'ended while it waited, no report';
-    needs.push({ kind: 'stopped', fact, sessionId: session.id });
+    const since = session.endedAt ?? session.createdAt;
+    needs.push({
+      kind: 'stopped',
+      fact,
+      sessionId: session.id,
+      since,
+      key: `${session.id}/ended/${since}`,
+    });
   }
   if (session.status.kind === 'past' && session.status.lastSeen !== undefined) {
     const fact =
       session.status.lastSeen === 'working'
         ? 'was mid-turn when Disnodo ended'
         : 'was waiting when Disnodo ended';
-    needs.push({ kind: 'stopped', fact, sessionId: session.id });
+    needs.push({
+      kind: 'stopped',
+      fact,
+      sessionId: session.id,
+      since: session.createdAt,
+      key: `${session.id}/last-seen`,
+    });
   }
   return needs;
 }
 
-export function environmentNeeds(environment: EnvironmentState): Need[] {
+export function environmentNeeds(workspaceId: WorkspaceId, environment: EnvironmentState): Need[] {
+  const need = (kind: NeedKind, fact: string, since: number): Need[] => [
+    { kind, fact, since, key: `${workspaceId}/environment/${environment.phase}/${since}` },
+  ];
   switch (environment.phase) {
     case 'exited':
       return exitedCleanly(environment.exit)
         ? []
-        : [{ kind: 'server', fact: exitText(environment.exit) }];
+        : need('server', exitText(environment.exit), environment.since);
     case 'port-conflict':
-      return [{ kind: 'server', fact: 'ports in use' }];
+      return need('server', 'ports in use', environment.since);
     case 'ports-still-bound':
-      return [{ kind: 'server', fact: 'ports held' }];
+      return need('server', 'ports held', environment.since);
     case 'setup-failed':
-      return [
-        {
-          kind: 'setup',
-          fact: environment.exit === null ? 'failed' : `failed, ${exitText(environment.exit)}`,
-        },
-      ];
+      return need(
+        'setup',
+        environment.exit === null ? 'failed' : `failed, ${exitText(environment.exit)}`,
+        environment.since,
+      );
     case 'idle':
     case 'setting-up':
     case 'running':
@@ -162,6 +183,8 @@ export function exitedCleanly(exit: ProcessExit): boolean {
   return exit.code === 0 && exit.signal === null;
 }
 
+type Words = Pick<Need, 'kind' | 'fact'>;
+
 const blockedNeeds: Record<BlockedKind | 'none', { kind: NeedKind; text: string }> = {
   permission: { kind: 'approve', text: 'needs approval' },
   question: { kind: 'answer', text: 'has a question' },
@@ -169,7 +192,7 @@ const blockedNeeds: Record<BlockedKind | 'none', { kind: NeedKind; text: string 
   none: { kind: 'input', text: 'needs input' },
 };
 
-function agentNeed(record: ProgramRecord): Need | undefined {
+function agentNeed(record: ProgramRecord): Words | undefined {
   const said = firstText(record.message, record.title);
   switch (record.state) {
     case 'blocked': {
@@ -187,7 +210,7 @@ function agentNeed(record: ProgramRecord): Need | undefined {
 }
 
 /** Fixed words only, never the program's message or title, since anything could forge them. */
-function claimNeed(record: ProgramRecord): Need | undefined {
+function claimNeed(record: ProgramRecord): Words | undefined {
   let text: string;
   switch (record.state) {
     case 'blocked':

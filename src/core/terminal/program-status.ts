@@ -106,6 +106,8 @@ export interface ReportWriter {
   readonly source: ReportSource;
   /** Absent when the terminal's own program had it. */
   readonly reporter?: string;
+  /** When the report arrived, in epoch ms. */
+  readonly at: number;
 }
 
 export const reporterLimit = 32;
@@ -115,7 +117,10 @@ export function reporterName(job: string): string {
   return job.slice(0, reporterLimit).replace(/[^A-Za-z0-9_.+-]/g, '?');
 }
 
-/** Returns the same array when nothing changed. */
+/**
+ * Returns the same array when nothing changed. A changed record takes
+ * `writer.at` as its `since`, unless only its progress changed.
+ */
 export function applyProgramReport(
   records: readonly ProgramRecord[],
   report: Exclude<ProgramReport, { kind: 'query' }>,
@@ -135,12 +140,15 @@ export function applyProgramReport(
     ...report.record,
     source: writer.source,
     ...(writer.reporter && { reporter: reporterName(writer.reporter) }),
+    since: writer.at,
   };
   const existing = records.find(
     (candidate) => candidate.source === writer.source && candidate.id === stamped.id,
   );
   if (existing && sameRecord(existing, stamped)) return records;
-  const next = [...records.filter((candidate) => candidate !== existing), stamped];
+  const written =
+    existing && sameWords(existing, stamped) ? { ...stamped, since: existing.since } : stamped;
+  const next = [...records.filter((candidate) => candidate !== existing), written];
   const own = next.filter((candidate) => candidate.source === writer.source);
   if (own.length <= programRecordLimit) return next;
   const dropped = new Set(own.slice(0, own.length - programRecordLimit));
@@ -283,7 +291,13 @@ function isBlockedKind(value: string | undefined): value is BlockedKind {
   return value !== undefined && blockedKinds.includes(value);
 }
 
+/** Never compares `since`: it says when a record changed, not what it holds. */
 function sameRecord(a: ProgramRecord, b: ProgramRecord): boolean {
+  return sameWords(a, b) && progressOf(a) === progressOf(b);
+}
+
+/** Everything but progress, which a program may report often without anything new to say. */
+function sameWords(a: ProgramRecord, b: ProgramRecord): boolean {
   return (
     a.id === b.id &&
     a.source === b.source &&
@@ -292,8 +306,7 @@ function sameRecord(a: ProgramRecord, b: ProgramRecord): boolean {
     a.app === b.app &&
     a.title === b.title &&
     a.message === b.message &&
-    kindOf(a) === kindOf(b) &&
-    progressOf(a) === progressOf(b)
+    kindOf(a) === kindOf(b)
   );
 }
 

@@ -68,22 +68,27 @@ export interface ServicePage {
 
 /**
  * One workspace's environment. Only one of setup and the service runs at a
- * time; `since` is when the current phase began, in epoch milliseconds.
+ * time; `since` is when the current phase began, in epoch milliseconds. The
+ * four phases that raise a need carry it too, so a need can name when it arose.
  */
 export type EnvironmentState =
   | { readonly phase: 'idle' }
   | { readonly phase: 'setting-up'; readonly since: number }
   /** Setup failed: its command exited unsuccessfully, or its files could not be copied (exit null). */
-  | { readonly phase: 'setup-failed'; readonly exit: ProcessExit | null }
+  | { readonly phase: 'setup-failed'; readonly since: number; readonly exit: ProcessExit | null }
   /** Alive. `page` stays null until a listener the service owns answers HTTP. */
   | { readonly phase: 'running'; readonly since: number; readonly page: ServicePage | null }
   | { readonly phase: 'stopping' }
   /** The service ended without being asked to. */
-  | { readonly phase: 'exited'; readonly exit: ProcessExit }
+  | { readonly phase: 'exited'; readonly since: number; readonly exit: ProcessExit }
   /** Something outside the workspace holds its ports, so nothing was started. */
-  | { readonly phase: 'port-conflict'; readonly ports: readonly number[] }
+  | { readonly phase: 'port-conflict'; readonly since: number; readonly ports: readonly number[] }
   /** The service's processes are gone, but some that escaped them still hold its ports. */
-  | { readonly phase: 'ports-still-bound'; readonly ports: readonly number[] };
+  | {
+      readonly phase: 'ports-still-bound';
+      readonly since: number;
+      readonly ports: readonly number[];
+    };
 
 export type EnvironmentPhase = EnvironmentState['phase'];
 

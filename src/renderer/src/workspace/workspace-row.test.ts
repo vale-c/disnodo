@@ -20,11 +20,11 @@ describe('serviceState', () => {
       { glyph: 'active', text: 'setting up' },
     ],
     [
-      { phase: 'setup-failed', exit: exit(1) },
+      { phase: 'setup-failed', since: 0, exit: exit(1) },
       { glyph: 'failure', text: 'setup failed' },
     ],
     [
-      { phase: 'setup-failed', exit: null },
+      { phase: 'setup-failed', since: 0, exit: null },
       { glyph: 'failure', text: 'setup failed' },
     ],
     [
@@ -37,23 +37,23 @@ describe('serviceState', () => {
     ],
     [{ phase: 'stopping' }, { glyph: 'active', text: 'stopping' }],
     [
-      { phase: 'exited', exit: exit(0) },
+      { phase: 'exited', since: 0, exit: exit(0) },
       { glyph: 'idle', text: 'exited' },
     ],
     [
-      { phase: 'exited', exit: exit(1) },
+      { phase: 'exited', since: 0, exit: exit(1) },
       { glyph: 'failure', text: 'exit 1' },
     ],
     [
-      { phase: 'exited', exit: exit(null, 'SIGKILL') },
+      { phase: 'exited', since: 0, exit: exit(null, 'SIGKILL') },
       { glyph: 'failure', text: 'signal SIGKILL' },
     ],
     [
-      { phase: 'port-conflict', ports: [1] },
+      { phase: 'port-conflict', since: 0, ports: [1] },
       { glyph: 'failure', text: 'ports in use' },
     ],
     [
-      { phase: 'ports-still-bound', ports: [1] },
+      { phase: 'ports-still-bound', since: 0, ports: [1] },
       { glyph: 'failure', text: 'ports held' },
     ],
   ];
@@ -89,10 +89,15 @@ const session = (patch: Partial<TerminalSessionInfo> = {}): TerminalSessionInfo 
   ...patch,
 });
 
-const byAgent = (reported: ReportedProgram): ProgramRecord => ({ ...reported, source: 'agent' });
+const byAgent = (reported: ReportedProgram): ProgramRecord => ({
+  ...reported,
+  source: 'agent',
+  since: 0,
+});
 const claimed = (reported: ReportedProgram): ProgramRecord => ({
   ...reported,
   source: 'unverified',
+  since: 0,
   reporter: 'tail',
 });
 const agent = (...programs: ProgramRecord[]) => session({ agent: 'claude', programs });
@@ -128,24 +133,25 @@ describe('workspaceRow', () => {
   });
 
   it('puts the server need first among the environment needs, and stops printing the service', () => {
-    const failed = workspace({ environment: { phase: 'exited', exit: exit(1) } });
+    const failed = workspace({ environment: { phase: 'exited', since: 0, exit: exit(1) } });
     expect(summary(workspaceRow(failed, []))).toEqual({
       lead: 'failure: exit 1',
       needs: ['server'],
       activity: '',
       service: '',
     });
-    const held = workspace({ environment: { phase: 'ports-still-bound', ports: [1] } });
+    const held = workspace({ environment: { phase: 'ports-still-bound', since: 0, ports: [1] } });
     expect(summary(workspaceRow(held, []))).toMatchObject({ needs: ['server'], service: '' });
-    const setup = workspace({ environment: { phase: 'setup-failed', exit: exit(1) } });
+    const setup = workspace({ environment: { phase: 'setup-failed', since: 0, exit: exit(1) } });
     expect(summary(workspaceRow(setup, []))).toMatchObject({ needs: ['setup'], service: '' });
   });
 
   it('orders two needs at once, blocked before ready', () => {
     const own = agent(byAgent({ id: '', state: 'done' }), byAgent({ id: 'x', state: 'blocked' }));
-    const row = workspaceRow(workspace({ environment: { phase: 'port-conflict', ports: [1] } }), [
-      own,
-    ]);
+    const row = workspaceRow(
+      workspace({ environment: { phase: 'port-conflict', since: 0, ports: [1] } }),
+      [own],
+    );
     expect(summary(row)).toMatchObject({ needs: ['input', 'server', 'result'] });
   });
 
@@ -159,10 +165,10 @@ describe('workspaceRow', () => {
       agent: 'claude',
       programs: [byAgent({ id: '', state: 'blocked', kind: 'question' })],
     });
-    const row = workspaceRow(workspace({ environment: { phase: 'setup-failed', exit: null } }), [
-      first,
-      second,
-    ]);
+    const row = workspaceRow(
+      workspace({ environment: { phase: 'setup-failed', since: 0, exit: null } }),
+      [first, second],
+    );
     expect(row.kind === 'usable' && row.needs.map(({ kind }) => kind)).toEqual([
       'answer',
       'setup',
@@ -268,6 +274,8 @@ describe('workspaceRow', () => {
       kind: 'approve',
       fact: 'run rm',
       sessionId: own.id,
+      since: 0,
+      key: 'session/record/agent//0',
     });
   });
 

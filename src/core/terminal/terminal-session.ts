@@ -142,7 +142,7 @@ export class TerminalSession {
         this.#reportSource();
         // Only a launch seen gone counts. A read that failed has seen nothing.
         if (!this.#launchEnded || this.#info.endedDuring !== undefined) return;
-        this.#update({ endedDuring: during });
+        this.#update({ endedDuring: during, endedAt: Date.now() });
       },
       reply: () => {
         this.#pty.write(programStatusReply);
@@ -468,6 +468,7 @@ export class ProgramStatus {
         }
         const next = applyProgramReport(records, report, {
           source: host.source(),
+          at: Date.now(),
           ...(job !== undefined && { reporter: job.name }),
         });
         // xterm parses a write later, so a report can arrive after the process that wrote it exited.
