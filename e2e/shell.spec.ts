@@ -1,6 +1,8 @@
 import { once } from 'node:events';
+import { rm } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
 import { answerConfirmations, askedConfirmations } from './quit-helpers';
+import { rowOf, runFromPalette } from './sidebar-helpers';
 import { launchWorkspace, type LaunchedWorkspace } from './workspace';
 import { processesMentioning } from './preview-helpers';
 import { testShellEnv, typeInTerminal, waitForTerminal } from './terminal-helpers';
@@ -93,6 +95,32 @@ test('closing a terminal with a running job asks first', async () => {
   await page.keyboard.press(chords.closeTerminal);
   await expect.poll(() => sessionCount(page)).toBe(0);
   await expect(page.getByRole('group', { name: 'Start a session' })).toBeVisible();
+});
+
+test('forgetting a workspace whose folder is gone asks before it ends a running job', async () => {
+  const { app, window: page } = launched;
+  await typeInTerminal(page, 'sleep 41');
+  await expect.poll(() => processesMentioning('^sleep 41$').length).toBe(1);
+  await rm(launched.worktree, { recursive: true });
+  await app.evaluate(({ app: electron, BrowserWindow }) => {
+    electron.emit('browser-window-focus', {}, BrowserWindow.getAllWindows()[0]);
+  });
+  await expect(rowOf(page, 'Fixture work')).toContainText('missing');
+
+  await answerConfirmations(app, 1);
+  await runFromPalette(page, 'Forget workspace', /Forget workspace/);
+  await expect
+    .poll(() => askedConfirmations(app))
+    .toEqual(['Forget Fixture work with sleep running?']);
+  await expect(rowOf(page, 'Fixture work')).toHaveCount(1);
+  expect(await sessionCount(page)).toBe(1);
+  expect(processesMentioning('^sleep 41$')).toHaveLength(1);
+
+  await answerConfirmations(app, 0);
+  await runFromPalette(page, 'Forget workspace', /Forget workspace/);
+  await expect(rowOf(page, 'Fixture work')).toHaveCount(0);
+  await expect.poll(() => sessionCount(page)).toBe(0);
+  await expect.poll(() => processesMentioning('^sleep 41$')).toEqual([]);
 });
 
 test('the sidebar collapses and comes back from the keyboard', async () => {
