@@ -115,7 +115,7 @@ export async function createWorkspace(
 /** Opens a session from the workspace's start view and waits for its terminal. */
 export async function openTerminal(page: Page, choice = 'Terminal'): Promise<void> {
   await page
-    .getByRole('group', { name: 'Start a session' })
+    .getByRole('group', { name: /^Start a (new )?session/ })
     .getByRole('button', { name: new RegExp(`^${choice}`) })
     .click();
   await page.locator('[data-testid="terminal"]:visible textarea').waitFor();
