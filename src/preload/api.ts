@@ -32,6 +32,8 @@ export interface TerminalApi {
   kill(id: TerminalSessionId): Promise<void>;
   /** Closes the session; false when the user chose to keep a running job. */
   close(id: TerminalSessionId): Promise<boolean>;
+  /** Gives a live session a name that holds over its program's titles; '' returns the program's. */
+  rename(id: TerminalSessionId, name: string): Promise<void>;
   onEvent(listener: (event: TerminalEvent) => void): () => void;
   /** The session list changed; query it again. */
   onChanged(listener: () => void): () => void;
@@ -41,6 +43,11 @@ export interface WorkspaceApi {
   projects(): Promise<ProjectInfo[]>;
   /** Asks for a folder and adds its repository; null when the user cancelled. */
   addProject(): Promise<CommandResult<ProjectInfo | null>>;
+  /**
+   * Forgets a project with no workspaces, or whose folder is gone. Resolves to the workspace
+   * folders that stay on disk, or null when the user chose to keep a running job.
+   */
+  forgetProject(id: ProjectId): Promise<CommandResult<string[] | null>>;
   /** Writes the recipe if its file is still at `revision`, and approves it. */
   saveRecipe(
     projectId: ProjectId,
@@ -58,6 +65,10 @@ export interface WorkspaceApi {
   archive(id: WorkspaceId): Promise<CommandResult<boolean>>;
   restore(id: WorkspaceId): Promise<CommandResult>;
   forget(id: WorkspaceId): Promise<CommandResult>;
+  /** Changes the workspace's label; its branch and folder keep theirs. */
+  rename(id: WorkspaceId, name: string): Promise<CommandResult>;
+  /** Moves the workspace one place among its project's active workspaces. */
+  move(id: WorkspaceId, towards: 'start' | 'end'): Promise<CommandResult>;
   reveal(id: WorkspaceId): Promise<CommandResult>;
   output(id: WorkspaceId, since: number): Promise<OutputSlice>;
   agents(): Promise<AgentInfo[]>;

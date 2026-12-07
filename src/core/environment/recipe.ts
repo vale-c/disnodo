@@ -241,6 +241,11 @@ export class RecipeApprovals {
     );
   }
 
+  /** Drops every approval the project's recipes were given. */
+  forget(projectId: string): void {
+    this.#db.prepare('DELETE FROM recipe_approvals WHERE project_id = ?').run(projectId);
+  }
+
   approve(projectId: string, loaded: LoadedRecipe): ApprovedRecipe {
     this.#db
       .prepare(

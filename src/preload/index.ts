@@ -46,6 +46,7 @@ const api: DisnodoApi = {
     },
     kill: (id) => ipcRenderer.invoke(channels.terminalKill, { id }),
     close: (id) => ipcRenderer.invoke(channels.terminalClose, { id }),
+    rename: (id, name) => ipcRenderer.invoke(channels.terminalRename, { id, name }),
     onEvent: (listener) => onTerminalEvent(listener),
     onChanged: (listener) =>
       onTerminalChanged(() => {
@@ -71,6 +72,7 @@ const api: DisnodoApi = {
   workspaces: {
     projects: () => ipcRenderer.invoke(channels.projectList),
     addProject: () => ipcRenderer.invoke(channels.projectAdd),
+    forgetProject: (id) => ipcRenderer.invoke(channels.projectForget, { id }),
     saveRecipe: (projectId, recipe, revision) =>
       ipcRenderer.invoke(channels.recipeSave, { projectId, recipe, revision }),
     approveRecipe: (projectId, fingerprint) =>
@@ -83,6 +85,8 @@ const api: DisnodoApi = {
     archive: (id) => ipcRenderer.invoke(channels.workspaceArchive, { id }),
     restore: (id) => ipcRenderer.invoke(channels.workspaceRestore, { id }),
     forget: (id) => ipcRenderer.invoke(channels.workspaceForget, { id }),
+    rename: (id, name) => ipcRenderer.invoke(channels.workspaceRename, { id, name }),
+    move: (id, towards) => ipcRenderer.invoke(channels.workspaceMove, { id, towards }),
     reveal: (id) => ipcRenderer.invoke(channels.workspaceReveal, { id }),
     output: (id, since) => ipcRenderer.invoke(channels.workspaceOutput, { id, since }),
     agents: () => ipcRenderer.invoke(channels.agentList),

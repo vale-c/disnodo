@@ -98,6 +98,19 @@ export class TerminalHost {
     return [...this.#past.values(), ...[...this.#sessions.values()].map((session) => session.info)];
   }
 
+  /**
+   * Names a live session, or returns it to its program's title when `name` is
+   * empty. Where the session leaves a record, the name is stored at once, so
+   * it holds even if the app ends without warning.
+   */
+  rename(id: TerminalSessionId, name: string): void {
+    const session = this.#sessions.get(id);
+    if (!session) return;
+    session.rename(name);
+    this.#keep(id, { evenIfUnchanged: true });
+    this.#emitChange();
+  }
+
   /** Hangs up the session if it is still running, forgets it, and drops what it left. */
   close(id: TerminalSessionId): void {
     const session = this.#sessions.get(id);

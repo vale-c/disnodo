@@ -13,6 +13,7 @@ export const channels = {
   terminalAck: 'terminal:ack',
   terminalKill: 'terminal:kill',
   terminalClose: 'terminal:close',
+  terminalRename: 'terminal:rename',
   /** Runtime → renderer: ordered output for attached sessions. */
   terminalEvent: 'terminal:event',
   /** Runtime → renderer: the session list changed; query it again. */
@@ -20,6 +21,7 @@ export const channels = {
   projectList: 'project:list',
   /** Asks the user for a folder, then adds the repository it belongs to. */
   projectAdd: 'project:add',
+  projectForget: 'project:forget',
   recipeSave: 'recipe:save',
   recipeApprove: 'recipe:approve',
   workspaceList: 'workspace:list',
@@ -30,6 +32,8 @@ export const channels = {
   workspaceArchive: 'workspace:archive',
   workspaceRestore: 'workspace:restore',
   workspaceForget: 'workspace:forget',
+  workspaceRename: 'workspace:rename',
+  workspaceMove: 'workspace:move',
   workspaceOutput: 'workspace:output',
   /** Opens the workspace's checkout in the system file manager. */
   workspaceReveal: 'workspace:reveal',
