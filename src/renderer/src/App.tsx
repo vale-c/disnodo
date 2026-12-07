@@ -344,6 +344,8 @@ export function App() {
   /** Edits a name where it is read, which needs its row on screen. */
   const beginRename = (target: RenameTarget) => {
     if (sidebarCollapsed) requestPanel('sidebar', 'expand');
+    // The menu that offered it ends first, so the keyboard is back where the edit returns it.
+    rowMenus.dismiss();
     renaming.begin(target);
   };
 
@@ -795,7 +797,6 @@ export function App() {
             menus={rowMenus}
             rename={{
               target: renaming.target,
-              took: renaming.took,
               commit: commitRename,
               end: renaming.end,
             }}
