@@ -14,7 +14,7 @@ import type { Selection } from '../workspace/selection';
 import { slotOf, slotOrder } from '../workspace/slots';
 import { deferredLast, needMarks, topNeed, type WorkspaceRow } from '../workspace/workspace-row';
 import styles from './Sidebar.module.css';
-import type { RowMenus } from './useRowMenu';
+import type { MenuEnding, RowMenus } from './useRowMenu';
 
 interface SidebarProps {
   readonly projects: readonly ProjectInfo[];
@@ -53,8 +53,8 @@ function menuOf({ menus }: SidebarProps, row: string) {
     onOpen: (caret: Element | null) => {
       menus.opened(row, caret);
     },
-    onClose: (home: boolean) => {
-      menus.closed(row, home);
+    onClose: (ending: MenuEnding) => {
+      menus.closed(row, ending);
     },
   };
 }

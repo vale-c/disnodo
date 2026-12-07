@@ -16,8 +16,7 @@ interface RowMenuProps {
   readonly open: boolean;
   /** `caret` is what held the keyboard when the menu was asked for. */
   readonly onOpen: (caret: Element | null) => void;
-  /** `home` unless the keyboard already went somewhere else. */
-  readonly onClose: (home: boolean) => void;
+  readonly onClose: (ending: 'done' | 'pressed-outside' | 'focus-left') => void;
   /** The row's own element. A right press on it, or the menu key inside it, opens the menu. */
   readonly row: ReactElement;
   readonly children: ReactNode;
@@ -42,8 +41,13 @@ export function RowMenu(props: RowMenuProps) {
           setShown(actions);
           onOpen(caret.current);
         } else {
-          // A press outside lands on nothing else, so it too leaves the keyboard where it was.
-          onClose(details.reason !== 'focus-out');
+          onClose(
+            details.reason === 'focus-out'
+              ? 'focus-left'
+              : details.reason === 'outside-press'
+                ? 'pressed-outside'
+                : 'done',
+          );
         }
       }}
     >
