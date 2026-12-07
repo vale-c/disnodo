@@ -29,6 +29,7 @@ test('renderer is served from the app scheme with no Node access', async () => {
       'terminal',
       'preview',
       'workspaces',
+      'settings',
       'toggleDevTools',
       'openLink',
       'onCommand',
