@@ -1,9 +1,12 @@
 import { FitAddon } from '@xterm/addon-fit';
+import { WebLinksAddon } from '@xterm/addon-web-links';
 import { Terminal, type ITheme } from '@xterm/xterm';
 import '@xterm/xterm/css/xterm.css';
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
 import { flowAckBatch, type TerminalExit, type TerminalSessionId } from '@shared/terminal';
 import { enableUnicode11 } from '@shared/unicode-widths';
+import { webAddress } from '@shared/web-address';
+import { platform } from '../platform';
 import { useColorScheme, useLook } from '../theme';
 import { peekMark } from '../workspace/usePeek';
 import styles from './TerminalView.module.css';
@@ -19,6 +22,23 @@ interface TerminalViewProps {
   readonly keyboard: boolean;
   /** Takes keyboard focus whenever this changes while it holds the keyboard. */
   readonly focusRequest: number;
+  /** The user followed a link in the output. The runtime decides whether it opens. */
+  readonly onOpenLink: (address: string) => void;
+}
+
+/**
+ * A link is followed with the platform's command key held. A plain click stays with the
+ * program on screen, which may ask for the mouse, and with selecting text.
+ */
+const followsLink = (event: MouseEvent) => (platform === 'darwin' ? event.metaKey : event.ctrlKey);
+const followGesture = platform === 'darwin' ? '⌘ click' : 'Ctrl+click';
+/** How close to the bottom edge a link is before the note about it moves to the top. */
+const noteClearance = 56;
+
+/** The link under the pointer: where it leads, and whether it is by the bottom edge. */
+interface HoveredLink {
+  readonly address: string;
+  readonly low: boolean;
 }
 
 const fontFamily =
@@ -57,10 +77,24 @@ function readTheme(): ITheme {
  * A real terminal bound to a runtime session. Output is written straight into
  * xterm.js and acknowledged once parsed; nothing streams through React state.
  */
-export function TerminalView({ sessionId, place, keyboard, focusRequest }: TerminalViewProps) {
+export function TerminalView(props: TerminalViewProps) {
+  const { sessionId, place, keyboard, focusRequest, onOpenLink } = props;
   const containerRef = useRef<HTMLDivElement>(null);
   const terminalRef = useRef<Terminal | null>(null);
   const [exit, setExit] = useState<TerminalExit | null>(null);
+  const [link, setLink] = useState<HoveredLink | null>(null);
+
+  const followLink = useEffectEvent((event: MouseEvent, uri: string) => {
+    if (followsLink(event)) onOpenLink(uri);
+  });
+  const hoverLink = useEffectEvent((event: MouseEvent, uri: string) => {
+    // The address as it would open, which is not always the text on screen.
+    const address = webAddress(uri);
+    const container = containerRef.current;
+    if (address === undefined || !container) return;
+    const fromBottom = container.getBoundingClientRect().bottom - event.clientY;
+    setLink({ address, low: fromBottom < noteClearance });
+  });
   const colorScheme = useColorScheme();
   const look = useLook();
 
@@ -68,6 +102,17 @@ export function TerminalView({ sessionId, place, keyboard, focusRequest }: Termi
     const container = containerRef.current;
     if (!container) return;
     const api = window.disnodo.terminal;
+    const links = {
+      activate: (event: MouseEvent, uri: string) => {
+        followLink(event, uri);
+      },
+      hover: (event: MouseEvent, uri: string) => {
+        hoverLink(event, uri);
+      },
+      leave: () => {
+        setLink(null);
+      },
+    };
     const terminal = new Terminal({
       fontFamily,
       fontSize: 13,
@@ -79,10 +124,14 @@ export function TerminalView({ sessionId, place, keyboard, focusRequest }: Termi
       theme: readTheme(),
       // Required by the Unicode width API.
       allowProposedApi: true,
+      // Links a program marks as such. xterm leaves out every scheme but http and https.
+      linkHandler: links,
     });
     enableUnicode11(terminal);
     const fit = new FitAddon();
     terminal.loadAddon(fit);
+    // Addresses a program only prints.
+    terminal.loadAddon(new WebLinksAddon(links.activate, links));
     terminal.open(container);
     terminalRef.current = terminal;
 
@@ -194,7 +243,14 @@ export function TerminalView({ sessionId, place, keyboard, focusRequest }: Termi
       hidden={!shown}
       {...(place === 'peek' && { [peekMark]: 'terminal' })}
     >
-      <div ref={containerRef} className={styles.viewport} data-testid="terminal" />
+      <div className={styles.screen}>
+        <div ref={containerRef} className={styles.viewport} data-testid="terminal" />
+        {link && (
+          <p className={styles.link} data-low={link.low || undefined} data-testid="link-note">
+            {followGesture} to open {link.address}
+          </p>
+        )}
+      </div>
       {exit && (
         <p className={styles.exit} role="status">
           {describeExit(exit)}

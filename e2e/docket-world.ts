@@ -1,6 +1,6 @@
 import { rm } from 'node:fs/promises';
 import { expect, type ElectronApplication, type Locator, type Page } from '@playwright/test';
-import { createAgentShim, statusAgentCommand } from './agent-shim';
+import { createAgentShim, statusAgentCommand, type EditorStart } from './agent-shim';
 import { launchApp, type LaunchedApp } from './launch';
 import {
   listSessions,
@@ -39,6 +39,8 @@ export interface Plan {
   /** Repositories whose recipe is approved before any workspace is made in them. */
   readonly approved?: readonly number[];
   readonly workspaces: readonly (readonly [project: number, name: string])[];
+  /** Launcher names that resolve to stand-in editors on the login shell's PATH. */
+  readonly editors?: readonly string[];
 }
 
 export interface World {
@@ -49,10 +51,12 @@ export interface World {
   readonly made: ReadonlyMap<string, WorkspaceInfo>;
   /** The next run on the same state, after this one ended. */
   relaunch(): Promise<LaunchedApp>;
+  /** Every start of a stand-in editor so far. */
+  editorStarts(): Promise<EditorStart[]>;
 }
 
 export async function withWorld(plan: Plan, body: (world: World) => Promise<void>): Promise<void> {
-  const shim = await createAgentShim();
+  const shim = await createAgentShim(plan.editors);
   const repos: FixtureRepo[] = [];
   const runs: LaunchedApp[] = [];
   let userDataDir: string | undefined;
@@ -84,7 +88,15 @@ export async function withWorld(plan: Plan, body: (world: World) => Promise<void
     // Creating a workspace runs its setup first, so a row is usable only a moment later.
     await expect(tree(page).locator('button[data-needs]')).toHaveCount(plan.workspaces.length);
     const dir = first.userDataDir;
-    await body({ app, page, projects, repos, made, relaunch: () => launch(dir) });
+    await body({
+      app,
+      page,
+      projects,
+      repos,
+      made,
+      relaunch: () => launch(dir),
+      editorStarts: () => shim.editorStarts(),
+    });
   } finally {
     try {
       for (const run of runs) {

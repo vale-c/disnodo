@@ -24,6 +24,8 @@ interface TerminalPaneProps {
   readonly onNext: () => void;
   readonly onBack: () => void;
   readonly onFocusTerminal: () => void;
+  /** The user followed a link in a terminal's output. */
+  readonly onOpenLink: (address: string) => void;
   readonly sidebarCollapsed: boolean;
   readonly previewCollapsed: boolean;
   /** Absent when no terminal can open here. */
@@ -45,6 +47,7 @@ export function TerminalPane({
   onNext,
   onBack,
   onFocusTerminal,
+  onOpenLink,
   sidebarCollapsed,
   previewCollapsed,
   onNewTerminal,
@@ -127,6 +130,7 @@ export function TerminalPane({
             place={session.id === peekId ? 'peek' : session.id === activeId ? 'pane' : 'hidden'}
             keyboard={session.id === (peekId ?? activeId)}
             focusRequest={focusRequest}
+            onOpenLink={onOpenLink}
           />
         ))}
         {!(active && hasScreen(active)) && children}
