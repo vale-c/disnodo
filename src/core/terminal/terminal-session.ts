@@ -24,6 +24,7 @@ import {
   parseProgramReport,
   programStatusReply,
   ProgramStatusProbes,
+  unfinishedAgentState,
   withoutSource,
   type LaunchRead,
 } from './program-status';
@@ -511,12 +512,8 @@ export class ProgramStatus {
   #finished(records: readonly ProgramRecord[]): readonly ProgramRecord[] {
     const kept = finishedRecords(records);
     if (kept === records) return records;
-    for (const record of records.toReversed()) {
-      if (record.source === 'agent' && (record.state === 'working' || record.state === 'blocked')) {
-        this.#host.agentEnded(record.state);
-        break;
-      }
-    }
+    const during = unfinishedAgentState(records);
+    if (during !== undefined) this.#host.agentEnded(during);
     return kept;
   }
 
