@@ -48,6 +48,8 @@ export const channels = {
   /** Opens the workspace's checkout in one of the known editors, which becomes the choice. */
   workspaceOpenInEditor: 'workspace:open-in-editor',
   agentList: 'agent:list',
+  settingsGet: 'settings:get',
+  settingsSet: 'settings:set',
   editorList: 'editor:list',
   editorChoose: 'editor:choose',
   /** Runtime → renderer: projects or workspaces changed; query them again. */

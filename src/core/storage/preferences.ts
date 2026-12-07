@@ -1,7 +1,8 @@
 import type { DatabaseSync } from 'node:sqlite';
 
 /** What is remembered, by name. A value is text its reader parses and may refuse. */
-export type PreferenceKey = 'editor' | 'window';
+export type PreferenceKey =
+  'editor' | 'window' | 'theme' | 'agent' | 'agent-args:claude' | 'agent-args:codex';
 
 /** The user's small durable choices. */
 export class Preferences {

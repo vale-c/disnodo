@@ -273,3 +273,13 @@
   overflow-wrap: anywhere;
   user-select: text;
 }
+
+@media (prefers-color-scheme: dark) {
+  .tabs {
+    background: var(--surface-work);
+  }
+
+  .tab[aria-selected='true'] {
+    background: var(--surface-selected);
+  }
+}
