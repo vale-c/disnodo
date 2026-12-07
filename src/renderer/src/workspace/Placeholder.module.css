@@ -54,6 +54,54 @@
   margin-top: var(--space-1);
 }
 
+/* Said above the start choices where they follow something else. */
+.startLabel {
+  margin: var(--space-3) 0 calc(-1 * var(--space-1));
+  color: var(--text-tertiary);
+  font-size: var(--text-sm);
+}
+
+.needs {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* A fact that wraps stays beside its word, not under it. */
+.need {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  column-gap: var(--space-2);
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+
+/* The same level colours the sidebar gives a need's word and fact. */
+.needWord {
+  font-weight: 600;
+}
+
+.needWord[data-level='ready'] {
+  color: var(--text-primary);
+}
+
+.needWord[data-level='claim'] {
+  color: var(--text-tertiary);
+  font-weight: 400;
+}
+
+.needFact {
+  color: var(--text-secondary);
+  user-select: text;
+}
+
+.needFact[data-source='reported'] {
+  font-style: italic;
+}
+
 .error {
   margin: 0;
   color: var(--state-danger);

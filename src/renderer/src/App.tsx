@@ -21,12 +21,14 @@ import { Sidebar } from './shell/Sidebar';
 import { TerminalPane } from './shell/TerminalPane';
 import { Welcome } from './shell/Welcome';
 import { setLook, useLook } from './theme';
+import { hasScreen } from './terminal/session-state';
 import { useTerminalSessions } from './terminal/useTerminalSessions';
 import { NewWorkspace } from './workspace/NewWorkspace';
+import { PastSessionNote } from './workspace/PastSessionNote';
 import { resolveSelection, type Selection } from './workspace/selection';
 import { slotOf, slotOrder } from './workspace/slots';
 import { useAgents, useWorkspaces } from './workspace/useWorkspaces';
-import { WorkspaceStart } from './workspace/WorkspaceStart';
+import { WorkspaceNext, WorkspaceStart } from './workspace/WorkspaceStart';
 
 const selectedKey = 'disnodo:workspace';
 /** Per workspace, the session last shown; sessionStorage survives renderer reloads. */
@@ -118,9 +120,9 @@ export function App() {
     ? allSessions.filter((session) => session.workspaceId === workspace.id)
     : [];
   const remembered = workspace && activeSessions[workspace.id];
-  const activeId = (
-    workspaceSessions.find((session) => session.id === remembered) ?? workspaceSessions[0]
-  )?.id;
+  const activeSession =
+    workspaceSessions.find((session) => session.id === remembered) ?? workspaceSessions[0];
+  const activeId = activeSession?.id;
   const shownWorkspace = workspace?.id ?? null;
   const page = workspace?.environment.phase === 'running' ? workspace.environment.page : null;
 
@@ -506,7 +508,27 @@ export function App() {
               requestPanel('preview', 'expand');
             }}
           >
-            {selection?.kind === 'new' && project ? (
+            {workspace && activeSession && !hasScreen(activeSession) ? (
+              // Keyed, so the next note never inherits focus from the Close that led to it.
+              <PastSessionNote
+                key={activeSession.id}
+                session={activeSession}
+                onClose={() => void closeSession(activeSession.id)}
+              >
+                <WorkspaceNext
+                  workspace={workspace}
+                  agents={agents}
+                  startLabel="Start a new session in this workspace"
+                  onStart={(agent) => void newSession(agent)}
+                  onRestore={() => {
+                    restore(workspace.id);
+                  }}
+                  onForget={() => {
+                    forget(workspace.id);
+                  }}
+                />
+              </PastSessionNote>
+            ) : selection?.kind === 'new' && project ? (
               <NewWorkspace
                 key={project.id}
                 project={project}
