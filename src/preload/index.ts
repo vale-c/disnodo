@@ -88,8 +88,13 @@ const api: DisnodoApi = {
     rename: (id, name) => ipcRenderer.invoke(channels.workspaceRename, { id, name }),
     move: (id, towards) => ipcRenderer.invoke(channels.workspaceMove, { id, towards }),
     reveal: (id) => ipcRenderer.invoke(channels.workspaceReveal, { id }),
+    openPage: (id) => ipcRenderer.invoke(channels.workspaceOpenPage, { id }),
+    openInEditor: (id, editor) =>
+      ipcRenderer.invoke(channels.workspaceOpenInEditor, { id, editor }),
     output: (id, since) => ipcRenderer.invoke(channels.workspaceOutput, { id, since }),
     agents: () => ipcRenderer.invoke(channels.agentList),
+    editors: () => ipcRenderer.invoke(channels.editorList),
+    chooseEditor: (editor) => ipcRenderer.invoke(channels.editorChoose, { editor }),
     onChanged: (listener) =>
       onWorkspaceChanged(() => {
         listener();
@@ -97,6 +102,7 @@ const api: DisnodoApi = {
     onOutput: (listener) => onWorkspaceOutput(listener),
   },
   toggleDevTools: () => ipcRenderer.invoke(channels.appToggleDevTools),
+  openLink: (address) => ipcRenderer.invoke(channels.appOpenLink, { address }),
   onCommand: (listener) => onCommand(listener),
 };
 

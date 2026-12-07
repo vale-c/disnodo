@@ -53,7 +53,15 @@ const migrations: readonly string[] = [
        AND (earlier.created_at < workspaces.created_at
          OR (earlier.created_at = workspaces.created_at AND earlier.id < workspaces.id))
    );`,
+  // The user's small durable choices, by name.
+  `CREATE TABLE preferences (
+     key TEXT PRIMARY KEY,
+     value TEXT NOT NULL
+   );`,
 ];
+
+/** The schema this version writes. */
+export const schemaVersion = migrations.length;
 
 /**
  * Opens the runtime's durable state, migrating it forward. Refuses state
@@ -66,12 +74,12 @@ export function openDatabase(file: string): DatabaseSync {
   const db = new DatabaseSync(file, { timeout: 2_000 });
   try {
     const version = userVersion(db);
-    if (version > migrations.length) {
+    if (version > schemaVersion) {
       throw new Error(
-        `${file} uses schema ${version}; this version of Disnodo understands up to ${migrations.length}.`,
+        `${file} uses schema ${version}; this version of Disnodo understands up to ${schemaVersion}.`,
       );
     }
-    if (version < migrations.length) {
+    if (version < schemaVersion) {
       const backup = `${file}.schema-${version}.bak`;
       // An earlier, interrupted attempt may have kept the copy already.
       if (existed && version > 0 && !existsSync(backup)) db.prepare('VACUUM INTO ?').run(backup);

@@ -1,4 +1,5 @@
 import type { CommandResult, CreateTerminalRequest, StartOutcome } from '../shared/ipc';
+import type { EditorChoice, EditorId } from '../shared/editor';
 import type { CommandId, Platform } from '../shared/keymap';
 import type { PreviewBounds, PreviewState } from '../shared/preview';
 import type {
@@ -70,8 +71,15 @@ export interface WorkspaceApi {
   /** Moves the workspace one place among its project's active workspaces. */
   move(id: WorkspaceId, towards: 'start' | 'end'): Promise<CommandResult>;
   reveal(id: WorkspaceId): Promise<CommandResult>;
+  /** Opens the page the workspace's running service serves, in the default browser. */
+  openPage(id: WorkspaceId): Promise<CommandResult>;
+  /** Opens the workspace's folder in the editor, and remembers the editor as the choice. */
+  openInEditor(id: WorkspaceId, editor: EditorId): Promise<CommandResult>;
   output(id: WorkspaceId, since: number): Promise<OutputSlice>;
   agents(): Promise<AgentInfo[]>;
+  /** The editors found on the login shell's PATH, and the one chosen among them. */
+  editors(): Promise<EditorChoice>;
+  chooseEditor(editor: EditorId): Promise<CommandResult>;
   /** Projects or workspaces changed; query them again. */
   onChanged(listener: () => void): () => void;
   onOutput(listener: (id: WorkspaceId) => void): () => void;
@@ -97,6 +105,11 @@ export interface DisnodoApi {
   readonly preview: PreviewApi;
   readonly workspaces: WorkspaceApi;
   toggleDevTools(): Promise<void>;
+  /**
+   * Opens an `http` or `https` address in the default browser. The runtime refuses anything
+   * else, in words for the user.
+   */
+  openLink(address: string): Promise<CommandResult>;
   /** Commands triggered by shortcuts pressed while a native view had focus. */
   onCommand(listener: (command: CommandId) => void): () => void;
 }

@@ -37,12 +37,20 @@ export const channels = {
   workspaceOutput: 'workspace:output',
   /** Opens the workspace's checkout in the system file manager. */
   workspaceReveal: 'workspace:reveal',
+  /** Opens the running workspace's page in the default browser. */
+  workspaceOpenPage: 'workspace:open-page',
+  /** Opens the workspace's checkout in one of the known editors, which becomes the choice. */
+  workspaceOpenInEditor: 'workspace:open-in-editor',
   agentList: 'agent:list',
+  editorList: 'editor:list',
+  editorChoose: 'editor:choose',
   /** Runtime → renderer: projects or workspaces changed; query them again. */
   workspaceChanged: 'workspace:changed',
   /** Runtime → renderer: a workspace's setup or service output grew. */
   workspaceOutputChanged: 'workspace:output-changed',
   appToggleDevTools: 'app:toggle-dev-tools',
+  /** Opens a web address in the default browser. The runtime decides whether it is one. */
+  appOpenLink: 'app:open-link',
   /** Runtime → renderer: run an application command (a shortcut pressed in a native view). */
   appCommand: 'app:command',
   previewState: 'preview:state',

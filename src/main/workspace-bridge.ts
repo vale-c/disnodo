@@ -2,11 +2,15 @@ import { BrowserWindow, dialog, shell, type WebContents } from 'electron';
 import { z } from 'zod';
 import type { TerminalHost } from '../core/terminal/terminal-host';
 import { availableAgents } from '../core/agents/agents';
+import { availableEditors, chosenEditor, openFolder } from '../core/editors/editors';
+import type { Preferences } from '../core/storage/preferences';
 import { WorkspaceError } from '../core/workspace/errors';
 import type { Refusal, WorkspaceManager } from '../core/workspace/manager';
 import type { SetupResult, StartResult } from '../core/environment/environment';
+import { editorIds, editorNames, type EditorChoice } from '@shared/editor';
 import { channels, type StartOutcome } from '@shared/ipc';
 import type { ProjectId, WorkspaceId } from '@shared/workspace';
+import { openInBrowser } from './browser';
 import { confirmEnding } from './confirmation';
 import { attempt, type IpcRouter } from './ipc';
 import type { TerminalBridge } from './terminal-bridge';
@@ -15,6 +19,8 @@ const workspaceId = z.uuid().transform((id) => id as WorkspaceId);
 const projectId = z.uuid().transform((id) => id as ProjectId);
 const fingerprint = z.string().regex(/^[0-9a-f]{64}$/);
 const command = z.string().max(4_096);
+// The window names an editor from this list and nothing else: never a command or a file.
+const editor = z.enum(editorIds);
 
 const schemas = {
   none: z.undefined(),
@@ -22,6 +28,8 @@ const schemas = {
   project: z.object({ id: projectId }),
   rename: z.object({ id: workspaceId, name: z.string().max(200) }),
   move: z.object({ id: workspaceId, towards: z.enum(['start', 'end']) }),
+  editor: z.object({ editor }),
+  openInEditor: z.object({ id: workspaceId, editor }),
   create: z.object({ projectId, name: z.string().max(200) }),
   save: z.object({
     projectId,
@@ -44,13 +52,14 @@ interface WorkspaceBridgeOptions {
   readonly manager: WorkspaceManager;
   readonly terminals: TerminalHost;
   readonly terminalBridge: TerminalBridge;
-  /** The login shell's environment, where agents are looked up. */
+  /** The login shell's environment, where agents and editors are looked up. */
   readonly environment: Promise<NodeJS.ProcessEnv>;
+  readonly preferences: Preferences;
 }
 
 /** Connects the renderer to projects, workspaces and their environments. */
 export function registerWorkspaceBridge(router: IpcRouter, options: WorkspaceBridgeOptions): void {
-  const { manager, terminals, terminalBridge } = options;
+  const { manager, terminals, terminalBridge, preferences } = options;
 
   /** Asks first when the action would end jobs running in the workspaces' terminals. */
   const mayEndJobsIn = (
@@ -167,6 +176,45 @@ export function registerWorkspaceBridge(router: IpcRouter, options: WorkspaceBri
       return undefined;
     }),
   );
+  router.handle(channels.workspaceOpenPage, schemas.workspace, ({ id }) =>
+    attempt(async () => {
+      // The address is the one the runtime found the service on, not one the window holds.
+      const state = manager.environmentState(id);
+      const page = state.phase === 'running' ? state.page : null;
+      if (!page) throw new WorkspaceError('That workspace is not serving a page.');
+      await openInBrowser(page.url);
+    }),
+  );
+  router.handle(channels.workspaceOpenInEditor, schemas.openInEditor, ({ id, editor }) =>
+    attempt(async () => {
+      const folder = manager.checkoutPath(id);
+      const env = await options.environment;
+      const launcher = (await availableEditors(env)).find((found) => found.id === editor);
+      if (!launcher) throw new WorkspaceError(notFound(editor));
+      try {
+        await openFolder(launcher, folder, env);
+      } catch (error) {
+        throw new WorkspaceError(
+          `${launcher.name} did not start: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+      preferences.set('editor', editor);
+    }),
+  );
+  router.handle(channels.editorList, schemas.none, async (): Promise<EditorChoice> => {
+    const found = (await availableEditors(await options.environment)).map(({ id, name }) => ({
+      id,
+      name,
+    }));
+    return { found, chosen: chosenEditor(preferences.get('editor'), found) };
+  });
+  router.handle(channels.editorChoose, schemas.editor, ({ editor }) =>
+    attempt(async () => {
+      const found = await availableEditors(await options.environment);
+      if (!found.some((other) => other.id === editor)) throw new WorkspaceError(notFound(editor));
+      preferences.set('editor', editor);
+    }),
+  );
   router.handle(channels.workspaceOutput, schemas.output, ({ id, since }) =>
     manager.output(id, since),
   );
@@ -192,6 +240,10 @@ export function registerWorkspaceBridge(router: IpcRouter, options: WorkspaceBri
       }, outputDelayMs),
     );
   });
+}
+
+function notFound(editor: keyof typeof editorNames): string {
+  return `${editorNames[editor]} is not on the login shell's PATH.`;
 }
 
 function broadcast(channel: string, payload: unknown): void {
