@@ -16,7 +16,14 @@ export interface TerminalExit {
 }
 
 export type TerminalStatus =
-  { readonly kind: 'running'; readonly pid: number } | ({ readonly kind: 'exited' } & TerminalExit);
+  | { readonly kind: 'running'; readonly pid: number }
+  | ({ readonly kind: 'exited' } & TerminalExit)
+  /**
+   * From an earlier run of the app. Its records were kept, its screen was not.
+   * `lastSeen` is the state the agent's last unfinished record was in when the
+   * app ended: Disnodo did not see the agent end.
+   */
+  | { readonly kind: 'past'; readonly lastSeen?: 'working' | 'blocked' };
 
 /** Why a program cannot continue without the user. */
 export type BlockedKind = 'permission' | 'question' | 'auth';
