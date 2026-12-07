@@ -695,11 +695,12 @@ describe('a workspace on a branch that exists', { timeout: 40_000 }, () => {
     expect(listed.find(({ name }) => name === 'feature/login')).toEqual({
       name: 'feature/login',
       commit: tip.slice(0, 7),
-      holder: { displayPath: created.path, workspace: 'Login' },
+      holder: { displayPath: created.path, workspace: 'Login', gone: false },
     });
     expect(listed.find(({ name }) => name === 'main')?.holder).toEqual({
       displayPath: project.displayRoot,
       workspace: null,
+      gone: false,
     });
   });
 
@@ -790,7 +791,7 @@ describe('a workspace on a branch that exists', { timeout: 40_000 }, () => {
       'Login was created on the branch feature/login, and a branch has one workspace. Choose another branch.',
     );
 
-    // Its folder gone, forgetting it is the way out.
+    // Its folder gone and pruned, forgetting it is the way out.
     await rm(login.path, { recursive: true });
     await run(['worktree', 'prune']);
     await manager.refresh();
@@ -800,5 +801,43 @@ describe('a workspace on a branch that exists', { timeout: 40_000 }, () => {
     await manager.forget(login.id);
     const twice = await manager.createWorkspace(project.id, 'Twice', 'feature/login');
     expect(twice.branch).toBe('feature/login');
+  });
+
+  it('says how to free a branch whose folder was removed by hand', async () => {
+    const { fixture, manager, project, run, refs, folder } = await projectWithBranch();
+    // Git keeps counting a branch as checked out in a folder that was deleted, until it is pruned.
+    const side = join(fixture.root, 'side');
+    await run(['worktree', 'add', '--quiet', '-b', 'side', side]);
+    await rm(side, { recursive: true });
+    const login = await manager.createWorkspace(project.id, 'Login', 'feature/login');
+    await rm(login.path, { recursive: true });
+    await manager.refresh();
+    const before = await refs();
+
+    const listed = await manager.branches(project.id);
+    expect(listed.find(({ name }) => name === 'side')?.holder).toEqual({
+      displayPath: side,
+      workspace: null,
+      gone: true,
+    });
+    await expect(manager.createWorkspace(project.id, 'Side', 'side')).rejects.toThrow(
+      `Git still has side checked out in ${side}, a folder that is gone. Run git worktree prune in the project to free the branch.`,
+    );
+    await expect(manager.createWorkspace(project.id, 'Twice', 'feature/login')).rejects.toThrow(
+      `Git still has feature/login checked out in ${login.path}, the folder of Login, which is gone. Forget Login, then run git worktree prune in the project to free the branch.`,
+    );
+    expect((await manager.workspaces()).map((info) => info.name)).toEqual(['Login']);
+    expect(existsSync(folder('side'))).toBe(false);
+    expect(existsSync(folder('twice'))).toBe(false);
+    expect(await refs()).toBe(before);
+
+    // The way out the refusal names is the way out.
+    await manager.forget(login.id);
+    await run(['worktree', 'prune']);
+    expect((await manager.createWorkspace(project.id, 'Side', 'side')).branch).toBe('side');
+    expect((await manager.createWorkspace(project.id, 'Twice', 'feature/login')).branch).toBe(
+      'feature/login',
+    );
+    expect(await refs()).toBe(before);
   });
 });
