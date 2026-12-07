@@ -366,8 +366,13 @@ test('a past session shows a note, never a terminal, and the note closes it or s
     }));
     expect(wrapped.clipped).toBe(false);
     expect(wrapped.height).toBeGreaterThan(wrapped.line * 1.5);
-    // The heading has the focus: a typed key closes nothing, and one Tab reaches Close.
-    expect(await relaunched.evaluate(() => document.activeElement?.tagName)).toBe('H1');
+    // The heading has the focus, with no ring: a typed key closes nothing, and one Tab reaches Close.
+    expect(
+      await relaunched.evaluate(() => {
+        const focused = document.activeElement;
+        return focused && [focused.tagName, getComputedStyle(focused).outlineStyle];
+      }),
+    ).toEqual(['H1', 'none']);
     await relaunched.keyboard.press('Tab');
     await expect(pane.getByRole('button', { name: 'Close', exact: true })).toBeFocused();
 
