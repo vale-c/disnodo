@@ -36,7 +36,6 @@ export interface LaunchSpec {
   readonly workspaceId: WorkspaceId;
   /** The title until the program sets one; defaults to the program's file name. */
   readonly name?: string | undefined;
-  /** The agent the process starts, for a session made to run one. */
   readonly agent?: AgentId | undefined;
 }
 
@@ -96,13 +95,10 @@ export class TerminalSession {
   readonly #quietAfterMs: number;
   readonly #file: string;
   readonly #program: string;
-  /** The arguments the process was spawned with; they go once the launch shell replaces itself. */
   readonly #launchArgs: readonly string[];
-  /** The launch process of an agent session has exited or replaced itself, for good. */
   #launchEnded = false;
   #launchWatch: NodeJS.Timeout | undefined;
   #info: TerminalSessionInfo;
-  /** When the process last wrote, in epoch milliseconds. */
   #lastOutput = Date.now();
   #paused = false;
   #disposed = false;
@@ -142,8 +138,6 @@ export class TerminalSession {
         this.#checkQuiet(working);
       },
       agentEnded: (during) => {
-        // Only an observation counts: a prompt mark from a subshell that a live
-        // agent handed the terminal to also drops its records.
         if (this.#reportSource() === 'agent' || this.#info.endedDuring !== undefined) return;
         this.#update({ endedDuring: during });
       },
@@ -233,7 +227,6 @@ export class TerminalSession {
     this.#launchWatch = undefined;
   }
 
-  /** Who a report arriving now comes from. */
   #reportSource(): ReportSource {
     const agent = this.#info.agent !== undefined;
     const source = decideSource({
@@ -250,11 +243,6 @@ export class TerminalSession {
     return this.#info.status.kind === 'running' ? readLaunchArguments(this.#pty.pid) : 'exited';
   }
 
-  /**
-   * Publishes the silence of a program that says it is working once it has
-   * lasted long enough, and withdraws it when nothing says working any more.
-   * Read by the foreground check, so no timer is reset per chunk of output.
-   */
   #checkQuiet(working: boolean): void {
     if (!working) {
       this.#clearQuiet();
@@ -433,11 +421,8 @@ export interface ForegroundJob {
 export interface ProgramStatusHost {
   readonly changed: (programs: readonly ProgramRecord[]) => void;
   readonly foregroundJob: () => ForegroundJob | undefined;
-  /** Who a report arriving now comes from. */
   readonly source: () => ReportSource;
-  /** Called once a second while a program works, and when no record says working any more. */
   readonly checkQuiet: (working: boolean) => void;
-  /** The agent's `working` or `blocked` records were dropped, because its job is gone. */
   readonly agentEnded: (during: 'working' | 'blocked') => void;
   readonly reply: () => void;
 }
@@ -492,7 +477,6 @@ export class ProgramStatus {
       if (body === 'A' || body.startsWith('A;')) this.programExited();
       return false;
     });
-    // RIS, a full reset, removes every record its writer made, and no one else's.
     terminal.parser.registerEscHandler({ final: 'c' }, () => {
       this.#set(withoutSource(this.#records, host.source()));
       return false;
@@ -523,11 +507,9 @@ export class ProgramStatus {
     clearInterval(this.#foregroundCheck);
   }
 
-  /** `records` without those that ended with their program; the host hears when they were the agent's. */
   #finished(records: readonly ProgramRecord[]): readonly ProgramRecord[] {
     const kept = finishedRecords(records);
     if (kept === records) return records;
-    // Most recently updated last.
     for (const record of records.toReversed()) {
       if (record.source === 'agent' && (record.state === 'working' || record.state === 'blocked')) {
         this.#host.agentEnded(record.state);
@@ -555,9 +537,7 @@ export class ProgramStatus {
     }
   }
 
-  /** Once a second while unfinished records exist: does their program still have the terminal, and is it quiet? */
   #check(): void {
-    // Without a reporter nothing says which job the records belong to; only quiet applies.
     if (this.#reporter !== undefined) {
       const job = this.#host.foregroundJob();
       if (job === undefined || this.#belongsToReporter(job) === false) this.programExited();
@@ -634,9 +614,7 @@ class PrivateModes {
 }
 
 /**
- * The arguments of the process `pid` (Linux procfs), 'exited' when it is gone,
- * or 'unavailable' where the platform has no procfs.
- */
+ /** Reads `/proc/<pid>/cmdline`. */
 function readLaunchArguments(pid: number): LaunchRead {
   try {
     const text = readFileSync(`/proc/${pid}/cmdline`, 'utf8');

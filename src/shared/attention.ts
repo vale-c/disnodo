@@ -1,7 +1,6 @@
 /**
  * What needs the developer, and what a session is doing, from the facts the
- * runtime publishes. Pure, so the sidebar reads it now and a ledger of
- * requests can call the same function later.
+ * runtime publishes.
  */
 
 import type {
@@ -13,25 +12,20 @@ import type {
 } from './terminal';
 import { agentNames, type EnvironmentState, type ProcessExit } from './workspace';
 
-/** Blocked: an agent Disnodo started waits. Ready: something to look at. Claim: a report nothing confirms. */
 export type NeedLevel = 'blocked' | 'ready' | 'claim';
 
 export type NeedKind =
-  /** An agent Disnodo started waits for the user. */
   | 'approve'
   | 'answer'
   | 'sign-in'
   | 'input'
-  /** Reported by the agent, or observed by Disnodo. */
   | 'result'
   | 'error'
   | 'stopped'
   | 'server'
   | 'setup'
-  /** A report that anything able to write to the terminal could have made. */
   | 'claim';
 
-/** The level, where the fact came from, and the word printed, all follow from the kind. */
 export const needKinds: Record<
   NeedKind,
   { level: NeedLevel; source: 'observed' | 'reported'; word: string }
@@ -50,9 +44,7 @@ export const needKinds: Record<
 
 export interface Need {
   readonly kind: NeedKind;
-  /** What happened, in a few words. */
   readonly fact: string;
-  /** The session to open, when one raised it. */
   readonly sessionId?: TerminalSessionId;
 }
 
@@ -64,21 +56,15 @@ export type Activity =
       readonly source: ReportSource;
       readonly progress?: number;
     }
-  /** Says working, and has printed nothing since `since`. */
   | {
       readonly kind: 'quiet';
       readonly who: string;
       readonly source: ReportSource;
       readonly since: number;
     }
-  /** Blocked on the user. */
   | { readonly kind: 'waiting'; readonly who: string };
 
-/**
- * Only the agent's records raise approve, answer, sign-in, input, result and
- * error. A `blocked`, `done` or `error` record from anything else is a claim,
- * which never reaches the blocked level. `working` and `idle` raise nothing.
- */
+/** Only the agent's records raise a need. The same states from anything else are claims. */
 export function sessionNeeds(session: TerminalSessionInfo): Need[] {
   const needs: Need[] = [];
   for (const record of session.programs) {
@@ -95,7 +81,6 @@ export function sessionNeeds(session: TerminalSessionInfo): Need[] {
   return needs;
 }
 
-/** A failed service or setup, and ports that block the service. A clean exit and a user's stop raise nothing. */
 export function environmentNeeds(environment: EnvironmentState): Need[] {
   switch (environment.phase) {
     case 'exited':
@@ -121,12 +106,10 @@ export function environmentNeeds(environment: EnvironmentState): Need[] {
   }
 }
 
-/** Quiet, else working, else waiting on the user, else none. */
 export function sessionActivity(session: TerminalSessionInfo): Activity {
   // Nothing runs in a terminal whose process has exited, whatever its records say.
   if (session.status.kind === 'exited') return { kind: 'none' };
   const working = session.programs.filter((record) => record.state === 'working');
-  // The agent's record speaks for the session; otherwise the one updated last.
   const record = working.find((candidate) => candidate.source === 'agent') ?? working.at(-1);
   if (record !== undefined) {
     const reported = { who: whoReported(session, record), source: record.source };
@@ -160,17 +143,14 @@ const needOrder: Record<NeedKind, number> = {
   claim: 9,
 };
 
-/** Blocked, then ready, then claim, in a fixed order of kinds; equal kinds keep their order. */
 export function sortNeeds(needs: readonly Need[]): Need[] {
   return [...needs].sort((a, b) => needOrder[a.kind] - needOrder[b.kind]);
 }
 
-/** "exit 1" or "signal SIGKILL". */
 export function exitText(exit: ProcessExit): string {
   return exit.signal === null ? `exit ${exit.code ?? '?'}` : `signal ${exit.signal}`;
 }
 
-/** Code 0 and no signal. */
 export function exitedCleanly(exit: ProcessExit): boolean {
   return exit.code === 0 && exit.signal === null;
 }
@@ -199,11 +179,7 @@ function agentNeed(record: ProgramRecord): Need | undefined {
   }
 }
 
-/**
- * What a program claimed, in fixed words: never its own message or title,
- * which anything could forge. Who said it comes first, so a narrow row cuts
- * the claim before it cuts its author.
- */
+/** Fixed words only, never the program's message or title, since anything could forge them. */
 function claimNeed(record: ProgramRecord): Need | undefined {
   let text: string;
   switch (record.state) {

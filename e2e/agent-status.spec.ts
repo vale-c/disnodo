@@ -20,12 +20,6 @@ const workspaceRow = (page: Page) =>
     .first();
 const needMarks = (page: Page) => workspaceRow(page).getByRole('img', { name: /approve|claim/ });
 
-/**
- * Starts the workspace's session the way the user does, with Claude Code from
- * the start view. A `claude` the login shell finds stands in for the real one
- * by running the fixture. Only a session started this way has an agent whose
- * reports Disnodo can vouch for.
- */
 async function launchAgentSession(): Promise<LaunchedWorkspace> {
   const shim = await createAgentShim();
   try {
@@ -59,12 +53,10 @@ test('an agent sees status support, and what it reports reaches the sidebar and 
     const row = sessionRow(page);
     await waitForTerminal(page, /status protocol \w+/);
     expect(await terminalText(page)).toContain('status protocol supported');
-    // Nothing is reported yet, so the workspace has no need and no mark.
     await expect(workspaceRow(page)).toHaveAttribute('data-needs', 'none');
 
     await typeInTerminal(page, 'state=blocked:kind=permission:app=fixture');
     await expect(row).toContainText('approve');
-    // The workspace states the request in a word, whatever its environment does.
     await expect(workspaceRow(page)).toContainText('approve');
     await expect(workspaceRow(page)).toContainText('needs approval');
     await expect(workspaceRow(page)).toHaveAttribute('data-needs', 'blocked');
@@ -127,7 +119,7 @@ test('a report from a program the user typed is a claim and never blocks', async
     const row = sessionRow(page);
     await typeInTerminal(page, statusAgentCommand);
     await waitForTerminal(page, /status protocol \w+/);
-    // The reporter is the job that had the terminal: Node, which runs the fixture.
+    // Node runs the fixture.
     const reporter = basename(process.execPath).slice(0, 15);
 
     await typeInTerminal(page, 'state=blocked:kind=permission:app=fixture');
@@ -137,7 +129,6 @@ test('a report from a program the user typed is a claim and never blocks', async
     await expect(workspaceRow(page)).toHaveAttribute('data-needs', 'claim');
     await expect(needMarks(page)).toHaveAccessibleName('claim');
     await expect(workspaceRow(page).getByRole('img', { name: /approve/ })).toHaveCount(0);
-    // No blocked glyph anywhere: not on the workspace row and not on the session row.
     await expect(
       page.locator('aside svg[data-state="attention"], aside svg[data-state="paused"]'),
     ).toHaveCount(0);
@@ -146,7 +137,7 @@ test('a report from a program the user typed is a claim and never blocks', async
       ['unverified', 'blocked'],
     ]);
 
-    // Leave no job running, or closing the window asks to confirm.
+    // Closing the window asks to confirm while a job runs.
     await typeInTerminal(page, 'quit');
     await waitForTerminal(page, /bye[\s\S]*\$/);
   } finally {

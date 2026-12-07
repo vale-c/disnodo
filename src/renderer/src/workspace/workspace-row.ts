@@ -15,11 +15,10 @@ import type { GlyphState } from '../ui/Glyph';
 
 export interface ServiceState {
   readonly glyph: GlyphState;
-  /** A few words, or empty when nothing is happening. */
   readonly text: string;
 }
 
-/** The one mapping from a workspace's environment phase to a glyph and words, for the sidebar and the run pane. */
+/** The one phase-to-glyph-and-words mapping, shared by sidebar and run pane. */
 export function serviceState(environment: EnvironmentState): ServiceState {
   switch (environment.phase) {
     case 'idle':
@@ -45,20 +44,14 @@ export function serviceState(environment: EnvironmentState): ServiceState {
   }
 }
 
-/** What a workspace says in the sidebar: what runs, what needs the user, and the service. */
 export type WorkspaceRow =
   | { readonly kind: 'archived' }
-  /** The checkout is gone, half-made or not checked yet: nothing else is known. */
   | { readonly kind: 'unavailable'; readonly text: 'missing' | 'interrupted' | '' }
   | {
       readonly kind: 'usable';
-      /** The leading mark and its accessible name. */
       readonly lead: { readonly glyph: GlyphState; readonly label: string };
-      /** Open needs, most pressing first. */
       readonly needs: readonly Need[];
-      /** What a program here is doing, and whether it said so itself. The text is empty when nothing to say. */
       readonly activity: { readonly text: string; readonly source: 'observed' | 'reported' };
-      /** The service's state in a few words. Empty when a need already states it. */
       readonly serviceText: string;
     };
 
@@ -101,7 +94,6 @@ const activityRank: Record<Activity['kind'], number> = {
   quiet: 3,
 };
 
-/** Quiet, then working, then waiting, then none; the first of equals. */
 function mostActive(activities: readonly Activity[]): Activity {
   let found: Activity = { kind: 'none' };
   for (const activity of activities) {

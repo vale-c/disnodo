@@ -116,7 +116,6 @@ export interface OutputSlice {
 
 export type AgentId = 'claude' | 'codex';
 
-/** What each agent is called, in the window and in what it reports. */
 export const agentNames: Readonly<Record<AgentId, string>> = {
   claude: 'Claude Code',
   codex: 'Codex',

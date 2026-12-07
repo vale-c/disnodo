@@ -4,17 +4,12 @@ import { expect, test, type Page } from '@playwright/test';
 import { testShellEnv } from './terminal-helpers';
 import { launchWorkspace, viteCommand } from './workspace';
 
-// One workspace, one shell, a running page and nothing waiting: the window a
-// developer with a single task sees. M2 adds attention for parallel work, and
-// this case must not pay for it. The baseline is the window's elements by role
-// and name as M1 shipped them (commit 5feafe4). Rewrite it only to record M1
-// again from an M1 build: DISNODO_RECORD_M1=1.
+// M1 baseline of the window's elements by role and name (commit 5feafe4).
+// Re-record only from an M1 build with DISNODO_RECORD_M1=1.
 const baseline = join(process.cwd(), 'e2e/fixtures/m1-single-task.aria.txt');
 
-/** Lines M2 adds on purpose. Each entry names its change. */
 const additions: readonly { readonly line: RegExp; readonly because: string }[] = [];
 
-/** The terminal's own text is the program's output, not the window's elements. */
 async function elements(page: Page, volatile: Record<string, string>): Promise<string[]> {
   let snapshot = await page.locator('body').ariaSnapshot();
   for (const [value, name] of Object.entries(volatile)) snapshot = snapshot.replaceAll(value, name);

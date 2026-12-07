@@ -18,11 +18,7 @@ export type ProgramReport =
 export const programStatusReply =
   '\x1b]7501;?:states=idle,working,done,blocked,error:kinds=permission,question,auth\x1b\\';
 
-/**
- * Records kept per terminal and source. The spec allows 64 to 256; the least
- * recently updated goes first. Per source, so that output of unknown origin
- * can never push the agent's records out.
- */
+/** Per terminal and source. The spec allows 64 to 256. */
 export const programRecordLimit = 64;
 
 // Hard caps from the spec. A report that breaks one is discarded whole.
@@ -106,31 +102,20 @@ export function parseProgramReport(body: string): ProgramReport | undefined {
   }
 }
 
-/** Who wrote a report, as Disnodo saw it arrive. */
 export interface ReportWriter {
   readonly source: ReportSource;
-  /** The foreground job's name, if a job other than the terminal's own program had it. */
+  /** Absent when the terminal's own program had it. */
   readonly reporter?: string;
 }
 
-/** The longest job name kept as a record's `reporter`. */
 export const reporterLimit = 32;
 
-/**
- * A job's name as a record keeps it. The job chooses its own name, so only
- * plain characters stay: it cannot carry a space, a quote, a control or a
- * direction override into the row.
- */
+/** The job chooses its own name, so only plain characters stay. */
 export function reporterName(job: string): string {
   return job.slice(0, reporterLimit).replace(/[^A-Za-z0-9_.+-]/g, '?');
 }
 
-/**
- * Applies a report to the records, most recently updated last. Records are
- * keyed by source and id: a report, a `clear` and the limit touch only the
- * writer's own source. Returns the same array when nothing changed, so a
- * program repeating its state on every redraw costs no change notification.
- */
+/** Returns the same array when nothing changed. */
 export function applyProgramReport(
   records: readonly ProgramRecord[],
   report: Exclude<ProgramReport, { kind: 'query' }>,
@@ -162,7 +147,6 @@ export function applyProgramReport(
   return next.filter((candidate) => !dropped.has(candidate));
 }
 
-/** The records without those of `source`: what a full reset by that writer removes. */
 export function withoutSource(
   records: readonly ProgramRecord[],
   source: ReportSource,
@@ -171,30 +155,16 @@ export function withoutSource(
   return remaining.length === records.length ? records : remaining;
 }
 
-/** What Disnodo could read of the process it spawned for a session. */
-export type LaunchRead =
-  /** The process has exited. */
-  | 'exited'
-  /** The platform has no procfs, so the arguments cannot be read. */
-  | 'unavailable'
-  /** Its arguments now. */
-  | readonly string[];
+export type LaunchRead = 'exited' | 'unavailable' | readonly string[];
 
 /**
- * Who a report in this session comes from. The agent is the process Disnodo
- * spawned, `shell -i -c '<agent>; exec <shell>'`, and its job: while that
- * process still ends with the arguments it was given, a report can only come
- * from the agent or from something the agent started. Once the shell has
- * replaced itself or exited, the agent is gone and whatever writes next is
- * unverified. Only the end is compared: a shell that is a wrapper script runs
- * as `interpreter script <arguments>` and may start the real shell with flags
- * of its own in front. `ended` is the answer of an earlier call, so the
- * decision never goes back to `agent`. Without procfs nothing can tell, and
- * every report in an agent session counts as the agent's.
+ * Credits a report to the agent while the spawned process still ends with its
+ * launch arguments. A wrapper script runs as `interpreter script <arguments>`,
+ * so only the end is compared. Without procfs every report counts as the
+ * agent's.
  */
 export function decideSource(session: {
   readonly agent: boolean;
-  /** The arguments the launch was spawned with, after the program itself. */
   readonly launchArgs: readonly string[];
   readonly read: LaunchRead;
   readonly ended: boolean;

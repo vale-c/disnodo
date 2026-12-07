@@ -528,10 +528,6 @@ describe('program status', () => {
     expect(host.list()[0]?.programs).toMatchObject([{ id: 'b', state: 'working' }]);
   });
 
-  /**
-   * An agent session as `agentLaunch` builds one: an interactive shell that runs
-   * the agent, then replaces itself with a shell. The agent here is `script`.
-   */
   const agentSession = (host: TerminalHost, script: string) =>
     host.create({
       workspaceId,
@@ -554,7 +550,6 @@ describe('program status', () => {
       { id: 'turn', state: 'done', source: 'agent' },
     ]);
 
-    // The shell that replaced the launch shell is not the agent: it can only forge.
     await until(() => session.foregroundJob === undefined && host.list()[0]?.programs.length === 1);
     session.write(`printf '${report('state=error:id=turn')}${report('state=blocked:id=late')}'\r`);
     await until(() => host.list()[0]?.programs.length === 3);
@@ -564,7 +559,6 @@ describe('program status', () => {
       { id: 'late', state: 'blocked', source: 'unverified' },
     ]);
 
-    // A clear and a reset typed into that shell remove the claims, not the agent's result.
     session.write(`printf '${report('state=clear:id=turn')}'\r`);
     await until(() => host.list()[0]?.programs.length === 2);
     expect(host.list()[0]?.programs.map((record) => record.id)).toEqual(['turn', 'late']);
@@ -622,7 +616,7 @@ describe('program status', () => {
         command: { file: '/bin/sh', args: [] },
       });
       expect(info.agent).toBeUndefined();
-      // `tail` shows the file the way `cat` would, and keeps one name while it follows.
+      // `tail -f` keeps one process name while it follows.
       host
         .get(info.id)!
         .write(`printf '${report('state=blocked:kind=permission')}' > crafted; tail -f crafted\r`);
@@ -651,7 +645,6 @@ describe('program status', () => {
       expect(host.list()[0]?.endedDuring).toBe(during);
       expect(host.list()[0]?.programs).toEqual([]);
 
-      // Nothing the shell that took over writes brings the agent back or clears this.
       session.write(`printf '${report('state=done')}${report('state=clear')}'; printf '\\033c'\r`);
       await new Promise((resolve) => setTimeout(resolve, 500));
       expect(host.list()[0]?.endedDuring).toBe(during);
@@ -697,14 +690,13 @@ describe('program status', () => {
 
   it('ignores a prompt mark printed while the launch process is still alive', async () => {
     const host = createHost();
-    // A subshell the agent handed the terminal to prints a prompt mark, which drops the agent's records.
     agentSession(
       host,
       `sh -c 'printf "${report('state=working')}"; sleep 0.3; printf "\\033]133;A\\007"; sleep 1.5'`,
     );
     await until(() => host.list()[0]?.programs.length === 1);
     await until(() => host.list()[0]?.programs.length === 0);
-    // The agent's job goes on for a while, then ends with no unfinished record left.
+    // Outlasts the 1.5 s sleep.
     await new Promise((resolve) => setTimeout(resolve, 2_500));
     expect(host.list()[0]?.endedDuring).toBeUndefined();
   });
@@ -738,7 +730,6 @@ describe('program status', () => {
     expect(host.list()[0]?.quietSince).toBeUndefined();
     await until(() => host.list()[0]?.quietSince !== undefined);
     const since = host.list()[0]?.quietSince ?? 0;
-    // When the output stopped, not when the silence was noticed.
     expect(since).toBeGreaterThanOrEqual(before);
     expect(Date.now() - since).toBeGreaterThanOrEqual(300);
 
@@ -768,7 +759,7 @@ describe('program status', () => {
       size,
       command: { file: '/bin/sh', args: [] },
     });
-    // Blocked is waiting for the user, not quiet. The job reports, so the foreground check runs.
+    // The job reports, so the foreground check runs.
     host
       .get(info.id)!
       .write(`sh -c 'printf "${report('state=blocked:kind=permission')}"; sleep 30'\r`);
