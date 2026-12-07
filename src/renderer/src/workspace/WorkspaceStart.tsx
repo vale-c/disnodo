@@ -1,7 +1,7 @@
 import type { AgentId, AgentInfo, WorkspaceInfo } from '@shared/workspace';
-import { shortcutLabel } from '../platform';
 import { Button } from '../ui/Button';
 import styles from './Placeholder.module.css';
+import { StartChoices } from './StartChoices';
 
 interface WorkspaceStartProps {
   readonly workspace: WorkspaceInfo;
@@ -15,28 +15,37 @@ interface WorkspaceStartProps {
  * The centre of a workspace with no session open: what it is, and how to
  * start working in it, or why it cannot be worked in and the way out.
  */
-export function WorkspaceStart({
-  workspace,
-  agents,
-  onStart,
-  onRestore,
-  onForget,
-}: WorkspaceStartProps) {
-  const heading = (
-    <>
+export function WorkspaceStart(props: WorkspaceStartProps) {
+  const { workspace } = props;
+  return (
+    <div className={styles.view}>
       <h1 className={styles.title} data-voice="label">
         {workspace.name}
       </h1>
       <p className={styles.meta} data-voice="detail">
         {workspace.branch} · {workspace.displayPath}
       </p>
-    </>
+      <WorkspaceNext {...props} />
+    </div>
   );
+}
 
+/**
+ * What the workspace offers as it is: the ways to start a session, or why it
+ * cannot run one and the way out. `startLabel` is shown above the start
+ * choices where something else on screen could be taken for their subject.
+ */
+export function WorkspaceNext({
+  workspace,
+  agents,
+  onStart,
+  onRestore,
+  onForget,
+  startLabel,
+}: WorkspaceStartProps & { readonly startLabel?: string }) {
   if (workspace.archived) {
     return (
-      <div className={styles.view}>
-        {heading}
+      <>
         <p className={styles.detail}>
           Archived. Its worktree, branch and files are kept, and nothing runs until you restore it.
         </p>
@@ -45,23 +54,17 @@ export function WorkspaceStart({
             Restore
           </Button>
         </div>
-      </div>
+      </>
     );
   }
 
   if (workspace.checkout.kind === 'unknown') {
-    return (
-      <div className={styles.view}>
-        {heading}
-        <p className={styles.detail}>Disnodo has not been able to check its folder yet.</p>
-      </div>
-    );
+    return <p className={styles.detail}>Disnodo has not been able to check its folder yet.</p>;
   }
 
   if (workspace.checkout.kind !== 'ready') {
     return (
-      <div className={styles.view}>
-        {heading}
+      <>
         <p className={styles.detail}>
           {workspace.checkout.kind === 'missing'
             ? 'Its folder is gone: it was deleted or moved outside Disnodo, or Git no longer lists it.'
@@ -74,38 +77,9 @@ export function WorkspaceStart({
             Forget workspace
           </Button>
         </div>
-      </div>
+      </>
     );
   }
 
-  return (
-    <div className={styles.view}>
-      {heading}
-      <div className={styles.choices} role="group" aria-label="Start a session">
-        <Button
-          shortcut={shortcutLabel('terminal.new')}
-          onClick={() => {
-            onStart();
-          }}
-        >
-          Terminal
-        </Button>
-        {agents.map((agent) => (
-          <Button
-            key={agent.id}
-            onClick={() => {
-              onStart(agent.id);
-            }}
-          >
-            {agent.name}
-          </Button>
-        ))}
-      </div>
-      {agents.length === 0 && (
-        <p className={styles.hint} data-voice="detail">
-          Claude Code and Codex appear here when your login shell can find them.
-        </p>
-      )}
-    </div>
-  );
+  return <StartChoices agents={agents} onStart={onStart} label={startLabel} />;
 }
