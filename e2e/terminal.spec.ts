@@ -9,7 +9,7 @@ import {
   waitForTerminal,
 } from './terminal-helpers';
 
-test('runs commands in a real shell', async () => {
+test('runs commands in a real shell @smoke', async () => {
   const launched = await launchWorkspace(shellEnv);
   try {
     const { window: page } = launched;
@@ -163,7 +163,7 @@ test('text after an emoji lands where the program put it, before and after a rel
   }
 });
 
-test('quitting the app ends its shells', async () => {
+test('quitting the app ends its shells @smoke', async () => {
   const launched = await launchWorkspace(shellEnv);
   const { window: page } = launched;
   await typeInTerminal(page, 'echo shell-pid-$$');
