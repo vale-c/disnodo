@@ -2,6 +2,7 @@ import {
   environmentNeeds,
   exitedCleanly,
   exitText,
+  needKinds,
   sessionActivity,
   sessionNeeds,
   sortNeeds,
@@ -9,7 +10,7 @@ import {
   type Need,
 } from '@shared/attention';
 import type { ReportSource, TerminalSessionInfo } from '@shared/terminal';
-import type { EnvironmentState, WorkspaceInfo } from '@shared/workspace';
+import type { EnvironmentState, WorkspaceId, WorkspaceInfo } from '@shared/workspace';
 import { activityText } from '../terminal/session-state';
 import type { GlyphState } from '../ui/Glyph';
 
@@ -85,6 +86,16 @@ export function workspaceRow(
     },
     serviceText: fromEnvironment.length > 0 ? '' : service.text,
   };
+}
+
+/** The first blocked row in sidebar order, until the docket defines the line. */
+export function headOfLine(
+  rows: readonly { readonly id: WorkspaceId; readonly row: WorkspaceRow }[],
+): WorkspaceId | undefined {
+  return rows.find(
+    ({ row }) =>
+      row.kind === 'usable' && row.needs[0] && needKinds[row.needs[0].kind].level === 'blocked',
+  )?.id;
 }
 
 const activityRank: Record<Activity['kind'], number> = {

@@ -8,7 +8,7 @@ import { Glyph } from '../ui/Glyph';
 import { IconButton } from '../ui/IconButton';
 import { Kbd } from '../ui/Kbd';
 import type { Selection } from '../workspace/selection';
-import { workspaceRow, type WorkspaceRow } from '../workspace/workspace-row';
+import { headOfLine, workspaceRow, type WorkspaceRow } from '../workspace/workspace-row';
 import styles from './Sidebar.module.css';
 
 interface SidebarProps {
@@ -33,11 +33,26 @@ interface SidebarProps {
 export function Sidebar(props: SidebarProps) {
   const { projects, workspaces, selection, onAddProject, onOpenPalette } = props;
   const paletteShortcut = shortcutLabel('palette.toggle');
+  const head = headOfLine(
+    projects.flatMap((project) =>
+      workspaces
+        .filter((workspace) => workspace.projectId === project.id && !workspace.archived)
+        .map((workspace) => ({
+          id: workspace.id,
+          row: workspaceRow(
+            workspace,
+            props.sessions.filter((session) => session.workspaceId === workspace.id),
+          ),
+        })),
+    ),
+  );
 
   return (
-    <aside className={styles.sidebar}>
+    <aside className={styles.sidebar} data-surface="rail">
       <header className={styles.header}>
-        <h2 className={styles.headerTitle}>Projects</h2>
+        <h2 className={styles.headerTitle} data-voice="label">
+          Projects
+        </h2>
         <IconButton label="Add project" onClick={onAddProject}>
           <FolderPlus />
         </IconButton>
@@ -52,7 +67,7 @@ export function Sidebar(props: SidebarProps) {
           return (
             <section key={project.id} className={styles.project} aria-label={project.name}>
               <div className={styles.projectRow}>
-                <h3 className={styles.projectName} title={project.displayRoot}>
+                <h3 className={styles.projectName} data-voice="label" title={project.displayRoot}>
                   {project.name}
                 </h3>
                 <IconButton
@@ -68,7 +83,12 @@ export function Sidebar(props: SidebarProps) {
               </div>
               <ul className={styles.list}>
                 {active.map((workspace) => (
-                  <WorkspaceItem key={workspace.id} workspace={workspace} {...props} />
+                  <WorkspaceItem
+                    key={workspace.id}
+                    workspace={workspace}
+                    head={workspace.id === head}
+                    {...props}
+                  />
                 ))}
                 {drafting && (
                   <li className={styles.item} data-active>
@@ -76,19 +96,26 @@ export function Sidebar(props: SidebarProps) {
                       <span className={styles.lead}>
                         <Glyph state="unknown" />
                       </span>
-                      <span className={styles.itemTitle}>New workspace</span>
+                      <span className={styles.itemTitle} data-voice="name">
+                        New workspace
+                      </span>
                     </span>
                   </li>
                 )}
               </ul>
               {archived.length > 0 && (
                 <details className={styles.archived}>
-                  <summary className={styles.archivedSummary}>
+                  <summary className={styles.archivedSummary} data-voice="label">
                     Archived <span className={styles.count}>{archived.length}</span>
                   </summary>
                   <ul className={styles.list}>
                     {archived.map((workspace) => (
-                      <WorkspaceItem key={workspace.id} workspace={workspace} {...props} />
+                      <WorkspaceItem
+                        key={workspace.id}
+                        workspace={workspace}
+                        head={false}
+                        {...props}
+                      />
                     ))}
                   </ul>
                 </details>
@@ -100,7 +127,7 @@ export function Sidebar(props: SidebarProps) {
 
       <footer className={styles.footer}>
         <button type="button" className={styles.paletteHint} onClick={onOpenPalette}>
-          <span>Commands</span>
+          <span data-voice="detail">Commands</span>
           {paletteShortcut && <Kbd>{paletteShortcut}</Kbd>}
         </button>
       </footer>
@@ -112,6 +139,7 @@ const maxMarks = 3;
 
 function WorkspaceItem({
   workspace,
+  head,
   sessions,
   selection,
   activeSessionId,
@@ -119,7 +147,7 @@ function WorkspaceItem({
   onSelectSession,
   onCloseSession,
   onArchive,
-}: SidebarProps & { readonly workspace: WorkspaceInfo }) {
+}: SidebarProps & { readonly workspace: WorkspaceInfo; readonly head: boolean }) {
   const own = sessions.filter((session) => session.workspaceId === workspace.id);
   const selected = selection?.kind === 'workspace' && selection.id === workspace.id;
   const row = workspaceRow(workspace, own);
@@ -146,7 +174,7 @@ function WorkspaceItem({
             onSelectWorkspace(workspace.id);
           }}
         >
-          <WorkspaceRowContent name={workspace.name} row={row} />
+          <WorkspaceRowContent name={workspace.name} row={row} head={head} />
         </button>
         {archivable && (
           <IconButton
@@ -178,7 +206,9 @@ function WorkspaceItem({
                   <Glyph state={line.glyph} label={line.text} />
                   <span className={styles.itemTitle}>{session.title}</span>
                   {line.text !== 'running' && (
-                    <span className={styles.itemStatus}>{line.text}</span>
+                    <span className={styles.itemStatus} data-voice="detail">
+                      {line.text}
+                    </span>
                   )}
                 </button>
                 <IconButton
@@ -199,7 +229,15 @@ function WorkspaceItem({
   );
 }
 
-function WorkspaceRowContent({ name, row }: { readonly name: string; readonly row: WorkspaceRow }) {
+function WorkspaceRowContent({
+  name,
+  row,
+  head,
+}: {
+  readonly name: string;
+  readonly row: WorkspaceRow;
+  readonly head: boolean;
+}) {
   switch (row.kind) {
     case 'archived':
       return (
@@ -207,7 +245,9 @@ function WorkspaceRowContent({ name, row }: { readonly name: string; readonly ro
           <span className={styles.lead}>
             <Glyph state="idle" label="archived" />
           </span>
-          <span className={styles.itemTitle}>{name}</span>
+          <span className={styles.itemTitle} data-voice="name">
+            {name}
+          </span>
         </>
       );
     case 'unavailable':
@@ -216,9 +256,11 @@ function WorkspaceRowContent({ name, row }: { readonly name: string; readonly ro
           <span className={styles.lead}>
             <Glyph state="unknown" label={row.text || 'not checked'} />
           </span>
-          <span className={styles.itemTitle}>{name}</span>
+          <span className={styles.itemTitle} data-voice="name">
+            {name}
+          </span>
           {row.text && (
-            <span className={styles.detail}>
+            <span className={styles.detail} data-voice="detail">
               <span className={styles.fact}>{row.text}</span>
             </span>
           )}
@@ -231,11 +273,13 @@ function WorkspaceRowContent({ name, row }: { readonly name: string; readonly ro
           <span className={styles.lead}>
             <Glyph state={row.lead.glyph} label={row.lead.label} />
           </span>
-          <span className={styles.itemTitle}>{name}</span>
+          <span className={styles.itemTitle} data-voice="name">
+            {name}
+          </span>
           {top && <NeedMarks needs={row.needs} />}
-          <span className={styles.detail}>
+          <span className={styles.detail} data-voice="detail">
             {top ? (
-              <TopNeed need={top} />
+              <TopNeed need={top} head={head} />
             ) : (
               <span className={styles.fact} data-source={row.activity.source}>
                 {row.activity.text}
@@ -275,11 +319,11 @@ function NeedMarks({ needs }: { readonly needs: readonly Need[] }) {
   );
 }
 
-function TopNeed({ need }: { readonly need: Need }) {
+function TopNeed({ need, head }: { readonly need: Need; readonly head: boolean }) {
   const { level, source, word } = needKinds[need.kind];
   return (
     <>
-      <b className={styles.word} data-level={level}>
+      <b className={styles.word} data-level={level} data-head={head || undefined}>
         {word}
       </b>{' '}
       <span className={styles.fact} data-source={source}>
