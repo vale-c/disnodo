@@ -1,4 +1,4 @@
-import { Archive, FolderPlus, Plus, X } from 'lucide-react';
+import { Archive, FolderPlus, Plus, Settings, X } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { needKinds, type Need } from '@shared/attention';
 import type { SlotNumber } from '@shared/keymap';
@@ -39,6 +39,7 @@ interface SidebarProps {
   readonly rename: RowRename;
   readonly onAddProject: () => void;
   readonly onOpenPalette: () => void;
+  readonly onOpenSettings: () => void;
 }
 
 export interface RowActions {
@@ -205,6 +206,13 @@ export function Sidebar(props: SidebarProps) {
           <span data-voice="detail">Commands</span>
           {paletteShortcut && <Kbd>{paletteShortcut}</Kbd>}
         </button>
+        <IconButton
+          label="Settings"
+          shortcut={shortcutLabel('settings.open')}
+          onClick={props.onOpenSettings}
+        >
+          <Settings />
+        </IconButton>
       </footer>
     </aside>
   );

@@ -2,6 +2,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { BrowserWindow, app, dialog, nativeTheme } from 'electron';
 import { agentLaunch } from '../core/agents/agents';
+import { agentArgs, applyTheme, registerSettingsBridge } from './settings-bridge';
 import { loginShellEnvironment } from '../core/process/shell-environment';
 import { openDatabase } from '../core/storage/database';
 import { Preferences } from '../core/storage/preferences';
@@ -196,8 +197,10 @@ if (!app.requestSingleInstanceLock()) {
     applyAppSessionPolicy(rendererOrigin);
     installApplicationMenu();
     const preferences = new Preferences(db);
+    applyTheme(preferences);
     const router = new IpcRouter(rendererOrigin);
     registerAppBridge(router, () => mainWindow);
+    registerSettingsBridge(router, preferences);
     const launch: TerminalLauncher = async ({ workspaceId, size, agent }) => {
       const cwd = workspaces.checkoutPath(workspaceId);
       const baseEnv = await environment;
@@ -207,7 +210,9 @@ if (!app.requestSingleInstanceLock()) {
         cwd,
         size,
         baseEnv,
-        ...(agent === undefined ? {} : { command: agentLaunch(agent, shell), agent }),
+        ...(agent === undefined
+          ? {}
+          : { command: agentLaunch(agent, shell, agentArgs(preferences, agent)), agent }),
       };
     };
     const terminalBridge = registerTerminalBridge(router, host, launch);

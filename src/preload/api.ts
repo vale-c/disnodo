@@ -2,6 +2,7 @@ import type { CommandResult, CreateTerminalRequest, StartOutcome } from '../shar
 import type { EditorChoice, EditorId } from '../shared/editor';
 import type { CommandId, Platform } from '../shared/keymap';
 import type { PreviewBounds, PreviewState } from '../shared/preview';
+import type { Settings, Theme } from '../shared/settings';
 import type {
   TerminalEvent,
   TerminalSessionId,
@@ -9,6 +10,7 @@ import type {
   TerminalSize,
 } from '../shared/terminal';
 import type {
+  AgentId,
   AgentInfo,
   BranchInfo,
   ChangeSummary,
@@ -118,12 +120,25 @@ export interface PreviewApi {
   onChanged(listener: () => void): () => void;
 }
 
+export interface SettingsApi {
+  get(): Promise<Settings>;
+  /** Changes what is given and answers with every setting as it now is. */
+  set(change: SettingsChange): Promise<CommandResult<Settings>>;
+}
+
+export interface SettingsChange {
+  readonly theme?: Theme;
+  readonly agent?: AgentId;
+  readonly agentArgs?: { readonly id: AgentId; readonly text: string };
+}
+
 /** The narrow API the preload script exposes to the renderer as `window.disnodo`. */
 export interface DisnodoApi {
   readonly platform: Platform;
   readonly terminal: TerminalApi;
   readonly preview: PreviewApi;
   readonly workspaces: WorkspaceApi;
+  readonly settings: SettingsApi;
   toggleDevTools(): Promise<void>;
   /**
    * Opens an `http` or `https` address in the default browser. The runtime refuses anything

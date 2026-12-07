@@ -36,6 +36,8 @@ import { TerminalPane } from './shell/TerminalPane';
 import { useRename, type RenameTarget } from './shell/useRename';
 import { useRowMenu } from './shell/useRowMenu';
 import { Welcome } from './shell/Welcome';
+import { SettingsDialog } from './settings/SettingsDialog';
+import { useSettings } from './settings/useSettings';
 import { setLook, useLook } from './theme';
 import { hasScreen, sessionToShow } from './terminal/session-state';
 import { useTerminalSessions } from './terminal/useTerminalSessions';
@@ -106,6 +108,8 @@ const commandTitles: Record<Exclude<AppCommandId, 'palette.toggle'>, string> = {
   'preview.reload': 'Reload preview',
   'preview.devtools': 'Preview developer tools',
   'changes.toggle': 'Show changes',
+  'settings.open': 'Settings',
+  'agent.new': 'New agent session',
 };
 
 /** Panes manage their own scrolling; a scrollbar on a panel would steal space from the terminal. */
@@ -137,6 +141,10 @@ export function App() {
   const api = window.disnodo;
   const { catalog, refresh } = useWorkspaces();
   const agents = useAgents();
+  const { settings, change: changeSettings } = useSettings();
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  /** The agent New agent session starts: the chosen one while it is found, else the first. */
+  const defaultAgent = agents.find((agent) => agent.id === settings.agent) ?? agents[0];
   const { editors, refresh: refreshEditors } = useEditors();
   const look = useLook();
   const sessions = useTerminalSessions();
@@ -661,6 +669,12 @@ export function App() {
       case 'preview.devtools':
         void api.preview.toggleDevTools();
         break;
+      case 'settings.open':
+        setSettingsOpen(true);
+        break;
+      case 'agent.new':
+        if (defaultAgent) void newSession(defaultAgent.id);
+        break;
       case 'changes.toggle':
         setRunTab(runTab === 'changes' && !previewCollapsed ? 'run' : 'changes');
         requestPanel('preview', 'expand');
@@ -894,6 +908,9 @@ export function App() {
             onOpenPalette={() => {
               setPaletteOpen(true);
             }}
+            onOpenSettings={() => {
+              setSettingsOpen(true);
+            }}
           />
         </Panel>
         <Separator className={styles.separator} />
@@ -1018,7 +1035,13 @@ export function App() {
             editingRecipe={editingRecipe}
             onEditRecipe={setEditingRecipe}
             // A press on the native page reaches no element here, so it could not end a menu.
-            overlay={peeked ? 'full' : paletteOpen || rowMenus.row || deleting ? 'partial' : 'none'}
+            overlay={
+              peeked
+                ? 'full'
+                : paletteOpen || rowMenus.row || deleting || settingsOpen
+                  ? 'partial'
+                  : 'none'
+            }
             onCollapse={() => {
               requestPanel('preview', 'collapse');
             }}
@@ -1026,6 +1049,20 @@ export function App() {
         </Panel>
       </Group>
       {palette}
+      <SettingsDialog
+        open={settingsOpen}
+        onClose={() => {
+          setSettingsOpen(false);
+          focusTerminal();
+        }}
+        settings={settings}
+        onChange={changeSettings}
+        agents={agents}
+        editors={editors}
+        onChooseEditor={(editor) => void chooseEditor(editor)}
+        look={look}
+        onLook={setLook}
+      />
       <DeleteWorkspace
         target={deleting}
         onClose={() => {
