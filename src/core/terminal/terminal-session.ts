@@ -138,7 +138,9 @@ export class TerminalSession {
         this.#checkQuiet(working);
       },
       agentEnded: (during) => {
-        if (this.#reportSource() === 'agent' || this.#info.endedDuring !== undefined) return;
+        this.#reportSource();
+        // Only a launch seen gone counts. A read that failed has seen nothing.
+        if (!this.#launchEnded || this.#info.endedDuring !== undefined) return;
         this.#update({ endedDuring: during });
       },
       reply: () => {
