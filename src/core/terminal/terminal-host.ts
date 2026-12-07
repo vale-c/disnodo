@@ -124,8 +124,9 @@ export class TerminalHost {
    * after the JavaScript environment is gone.
    */
   async shutdown({ graceMs = 2_000 }: { graceMs?: number } = {}): Promise<void> {
-    // A change is announced late, so store what each session leaves before hanging up.
-    for (const id of this.#sessions.keys()) this.#keep(id);
+    // A change is announced late, and a title changes without a write, so
+    // each session's remains are stored once more before hanging up.
+    for (const id of this.#sessions.keys()) this.#keep(id, { evenIfUnchanged: true });
     const sessions = [...this.#sessions.values()];
     // Forgotten before they end: an agent that clears its records when it is
     // hung up must not empty what was stored.
@@ -134,13 +135,17 @@ export class TerminalHost {
     await Promise.all(sessions.map((session) => session.end(graceMs)));
   }
 
-  /** Stores what the live session leaves, but only when that differs from what is stored. */
-  #keep(id: TerminalSessionId): void {
+  /**
+   * Stores what the live session leaves. A change that leaves the same records
+   * writes nothing, unless `evenIfUnchanged` asks for the rest to be current too.
+   */
+  #keep(id: TerminalSessionId, { evenIfUnchanged = false } = {}): void {
     const session = this.#sessions.get(id);
     if (!session) return;
     const left = remainsOf(session.info);
     const signature = left && remainsSignature(left);
-    if (this.#storedSignatures.get(id) === signature) return;
+    const unchanged = this.#storedSignatures.get(id) === signature;
+    if (unchanged && !(evenIfUnchanged && left)) return;
     const written = this.#write((store) => {
       if (left) store.put(left);
       else store.delete(id);
