@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { ProjectId, ProjectInfo, WorkspaceId, WorkspaceInfo } from '@shared/workspace';
-import { isProjectForgettable, workspaceActions } from './actions';
+import {
+  editorChoices,
+  isProjectForgettable,
+  workspaceActionTitle,
+  workspaceActions,
+} from './actions';
 
 const workspace = (patch: Partial<WorkspaceInfo> = {}): WorkspaceInfo => ({
   id: 'w' as WorkspaceId,
@@ -74,6 +79,50 @@ describe('workspaceActions', () => {
     expect(
       workspaceActions(workspace({ checkout: { kind: 'missing' }, archived: true }), undefined, []),
     ).toEqual(['copy-branch', 'restore']);
+  });
+
+  it('offers the page only while the service serves one', () => {
+    const serving = workspace({
+      environment: {
+        phase: 'running',
+        since: 0,
+        page: { url: 'http://localhost:41000/', port: 41000 },
+      },
+    });
+    expect(workspaceActions(serving, project('pnpm dev'), [])).toContain('open-page');
+    const starting = workspace({ environment: { phase: 'running', since: 0, page: null } });
+    expect(workspaceActions(starting, project('pnpm dev'), [])).not.toContain('open-page');
+    expect(workspaceActions(workspace(), project('pnpm dev'), [])).not.toContain('open-page');
+  });
+
+  it('offers the chosen editor, or every editor found while none is chosen', () => {
+    const found = [
+      { id: 'vscode', name: 'VS Code' },
+      { id: 'zed', name: 'Zed' },
+    ] as const;
+    const offered = (chosen: 'vscode' | 'zed' | null, patch: Partial<WorkspaceInfo> = {}) =>
+      workspaceActions(workspace(patch), undefined, [], { found, chosen }).filter((action) =>
+        action.startsWith('open-in:'),
+      );
+    expect(offered(null)).toEqual(['open-in:vscode', 'open-in:zed']);
+    expect(offered('zed')).toEqual(['open-in:zed']);
+    // Only a workspace with a folder to open.
+    expect(offered('zed', { archived: true })).toEqual([]);
+    expect(offered(null, { checkout: { kind: 'missing' } })).toEqual([]);
+    expect(workspaceActions(workspace(), undefined, [], { found: [], chosen: null })).toEqual(
+      workspaceActions(workspace(), undefined, []),
+    );
+    // After the folder, in the words that name the editor.
+    const listed = workspaceActions(workspace(), undefined, [], { found, chosen: 'zed' });
+    expect(listed[listed.indexOf('reveal') + 1]).toBe('open-in:zed');
+    expect(workspaceActionTitle('open-in:zed')).toBe('Open in Zed');
+    expect(workspaceActionTitle('reveal')).toBe('Open workspace folder');
+
+    // The palette changes a choice that exists, to an editor that is not it.
+    expect(editorChoices({ found, chosen: null })).toEqual([]);
+    expect(editorChoices({ found, chosen: 'zed' })).toEqual([
+      { id: 'vscode', title: 'Use VS Code as the editor' },
+    ]);
   });
 
   it('offers a move only towards a place the list has', () => {
