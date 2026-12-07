@@ -46,7 +46,7 @@ The next milestones add these features, in this order:
 1. Review. You see changed files, diffs, the right preview, and check results next to the agent that made them.
 2. Daily-use hardening, guided by measured friction in real projects.
 
-[`ROADMAP.md`](ROADMAP.md) has the acceptance gates for each milestone and the current checkpoint.
+[`ROADMAP.md`](ROADMAP.md) has what we are building next.
 
 ## Run from source
 
