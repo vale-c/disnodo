@@ -146,7 +146,7 @@ export interface TopNeed {
 export function topNeed(need: Need, deferred: boolean): TopNeed {
   const { level, source, word } = needKinds[need.kind];
   return deferred
-    ? { level: 'later', word: 'later', fact: `${word} · ${need.fact}`, source }
+    ? { level: 'later', word: `later ${word}`, fact: need.fact, source }
     : { level, word, fact: need.fact, source };
 }
 
@@ -164,7 +164,7 @@ export function needMarks(
 ): NeedMarks {
   const marked = needs.slice(0, max);
   const words = marked
-    .map((need) => `${needKinds[need.kind].word}${deferred.has(need.key) ? ' later' : ''}`)
+    .map((need) => `${deferred.has(need.key) ? 'later ' : ''}${needKinds[need.kind].word}`)
     .join(', ');
   const more = needs.length - marked.length;
   return {
