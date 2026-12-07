@@ -5,7 +5,6 @@ import type { ProjectId, WorkspaceId, WorkspaceInfo } from '@shared/workspace';
 import {
   atPlace,
   docketOf,
-  headOf,
   nextRequest,
   requestsAt,
   toggleLater,
@@ -145,41 +144,6 @@ describe('docketOf', () => {
 
   it('ignores a deferred key that matches no request, and is empty for no rows', () => {
     expect(docketOf([], new Set(['ghost']))).toEqual({ line: [], blocked: 0, ready: 0, later: 0 });
-  });
-});
-
-describe('headOf', () => {
-  const head = (rows: readonly DocketRow[], deferred: ReadonlySet<string> = none) =>
-    headOf(docketOf(rows, deferred));
-
-  it('plates the workspace of the blocked request that arrived first, not the first in sidebar order', () => {
-    expect(
-      head([
-        row('a', need('a-approve', 'approve', 9, 's1')),
-        row('b', need('b-answer', 'answer', 2, 's2')),
-      ]),
-    ).toBe('b');
-  });
-
-  it('breaks a tie by sidebar order', () => {
-    expect(
-      head([row('a', need('a1', 'approve', 5, 's1')), row('b', need('b1', 'approve', 5, 's2'))]),
-    ).toBe('a');
-  });
-
-  it('plates nothing when the first request in line is not blocked', () => {
-    expect(head([row('a', need('a-result', 'result', 1, 's1'))])).toBeUndefined();
-    expect(head([row('a', need('a-claim', 'claim', 1, 's1'))])).toBeUndefined();
-    expect(head([])).toBeUndefined();
-  });
-
-  it('plates nothing when the first request in line is deferred', () => {
-    expect(head([row('a', need('a1', 'approve', 1, 's1'))], new Set(['a1']))).toBeUndefined();
-  });
-
-  it('plates nothing for a workspace the docket does not count', () => {
-    const rows = [{ workspace: workspace('gone'), row: { kind: 'archived' } } as const];
-    expect(head(rows)).toBeUndefined();
   });
 });
 

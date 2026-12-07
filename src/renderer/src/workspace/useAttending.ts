@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { TerminalSessionId, TerminalSessionInfo } from '@shared/terminal';
-import type { ProjectInfo, WorkspaceId } from '@shared/workspace';
+import type { ProjectInfo } from '@shared/workspace';
 import {
   deferredKey,
   homeReleased,
@@ -13,7 +13,6 @@ import {
 import {
   atPlace,
   docketOf,
-  headOf,
   laterTitle,
   nextRequest,
   requestsAt,
@@ -46,7 +45,6 @@ export interface Attending {
   readonly docket: Docket;
   /** The keys of the requests put off. A row shows one as later. */
   readonly deferred: ReadonlySet<string>;
-  readonly head: WorkspaceId | undefined;
   readonly back: { readonly name: string } | undefined;
   readonly next: () => void;
   readonly goBack: () => void;
@@ -132,7 +130,6 @@ export function useAttending({
   return {
     docket,
     deferred,
-    head: headOf(docket),
     back: held && { name: homeName ?? newWorkspaceName },
     next,
     goBack,
