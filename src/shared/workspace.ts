@@ -207,3 +207,13 @@ export function workspaceSlug(name: string): string {
     .replace(/[-.]+$/, '')
     .replace(/\.lock$/, '-lock');
 }
+
+/** What deleting a workspace would remove, read just before the user is asked. */
+export interface Removal {
+  /** Uncommitted paths Git reports in the worktree, as `XY path` from `git status --porcelain`. */
+  readonly changes: readonly string[];
+  /** Why Git has the worktree locked, '' for a lock without a reason; null when unlocked. */
+  readonly locked: string | null;
+  /** Jobs running in the workspace's terminals, which deleting ends. */
+  readonly jobs: readonly string[];
+}

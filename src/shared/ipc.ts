@@ -33,6 +33,9 @@ export const channels = {
   workspaceArchive: 'workspace:archive',
   workspaceRestore: 'workspace:restore',
   workspaceForget: 'workspace:forget',
+  /** What deleting a workspace would remove, for the window to ask about. */
+  workspaceRemoval: 'workspace:removal',
+  workspaceDelete: 'workspace:delete',
   workspaceRename: 'workspace:rename',
   workspaceMove: 'workspace:move',
   workspaceOutput: 'workspace:output',

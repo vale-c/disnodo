@@ -15,6 +15,7 @@ import type {
   ProjectId,
   ProjectInfo,
   RecipeDraft,
+  Removal,
   WorkspaceId,
   WorkspaceInfo,
 } from '../shared/workspace';
@@ -74,6 +75,12 @@ export interface WorkspaceApi {
   archive(id: WorkspaceId): Promise<CommandResult<boolean>>;
   restore(id: WorkspaceId): Promise<CommandResult>;
   forget(id: WorkspaceId): Promise<CommandResult>;
+  removal(id: WorkspaceId): Promise<CommandResult<Removal>>;
+  /**
+   * Deletes the worktree folder and forgets the workspace; the branch stays. `discard` is the
+   * exact list of changes the user agreed to lose, or null to refuse any.
+   */
+  delete(id: WorkspaceId, discard: readonly string[] | null): Promise<CommandResult>;
   /** Changes the workspace's label; its branch and folder keep theirs. */
   rename(id: WorkspaceId, name: string): Promise<CommandResult>;
   /** Moves the workspace one place among its project's active workspaces. */

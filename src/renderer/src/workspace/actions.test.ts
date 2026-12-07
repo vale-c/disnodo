@@ -39,6 +39,7 @@ describe('workspaceActions', () => {
       'copy-path',
       'copy-branch',
       'archive',
+      'delete',
     ]);
     const running = workspaceActions(
       workspace({ environment: { phase: 'running', since: 0, page: null } }),
@@ -58,6 +59,7 @@ describe('workspaceActions', () => {
       'copy-path',
       'copy-branch',
       'restore',
+      'delete',
     ]);
   });
 

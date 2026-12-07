@@ -25,6 +25,10 @@ const editor = z.enum(editorIds);
 const schemas = {
   none: z.undefined(),
   workspace: z.object({ id: workspaceId }),
+  delete: z.object({
+    id: workspaceId,
+    discard: z.array(z.string().max(8_192)).max(100_000).nullable(),
+  }),
   project: z.object({ id: projectId }),
   rename: z.object({ id: workspaceId, name: z.string().max(workspaceNameLimit) }),
   move: z.object({ id: workspaceId, towards: z.enum(['start', 'end']) }),
@@ -165,6 +169,23 @@ export function registerWorkspaceBridge(router: IpcRouter, options: WorkspaceBri
         closeSessionsOf(id);
       });
     }),
+  );
+  router.handle(channels.workspaceRemoval, schemas.workspace, ({ id }) =>
+    attempt(async () => {
+      const jobs = terminals
+        .list()
+        .filter((session) => session.workspaceId === id)
+        .flatMap((session) => terminals.get(session.id)?.foregroundJob ?? []);
+      return { ...(await manager.removal(id)), jobs };
+    }),
+  );
+  // The window asked first, naming the changes and the jobs that deleting ends.
+  router.handle(channels.workspaceDelete, schemas.delete, ({ id, discard }) =>
+    attempt(() =>
+      manager.remove(id, discard, () => {
+        closeSessionsOf(id);
+      }),
+    ),
   );
   router.handle(channels.workspaceRename, schemas.rename, ({ id, name }) =>
     attempt(() => {
