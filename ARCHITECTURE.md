@@ -36,7 +36,7 @@ Create previews lazily, with a separate browser session partition per workspace.
 
 ## Persistence, performance and portability
 
-Persist only necessary metadata, approvals, leases, preferences and session references. Use ordered migrations, backups and explicit recovery; never silently reset incompatible or damaged data. Do not log secrets.
+Persist only necessary metadata, approvals, leases, preferences, session references and what a session still owes the developer when the app ends. Use ordered migrations, backups and explicit recovery; never silently reset incompatible or damaged data. Do not log secrets.
 
 Lazy-load expensive resources, bound queues/caches, debounce filesystem/Git refreshes and cancel stale work. Switching views must not stop active agents. Measure the complete application process tree separately from external workloads. Test supported platforms with real packaging and runtime checks; do not infer support from compilation alone.
 

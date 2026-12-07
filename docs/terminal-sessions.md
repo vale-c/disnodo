@@ -12,11 +12,19 @@ This page explains how Disnodo keeps terminals alive, what survives each kind of
 | --- | --- | --- | --- |
 | Window reload | Keep running | Restored from the mirror | Kept |
 | Window renderer crash | Keep running. The window reloads itself, unless it already crashed in the previous 10 seconds. | Restored from the mirror | Kept |
-| Quit | End. Disnodo asks first when a job is running. Each shell then gets `SIGHUP`, and `SIGKILL` after 2 seconds. A job that ignores `SIGHUP`, such as one started with `nohup`, keeps running, as it would after any terminal window closes. | Lost | Lost |
-| Main process crash | End, because the kernel hangs up each terminal. Jobs started with `setsid` or `nohup` survive as orphans. | Lost | Lost |
-| Reboot | End | Lost | Lost |
+| Quit | End. Disnodo asks first when a job is running. Each shell then gets `SIGHUP`, and `SIGKILL` after 2 seconds. A job that ignores `SIGHUP`, such as one started with `nohup`, keeps running, as it would after any terminal window closes. | Lost | Finished ones kept |
+| Main process crash | End, because the kernel hangs up each terminal. Jobs started with `setsid` or `nohup` survive as orphans. | Lost | Finished ones kept |
+| Reboot | End | Lost | Finished ones kept |
 
-The end-to-end tests in `e2e/terminal.spec.ts` and `e2e/shell.spec.ts` cover every row except reboot. No test covers the 10-second guard against a renderer that crashes again right after a reload.
+The end-to-end tests in `e2e/terminal.spec.ts`, `e2e/shell.spec.ts` and `e2e/durable.spec.ts` cover every row except reboot. No test covers the 10-second guard against a renderer that crashes again right after a reload.
+
+## What a session leaves when the app ends
+
+Whenever a session's records change, the main process stores what the session would leave if the app ended at that moment. That is its `done` and `error` records, and whether its agent's last unfinished record was `working` or `blocked`. A session that would leave nothing has no row. The rows live in the `kept_sessions` table of the state file, one per session, and go with their workspace.
+
+The next run lists each row as a session from an earlier run. It has no process and no screen, and it never reads as working or waiting. A record that was `working` or `blocked` is not kept as such, because Disnodo did not see how it ended. The session says it was mid-turn or waiting when Disnodo ended, and a request's text is not kept. Closing the session removes its row for good. A successful archive of the workspace, or forgetting it, removes its rows too.
+
+At quit the host stores each session's remains and then stops listening, before it hangs up the terminals. An agent that clears its records when it is hung up therefore changes nothing that was stored. A write that fails is logged and tried again on the session's next change. A row that cannot be read is logged and left in the file.
 
 ## Why the terminals do not run inside tmux
 
