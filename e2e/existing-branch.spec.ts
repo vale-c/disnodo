@@ -45,11 +45,25 @@ test('a workspace starts on a branch that exists, the form says which branch and
     await expect(nameField).toBeFocused();
     await expect(form).toContainText('from main');
 
-    // The branches a workspace can start on come first, and a branch in use says where.
-    await form.getByRole('button', { name: 'Use an existing branch…' }).click();
     const picker = page.getByRole('dialog', { name: 'Branches' });
-    await expect(picker.getByRole('combobox')).toBeFocused();
     const options = picker.getByRole('option');
+    const openList = () => form.getByRole('button', { name: 'Use an existing branch…' }).click();
+    /**
+     * Opens the list and takes the branch that the letters narrow it to. The letters follow the
+     * press with no wait: the list is open before the branches are read, so they are the search.
+     */
+    const choose = async (letters: string) => {
+      await openList();
+      await page.keyboard.type(letters);
+      await expect(picker.getByRole('combobox')).toHaveValue(letters);
+      await expect(options.first()).toContainText(letters);
+      await page.keyboard.press('Enter');
+      await expect(picker).toHaveCount(0);
+    };
+
+    // The branches a workspace can start on come first, and a branch in use says where.
+    await openList();
+    await expect(picker.getByRole('combobox')).toBeFocused();
     await expect(options).toHaveCount(3);
     await expect(options.first()).toHaveText(`feature/login${tip.slice(0, 7)}`);
     await expect(options.filter({ hasText: 'alpha' })).toHaveText('alphain Alpha');
@@ -62,7 +76,7 @@ test('a workspace starts on a branch that exists, the form says which branch and
     await expect(form).toContainText('from main');
 
     // A key that leaves the form closes the list with it, and Enter behind it creates nothing.
-    await form.getByRole('button', { name: 'Use an existing branch…' }).click();
+    await openList();
     await expect(picker.getByRole('combobox')).toBeFocused();
     await burst(page, 1, 'Enter');
     await expect.poll(() => landed(page)).toBe('Alpha');
@@ -72,10 +86,7 @@ test('a workspace starts on a branch that exists, the form says which branch and
     // A branch in use is refused in the form, with the reason, and nothing can be created.
     await page.keyboard.press(newWorkspaceChord);
     await expect(nameField).toBeFocused();
-    await form.getByRole('button', { name: 'Use an existing branch…' }).click();
-    await page.keyboard.type('main');
-    await page.keyboard.press('Enter');
-    await expect(picker).toHaveCount(0);
+    await choose('main');
     await expect(form.getByRole('alert')).toHaveText(
       /^main is checked out in .+\. A branch can be checked out in one folder at a time\.$/,
     );
@@ -95,23 +106,19 @@ test('a workspace starts on a branch that exists, the form says which branch and
 
     // A name that was typed stays when a branch is chosen. The form's own follows the branch.
     await nameField.fill('Mine');
-    await form.getByRole('button', { name: 'Use an existing branch…' }).click();
-    await page.keyboard.type('main');
-    await page.keyboard.press('Enter');
+    await choose('main');
     await expect(nameField).toHaveValue('Mine');
     await form.getByRole('button', { name: 'Start a new branch' }).click();
     await expect(nameField).toHaveValue('Mine');
     await nameField.fill('');
-    await form.getByRole('button', { name: 'Use an existing branch…' }).click();
-    await page.keyboard.type('main');
-    await page.keyboard.press('Enter');
+    await choose('main');
     await expect(nameField).toHaveValue('main');
 
     // A free branch: the form states the branch, its commit and the folder before anything
     // exists. With nothing typed, Enter takes the first, the latest a workspace can start on.
     await form.getByRole('button', { name: 'Start a new branch' }).click();
-    await form.getByRole('button', { name: 'Use an existing branch…' }).click();
-    await expect(picker.getByRole('combobox')).toBeFocused();
+    await openList();
+    await expect(options.first()).toContainText('feature/login');
     await page.keyboard.press('Enter');
     await expect(nameField).toBeFocused();
     await expect(nameField).toHaveValue('feature/login');
@@ -151,10 +158,7 @@ test('a workspace starts on a branch that exists, the form says which branch and
     git(root, 'branch', long);
     await page.keyboard.press(newWorkspaceChord);
     await expect(nameField).toBeFocused();
-    await form.getByRole('button', { name: 'Use an existing branch…' }).click();
-    await expect(picker.getByRole('combobox')).toBeFocused();
-    await page.keyboard.type('long/');
-    await page.keyboard.press('Enter');
+    await choose('long/');
     await expect(nameField).toHaveValue(long.slice(0, 200));
     await expect(nameField).toBeFocused();
     await page.keyboard.press('Enter');
@@ -164,5 +168,33 @@ test('a workspace starts on a branch that exists, the form says which branch and
         return all.find(({ branch }) => branch === long)?.checkout.kind;
       })
       .toBe('ready');
+  });
+});
+
+test('letters typed straight after the press for the list are the search, while the branches are still being read', async () => {
+  test.setTimeout(120_000);
+  await withWorld({ workspaces: [[0, 'Alpha']] }, async ({ page, repos }) => {
+    const root = repos[0]!.root;
+    // Enough branches that reading them takes far longer than a key takes to arrive.
+    const head = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim();
+    const made = Array.from({ length: 20_000 }, (_, n) => `create refs/heads/bulk/${n} ${head}\n`);
+    execFileSync('git', ['update-ref', '--stdin'], { cwd: root, input: made.join('') });
+
+    await startSession(page, 'Alpha', 'Terminal');
+    await page.keyboard.press(newWorkspaceChord);
+    const form = page.getByRole('form', { name: 'New workspace' });
+    const nameField = form.getByRole('textbox', { name: 'Workspace name' });
+    await expect(nameField).toBeFocused();
+    await form.getByRole('button', { name: 'Use an existing branch…' }).click();
+    await page.keyboard.type('bulk/1');
+    const picker = page.getByRole('dialog', { name: 'Branches' });
+    await expect(picker.getByRole('combobox')).toHaveValue('bulk/1');
+    // The list fills under the search, and Enter takes its first.
+    await expect(picker.getByRole('option').first()).toContainText('bulk/1');
+    await page.keyboard.press('Enter');
+    await expect(picker).toHaveCount(0);
+    await expect(nameField).toBeFocused();
+    await expect(nameField).toHaveValue(/^bulk\/1/);
+    await expect(form).toContainText('as it is, at');
   });
 });

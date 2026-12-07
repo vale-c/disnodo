@@ -29,6 +29,7 @@ const branchWords: PaletteWords = {
   list: 'Branches',
   empty: 'No matching branches',
 };
+const readingWords: PaletteWords = { ...branchWords, empty: 'Reading the branches…' };
 
 /** Names a workspace, saying what creating it will make and run. */
 export function NewWorkspace({
@@ -40,8 +41,8 @@ export function NewWorkspace({
   const [name, setName] = useState('');
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string>();
-  /** The project's branches, while one is being chosen. */
-  const [offered, setOffered] = useState<readonly BranchInfo[]>();
+  /** The list of the project's branches, while one is being chosen. It opens before it is read. */
+  const [offered, setOffered] = useState<readonly BranchInfo[] | 'reading'>();
   /** The branch the workspace takes as it is. Without one, a new branch is made. */
   const [existing, setExisting] = useState<BranchInfo>();
   const nameField = useRef<HTMLInputElement>(null);
@@ -66,10 +67,17 @@ export function NewWorkspace({
 
   const chooseBranch = async () => {
     setError(undefined);
+    // Open at once: keys typed straight after the press are the search, not keys on the button.
+    setOffered('reading');
     const listed = await window.disnodo.workspaces.branches(project.id);
     if (!mounted.current) return;
-    if (listed.ok) setOffered(listed.value);
-    else setError(listed.error);
+    if (listed.ok) {
+      // Closed meanwhile, it stays closed.
+      setOffered((now) => (now === undefined ? now : listed.value));
+    } else {
+      setOffered(undefined);
+      setError(listed.error);
+    }
   };
 
   /** Whether the name is the form's own, taken from the branch, and not one that was typed. */
@@ -192,9 +200,8 @@ export function NewWorkspace({
       {offered && (
         <CommandPalette
           open
-          words={branchWords}
-          // The ones a workspace can start on come first, so Enter takes the latest of them.
-          commands={[...offered.filter(isFree), ...offered.filter(isHeld)].map((branch) => ({
+          words={offered === 'reading' ? readingWords : branchWords}
+          commands={(offered === 'reading' ? [] : inOrder(offered)).map((branch) => ({
             id: branch.name,
             title: branch.name,
             note: branch.holder ? heldNote(branch.holder) : branch.commit,
@@ -216,8 +223,11 @@ const nameFor = (branch: BranchInfo) => branch.name.slice(0, workspaceNameLimit)
 /** Where a branch is checked out, in the few words the list has room for. */
 const heldNote = ({ workspace, displayPath, gone }: BranchHolder) =>
   `in ${workspace?.name ?? displayPath}${gone ? ', folder gone' : ''}`;
-const isHeld = (branch: BranchInfo) => branch.holder !== null;
-const isFree = (branch: BranchInfo) => branch.holder === null;
+/** The branches a workspace can start on first, so Enter takes the latest of them. */
+const inOrder = (branches: readonly BranchInfo[]) => [
+  ...branches.filter((branch) => branch.holder === null),
+  ...branches.filter((branch) => branch.holder !== null),
+];
 
 /** What creating the workspace runs, from the recipe as approved. */
 function plan(recipe: RecipeStatus): string {
