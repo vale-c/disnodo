@@ -24,9 +24,7 @@ import {
 import type { Selection } from './selection';
 
 interface Walk {
-  /** Where the first Next that moved the window left from. */
   readonly home: Home | undefined;
-  /** The keys Next has shown since the last Back. */
   readonly shown: ReadonlySet<string>;
 }
 
@@ -47,13 +45,10 @@ export interface Attending {
   readonly docket: Docket;
   /** The keys of the requests put off. A row shows one as later. */
   readonly deferred: ReadonlySet<string>;
-  /** The workspace the Timetable look plates. */
   readonly head: WorkspaceId | undefined;
-  /** Present while home is held. */
   readonly back: { readonly name: string } | undefined;
   readonly next: () => void;
   readonly goBack: () => void;
-  /** What the palette calls Later, absent while no request is on screen. */
   readonly laterTitle: string | undefined;
   /** Puts off the requests on screen, or takes them up again. Does nothing with none on screen. */
   readonly later: () => void;
@@ -69,11 +64,6 @@ function readDeferred(): string | null {
 
 const newWorkspaceName = 'New workspace';
 
-/**
- * The docket, and the walk through it: Next pulls the request that is due,
- * Back returns to where Next first left from. Nothing here runs from a
- * background event.
- */
 export function useAttending({
   rows,
   projects,
@@ -88,8 +78,7 @@ export function useAttending({
   const here = placeOf(selection, activeId);
   const sessionIds = new Set(sessions.map(({ id }) => id));
 
-  // The one place that lets go of home. State is set while rendering, so no frame shows a Back
-  // that no longer leads anywhere.
+  // State is set while rendering, so no frame shows a Back that no longer leads anywhere.
   const released =
     walk.home !== undefined &&
     homeReleased(walk.home, {

@@ -48,7 +48,10 @@ export interface Need {
   readonly sessionId?: TerminalSessionId;
   /** When it arose, in epoch ms. */
   readonly since: number;
-  /** Names this request and no later one: a new report for the same record gets another. */
+  /**
+   * Names this request and no later one: when a report changes the record's
+   * state, kind or words, the request it raises gets another key.
+   */
   readonly key: string;
 }
 

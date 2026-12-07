@@ -17,11 +17,9 @@ interface SidebarProps {
   readonly projects: readonly ProjectInfo[];
   readonly workspaces: readonly WorkspaceInfo[];
   readonly sessions: readonly TerminalSessionInfo[];
-  /** What each workspace's row says, computed once for the sidebar and the docket. */
   readonly rows: ReadonlyMap<WorkspaceId, WorkspaceRow>;
   /** The keys of the requests put off; a row prints them after the others, as later. */
   readonly deferred: ReadonlySet<string>;
-  /** The workspace the Timetable look plates. */
   readonly headId: WorkspaceId | undefined;
   readonly selection: Selection | undefined;
   readonly activeSessionId: TerminalSessionId | undefined;

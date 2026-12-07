@@ -21,8 +21,6 @@ import {
 import type { TerminalSessionId } from '../src/shared/terminal';
 import type { ProjectInfo, WorkspaceInfo } from '../src/shared/workspace';
 
-// What the docket's specs share: a world of workspaces, and the ways to read the window.
-
 export const mac = process.platform === 'darwin';
 export const nextChord = mac ? 'Meta+j' : 'Control+Shift+j';
 export const backChord = mac ? 'Meta+Shift+j' : 'Control+Shift+h';
@@ -40,7 +38,6 @@ export interface Plan {
   readonly repos?: readonly RepoOptions[];
   /** Repositories whose recipe is approved before any workspace is made in them. */
   readonly approved?: readonly number[];
-  /** Project index and name, in the order the workspaces are made. */
   readonly workspaces: readonly (readonly [project: number, name: string])[];
 }
 
@@ -127,8 +124,8 @@ export async function untilPaletteClosed(page: Page, close: () => Promise<void>)
 }
 
 /**
- * The palette's commands whose title starts with `title`, found by typing the whole title because
- * the palette matches letters in order. The palette is closed again before this returns.
+ * The palette matches letters in order, so typing `title` can offer other commands too; only
+ * titles that start with it are returned.
  */
 export async function offered(page: Page, title: string): Promise<string[]> {
   await page.keyboard.press(paletteChord);
@@ -174,7 +171,6 @@ export async function sessionsIn({ page, made }: World, name: string) {
   return found;
 }
 
-/** A report from the workspace's first session, waited for until its row shows the level. */
 export async function report(
   world: World,
   name: string,
@@ -186,7 +182,6 @@ export async function report(
   await expect(rowOf(world.page, name)).toHaveAttribute('data-needs', level);
 }
 
-/** Where the keyboard is, and whether that terminal is the one on screen. */
 export const focusNow = (page: Page) =>
   page.evaluate(() => {
     const element = document.activeElement;
@@ -202,7 +197,6 @@ export const keyboardInTerminal = { element: 'textarea', inTerminal: true, termi
 export const terminalBox = (page: Page) => visibleTerminal(page).boundingBox();
 export const boxOf = (locator: Locator) => locator.boundingBox();
 
-/** Starts a plain terminal in the workspace and has the status fixture claim to be blocked. */
 export async function claim(world: World, name: string): Promise<void> {
   const { page } = world;
   await startSession(page, name, 'Terminal');
