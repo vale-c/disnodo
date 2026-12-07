@@ -117,10 +117,9 @@ export function useAttending({
   const present = requestsAt(docket.line, here);
   const later = () => {
     if (present.length === 0) return;
-    // Pruned here and nowhere else: the lists are empty for a moment after a reload.
     const next = toggleLater(docket.line, here, deferred);
-    sessionStorage.setItem(deferredKey, JSON.stringify([...next]));
     setDeferred(next);
+    sessionStorage.setItem(deferredKey, JSON.stringify([...next]));
   };
 
   const homeId = held?.selection.kind === 'workspace' ? held.selection.id : undefined;

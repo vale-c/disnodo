@@ -472,11 +472,10 @@ describe('toggleLater', () => {
     expect([...toggleLater(line, place('a', 's1'), none)]).toEqual(['claim']);
   });
 
-  it('prunes keys that are no longer open', () => {
-    const deferred = new Set(['a1', 'closed']);
+  it('keeps a key it cannot see in the line, which is empty while the lists load', () => {
+    const deferred = new Set(['a1', 'unseen']);
     const next = toggleLater(lineOf(deferred), place('b', 's2'), deferred);
-    expect([...next].sort()).toEqual(['a1', 'b1']);
-    expect(toggleLater(lineOf(deferred), undefined, deferred)).toEqual(new Set(['a1']));
+    expect([...next].sort()).toEqual(['a1', 'b1', 'unseen']);
   });
 
   it('does not change the set it was given', () => {
