@@ -52,7 +52,6 @@ describe('serviceState', () => {
       { phase: 'port-conflict', ports: [1] },
       { glyph: 'failure', text: 'ports in use' },
     ],
-    // The leading mark is never a diamond: those belong to needs.
     [
       { phase: 'ports-still-bound', ports: [1] },
       { glyph: 'failure', text: 'ports held' },
@@ -101,7 +100,6 @@ const agent = (...programs: ProgramRecord[]) => session({ agent: 'claude', progr
 const quietSince = new Date(2026, 11, 7, 14, 32).getTime();
 const serving: EnvironmentState = { phase: 'running', since: 0, page };
 
-/** What a row says, without the parts these cases do not read. */
 function summary(row: WorkspaceRow) {
   if (row.kind !== 'usable') return row;
   return {
@@ -283,7 +281,6 @@ describe('workspaceRow', () => {
       kind: 'unavailable',
       text: 'interrupted',
     });
-    // A checkout that could not be read is never an idle one.
     expect(workspaceRow(workspace({ checkout: { kind: 'unknown' } }), [])).toEqual({
       kind: 'unavailable',
       text: '',

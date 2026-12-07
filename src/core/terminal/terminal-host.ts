@@ -16,10 +16,7 @@ export interface CreateTerminalOptions {
     /** The title until the program sets one. */
     readonly name?: string;
   };
-  /**
-   * The agent `command` starts. Reports are credited to it only while the
-   * process spawned for `command` has not replaced itself.
-   */
+  /** Credits reports to the agent only while its launch process has not replaced itself. */
   readonly agent?: AgentId;
   /** Replaces the host's base environment, e.g. with the login shell's. */
   readonly baseEnv?: NodeJS.ProcessEnv;
@@ -29,11 +26,9 @@ export interface TerminalHostOptions {
   /** Environment inherited by sessions, before terminal defaults are applied. */
   readonly baseEnv: NodeJS.ProcessEnv;
   readonly platform: NodeJS.Platform;
-  /** How long a working program may print nothing before the session reports it quiet. */
   readonly quietAfterMs?: number;
 }
 
-/** A long silence from a program that says it is working: two minutes. */
 export const defaultQuietAfterMs = 120_000;
 
 /** Owns every terminal session for the lifetime of the runtime. */

@@ -15,7 +15,7 @@ function colours(source: string): Record<string, Oklch> {
   return found;
 }
 
-/** Relative luminance of an OKLCH colour, through OKLab and linear sRGB, clamped to the sRGB gamut. */
+/** WCAG relative luminance of an OKLCH colour, clamped to sRGB. */
 function luminance([lightness, chroma, hue]: Oklch): number {
   const a = chroma * Math.cos((hue * Math.PI) / 180);
   const b = chroma * Math.sin((hue * Math.PI) / 180);
@@ -35,10 +35,8 @@ function contrast(one: Oklch, other: Oklch): number {
 }
 
 const light = colours(css.slice(0, darkAt));
-// The dark block overrides the light one and inherits what it does not name.
 const appearances = { light, dark: { ...light, ...colours(css.slice(darkAt)) } };
 
-/** Text is read, so it needs 4.5:1. A state colour is a drawn glyph, so it needs 3:1. */
 const uses = [
   { prefix: 'text-', need: 4.5 },
   { prefix: 'state-', need: 3 },

@@ -106,7 +106,6 @@ export function Sidebar(props: SidebarProps) {
   );
 }
 
-/** Marks for the most pressing needs. The words behind them are on the row. */
 const maxMarks = 3;
 
 function WorkspaceItem({
@@ -198,11 +197,6 @@ function WorkspaceItem({
   );
 }
 
-/**
- * A workspace has two lines in fixed places, whatever its state, usable or
- * not: what runs, the name and the need marks, then the top need in words,
- * the other needs and the service.
- */
 function WorkspaceRowContent({ name, row }: { readonly name: string; readonly row: WorkspaceRow }) {
   switch (row.kind) {
     case 'archived':
