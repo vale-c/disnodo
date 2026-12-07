@@ -77,7 +77,6 @@
   text-overflow: ellipsis;
 }
 
-/* Each number stays nearer its own glyph than the next one's, with or without the words. */
 @container pane-header (max-width: 460px) {
   .word,
   .backName {

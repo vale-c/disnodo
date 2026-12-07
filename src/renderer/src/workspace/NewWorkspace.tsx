@@ -12,7 +12,6 @@ interface NewWorkspaceProps {
   readonly project: ProjectInfo;
   /** Called when the workspace exists, even if this form was left meanwhile. */
   readonly onCreated: (workspace: WorkspaceInfo) => void;
-  /** Called with the reason when creating `name` failed after this form was left. */
   readonly onAbandonedFailure: (name: string, error: string) => void;
   /** Absent when there is nothing to go back to. */
   readonly onCancel: (() => void) | undefined;
@@ -46,7 +45,6 @@ export function NewWorkspace({
     const result = await window.disnodo.workspaces.create(project.id, name);
     setPending(false);
     if (result.ok) onCreated(result.value);
-    // A form that is gone has nowhere to show its error.
     else if (mounted.current) setError(result.error);
     else onAbandonedFailure(name.trim(), result.error);
   };

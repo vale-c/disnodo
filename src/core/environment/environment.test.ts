@@ -14,7 +14,6 @@ import { PortLeases } from './leases';
 import { isPortFree } from './ports';
 import { loadRecipe, RecipeApprovals, type Recipe } from './recipe';
 
-/** Stands for a stamp whose value the test does not know, and is checked where it matters. */
 const aTimestamp = expect.any(Number) as number;
 
 const cleanups: (() => unknown)[] = [];
@@ -499,12 +498,10 @@ describe('workspace environments', { timeout: 30_000 }, () => {
       ports: [port],
     });
     expect(environment.state).toEqual(held);
-    // Stopping again finds the same request, not a new one.
     expect(await environment.stop()).toEqual(stillBound);
     expect(environment.state).toEqual(held);
     expect(await environment.start(recipe)).toEqual({ kind: 'port-conflict', ports: [port] });
     const conflict = environment.state;
-    // A new phase takes a new stamp.
     if (conflict.phase !== 'port-conflict' || held.phase !== 'ports-still-bound') {
       throw new Error(`expected port-conflict after ports-still-bound, got ${conflict.phase}`);
     }

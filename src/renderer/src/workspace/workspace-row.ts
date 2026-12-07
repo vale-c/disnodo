@@ -126,7 +126,6 @@ function named(
   return `${activity.who} ${activity.source === 'agent' ? agent : other}`;
 }
 
-/** A row's needs with those put off after the others, each group in the order it had. */
 export function deferredLast(needs: readonly Need[], deferred: ReadonlySet<string>): Need[] {
   return [
     ...needs.filter((need) => !deferred.has(need.key)),
@@ -135,14 +134,12 @@ export function deferredLast(needs: readonly Need[], deferred: ReadonlySet<strin
 }
 
 export interface TopNeed {
-  /** What the row's second line is led by. A deferred need reads as `later`, whatever it was. */
   readonly level: NeedLevel | 'later';
   readonly word: string;
   readonly fact: string;
   readonly source: 'observed' | 'reported';
 }
 
-/** The word and fact a row prints for its first need. A deferred one keeps its own words in the fact. */
 export function topNeed(need: Need, deferred: boolean): TopNeed {
   const { level, source, word } = needKinds[need.kind];
   return deferred
@@ -152,11 +149,9 @@ export function topNeed(need: Need, deferred: boolean): TopNeed {
 
 export interface NeedMarks {
   readonly glyphs: readonly GlyphState[];
-  /** The marks' accessible name: each need's word, `later` after one that is put off. */
   readonly label: string;
 }
 
-/** The marks on a row's first line: one glyph per need, the first `max` of them. */
 export function needMarks(
   needs: readonly Need[],
   deferred: ReadonlySet<string>,

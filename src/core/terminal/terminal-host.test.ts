@@ -12,7 +12,6 @@ import { KeptSessions, type KeptSessionStore, type PastSessionInfo } from './kep
 import { TerminalHost, terminalEnvironment } from './terminal-host';
 import type { TerminalSession, TerminalSink } from './terminal-session';
 
-/** Stands for a stamp whose value the test does not know, and is checked where it matters. */
 const aTimestamp = expect.any(Number) as number;
 
 const workspaceId = 'test-workspace' as WorkspaceId;

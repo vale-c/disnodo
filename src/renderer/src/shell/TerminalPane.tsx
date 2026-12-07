@@ -18,7 +18,6 @@ interface TerminalPaneProps {
   readonly context: string | undefined;
   readonly focusRequest: number;
   readonly docket: Pick<Docket, 'blocked' | 'ready' | 'later'>;
-  /** Present while Back has a place to return to. */
   readonly back: { readonly name: string } | undefined;
   readonly onNext: () => void;
   readonly onBack: () => void;
@@ -53,7 +52,6 @@ export function TerminalPane({
   const active = sessions.find((session) => session.id === activeId);
   const activeLine = active && sessionLine(active);
   const parts = docketParts(docket);
-  // Pressing either button leaves the keyboard in the terminal, never on the button.
   const press = (action: () => void) => () => {
     action();
     onFocusTerminal();

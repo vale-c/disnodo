@@ -9,7 +9,6 @@ export interface Home {
   readonly sessionId?: TerminalSessionId;
 }
 
-/** Where Next or Back takes the window. */
 export interface Landing extends Home {
   /** The run pane shows the service's output, for a request that has no session. */
   readonly output?: true;
@@ -22,7 +21,6 @@ export function landingOf(request: Request): Landing {
     : { selection, sessionId: request.sessionId };
 }
 
-/** What is on screen, as `atPlace` reads it: nothing while the new-workspace form is shown. */
 export function placeOf(
   selection: Selection | undefined,
   activeId: TerminalSessionId | undefined,
@@ -32,21 +30,16 @@ export function placeOf(
     : undefined;
 }
 
-/** What the window holds that decides whether `home` is still a place to return to. */
 export interface Surroundings {
   readonly selection: Selection | undefined;
   readonly activeId: TerminalSessionId | undefined;
-  /** Workspaces in the sidebar's order. */
+  /** The active workspaces: the ones sidebar order holds. */
   readonly workspaceIds: ReadonlySet<WorkspaceId>;
   readonly projectIds: ReadonlySet<ProjectId>;
   readonly sessionIds: ReadonlySet<TerminalSessionId>;
 }
 
-/**
- * Home is let go when its workspace has left the sidebar's order, or when the
- * developer is back at it by another route. A home whose session is gone is
- * reached once its workspace is.
- */
+/** A home whose session is gone is reached once its workspace is. */
 export function homeReleased(home: Home, now: Surroundings): boolean {
   const { selection, sessionId } = home;
   const present =
@@ -65,10 +58,8 @@ function sameSelection(selection: Selection, other: Selection | undefined): bool
     : other.kind === 'new' && other.projectId === selection.projectId;
 }
 
-/** Where the deferred keys are kept, so a reload of the window keeps them and a relaunch forgets them. */
 export const deferredKey = 'disnodo:deferred';
 
-/** Anything that is not an array of strings reads as nothing deferred. */
 export function parseDeferred(stored: string | null): ReadonlySet<string> {
   if (stored === null) return new Set();
   let value: unknown;

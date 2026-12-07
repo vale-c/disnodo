@@ -68,8 +68,7 @@ export interface ServicePage {
 
 /**
  * One workspace's environment. Only one of setup and the service runs at a
- * time; `since` is when the current phase began, in epoch milliseconds. The
- * four phases that raise a need carry it too, so a need can name when it arose.
+ * time; `since` is when the current phase began, in epoch milliseconds.
  */
 export type EnvironmentState =
   | { readonly phase: 'idle' }

@@ -14,10 +14,6 @@ import { slotChord } from './keys';
 import { rowOf, startSession } from './sidebar-helpers';
 import { waitForTerminal } from './terminal-helpers';
 
-// A workspace that finishes being created takes the selection only from a
-// developer who is still looking at its form. Git's post-checkout hook runs
-// while `git worktree add` does, so a sleep in it makes the creation slow.
-
 const plan = {
   workspaces: [
     [0, 'Alpha'],
@@ -25,14 +21,16 @@ const plan = {
   ],
 } as const;
 
-/** Runs `command` in every workspace created from now on, while git is still creating it. */
+/**
+ * Git runs the post-checkout hook as part of `git worktree add` (githooks(5)), so `command` runs
+ * in every workspace created from now on, while its creation is still under way.
+ */
 async function slowCreation({ repos }: World, command: string): Promise<void> {
   const hook = join(repos[0]!.root, '.git/hooks/post-checkout');
   await writeFile(hook, `#!/bin/sh\n${command}\n`);
   await chmod(hook, 0o755);
 }
 
-/** Opens the form for a new workspace and submits it, leaving the creation running. */
 async function startCreating(page: Page, name: string): Promise<void> {
   await page.keyboard.press(newWorkspaceChord);
   await page.getByRole('textbox', { name: 'Workspace name' }).fill(name);
@@ -62,7 +60,6 @@ test('a creation the developer left for other work adds its row and changes noth
 
     await typeAround(page, async () => {
       await expect(rowOf(page, 'Slow')).toBeVisible({ timeout: 20_000 });
-      // The creation has finished, and the window is where the developer put it.
       expect(await landed(page)).toBe('Alpha');
       await expect(page.getByRole('alert')).toHaveCount(0);
     });
