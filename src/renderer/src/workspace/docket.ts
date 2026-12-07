@@ -30,6 +30,17 @@ export interface Place {
   readonly sessionId?: TerminalSessionId;
 }
 
+/** The workspaces in sidebar order, each with the row the sidebar draws for it. */
+export function docketRows(
+  order: readonly WorkspaceInfo[],
+  rows: ReadonlyMap<WorkspaceId, WorkspaceRow>,
+): readonly DocketRow[] {
+  return order.flatMap((workspace) => {
+    const row = rows.get(workspace.id);
+    return row ? [{ workspace, row }] : [];
+  });
+}
+
 const levelRank: Record<NeedLevel, number> = { blocked: 0, ready: 1, claim: 2 };
 
 /**
@@ -131,4 +142,27 @@ export function toggleLater(
     else next.delete(request.key);
   }
   return next;
+}
+
+/** The workspace the Timetable look plates: that of the first request in line, if it is blocked and not deferred. */
+export function headOf(docket: Docket): WorkspaceId | undefined {
+  const [first] = docket.line;
+  return first && !first.deferred && needKinds[first.kind].level === 'blocked'
+    ? first.workspaceId
+    : undefined;
+}
+
+export interface DocketPart {
+  readonly level: 'blocked' | 'ready';
+  readonly count: number;
+  readonly word: 'waiting' | 'ready';
+}
+
+/** What the docket button says: each count that is not zero, blocked first. */
+export function docketParts({ blocked, ready }: Pick<Docket, 'blocked' | 'ready'>): DocketPart[] {
+  const parts: DocketPart[] = [
+    { level: 'blocked', count: blocked, word: 'waiting' },
+    { level: 'ready', count: ready, word: 'ready' },
+  ];
+  return parts.filter(({ count }) => count > 0);
 }

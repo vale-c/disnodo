@@ -2,10 +2,12 @@ import { PanelLeftOpen, PanelRightOpen, Plus } from 'lucide-react';
 import type { ReactNode } from 'react';
 import type { TerminalSessionId, TerminalSessionInfo } from '@shared/terminal';
 import { shortcutLabel } from '../platform';
+import { docketParts, type Docket } from '../workspace/docket';
 import { hasScreen, sessionLine } from '../terminal/session-state';
 import { TerminalView } from '../terminal/TerminalView';
 import { Glyph } from '../ui/Glyph';
 import { IconButton } from '../ui/IconButton';
+import { BackButton, DocketButton } from './RequestButtons';
 import styles from './TerminalPane.module.css';
 
 interface TerminalPaneProps {
@@ -15,6 +17,12 @@ interface TerminalPaneProps {
   /** The workspace the pane works in, named in its header. */
   readonly context: string | undefined;
   readonly focusRequest: number;
+  readonly docket: Pick<Docket, 'blocked' | 'ready'>;
+  /** Present while Back has a place to return to. */
+  readonly back: { readonly name: string } | undefined;
+  readonly onNext: () => void;
+  readonly onBack: () => void;
+  readonly onFocusTerminal: () => void;
   readonly sidebarCollapsed: boolean;
   readonly previewCollapsed: boolean;
   /** Absent when no terminal can open here. */
@@ -30,6 +38,11 @@ export function TerminalPane({
   activeId,
   context,
   focusRequest,
+  docket,
+  back,
+  onNext,
+  onBack,
+  onFocusTerminal,
   sidebarCollapsed,
   previewCollapsed,
   onNewTerminal,
@@ -39,6 +52,12 @@ export function TerminalPane({
 }: TerminalPaneProps) {
   const active = sessions.find((session) => session.id === activeId);
   const activeLine = active && sessionLine(active);
+  const parts = docketParts(docket);
+  // Pressing either button leaves the keyboard in the terminal, never on the button.
+  const press = (action: () => void) => () => {
+    action();
+    onFocusTerminal();
+  };
 
   return (
     <section className={styles.pane} aria-label="Terminal">
@@ -64,6 +83,22 @@ export function TerminalPane({
           </>
         )}
         <span className={styles.spacer} />
+        {back && (
+          <BackButton
+            name={back.name}
+            shortcut={shortcutLabel('request.back')}
+            onPress={press(onBack)}
+            onHandOffFocus={onFocusTerminal}
+          />
+        )}
+        {parts.length > 0 && (
+          <DocketButton
+            parts={parts}
+            shortcut={shortcutLabel('request.next')}
+            onPress={press(onNext)}
+            onHandOffFocus={onFocusTerminal}
+          />
+        )}
         {onNewTerminal && (
           <IconButton
             label="New terminal"
