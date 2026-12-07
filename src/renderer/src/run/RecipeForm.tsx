@@ -108,21 +108,29 @@ export function RecipeForm({ project, workspace, onCancel, onApproved }: RecipeF
       </p>
 
       <label className={styles.field} htmlFor={`${id}-setup`}>
-        <span className={styles.label}>Setup</span>
+        <span className={styles.label} data-voice="label">
+          Setup
+        </span>
         <CommandField id={`${id}-setup`} value={setup} onChange={setSetup} />
-        <span className={styles.hint}>Runs in each new workspace, and again when it changes.</span>
+        <span className={styles.hint} data-voice="detail">
+          Runs in each new workspace, and again when it changes.
+        </span>
       </label>
 
       <label className={styles.field} htmlFor={`${id}-run`}>
-        <span className={styles.label}>Run</span>
+        <span className={styles.label} data-voice="label">
+          Run
+        </span>
         <CommandField id={`${id}-run`} value={run} onChange={setRun} />
-        <span className={styles.hint}>
+        <span className={styles.hint} data-voice="detail">
           Starts the service. <code>PORT</code> holds the workspace’s own port.
         </span>
       </label>
 
       <label className={styles.field} htmlFor={`${id}-files`}>
-        <span className={styles.label}>Files</span>
+        <span className={styles.label} data-voice="label">
+          Files
+        </span>
         <textarea
           id={`${id}-files`}
           className={styles.input}
@@ -134,7 +142,7 @@ export function RecipeForm({ project, workspace, onCancel, onApproved }: RecipeF
             setFiles(event.target.value);
           }}
         />
-        <span className={styles.hint}>
+        <span className={styles.hint} data-voice="detail">
           Untracked files copied from {project.displayRoot} into each workspace, one per line.
         </span>
       </label>

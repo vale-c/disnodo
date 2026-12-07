@@ -52,7 +52,11 @@ export function TerminalPane({
             <PanelLeftOpen />
           </IconButton>
         )}
-        {context && <span className={styles.context}>{context}</span>}
+        {context && (
+          <span className={styles.context} data-voice="label">
+            {context}
+          </span>
+        )}
         {active && activeLine && (
           <>
             <Glyph state={activeLine.glyph} label={activeLine.text} />

@@ -11,7 +11,9 @@ export function Welcome({ error, onAddProject }: WelcomeProps) {
   return (
     <main className={styles.welcome}>
       <div className={styles.view}>
-        <h1 className={styles.title}>Add a project</h1>
+        <h1 className={styles.title} data-voice="label">
+          Add a project
+        </h1>
         <p className={styles.detail}>
           Choose any folder in a Git repository. Each workspace gets its own worktree and branch, so
           your checkout stays as it is.

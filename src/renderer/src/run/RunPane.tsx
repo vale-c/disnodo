@@ -342,13 +342,13 @@ function EnvironmentDetail({
 function RecipeSummary({ recipe }: { readonly recipe: RecipeDraft }) {
   return (
     <dl className={styles.summary}>
-      <dt>Setup</dt>
+      <dt data-voice="label">Setup</dt>
       <dd>{recipe.setup || <span className={styles.none}>none</span>}</dd>
-      <dt>Run</dt>
+      <dt data-voice="label">Run</dt>
       <dd>{recipe.run || <span className={styles.none}>none</span>}</dd>
       {recipe.files.length > 0 && (
         <>
-          <dt>Files</dt>
+          <dt data-voice="label">Files</dt>
           <dd>{recipe.files.join(', ')}</dd>
         </>
       )}
