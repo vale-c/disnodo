@@ -1,5 +1,6 @@
 import { AppWindow, Bug, PanelRightClose, Play, RotateCw, ScrollText, Square } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { exitedCleanly } from '@shared/attention';
 import type { CommandResult } from '@shared/ipc';
 import type { PreviewState } from '@shared/preview';
 import type { EnvironmentState, ProjectInfo, RecipeDraft, WorkspaceInfo } from '@shared/workspace';
@@ -8,7 +9,7 @@ import { Button } from '../ui/Button';
 import { Glyph, type GlyphState } from '../ui/Glyph';
 import { IconButton } from '../ui/IconButton';
 import { useWorkspaceOutput } from '../workspace/useWorkspaceOutput';
-import { exitedCleanly, workspaceStatus } from '../workspace/workspace-status';
+import { serviceState } from '../workspace/workspace-row';
 import { OutputView } from './OutputView';
 import { PreviewSurface } from './PreviewSurface';
 import { RecipeForm } from './RecipeForm';
@@ -402,7 +403,7 @@ function toolbarStatus({
     case 'ready':
       break;
   }
-  const { glyph } = workspaceStatus(workspace, []);
+  const { glyph } = serviceState(environment);
   if (page) {
     if (preview?.error)
       return { glyph: 'failure', text: displayUrl(page.url), label: 'failed to load', mono: true };
