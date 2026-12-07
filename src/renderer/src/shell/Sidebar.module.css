@@ -113,8 +113,102 @@
   color: var(--text-tertiary);
 }
 
-.itemTitle {
+/*
+ * A usable workspace is two lines whatever its state, so no event can change
+ * its height: the lead mark, the name and the need marks, then the top need,
+ * the other needs and the service. Nothing here transitions.
+ */
+.itemButton[data-rows] {
+  display: grid;
+  grid-template-columns: 12px minmax(0, 1fr) auto;
+  grid-template-rows: 20px 16px;
+  grid-template-areas:
+    'lead name marks'
+    '. detail detail';
+  gap: 0 var(--space-2);
+  align-items: center;
+  height: auto;
+  padding: var(--space-1) var(--space-2);
+}
+
+.itemButton[data-rows] > .itemTitle {
+  grid-area: name;
+}
+
+.lead {
+  grid-area: lead;
+  display: grid;
+  place-items: center;
+}
+
+.marks {
+  grid-area: marks;
+  display: flex;
+  gap: 2px;
+}
+
+.detail {
+  grid-area: detail;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--text-sm);
+  line-height: var(--leading-tight);
+  white-space: nowrap;
+}
+
+/* Only the fact gives way: the word, the count of other needs and the service keep their room. */
+.fact {
   flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-tertiary);
+  text-overflow: ellipsis;
+}
+
+.itemButton[data-needs='blocked'] .fact,
+.itemButton[data-needs='ready'] .fact {
+  color: var(--text-secondary);
+}
+
+.word {
+  flex: none;
+  margin-right: var(--space-1);
+  font-weight: 600;
+}
+
+.word[data-level='blocked'] {
+  color: var(--text-attention);
+}
+
+.word[data-level='ready'] {
+  color: var(--text-primary);
+}
+
+.word[data-level='claim'] {
+  color: var(--text-tertiary);
+  font-weight: 400;
+}
+
+/* What a program said is set apart from what Disnodo saw. */
+.fact[data-source='reported'] {
+  font-style: italic;
+}
+
+.tail {
+  display: flex;
+  flex: none;
+  gap: var(--space-2);
+  margin-left: var(--space-2);
+  color: var(--text-tertiary);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+/* In a one-line row the title and the status share what room there is. */
+.itemTitle {
+  flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -122,10 +216,14 @@
 }
 
 .itemStatus {
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
   color: var(--text-tertiary);
   font-size: var(--text-sm);
   font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .itemAction {
@@ -144,12 +242,19 @@
   padding-right: var(--space-2);
 }
 
-/* Covers the row's status while shown, so the name keeps its full width. */
+/* Covers the end of the row's second line while shown, so the name keeps its full width. */
 .hoverAction {
   position: absolute;
   right: 3px;
   background: inherit;
   opacity: 0;
+}
+
+.itemButton[data-rows] + .hoverAction {
+  top: auto;
+  bottom: 2px;
+  width: 20px;
+  height: 20px;
 }
 
 .hoverAction:focus-visible,

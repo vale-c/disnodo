@@ -1,71 +1,74 @@
-import type { ProgramRecord, TerminalSessionInfo } from '@shared/terminal';
+import {
+  needKinds,
+  sessionActivity,
+  sessionNeeds,
+  sortNeeds,
+  type Activity,
+  type NeedLevel,
+} from '@shared/attention';
+import type { TerminalSessionInfo } from '@shared/terminal';
 import type { GlyphState } from '../ui/Glyph';
 
-/** How much each reported state needs the user; the most urgent record speaks for the session. */
-const urgency: Record<ProgramRecord['state'], number> = {
-  idle: 0,
-  working: 1,
-  done: 2,
-  error: 3,
-  blocked: 4,
-};
-
-function mostUrgent(programs: readonly ProgramRecord[]): ProgramRecord | undefined {
-  let found: ProgramRecord | undefined;
-  for (const record of programs) {
-    if (!found || urgency[record.state] > urgency[found.state]) found = record;
-  }
-  return found;
+export interface SessionLine {
+  readonly glyph: GlyphState;
+  readonly text: string;
 }
 
-export function sessionGlyph(session: TerminalSessionInfo): GlyphState {
-  const { status } = session;
-  if (status.kind === 'exited') {
-    return status.exitCode === 0 && status.signal === null ? 'success' : 'failure';
-  }
-  switch (mostUrgent(session.programs)?.state) {
-    case 'blocked':
-      return 'attention';
+/** "14:32": local time, 24 hours. */
+export function clockTime(epochMs: number): string {
+  const time = new Date(epochMs);
+  return `${String(time.getHours()).padStart(2, '0')}:${String(time.getMinutes()).padStart(2, '0')}`;
+}
+
+/** The mark of a need, by its level. Each is a diamond, and each a different one. */
+export const needGlyphs: Record<NeedLevel, GlyphState> = {
+  blocked: 'attention',
+  ready: 'need-ready',
+  claim: 'need-claim',
+};
+
+/** What a program is doing, in a few words. Empty when it waits on the user or does nothing. */
+export function activityText(activity: Activity): string {
+  switch (activity.kind) {
+    case 'quiet':
+      return `no output since ${clockTime(activity.since)}`;
     case 'working':
-      return 'active';
-    case 'done':
-    case 'error':
-      return 'idle';
-    default:
-      return 'live';
+      return activity.progress === undefined ? 'working' : `working ${activity.progress}%`;
+    case 'waiting':
+    case 'none':
+      return '';
   }
 }
 
 /**
- * A short, factual status: how the process ended ("exit 2", "signal 9"),
- * otherwise what a program in it last reported ("needs approval", "working
- * 40%", "turn ended"), otherwise "running". A finished turn is not finished
- * work, and a report is the program's claim, so the wording stays literal.
+ * A short, factual line: how the process ended ("exit 2", "signal 9"),
+ * otherwise the need that presses most, in the word the workspace row prints
+ * for it ("approve", "result", "claim"), otherwise what the program does
+ * ("working 40%", "no output since 14:32"), otherwise "running". A finished
+ * turn is not finished work, so its word is "result" and never "done".
  */
-export function sessionStatusText(session: TerminalSessionInfo): string {
+export function sessionLine(session: TerminalSessionInfo): SessionLine {
   const { status } = session;
   if (status.kind === 'exited') {
-    if (status.signal !== null) return `signal ${status.signal}`;
-    return status.exitCode === 0 ? 'exited' : `exit ${status.exitCode}`;
+    if (status.signal !== null) return { glyph: 'failure', text: `signal ${status.signal}` };
+    return status.exitCode === 0
+      ? { glyph: 'success', text: 'exited' }
+      : { glyph: 'failure', text: `exit ${status.exitCode}` };
   }
-  const record = mostUrgent(session.programs);
-  switch (record?.state) {
-    case 'blocked':
-      return blockedText[record.kind ?? 'unspecified'];
+  const [need] = sortNeeds(sessionNeeds(session));
+  if (need) {
+    const { level, word } = needKinds[need.kind];
+    return { glyph: needGlyphs[level], text: word };
+  }
+  const activity = sessionActivity(session);
+  switch (activity.kind) {
+    case 'quiet':
+      return { glyph: 'quiet', text: activityText(activity) };
     case 'working':
-      return record.progress === undefined ? 'working' : `working ${record.progress}%`;
-    case 'done':
-      return 'turn ended';
-    case 'error':
-      return 'stopped';
-    default:
-      return 'running';
+      return { glyph: 'active', text: activityText(activity) };
+    // An agent that waits always has a blocked need, which spoke above.
+    case 'waiting':
+    case 'none':
+      return { glyph: 'live', text: 'running' };
   }
 }
-
-const blockedText = {
-  permission: 'needs approval',
-  question: 'has a question',
-  auth: 'needs sign-in',
-  unspecified: 'needs input',
-} as const;

@@ -5,7 +5,22 @@ import styles from './Glyph.module.css';
  * so it reads without colour; colour only reinforces it.
  */
 export type GlyphState =
-  'live' | 'active' | 'attention' | 'success' | 'failure' | 'idle' | 'unknown';
+  | 'live'
+  | 'active'
+  /** A request that blocks an agent: a filled diamond. */
+  | 'attention'
+  | 'success'
+  | 'failure'
+  | 'idle'
+  | 'unknown'
+  /** An agent waits on the user. */
+  | 'paused'
+  /** A program says it works and has printed nothing for a long while. */
+  | 'quiet'
+  /** Something to look at, from the ready level: a hollow diamond. */
+  | 'need-ready'
+  /** A report nothing confirms: a dashed hollow diamond. */
+  | 'need-claim';
 
 interface GlyphProps {
   readonly state: GlyphState;
@@ -30,6 +45,16 @@ export function Glyph({ state, label }: GlyphProps) {
   );
 }
 
+const diamond = {
+  x: 2.9,
+  y: 2.9,
+  width: 6.2,
+  height: 6.2,
+  rx: 0.8,
+  transform: 'rotate(45 6 6)',
+  pathLength: 12,
+};
+
 const shapes: Record<GlyphState, React.ReactNode> = {
   live: <circle cx="6" cy="6" r="3" />,
   active: (
@@ -43,4 +68,18 @@ const shapes: Record<GlyphState, React.ReactNode> = {
   failure: <path className={styles.stroke} d="m3.25 3.25 5.5 5.5m0-5.5-5.5 5.5" />,
   idle: <circle className={styles.ring} cx="6" cy="6" r="3.25" />,
   unknown: <circle className={`${styles.ring} ${styles.dashed}`} cx="6" cy="6" r="3.75" />,
+  paused: (
+    <>
+      <rect x="3" y="2.75" width="2.1" height="6.5" rx="0.6" />
+      <rect x="6.9" y="2.75" width="2.1" height="6.5" rx="0.6" />
+    </>
+  ),
+  quiet: (
+    <>
+      <circle className={styles.ring} cx="6" cy="6" r="4" />
+      <path className={styles.hand} d="M6 3.7V6l1.6 1" />
+    </>
+  ),
+  'need-ready': <rect className={styles.outline} {...diamond} />,
+  'need-claim': <rect className={`${styles.outline} ${styles.dashed}`} {...diamond} />,
 };
