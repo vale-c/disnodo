@@ -109,8 +109,8 @@ export function nextRequest(
 }
 
 /**
- * The result holds only keys that are open now, so a deferral for a closed
- * request does not linger.
+ * Keys of requests that have closed stay in the set. The set lasts for one run, and dropping
+ * them here once lost every deferral made before a reload, while the lists were still loading.
  */
 export function toggleLater(
   line: readonly Request[],
@@ -119,7 +119,7 @@ export function toggleLater(
 ): ReadonlySet<string> {
   const present = requestsAt(line, here);
   const defer = present.some((request) => !request.deferred);
-  const next = new Set(line.filter((request) => deferred.has(request.key)).map(({ key }) => key));
+  const next = new Set(deferred);
   for (const request of present) {
     if (defer) next.add(request.key);
     else next.delete(request.key);

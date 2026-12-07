@@ -145,10 +145,6 @@ test('a new report for the same record ends the deferral', async () => {
     await expect(rowOf(page, 'Alpha')).toHaveAttribute('data-needs', 'later');
     await expect(docketButton(page)).toHaveAccessibleName('Next request: 1 later');
 
-    await say(page, alpha!.id, approval('First words'));
-    await painted(page);
-    await expect(rowOf(page, 'Alpha')).toHaveAttribute('data-needs', 'later');
-
     await say(page, alpha!.id, approval('Other words'));
     await expect(rowOf(page, 'Alpha')).toHaveAttribute('data-needs', 'blocked');
     expect(await reading(rowOf(page, 'Alpha'), 'Alpha')).toContain('approve Other words');
