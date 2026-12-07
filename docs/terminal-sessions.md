@@ -20,7 +20,7 @@ The end-to-end tests in `e2e/terminal.spec.ts`, `e2e/shell.spec.ts` and `e2e/dur
 
 ## What a session leaves when the app ends
 
-Whenever a session's records change, the main process stores what the session would leave if the app ended at that moment. That is its `done` and `error` records, and whether its agent's last unfinished record was `working` or `blocked`. A session that would leave nothing has no row. The rows live in the `kept_sessions` table of the state file, one per session, and go with their workspace.
+Whenever a session's records change, the main process stores what the session would leave if the app ended at that moment. That is its `done` and `error` records, and whether its agent's last unfinished record was `working` or `blocked`. A session that would leave nothing has no row. A title change alone writes nothing, so the stored title is the one at the last record change, or the one at quit. The rows live in the `kept_sessions` table of the state file, one per session, and go with their workspace.
 
 The next run lists each row as a session from an earlier run. It has no process and no screen, and it never reads as working or waiting. A record that was `working` or `blocked` is not kept as such, because Disnodo did not see how it ended. The session says it was mid-turn or waiting when Disnodo ended, and a request's text is not kept. Closing the session removes its row for good. A successful archive of the workspace, or forgetting it, removes its rows too.
 
