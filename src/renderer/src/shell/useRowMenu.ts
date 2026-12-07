@@ -6,12 +6,17 @@ interface Open {
   readonly caret: Element | null;
 }
 
+/**
+ * How a menu ended. `focus-left`: the keyboard already went somewhere else, and stays there.
+ * `pressed-outside`: by a press that lands on nothing else. `done`: by a key or by an item.
+ */
+export type MenuEnding = 'done' | 'pressed-outside' | 'focus-left';
+
 export interface RowMenus {
   /** The row whose menu is open. */
   readonly row: string | undefined;
   readonly opened: (row: string, caret: Element | null) => void;
-  /** `home` returns the keyboard to what held it before the menu. */
-  readonly closed: (row: string, home: boolean) => void;
+  readonly closed: (row: string, ending: MenuEnding) => void;
   /** Closes the open menu, whichever row it belongs to, and returns the keyboard. */
   readonly dismiss: () => void;
 }
@@ -23,10 +28,10 @@ export interface RowMenus {
 export function useRowMenu(onFocusLost: () => void): RowMenus {
   const [open, setOpen] = useState<Open>();
 
-  const end = (home: boolean) => {
+  const end = (ending: MenuEnding) => {
     if (!open) return;
     setOpen(undefined);
-    if (!home) return;
+    if (ending === 'focus-left') return;
     const held = open.caret;
     const giveBack = () => {
       if (held instanceof HTMLElement && held !== document.body && held.checkVisibility()) {
@@ -36,8 +41,9 @@ export function useRowMenu(onFocusLost: () => void): RowMenus {
       }
     };
     giveBack();
-    // A press outside the menu ends it, and the same press then takes the keyboard from
-    // whatever holds it. Nothing else wanted it, so it goes back once the press is over.
+    if (ending !== 'pressed-outside') return;
+    // The press that ended the menu goes on to take the keyboard from whatever holds it.
+    // Nothing else wanted it, so it goes back once the press is over.
     requestAnimationFrame(() => {
       if (document.activeElement === document.body) giveBack();
     });
@@ -49,11 +55,11 @@ export function useRowMenu(onFocusLost: () => void): RowMenus {
       setOpen({ row, caret });
     },
     // A row that another row's menu has replaced reports its own closing late.
-    closed: (row, home) => {
-      if (open?.row === row) end(home);
+    closed: (row, ending) => {
+      if (open?.row === row) end(ending);
     },
     dismiss: () => {
-      end(true);
+      end('done');
     },
   };
 }
