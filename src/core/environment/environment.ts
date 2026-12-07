@@ -30,7 +30,7 @@ export interface EnvironmentSpec {
 
 export type SetupResult =
   | { readonly kind: 'ready'; readonly files: CopyReport }
-  | { readonly kind: 'failed'; readonly exit: ProcessExit | null; readonly output: string }
+  | { readonly kind: 'failed' }
   | { readonly kind: 'cancelled' }
   /** Setup never runs under a running service, which may use what it replaces. */
   | { readonly kind: 'service-running' };
@@ -179,7 +179,7 @@ export class WorkspaceEnvironment {
       if (exit.code === 0) return this.#setupReady(recipe, files);
       this.#append(`\n${describeExit(exit)}\n`);
       this.#setState({ phase: 'setup-failed', since: Date.now(), exit });
-      return { kind: 'failed', exit, output: setup.output };
+      return { kind: 'failed' };
     } finally {
       signal.removeEventListener('abort', abort);
       stopOutput();
@@ -192,7 +192,7 @@ export class WorkspaceEnvironment {
   #setupCouldNotRun(error: unknown): SetupResult {
     this.#append(`\n${error instanceof Error ? error.message : String(error)}\n`);
     this.#setState({ phase: 'setup-failed', since: Date.now(), exit: null });
-    return { kind: 'failed', exit: null, output: this.output().text };
+    return { kind: 'failed' };
   }
 
   #setupReady(recipe: ApprovedRecipe, files: CopyReport): SetupResult {

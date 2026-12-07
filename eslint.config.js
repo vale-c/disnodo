@@ -102,13 +102,7 @@ export default tseslint.config(
     },
   },
   {
-    files: [
-      'src/main/**/*.ts',
-      'src/core/**/*.ts',
-      'e2e/**/*.ts',
-      'fixtures/**/*.ts',
-      '*.config.ts',
-    ],
+    files: ['src/main/**/*.ts', 'src/core/**/*.ts', 'e2e/**/*.ts', '*.config.ts'],
     languageOptions: { globals: globals.node },
   },
   // A later block replaces an earlier one's options for the same rule, so each

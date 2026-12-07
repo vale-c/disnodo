@@ -154,8 +154,6 @@ if (!app.requestSingleInstanceLock()) {
   app.enableSandbox();
   applyGlobalWebContentsPolicy();
 
-  // Lets tests shorten the silence that marks a working program as quiet.
-  const quietAfterMs = Number(process.env['DISNODO_QUIET_AFTER_MS']);
   // Read once: tools installed through shell profiles resolve as in the user's terminal.
   const environment =
     process.platform === 'win32'
@@ -190,7 +188,6 @@ if (!app.requestSingleInstanceLock()) {
       baseEnv: process.env,
       platform: process.platform,
       keptSessions: new KeptSessions(db),
-      ...(Number.isInteger(quietAfterMs) && quietAfterMs > 0 && { quietAfterMs }),
     });
     terminals = host;
     const workspaces = new WorkspaceManager({ db, workspacesRoot, environment });

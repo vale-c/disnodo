@@ -17,10 +17,9 @@ export interface RepositoryRoot {
  */
 export async function resolveRepository(
   folder: string,
-  env?: NodeJS.ProcessEnv,
+  env: NodeJS.ProcessEnv,
 ): Promise<RepositoryRoot> {
-  const run = (args: readonly string[], cwd = folder) =>
-    git(args, { cwd, ...(env === undefined ? {} : { env }) });
+  const run = (args: readonly string[], cwd = folder) => git(args, { cwd, env });
   try {
     if (!(await stat(folder)).isDirectory()) throw new WorkspaceError(`${folder} is not a folder`);
   } catch (error) {
@@ -49,8 +48,8 @@ export async function resolveRepository(
 }
 
 /** The branch the main worktree has checked out, or its short commit when detached. */
-export async function currentBase(root: string, env?: NodeJS.ProcessEnv): Promise<string> {
-  const options = { cwd: root, ...(env === undefined ? {} : { env }) };
+export async function currentBase(root: string, env: NodeJS.ProcessEnv): Promise<string> {
+  const options = { cwd: root, env };
   try {
     return (await git(['symbolic-ref', '--quiet', '--short', 'HEAD'], options)).trim();
   } catch {
@@ -67,11 +66,11 @@ export async function currentBase(root: string, env?: NodeJS.ProcessEnv): Promis
 export async function observeCheckouts(
   projectRoot: string,
   paths: readonly string[],
-  env?: NodeJS.ProcessEnv,
+  env: NodeJS.ProcessEnv,
 ): Promise<Map<string, CheckoutState>> {
   const output = await git(['worktree', 'list', '--porcelain', '-z'], {
     cwd: projectRoot,
-    ...(env === undefined ? {} : { env }),
+    env,
   });
   const byPath = new Map(parseWorktreeList(output).map((entry) => [entry.path, entry]));
   const states = new Map<string, CheckoutState>();

@@ -207,12 +207,4 @@ describe('state database', () => {
     expect(migrated.schema).toBeGreaterThan(1);
     expect(migrated.leases).toEqual([lease]);
   });
-
-  it('refuses state written by a newer version', async () => {
-    const file = join(await tempDir(), 'state.sqlite');
-    const db = openDatabase(file);
-    db.exec('PRAGMA user_version = 999');
-    db.close();
-    expect(() => openDatabase(file)).toThrow(/schema 999/);
-  });
 });

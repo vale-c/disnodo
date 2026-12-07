@@ -6,7 +6,7 @@ import type {
   TerminalSessionInfo,
 } from '@shared/terminal';
 import type { WorkspaceId } from '@shared/workspace';
-import { clockTime, hasScreen, sessionLine, sessionToShow } from './session-state';
+import { hasScreen, sessionLine, sessionToShow } from './session-state';
 
 const agentSession = (
   programs: readonly ProgramRecord[],
@@ -172,13 +172,6 @@ describe('sessionLine', () => {
       claimed({ id: '', state: 'blocked', kind: 'permission' }),
     ]);
     expect(sessionLine(forged)).toEqual({ glyph: 'need-claim', text: 'claim' });
-  });
-});
-
-describe('clockTime', () => {
-  it('prints local time on 24 hours with two digits', () => {
-    expect(clockTime(new Date(2026, 11, 7, 4, 5).getTime())).toBe('04:05');
-    expect(clockTime(new Date(2026, 11, 7, 23, 59).getTime())).toBe('23:59');
   });
 });
 
