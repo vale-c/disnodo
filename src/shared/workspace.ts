@@ -93,11 +93,50 @@ export type EnvironmentState =
 
 export type EnvironmentPhase = EnvironmentState['phase'];
 
+/** The folder that has a branch checked out. Git allows a branch one folder at a time. */
+export interface BranchHolder {
+  /** The folder, with the home directory abbreviated to `~`. */
+  readonly displayPath: string;
+  /** The workspace whose folder it is, when it is one's. */
+  readonly workspace: { readonly name: string; readonly archived: boolean } | null;
+  /**
+   * Git lists the folder as gone, so `git worktree prune` frees the branch. A locked folder that
+   * is away, such as one on a drive that is not mounted, still has the branch and is not gone.
+   */
+  readonly gone: boolean;
+}
+
+/** A local branch of a project, which a workspace can start on. */
+export interface BranchInfo {
+  readonly name: string;
+  /** Its commit, abbreviated. */
+  readonly commit: string;
+  readonly holder: BranchHolder | null;
+}
+
+/** How to forget a workspace whose folder is gone. Forget is offered once it is not archived. */
+export const forgetting = (workspace: { readonly name: string; readonly archived: boolean }) =>
+  workspace.archived ? `Restore ${workspace.name} and forget it` : `Forget ${workspace.name}`;
+
+/** Why a branch cannot be a workspace's. The window and the runtime refuse in the same words. */
+export const branchRefusals = {
+  checkedOut: (branch: string, { displayPath, workspace, gone }: BranchHolder) => {
+    if (!gone) {
+      const whose = workspace === null ? '' : `, the folder of ${workspace.name}`;
+      return `${branch} is checked out in ${displayPath}${whose}. A branch can be checked out in one folder at a time.`;
+    }
+    // A folder removed by hand: Git keeps its record of the checkout until it is pruned.
+    return workspace === null
+      ? `Git still has ${branch} checked out in ${displayPath}, a folder that is gone. Run git worktree prune in the project to free the branch.`
+      : `Git still has ${branch} checked out in ${displayPath}, the folder of ${workspace.name}, which is gone. ${forgetting(workspace)}, then run git worktree prune in the project to free the branch.`;
+  },
+} as const;
+
 export interface WorkspaceInfo {
   readonly id: WorkspaceId;
   readonly projectId: ProjectId;
   readonly name: string;
-  /** The branch Disnodo created for the workspace. */
+  /** The branch the workspace was created on: one Disnodo made for it, or one that was there. */
   readonly branch: string;
   /** The checkout's folder. */
   readonly path: string;
@@ -112,13 +151,16 @@ export interface WorkspaceInfo {
   readonly environment: EnvironmentState;
 }
 
+/** The longest name a workspace can have, in the window's field and in what the runtime takes. */
+export const workspaceNameLimit = 200;
+
 /** Why a name cannot be a workspace's. The window and the runtime refuse in the same words. */
 export const nameRefusals = {
   empty: 'A workspace needs a name.',
   taken: (project: string, name: string) => `${project} already has a workspace named ${name}.`,
 } as const;
 
-/** The branch checked out in the workspace, or the one Disnodo created when Git reports none. */
+/** The branch checked out in the workspace, or the one it was created on when Git reports none. */
 export function currentBranch(workspace: WorkspaceInfo): string {
   const { checkout } = workspace;
   return checkout.kind === 'ready' && checkout.branch !== null ? checkout.branch : workspace.branch;

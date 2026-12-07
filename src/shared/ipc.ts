@@ -26,6 +26,7 @@ export const channels = {
   recipeApprove: 'recipe:approve',
   workspaceList: 'workspace:list',
   workspaceCreate: 'workspace:create',
+  workspaceBranches: 'workspace:branches',
   workspaceStart: 'workspace:start',
   workspaceStop: 'workspace:stop',
   workspaceSetup: 'workspace:setup',

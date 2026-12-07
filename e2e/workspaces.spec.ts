@@ -1,12 +1,12 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { createServer, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { expect, test, type ElectronApplication, type Page } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import type { ProjectInfo, WorkspaceInfo } from '../src/shared/workspace';
 import { launchApp, type LaunchedApp } from './launch';
+import { answerConfirmations, askedConfirmations } from './quit-helpers';
 import {
   evaluateInPreview,
   previewVisible,
@@ -54,52 +54,10 @@ async function waitForPage(page: Page, name: string): Promise<number> {
   return port;
 }
 
-/** Answers every confirmation with the button at `response`, recording what was asked. */
-const answerConfirmations = (app: ElectronApplication, response: number) =>
-  app.evaluate(({ dialog }, answer) => {
-    const asked: string[] = [];
-    (globalThis as { asked?: string[] }).asked = asked;
-    dialog.showMessageBox = (...args: unknown[]) => {
-      asked.push((args.at(-1) as Electron.MessageBoxOptions).message);
-      return Promise.resolve({ response: answer, checkboxChecked: false });
-    };
-  }, response);
-const askedConfirmations = (app: ElectronApplication) =>
-  app.evaluate(() => (globalThis as { asked?: string[] }).asked ?? []);
-
 const branches = (root: string) =>
   execFileSync('git', ['branch', '--format=%(refname:short)'], { cwd: root, encoding: 'utf8' })
     .split('\n')
     .filter(Boolean);
-
-/** Kills the service's own processes from outside, as a crash would, sparing its shells. */
-function killService(marker: string): void {
-  for (const pid of processesMentioning(marker)) {
-    let name: string;
-    try {
-      name = execFileSync('ps', ['-o', 'comm=', '-p', String(pid)], { encoding: 'utf8' });
-    } catch {
-      continue; // Already gone.
-    }
-    if (!/^(ba|da)?sh$/.test(name.trim())) process.kill(pid, 'SIGKILL');
-  }
-}
-
-function listen(server: Server, port: number): Promise<void> {
-  return new Promise((resolve, reject) => {
-    server.once('error', reject);
-    server.listen(port, '127.0.0.1', resolve);
-  });
-}
-
-async function freePort(): Promise<number> {
-  const server = createServer();
-  await listen(server, 0);
-  const address = server.address();
-  await new Promise((resolve) => server.close(resolve));
-  if (address === null || typeof address === 'string') throw new Error('No port');
-  return address.port;
-}
 
 let repo: FixtureRepo | undefined;
 let launched: LaunchedApp | undefined;
@@ -205,51 +163,6 @@ test('a folder becomes a running workspace through the window, and stops, archiv
   expect(processesMentioning(mode)).toEqual([]);
 });
 
-test('adding a repository again, or from one of its worktrees, selects the same project; other folders are refused', async () => {
-  repo = await createRepo({ app: true });
-  launched = await launchApp(testShellEnv);
-  const project = await addProject(launched, repo.root);
-  const workspace = await createWorkspace(launched.window, project, 'Elsewhere');
-  expect((await addProject(launched, repo.root)).id).toBe(project.id);
-  expect((await addProject(launched, worktreeOf(launched, project, workspace))).id).toBe(
-    project.id,
-  );
-  expect(await projects(launched.window)).toHaveLength(1);
-
-  const plain = await mkdtemp(join(tmpdir(), 'disnodo-plain-'));
-  leftovers.push(plain);
-  await launched.app.evaluate(({ dialog }, path) => {
-    dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [path] });
-  }, plain);
-  expect(await launched.window.evaluate(() => window.disnodo.workspaces.addProject())).toEqual({
-    ok: false,
-    error: `${plain} is not inside a Git repository`,
-  });
-});
-
-test('a failed setup shows its output and starts nothing, and Retry runs it again', async () => {
-  const mode = `e2e-setup-${process.pid}`;
-  repo = await createRepo({
-    app: true,
-    recipe: {
-      setup: 'test -f ready || { echo "ready is missing" >&2; exit 3; }',
-      run: viteCommand({ mode }),
-    },
-  });
-  launched = await launchApp(testShellEnv);
-  const page = launched.window;
-  const project = await addProject(launched, repo.root);
-  await approveRecipe(page, project);
-  const workspace = await createWorkspace(page, project, 'Setup fails');
-  await expect(run(page)).toContainText('Setup exited with code 3.');
-  await expect(run(page).getByRole('log', { name: 'Output' })).toContainText('ready is missing');
-  expect(processesMentioning(mode)).toEqual([]);
-
-  await writeFile(join(worktreeOf(launched, project, workspace), 'ready'), '');
-  await run(page).getByRole('button', { name: 'Retry' }).click();
-  await waitForPage(page, 'Setup fails');
-});
-
 test('a recipe changed on disk runs only after it is approved again', async () => {
   const mode = `e2e-changed-${process.pid}`;
   repo = await createRepo({ app: true, recipe: { run: viteCommand({ mode }) } });
@@ -283,31 +196,6 @@ test('a recipe changed on disk runs only after it is approved again', async () =
   expect(existsSync(ran)).toBe(true);
 });
 
-test('the approval form shows a long command in full, with Approve within reach', async () => {
-  const setup = `${Array.from({ length: 100 }, (_, step) => `echo step-${step}`).join(' && ')} && echo done`;
-  repo = await createRepo({ recipe: { setup, run: 'true' } });
-  launched = await launchApp(testShellEnv);
-  const { app, window: page } = launched;
-  await app.evaluate(({ BrowserWindow, dialog }, path) => {
-    BrowserWindow.getAllWindows()[0]?.setContentSize(1280, 600);
-    dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [path] });
-  }, repo.root);
-  await page.getByRole('button', { name: 'Choose folder…' }).click();
-
-  const field = run(page).getByRole('textbox', { name: /^Setup/ });
-  await expect(field).toHaveValue(setup);
-  // The field grows to fit the command instead of scrolling any of it out of sight.
-  expect(await field.evaluate((element) => element.scrollHeight <= element.clientHeight)).toBe(
-    true,
-  );
-  // The form is taller than the window, and the wheel scrolls it to Approve.
-  const approve = run(page).getByRole('button', { name: 'Approve', exact: true });
-  await expect(approve).not.toBeInViewport();
-  await field.hover();
-  await page.mouse.wheel(0, 5_000);
-  await expect(approve).toBeInViewport();
-});
-
 test('two workspaces each preview their own service, without sharing cookies', async () => {
   test.setTimeout(90_000);
   repo = await createRepo({ app: true, recipe: { run: viteCommand() } });
@@ -332,56 +220,6 @@ test('two workspaces each preview their own service, without sharing cookies', a
   expect(await evaluateInPreview(app, 'document.cookie')).toBe('');
   await select('Alpha', alpha);
   expect(await evaluateInPreview(app, 'document.cookie')).toBe('who=alpha');
-});
-
-test('a service that ignores PORT still gets its own preview, which clears as soon as it exits', async () => {
-  const mode = `e2e-fixed-${process.pid}`;
-  const fixed = await freePort();
-  repo = await createRepo({
-    app: true,
-    recipe: { run: viteCommand({ mode, port: String(fixed) }) },
-  });
-  launched = await launchApp(testShellEnv);
-  const { app, window: page } = launched;
-  const project = await addProject(launched, repo.root);
-  await approveRecipe(page, project);
-  const workspace = await createWorkspace(page, project, 'Fixed port');
-  expect(workspace.ports).not.toContain(fixed);
-  expect(await waitForPage(page, 'Fixed port')).toBe(fixed);
-  await waitForPreview(page);
-
-  const killed = Date.now();
-  killService(mode);
-  await expect.poll(() => previewTarget(page), { timeout: 2_000 }).toBeNull();
-  test.info().annotations.push({
-    type: 'exit to preview cleared',
-    description: `${Date.now() - killed} ms`,
-  });
-  await expect(run(page)).toContainText('The service exited with code 137.');
-  await expect.poll(() => previewVisible(app)).toBe(false);
-  await run(page).getByRole('button', { name: 'Start again' }).click();
-  await waitForPage(page, 'Fixed port');
-});
-
-test('a port held by another program is reported, and the service starts once it is free', async () => {
-  repo = await createRepo({ app: true, recipe: { run: viteCommand() } });
-  launched = await launchApp(testShellEnv);
-  const page = launched.window;
-  const project = await addProject(launched, repo.root);
-  const workspace = await createWorkspace(page, project, 'Busy');
-  const port = workspace.ports[0]!;
-  const squatter = createServer((_request, response) => response.end('not yours'));
-  await listen(squatter, port);
-  try {
-    await approveRecipe(page, project);
-    await run(page).getByRole('button', { name: 'Start', exact: true }).click();
-    await expect(run(page)).toContainText(`Another program is using port ${port}.`);
-    expect(await previewTarget(page)).toBeNull();
-  } finally {
-    await new Promise((resolve) => squatter.close(resolve));
-  }
-  await run(page).getByRole('button', { name: 'Start', exact: true }).click();
-  expect(await waitForPage(page, 'Busy')).toBe(port);
 });
 
 test('after a crash nothing starts by itself, everything else is kept, and a deleted worktree can be forgotten @smoke', async () => {

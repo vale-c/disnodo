@@ -74,6 +74,17 @@
   white-space: nowrap;
 }
 
+/* Cut before the title is: the title is the name the note is about. */
+.note {
+  flex: none;
+  max-width: 45%;
+  overflow: hidden;
+  color: var(--text-tertiary);
+  font-size: var(--text-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .empty {
   margin: 0;
   padding: var(--space-4);

@@ -332,10 +332,15 @@ describe('workspaces', { timeout: 40_000 }, () => {
     );
     await expect(manager.createWorkspace(project.id, '🙂')).rejects.toThrow(/letter or digit/);
 
+    // The advice to start on the branch is for one that no folder has.
+    await expect(manager.createWorkspace(project.id, 'main')).rejects.toThrow(
+      /^A branch named main already exists\. Give the workspace another name\.$/,
+    );
+
     // A branch of the same name, made outside Disnodo, makes the worktree add fail.
     await git(['branch', 'taken'], { cwd: fixture.project, env: gitEnv });
     await expect(manager.createWorkspace(project.id, 'taken')).rejects.toThrow(
-      'A branch named taken already exists. Give the workspace another name.',
+      'A branch named taken already exists. Give the workspace another name, or start it on that branch.',
     );
     const names = (await manager.workspaces()).map((info) => info.name);
     expect(names).toEqual(['twin']);
@@ -590,6 +595,24 @@ PATH='${path}' exec git "$@"
     });
   });
 
+  it('names the workspace whose folder is gone, under a workspaces folder reached through a symlink', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'disnodo-linked-'));
+    cleanups.push(() => rm(root, { recursive: true, force: true }));
+    await mkdir(join(root, 'real'));
+    await symlink(join(root, 'real'), join(root, 'linked'));
+    const { fixture, manager } = await setUp(':memory:', {
+      workspacesRoot: join(root, 'linked'),
+    });
+    const project = await manager.addProject(fixture.project);
+    const created = await manager.createWorkspace(project.id, 'linked');
+    await rm(created.path, { recursive: true });
+    await manager.refresh();
+    // Git lists the folder by its real path, which can no longer be read from the folder.
+    await expect(manager.createWorkspace(project.id, 'Again', 'linked')).rejects.toThrow(
+      `Git still has linked checked out in ${join(root, 'real/project/linked')}, the folder of linked, which is gone. Forget linked, then run git worktree prune in the project to free the branch.`,
+    );
+  });
+
   it('renames the label only, moves a workspace among the active ones, and keeps both across a restart', async () => {
     const database = join(await mkdtemp(join(tmpdir(), 'disnodo-db-')), 'state.db');
     cleanups.push(() => rm(join(database, '..'), { recursive: true, force: true }));
@@ -658,5 +681,248 @@ PATH='${path}' exec git "$@"
       }),
     ).rejects.toThrow(/archive it instead/);
     expect(ran).toBe(false);
+  });
+});
+
+describe('a workspace on a branch that exists', { timeout: 40_000 }, () => {
+  /** A project whose recipe is not approved, so nothing starts, with a branch that has work of its own. */
+  async function projectWithBranch() {
+    const context = await setUp();
+    const { fixture, manager } = context;
+    const run = (args: string[], cwd = fixture.project) => git(args, { cwd, env: gitEnv });
+    const project = await manager.addProject(fixture.project);
+    const tip = (
+      await run(['commit-tree', 'HEAD^{tree}', '-p', 'HEAD', '-m', 'login work'])
+    ).trim();
+    await run(['branch', 'feature/login', tip]);
+    const refs = () => run(['for-each-ref', '--format=%(refname) %(objectname)', 'refs/heads']);
+    const folder = (slug: string) => join(fixture.root, 'workspaces/project', slug);
+    return { ...context, project, run, tip, refs, folder };
+  }
+
+  it('takes the branch as it is, in a folder named for the workspace, and makes no branch', async () => {
+    const { manager, project, run, tip, refs, folder } = await projectWithBranch();
+    const before = await refs();
+    const created = await manager.createWorkspace(project.id, 'Login', 'feature/login');
+    expect(created).toMatchObject({
+      name: 'Login',
+      branch: 'feature/login',
+      path: folder('login'),
+      checkout: { kind: 'ready', branch: 'feature/login' },
+    });
+    expect((await run(['branch', '--show-current'], created.path)).trim()).toBe('feature/login');
+    expect((await run(['rev-parse', 'HEAD'], created.path)).trim()).toBe(tip);
+    expect(await refs()).toBe(before);
+
+    const listed = await manager.branches(project.id);
+    expect(listed.find(({ name }) => name === 'feature/login')).toEqual({
+      name: 'feature/login',
+      commit: tip.slice(0, 7),
+      holder: {
+        displayPath: created.path,
+        workspace: { name: 'Login', archived: false },
+        gone: false,
+      },
+    });
+    expect(listed.find(({ name }) => name === 'main')?.holder).toEqual({
+      displayPath: project.displayRoot,
+      workspace: null,
+      gone: false,
+    });
+  });
+
+  it('refuses a branch that a folder has checked out, with the reason, before it makes anything', async () => {
+    const { fixture, manager, project, refs, folder } = await projectWithBranch();
+    const before = await refs();
+    const oneFolder = 'A branch can be checked out in one folder at a time.';
+    await expect(manager.createWorkspace(project.id, 'Main again', 'main')).rejects.toThrow(
+      `main is checked out in ${fixture.project}. ${oneFolder}`,
+    );
+    const first = await manager.createWorkspace(project.id, 'First', 'feature/login');
+    await expect(manager.createWorkspace(project.id, 'Second', 'feature/login')).rejects.toThrow(
+      `feature/login is checked out in ${first.path}, the folder of First. ${oneFolder}`,
+    );
+    // Archived, its folder still has the branch.
+    await manager.archive(first.id);
+    await expect(manager.createWorkspace(project.id, 'Second', 'feature/login')).rejects.toThrow(
+      /the folder of First/,
+    );
+
+    expect((await manager.workspaces()).map((info) => info.name)).toEqual(['First']);
+    expect(existsSync(folder('main-again'))).toBe(false);
+    expect(existsSync(folder('second'))).toBe(false);
+    expect(await refs()).toBe(before);
+    // No refusal took a lease: the next workspace gets the block after the first one's.
+    const next = await manager.createWorkspace(project.id, 'next');
+    expect(next.ports[0]).toBe(first.ports[0]! + 4);
+  });
+
+  it('refuses a name that is not a local branch of the project', async () => {
+    const { manager, project, run, refs, folder } = await projectWithBranch();
+    await run(['tag', 'v1']);
+    await run(['update-ref', 'refs/remotes/origin/theirs', 'HEAD']);
+    const before = await refs();
+    for (const name of ['nosuch', 'v1', 'theirs', 'origin/theirs', 'feature', 'HEAD']) {
+      await expect(manager.createWorkspace(project.id, 'Stray', name), name).rejects.toThrow(
+        `project has no branch named ${name}.`,
+      );
+    }
+    expect(await manager.workspaces()).toEqual([]);
+    expect(existsSync(folder('stray'))).toBe(false);
+    expect(await refs()).toBe(before);
+  });
+
+  it('refuses a second name for a branch, and does not offer it', async () => {
+    const { manager, project, run, refs, folder } = await projectWithBranch();
+    // Git would check out main itself, in a second folder, and call it free under this name.
+    await run(['symbolic-ref', 'refs/heads/trunk', 'refs/heads/main']);
+    const before = await refs();
+    const worktrees = await run(['worktree', 'list', '--porcelain']);
+    await expect(manager.createWorkspace(project.id, 'Trunk', 'trunk')).rejects.toThrow(
+      'trunk is another name for main. Start the workspace on main.',
+    );
+    expect((await manager.branches(project.id)).map(({ name }) => name).sort()).toEqual([
+      'feature/login',
+      'main',
+    ]);
+    expect(await manager.workspaces()).toEqual([]);
+    expect(existsSync(folder('trunk'))).toBe(false);
+    expect(await run(['worktree', 'list', '--porcelain'])).toBe(worktrees);
+    expect(await refs()).toBe(before);
+  });
+
+  it('leaves nothing behind and keeps the branch when the creation fails', async () => {
+    const { fixture, manager, project, run, refs, folder } = await projectWithBranch();
+    const before = await refs();
+    // The folder is taken, by something Disnodo did not make.
+    await mkdir(folder('login'), { recursive: true });
+    await writeFile(join(folder('login'), 'keep.txt'), 'mine\n');
+    await expect(manager.createWorkspace(project.id, 'Login', 'feature/login')).rejects.toThrow(
+      `${folder('login')} already exists. Give the workspace another name.`,
+    );
+    expect(await readFile(join(folder('login'), 'keep.txt'), 'utf8')).toBe('mine\n');
+
+    // Git checks the branch out and then reports a failure, so there is a checkout to remove.
+    const hook = join(fixture.project, '.git', 'hooks', 'post-checkout');
+    await writeFile(hook, '#!/bin/sh\nexit 1\n');
+    await chmod(hook, 0o755);
+    await expect(manager.createWorkspace(project.id, 'Other', 'feature/login')).rejects.toThrow(
+      /worktree add/,
+    );
+    await rm(hook);
+
+    expect(await manager.workspaces()).toEqual([]);
+    expect(existsSync(folder('other'))).toBe(false);
+    expect(await run(['worktree', 'list', '--porcelain'])).not.toContain(folder('other'));
+    expect(await refs()).toBe(before);
+    // Both failures gave their lease back, and the branch is still there to start on.
+    const created = await manager.createWorkspace(project.id, 'Other', 'feature/login');
+    expect(created.ports[0]).toBe(firstPort);
+  });
+
+  it('says which of the name, the folder and the branch another workspace has, and the way out', async () => {
+    const { manager, project, run, folder } = await projectWithBranch();
+    await run(['branch', 'feature/held']);
+    const login = await manager.createWorkspace(project.id, 'Login', 'feature/login');
+    await expect(manager.createWorkspace(project.id, 'Login', 'feature/held')).rejects.toThrow(
+      'project already has a workspace named Login. Give the workspace another name.',
+    );
+    await expect(manager.createWorkspace(project.id, 'login', 'feature/held')).rejects.toThrow(
+      `Login has the folder ${folder('login')}. Give the workspace another name.`,
+    );
+
+    // Its folder on another branch, the workspace still has the branch it was created on.
+    await run(['switch', '--quiet', '-c', 'elsewhere'], login.path);
+    await expect(manager.createWorkspace(project.id, 'Twice', 'feature/login')).rejects.toThrow(
+      'Login was created on the branch feature/login, and a branch has one workspace. Choose another branch.',
+    );
+
+    // A new branch whose folder a renamed workspace has is told so, under the name it has now.
+    manager.rename(login.id, 'Sign in');
+    await expect(manager.createWorkspace(project.id, 'login')).rejects.toThrow(
+      `Sign in has the folder ${folder('login')}. Give the workspace another name.`,
+    );
+    manager.rename(login.id, 'Login');
+
+    // Its folder gone and pruned, forgetting it is the way out.
+    await rm(login.path, { recursive: true });
+    await run(['worktree', 'prune']);
+    await manager.refresh();
+    await expect(manager.createWorkspace(project.id, 'Twice', 'feature/login')).rejects.toThrow(
+      'Login was created on the branch feature/login, and a branch has one workspace. Its folder is gone. Forget Login to free the branch.',
+    );
+    await manager.forget(login.id);
+    const twice = await manager.createWorkspace(project.id, 'Twice', 'feature/login');
+    expect(twice.branch).toBe('feature/login');
+  });
+
+  it('says to restore an archived workspace whose folder is gone before forgetting it', async () => {
+    const { manager, project, run } = await projectWithBranch();
+    // Archived first, as a workspace often is before its folder is deleted.
+    const old = await manager.createWorkspace(project.id, 'Old');
+    await manager.archive(old.id);
+    await rm(old.path, { recursive: true });
+    await manager.refresh();
+
+    // Forget is offered for a workspace that is not archived, so the refusal says to restore.
+    await expect(manager.createWorkspace(project.id, 'Older', 'old')).rejects.toThrow(
+      `Git still has old checked out in ${old.path}, the folder of Old, which is gone. Restore Old and forget it, then run git worktree prune in the project to free the branch.`,
+    );
+    await run(['worktree', 'prune']);
+    await expect(manager.createWorkspace(project.id, 'Older', 'old')).rejects.toThrow(
+      'Old was created on the branch old, and a branch has one workspace. Its folder is gone. Restore Old and forget it to free the branch.',
+    );
+    manager.restore(old.id);
+    await manager.forget(old.id);
+    expect((await manager.createWorkspace(project.id, 'Older', 'old')).branch).toBe('old');
+  });
+
+  it('says how to free a branch whose folder was removed by hand', async () => {
+    const { fixture, manager, project, run, refs, folder } = await projectWithBranch();
+    // Git keeps counting a branch as checked out in a folder that was deleted, until it is pruned.
+    const side = join(fixture.root, 'side');
+    await run(['worktree', 'add', '--quiet', '-b', 'side', side]);
+    await rm(side, { recursive: true });
+    const away = join(fixture.root, 'away');
+    await run(['worktree', 'add', '--quiet', '--lock', '-b', 'away', away]);
+    await rm(away, { recursive: true });
+    const login = await manager.createWorkspace(project.id, 'Login', 'feature/login');
+    await rm(login.path, { recursive: true });
+    await manager.refresh();
+    const before = await refs();
+
+    const listed = await manager.branches(project.id);
+    expect(listed.find(({ name }) => name === 'side')?.holder).toEqual({
+      displayPath: side,
+      workspace: null,
+      gone: true,
+    });
+    await expect(manager.createWorkspace(project.id, 'Side', 'side')).rejects.toThrow(
+      `Git still has side checked out in ${side}, a folder that is gone. Run git worktree prune in the project to free the branch.`,
+    );
+    await expect(manager.createWorkspace(project.id, 'Twice', 'feature/login')).rejects.toThrow(
+      `Git still has feature/login checked out in ${login.path}, the folder of Login, which is gone. Forget Login, then run git worktree prune in the project to free the branch.`,
+    );
+    expect((await manager.workspaces()).map((info) => info.name)).toEqual(['Login']);
+    expect(existsSync(folder('side'))).toBe(false);
+    expect(existsSync(folder('twice'))).toBe(false);
+    expect(await refs()).toBe(before);
+
+    // A locked folder that is away still has its branch, and pruning would not free it.
+    expect(
+      (await manager.branches(project.id)).find(({ name }) => name === 'away')?.holder,
+    ).toEqual({ displayPath: away, workspace: null, gone: false });
+    await expect(manager.createWorkspace(project.id, 'Away', 'away')).rejects.toThrow(
+      `away is checked out in ${away}. A branch can be checked out in one folder at a time.`,
+    );
+
+    // The way out the refusal names is the way out.
+    await manager.forget(login.id);
+    await run(['worktree', 'prune']);
+    expect((await manager.createWorkspace(project.id, 'Side', 'side')).branch).toBe('side');
+    expect((await manager.createWorkspace(project.id, 'Twice', 'feature/login')).branch).toBe(
+      'feature/login',
+    );
+    expect(await refs()).toBe(before);
   });
 });

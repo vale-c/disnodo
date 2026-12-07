@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createFixture, gitEnv } from '../environment/fixture';
-import { addWorktree, git } from './git';
+import { addWorktree, AlreadyExists, findBranch, git, listBranches } from './git';
 
 const cleanups: (() => unknown)[] = [];
 afterEach(async () => {
@@ -241,7 +241,7 @@ describe('addWorktree', { timeout: 30_000 }, () => {
   it('touches no branch when creating its own fails without being interrupted', async () => {
     const { fixture, run, refs } = await repository();
     await run(['branch', 'feature/x']);
-    await run(['branch', 'held']);
+    // A lock that nobody releases makes Git fail to write the branch, which is not there yet.
     const lock = join(fixture.project, '.git', 'refs', 'heads', 'held.lock');
     await writeFile(lock, '');
     const before = await refs();
@@ -353,6 +353,193 @@ describe('addWorktree', { timeout: 30_000 }, () => {
           expect(existsSync(join(fixture.root, loserPath)), name).toBe(false);
         if (loserBranch !== winnerBranch) expect(await branchExists(loserBranch), name).toBe(false);
       }
+    }
+  });
+});
+
+describe('addWorktree for a branch that exists', { timeout: 30_000 }, () => {
+  it('checks the branch out as it is and makes no other', async () => {
+    const { fixture, refs } = await repository();
+    const before = await refs();
+    const path = join(fixture.root, 'on-victim');
+    await addWorktree(fixture.project, path, 'victim', { env: gitEnv, existing: true });
+    expect((await git(['branch', '--show-current'], { cwd: path, env: gitEnv })).trim()).toBe(
+      'victim',
+    );
+    expect(await readFile(join(path, 'work.txt'), 'utf8')).toBe('unmerged work\n');
+    expect(await refs()).toBe(before);
+  });
+
+  it('refuses a name that is not a local branch, and makes none of it', async () => {
+    const { fixture, run, refs } = await repository();
+    // Git would make a branch of a name that only a remote has, and check out a tag detached.
+    await run(['remote', 'add', 'origin', join(fixture.root, 'nowhere')]);
+    const head = (await run(['rev-parse', 'HEAD'])).trim();
+    await run(['update-ref', 'refs/remotes/origin/theirs', head]);
+    await run(['tag', 'v1']);
+    await run(['branch', 'feature/x']);
+    const before = await refs();
+    const path = join(fixture.root, 'workspace');
+    for (const name of ['theirs', 'origin/theirs', 'v1', 'feature', 'nosuch', 'victim@{0}']) {
+      await expect(
+        addWorktree(fixture.project, path, name, { env: gitEnv, existing: true }),
+        name,
+      ).rejects.toThrow(/no branch named|valid branch name/i);
+      expect(await refs(), name).toBe(before);
+      expect(existsSync(path), name).toBe(false);
+    }
+    expect(await run(['worktree', 'list', '--porcelain'])).not.toContain(path);
+  });
+
+  it('refuses a branch that a worktree has checked out, before it creates anything', async () => {
+    const { fixture, run, refs } = await repository();
+    const elsewhere = join(fixture.root, 'elsewhere');
+    await run(['worktree', 'add', '--quiet', elsewhere, 'victim']);
+    const before = await refs();
+    const path = join(fixture.root, 'workspace');
+    // `main` is in the project's own folder, and `victim` in a second worktree.
+    for (const [branch, holder] of [
+      ['main', fixture.project],
+      ['victim', elsewhere],
+    ] as const) {
+      const error: unknown = await addWorktree(fixture.project, path, branch, {
+        env: gitEnv,
+        existing: true,
+      }).then(
+        () => undefined,
+        (reason: unknown) => reason,
+      );
+      expect(String(error), branch).toContain(`${branch} is checked out in`);
+      expect(String(error), branch).toContain(holder.split('/').at(-1));
+      expect(existsSync(path), branch).toBe(false);
+      expect(await refs(), branch).toBe(before);
+    }
+  });
+
+  it('refuses a second name for a branch, which Git would check out in two folders', async () => {
+    const { fixture, run, refs } = await repository();
+    // Git checks out what a symbolic ref points at, and does not see that a worktree has it.
+    await run(['symbolic-ref', 'refs/heads/trunk', 'refs/heads/main']);
+    await run(['symbolic-ref', 'refs/heads/alias', 'refs/heads/victim']);
+    const before = await refs();
+    const worktrees = await run(['worktree', 'list', '--porcelain']);
+    const path = join(fixture.root, 'workspace');
+    for (const [name, own] of [
+      ['trunk', 'main'],
+      ['alias', 'victim'],
+    ] as const) {
+      await expect(
+        addWorktree(fixture.project, path, name, { env: gitEnv, existing: true }),
+        name,
+      ).rejects.toThrow(`${name} is another name for ${own}`);
+      expect(existsSync(path), name).toBe(false);
+    }
+    expect(await refs()).toBe(before);
+    expect(await run(['worktree', 'list', '--porcelain'])).toBe(worktrees);
+  });
+
+  it('keeps the branch when its add times out, and removes the rest', async () => {
+    const { fixture, run, refs } = await repository();
+    const before = await refs();
+    const pidFile = join(fixture.root, 'hook.pid');
+    const removeHook = await slowHook(fixture.project, pidFile);
+    const path = join(fixture.root, 'slow');
+    // `victim` sits at one commit with no worktree, which is how a branch this call made looks.
+    await expect(
+      addWorktree(fixture.project, path, 'victim', {
+        env: gitEnv,
+        existing: true,
+        timeoutMs: 1_500,
+      }),
+    ).rejects.toThrow(/timed out after 1500 ms/);
+    expect(isAlive(Number(await readFile(pidFile, 'utf8')))).toBe(false);
+    expect(await refs()).toBe(before);
+    expect(existsSync(path)).toBe(false);
+    expect(await run(['worktree', 'list', '--porcelain'])).not.toContain(path);
+    await removeHook();
+    await addWorktree(fixture.project, path, 'victim', { env: gitEnv, existing: true });
+  });
+
+  it('keeps the branch when its folder is taken', async () => {
+    const { fixture, refs } = await repository();
+    const before = await refs();
+    const occupied = join(fixture.root, 'occupied');
+    await mkdir(occupied);
+    await writeFile(join(occupied, 'keep.txt'), 'mine\n');
+    await expect(
+      addWorktree(fixture.project, occupied, 'victim', { env: gitEnv, existing: true }),
+    ).rejects.toThrow(/already exists/);
+    expect(await refs()).toBe(before);
+    expect(await readdir(occupied)).toEqual(['keep.txt']);
+  });
+});
+
+describe('local branches', { timeout: 30_000 }, () => {
+  it('lists them with the commit and the worktree that holds each, the latest commit first', async () => {
+    const { fixture, run } = await repository();
+    const elsewhere = join(fixture.root, 'else where');
+    await run(['worktree', 'add', '--quiet', '-b', 'busy', elsewhere]);
+    // A commit dated after every other, made without a checkout.
+    const later = await git(['commit-tree', 'HEAD^{tree}', '-p', 'HEAD', '-m', 'later'], {
+      cwd: fixture.project,
+      env: { ...gitEnv, GIT_COMMITTER_DATE: '2035-01-01T00:00:00Z' },
+    });
+    await run(['branch', 'latest', later.trim()]);
+    const commitOf = async (name: string) => (await run(['rev-parse', name])).trim();
+    const listed = await listBranches(fixture.project, { env: gitEnv });
+    const latest = { name: 'latest', commit: later.trim(), worktree: undefined };
+    expect(listed[0]).toEqual(latest);
+    expect([...listed].sort((a, b) => a.name.localeCompare(b.name))).toEqual([
+      { name: 'busy', commit: await commitOf('busy'), worktree: elsewhere },
+      latest,
+      { name: 'main', commit: await commitOf('main'), worktree: fixture.project },
+      { name: 'victim', commit: await commitOf('victim'), worktree: undefined },
+    ]);
+    expect(await listBranches(fixture.project, { env: gitEnv, limit: 1 })).toEqual([latest]);
+  });
+
+  it('leaves a second name for a branch out of the list, and finds it as one', async () => {
+    const { fixture, run } = await repository();
+    await run(['symbolic-ref', 'refs/heads/trunk', 'refs/heads/main']);
+    const listed = await listBranches(fixture.project, { env: gitEnv });
+    expect(listed.map(({ name }) => name).sort()).toEqual(['main', 'victim']);
+    expect(await findBranch(fixture.project, 'trunk', { env: gitEnv })).toMatchObject({
+      name: 'trunk',
+      aliasOf: 'refs/heads/main',
+    });
+    expect((await findBranch(fixture.project, 'main', { env: gitEnv }))?.aliasOf).toBeUndefined();
+  });
+
+  it('says whether a branch that is in the way of a new one could be started on', async () => {
+    const { fixture, run, refs } = await repository();
+    await run(['symbolic-ref', 'refs/heads/trunk', 'refs/heads/main']);
+    const before = await refs();
+    const path = join(fixture.root, 'workspace');
+    for (const [name, taken] of [
+      ['victim', 'free-branch'],
+      ['main', 'branch'],
+      ['trunk', 'branch'],
+    ] as const) {
+      const error: unknown = await addWorktree(fixture.project, path, name, { env: gitEnv }).then(
+        () => undefined,
+        (reason: unknown) => reason,
+      );
+      expect(error, name).toBeInstanceOf(AlreadyExists);
+      expect((error as AlreadyExists).taken, name).toBe(taken);
+      expect(existsSync(path), name).toBe(false);
+    }
+    expect(await refs()).toBe(before);
+  });
+
+  it('finds a branch by its exact name only', async () => {
+    const { fixture, run } = await repository();
+    await run(['branch', 'feature/x']);
+    await run(['tag', 'v1']);
+    expect((await findBranch(fixture.project, 'feature/x', { env: gitEnv }))?.name).toBe(
+      'feature/x',
+    );
+    for (const name of ['feature', 'feature/', 'x', 'v1', 'HEAD', 'main@{0}', 'heads/main']) {
+      expect(await findBranch(fixture.project, name, { env: gitEnv }), name).toBeUndefined();
     }
   });
 });
