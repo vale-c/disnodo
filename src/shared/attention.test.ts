@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import {
   environmentNeeds,
   needKinds,
-  programApp,
   sessionActivity,
   sessionNeeds,
   sortNeeds,
@@ -318,37 +317,58 @@ describe('sessionActivity', () => {
   it('names the agent for its working record, with progress', () => {
     expect(
       sessionActivity(agentSession(byAgent({ id: '', state: 'working', progress: 40 }))),
-    ).toEqual({ kind: 'working', who: 'Claude Code', progress: 40 });
+    ).toEqual({ kind: 'working', who: 'Claude Code', source: 'agent', progress: 40 });
     expect(sessionActivity(agentSession(byAgent({ id: '', state: 'working' })))).toEqual({
       kind: 'working',
       who: 'Claude Code',
+      source: 'agent',
     });
     expect(
       sessionActivity(
         session({ agent: 'codex', programs: [record('agent', { id: '', state: 'working' })] }),
       ),
-    ).toEqual({ kind: 'working', who: 'Codex' });
+    ).toEqual({ kind: 'working', who: 'Codex', source: 'agent' });
   });
 
-  it('names anything else by its app, then the job that reported, then a program', () => {
+  it('names anything else by the job Disnodo saw, never by the app it reports', () => {
     const working = (reported: ReportedProgram, reporter?: string) =>
       sessionActivity(session({ programs: [claimed(reported, reporter)] }));
-    expect(working({ id: '', state: 'working', app: 'cargo' }, 'sh')).toEqual({
+    expect(working({ id: '', state: 'working', app: 'Codex' }, 'sh')).toEqual({
       kind: 'working',
-      who: 'cargo',
+      who: 'sh',
+      source: 'unverified',
     });
-    expect(working({ id: '', state: 'working' }, 'make')).toEqual({ kind: 'working', who: 'make' });
-    expect(working({ id: '', state: 'working' })).toEqual({ kind: 'working', who: 'a program' });
+    expect(working({ id: '', state: 'working', app: 'claude' })).toEqual({
+      kind: 'working',
+      who: 'a program',
+      source: 'unverified',
+    });
+    // In a session Disnodo started as an agent too, once its reports are no longer the agent's.
+    expect(
+      sessionActivity(agentSession(claimed({ id: '', state: 'working', app: 'claude' }, 'node'))),
+    ).toEqual({ kind: 'working', who: 'node', source: 'unverified' });
+  });
+
+  it('is none once the terminal process has exited, whatever its records say', () => {
+    expect(
+      sessionActivity({
+        ...agentSession(
+          byAgent({ id: '', state: 'working' }),
+          byAgent({ id: 'a', state: 'blocked' }),
+        ),
+        status: { kind: 'exited', exitCode: 0, signal: null },
+        quietSince: 1234,
+      }),
+    ).toEqual({ kind: 'none' });
     expect(
       sessionActivity(
         session({
-          programs: [
-            claimed({ id: '', state: 'idle', app: 'cargo' }),
-            claimed({ id: 'build', state: 'working' }, 'sh'),
-          ],
+          programs: [claimed({ id: '', state: 'working' }, 'node')],
+          status: { kind: 'exited', exitCode: 0, signal: 9 },
+          quietSince: 1234,
         }),
       ),
-    ).toEqual({ kind: 'working', who: 'cargo' });
+    ).toEqual({ kind: 'none' });
   });
 
   it('is quiet when a working record has printed nothing for a long time', () => {
@@ -357,7 +377,7 @@ describe('sessionActivity', () => {
         ...agentSession(byAgent({ id: '', state: 'working' })),
         quietSince: 1234,
       }),
-    ).toEqual({ kind: 'quiet', who: 'Claude Code', since: 1234 });
+    ).toEqual({ kind: 'quiet', who: 'Claude Code', source: 'agent', since: 1234 });
     // Silence of a program that does not say it is working is not quiet.
     expect(
       sessionActivity({ ...agentSession(byAgent({ id: '', state: 'idle' })), quietSince: 1 }),
@@ -386,7 +406,7 @@ describe('sessionActivity', () => {
           claimed({ id: '', state: 'working', app: 'cargo' }, 'cargo'),
         ),
       ),
-    ).toEqual({ kind: 'working', who: 'Claude Code' });
+    ).toEqual({ kind: 'working', who: 'Claude Code', source: 'agent' });
     expect(
       sessionActivity(
         agentSession(
@@ -394,26 +414,6 @@ describe('sessionActivity', () => {
           byAgent({ id: '', state: 'working' }),
         ),
       ),
-    ).toEqual({ kind: 'working', who: 'Claude Code' });
-  });
-});
-
-describe('programApp', () => {
-  it('inherits the app from the nearest ancestor of the same source that names one', () => {
-    const records = [
-      claimed({ id: '', state: 'idle', app: 'codex' }),
-      claimed({ id: 'startup/trust', state: 'blocked' }),
-      record('agent', { id: '', state: 'idle', app: 'claude' }),
-    ];
-    expect(programApp(records, records[1]!)).toBe('codex');
-    expect(programApp(records, records[2]!)).toBe('claude');
-    expect(
-      programApp([claimed({ id: '', state: 'idle' })], claimed({ id: '', state: 'idle' })),
-    ).toBeUndefined();
-    // An agent's record never inherits an app a claim wrote.
-    const agentChild = record('agent', { id: 'turn', state: 'working' });
-    expect(
-      programApp([claimed({ id: '', state: 'idle', app: 'cargo' }), agentChild], agentChild),
-    ).toBeUndefined();
+    ).toEqual({ kind: 'working', who: 'Claude Code', source: 'agent' });
   });
 });

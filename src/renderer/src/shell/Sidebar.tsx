@@ -139,7 +139,7 @@ function WorkspaceItem({
                 : 'none'
               : undefined
           }
-          data-rows={row.kind === 'usable' ? 'two' : undefined}
+          data-rows="two"
           title={workspace.displayPath}
           onClick={() => {
             onSelectWorkspace(workspace.id);
@@ -199,25 +199,33 @@ function WorkspaceItem({
 }
 
 /**
- * A usable workspace has two lines in fixed places, whatever its state:
- * what runs, the name and the need marks, then the top need in words, the
- * other needs and the service.
+ * A workspace has two lines in fixed places, whatever its state, usable or
+ * not: what runs, the name and the need marks, then the top need in words,
+ * the other needs and the service.
  */
 function WorkspaceRowContent({ name, row }: { readonly name: string; readonly row: WorkspaceRow }) {
   switch (row.kind) {
     case 'archived':
       return (
         <>
-          <Glyph state="idle" label="archived" />
+          <span className={styles.lead}>
+            <Glyph state="idle" label="archived" />
+          </span>
           <span className={styles.itemTitle}>{name}</span>
         </>
       );
     case 'unavailable':
       return (
         <>
-          <Glyph state="unknown" label={row.text || 'not checked'} />
+          <span className={styles.lead}>
+            <Glyph state="unknown" label={row.text || 'not checked'} />
+          </span>
           <span className={styles.itemTitle}>{name}</span>
-          {row.text && <span className={styles.itemStatus}>{row.text}</span>}
+          {row.text && (
+            <span className={styles.detail}>
+              <span className={styles.fact}>{row.text}</span>
+            </span>
+          )}
         </>
       );
     case 'usable': {
@@ -230,7 +238,13 @@ function WorkspaceRowContent({ name, row }: { readonly name: string; readonly ro
           <span className={styles.itemTitle}>{name}</span>
           {top && <NeedMarks needs={row.needs} />}
           <span className={styles.detail}>
-            {top ? <TopNeed need={top} /> : <span className={styles.fact}>{row.activityText}</span>}
+            {top ? (
+              <TopNeed need={top} />
+            ) : (
+              <span className={styles.fact} data-source={row.activity.source}>
+                {row.activity.text}
+              </span>
+            )}
             <span className={styles.tail}>
               {others.length > 0 && (
                 <span className={styles.others}>
@@ -249,13 +263,16 @@ function WorkspaceRowContent({ name, row }: { readonly name: string; readonly ro
 }
 
 function NeedMarks({ needs }: { readonly needs: readonly Need[] }) {
+  const marked = needs.slice(0, maxMarks);
+  const words = marked.map((need) => needKinds[need.kind].word).join(', ');
+  const more = needs.length - marked.length;
   return (
     <span
       className={styles.marks}
       role="img"
-      aria-label={needs.map((need) => needKinds[need.kind].word).join(', ')}
+      aria-label={more > 0 ? `${words} and ${more} more` : words}
     >
-      {needs.slice(0, maxMarks).map((need, index) => (
+      {marked.map((need, index) => (
         <Glyph key={index} state={needGlyphs[needKinds[need.kind].level]} />
       ))}
     </span>

@@ -62,11 +62,6 @@
   stroke-dasharray: 2.2 1.6;
 }
 
-/* One gap per side: the diamond's path length is set to 12 in Glyph.tsx. */
-.outline.dashed {
-  stroke-dasharray: 2 1;
-}
-
 .stroke {
   stroke-width: 1.75;
   stroke-linecap: round;
