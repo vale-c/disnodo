@@ -687,6 +687,51 @@ PATH='${path}' exec git "$@"
     ).rejects.toThrow(/archive it instead/);
     expect(ran).toBe(false);
   });
+
+  it('deletes a clean worktree with its ignored files, keeps the branch and frees the lease', async () => {
+    const { fixture, manager, project } = await approvedProject();
+    const created = await manager.createWorkspace(project.id, 'done');
+    await waitFor(manager, created.id, { phase: 'running' });
+    expect(existsSync(join(created.path, '.env'))).toBe(true);
+    expect(await manager.removal(created.id)).toEqual({ changes: [], locked: null });
+    await manager.remove(created.id, null);
+    expect(existsSync(created.path)).toBe(false);
+    expect(await manager.workspaces()).toEqual([]);
+    expect(await git(['branch', '--list', 'done'], { cwd: fixture.project, env: gitEnv })).toMatch(
+      /done/,
+    );
+    // The lease is free: the next workspace gets the same ports.
+    expect((await manager.createWorkspace(project.id, 'next')).ports).toEqual(created.ports);
+  });
+
+  it('deletes uncommitted work only when told exactly what it discards', async () => {
+    const { manager, project } = await approvedProject();
+    const created = await manager.createWorkspace(project.id, 'dirty');
+    await writeFile(join(created.path, 'draft.txt'), 'unsaved idea\n');
+    const { changes } = await manager.removal(created.id);
+    expect(changes).toEqual(['?? draft.txt']);
+    await expect(manager.remove(created.id, null)).rejects.toThrow(
+      /uncommitted changes.*draft\.txt/,
+    );
+    await writeFile(join(created.path, 'later.txt'), 'written after the user looked\n');
+    await expect(manager.remove(created.id, changes)).rejects.toThrow(/moved on since you looked/);
+    expect(existsSync(join(created.path, 'later.txt'))).toBe(true);
+    await manager.remove(created.id, (await manager.removal(created.id)).changes);
+    expect(existsSync(created.path)).toBe(false);
+  });
+
+  it('refuses to delete a locked worktree, even when discarding', async () => {
+    const { fixture, manager, project } = await approvedProject();
+    const created = await manager.createWorkspace(project.id, 'kept');
+    await git(['worktree', 'lock', '--reason', 'on a USB disk', created.path], {
+      cwd: fixture.project,
+      env: gitEnv,
+    });
+    expect((await manager.removal(created.id)).locked).toBe('on a USB disk');
+    await expect(manager.remove(created.id, [])).rejects.toThrow(/locked: on a USB disk/);
+    expect(existsSync(created.path)).toBe(true);
+    expect(await manager.workspaces()).toHaveLength(1);
+  });
 });
 
 describe('a workspace on a branch that exists', { timeout: 40_000 }, () => {

@@ -34,6 +34,13 @@
   color: var(--text-secondary);
 }
 
+.button[data-variant='danger'] {
+  border-color: var(--state-danger);
+  background: var(--state-danger);
+  color: oklch(1 0 0);
+  font-weight: 550;
+}
+
 .button:disabled {
   opacity: 0.55;
 }
@@ -49,6 +56,10 @@
 
   .button[data-variant='primary']:hover:not(:disabled) {
     background: color-mix(in oklch, var(--text-primary) 88%, var(--surface-raised));
+  }
+
+  .button[data-variant='danger']:hover:not(:disabled) {
+    background: color-mix(in oklch, var(--state-danger) 88%, black);
   }
 
   .button[data-variant='quiet']:hover:not(:disabled) {

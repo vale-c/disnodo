@@ -20,6 +20,7 @@ export const workspaceActionTitles = {
   archive: 'Archive workspace',
   restore: 'Restore workspace',
   forget: 'Forget workspace',
+  delete: 'Delete workspace…',
 } as const;
 
 type NamedAction = keyof typeof workspaceActionTitles;
@@ -93,6 +94,7 @@ export function workspaceActions(
     archive: usable,
     restore: workspace.archived,
     forget: !workspace.archived && isForgettable(workspace.checkout),
+    delete: hasFolder,
   };
   return workspaceActionOrder
     .filter((action) => offered[action])
