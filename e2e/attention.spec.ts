@@ -1,11 +1,22 @@
 import { mkdir } from 'node:fs/promises';
 import { basename, join } from 'node:path';
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 import { createAgentShim, statusAgentCommand } from './agent-shim';
 import { capture, useColorScheme } from './capture';
 import { measureContrast, type Measurement } from './contrast';
 import { dumpStyles } from './style-dump';
-import { typeInTerminal, waitForTerminal } from './terminal-helpers';
+import {
+  chooseLook,
+  inAppearance,
+  listSessions,
+  painted,
+  reading,
+  rowBoxes,
+  rowOf,
+  startSession,
+  tree,
+} from './sidebar-helpers';
+import { killSessions, typeInTerminal, waitForTerminal } from './terminal-helpers';
 import {
   addProject,
   approveRecipe,
@@ -16,7 +27,6 @@ import {
   type LaunchedWorkspace,
 } from './workspace';
 import { launchApp, type LaunchedApp } from './launch';
-import type { TerminalSessionInfo } from '../src/shared/terminal';
 import type { WorkspaceInfo } from '../src/shared/workspace';
 
 // M2's gate in the real window: eight workspaces, each in one state the sidebar
@@ -27,62 +37,7 @@ const approval = 'Run pnpm add stripe';
 const question = 'Round half-even or half-up?';
 const rateLimit = 'Rate limited';
 
-const tree = (page: Page) => page.getByRole('navigation', { name: 'Workspaces' });
-/** A workspace's row button is the first thing in its list item. A session's sits in the item itself. */
-const workspaceRows = 'li > div > button:first-child';
-const rowOf = (page: Page, name: string): Locator =>
-  tree(page)
-    .locator(workspaceRows)
-    .filter({ has: page.getByText(name, { exact: true }) });
-
-async function reading(row: Locator, name: string): Promise<string> {
-  const text = await row.evaluate((button) => button.textContent);
-  expect(text.startsWith(name)).toBe(true);
-  return text.slice(name.length);
-}
-
-const listSessions = (page: Page): Promise<TerminalSessionInfo[]> =>
-  page.evaluate(() => window.disnodo.terminal.list());
-
-const rowBoxes = (page: Page) =>
-  page.evaluate(
-    (rows) =>
-      Object.fromEntries(
-        [...document.querySelectorAll(`nav ${rows}`)].map((button) => {
-          const { x, y, width, height } = button.getBoundingClientRect();
-          return [button.getAttribute('title') ?? '', { x, y, width, height }];
-        }),
-      ),
-    workspaceRows,
-  );
-
 const transparent = 'rgba(0, 0, 0, 0)';
-const paletteChord = process.platform === 'darwin' ? 'Meta+k' : 'Control+Shift+p';
-
-/** Through the palette: setting the attribute by hand would skip the switch the user has. */
-async function chooseLook(page: Page, command: string): Promise<void> {
-  await page.keyboard.press(paletteChord);
-  const palette = page.getByRole('dialog', { name: 'Command palette' });
-  await expect(palette.getByRole('combobox')).toBeFocused();
-  await page.keyboard.type(command);
-  await expect(palette.getByRole('option').first()).toContainText(/look/);
-  await page.keyboard.press('Enter');
-  await expect(palette).toBeHidden();
-}
-
-const inAppearance = async (page: Page, theme: 'light' | 'dark') => {
-  await page.waitForFunction(
-    (dark) => matchMedia('(prefers-color-scheme: dark)').matches === dark,
-    theme === 'dark',
-  );
-  await painted(page);
-};
-
-const painted = (page: Page) =>
-  page.evaluate(
-    () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
-  );
-
 /** Each entry names its measured ratio. */
 const knownBelow: readonly {
   readonly what: string;
@@ -100,12 +55,6 @@ const views = [
   { selected: 'Server down', hovered: 'Billing approval' },
   { selected: 'Typed by hand', hovered: 'Typed by hand' },
 ] as const;
-
-async function startSession(page: Page, name: string, choice: 'Claude Code' | 'Terminal') {
-  await rowOf(page, name).click();
-  await openTerminal(page, choice);
-  await waitForTerminal(page, choice === 'Terminal' ? /\$/ : /status protocol supported/);
-}
 
 test('eight workspaces in seven states read differently, a forged report is a claim, and no row moves or changes size', async () => {
   const shim = await createAgentShim();
@@ -436,14 +385,7 @@ test('eight workspaces in seven states read differently, a forged report is a cl
     expect(await rowBoxes(page)).toEqual(graphiteBoxes);
   } finally {
     try {
-      // Agents still running would make closing the window ask to confirm, and that
-      // question would hide why the test failed.
-      await launched?.window
-        .evaluate(async () => {
-          for (const { id } of await window.disnodo.terminal.list())
-            await window.disnodo.terminal.kill(id);
-        })
-        .catch(() => undefined);
+      await killSessions(launched?.window);
       await launched?.close();
     } finally {
       await shim.remove();

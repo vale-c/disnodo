@@ -31,6 +31,19 @@ export async function waitForTerminal(page: Page, pattern: RegExp): Promise<RegE
   return match!;
 }
 
+/**
+ * Ends every session before the window closes. An agent still running would make
+ * closing ask to confirm, and that question would hide why a test failed.
+ */
+export async function killSessions(page: Page | undefined): Promise<void> {
+  await page
+    ?.evaluate(async () => {
+      for (const { id } of await window.disnodo.terminal.list())
+        await window.disnodo.terminal.kill(id);
+    })
+    .catch(() => undefined);
+}
+
 export function isProcessAlive(pid: number): boolean {
   try {
     process.kill(pid, 0);
