@@ -10,6 +10,7 @@ import type {
 } from '../shared/terminal';
 import type {
   AgentInfo,
+  BranchInfo,
   OutputSlice,
   ProjectId,
   ProjectInfo,
@@ -58,7 +59,14 @@ export interface WorkspaceApi {
   /** Approves the recipe on disk if it still has `fingerprint`. */
   approveRecipe(projectId: ProjectId, fingerprint: string): Promise<CommandResult>;
   list(): Promise<WorkspaceInfo[]>;
-  create(projectId: ProjectId, name: string): Promise<CommandResult<WorkspaceInfo>>;
+  /** With `branch`, the workspace takes that local branch as it is. Without, a new one is made. */
+  create(
+    projectId: ProjectId,
+    name: string,
+    branch?: string,
+  ): Promise<CommandResult<WorkspaceInfo>>;
+  /** The project's local branches, the one committed to last first. */
+  branches(id: ProjectId): Promise<CommandResult<BranchInfo[]>>;
   start(id: WorkspaceId): Promise<CommandResult<StartOutcome>>;
   stop(id: WorkspaceId): Promise<CommandResult>;
   setup(id: WorkspaceId): Promise<CommandResult<StartOutcome>>;

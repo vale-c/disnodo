@@ -93,11 +93,35 @@ export type EnvironmentState =
 
 export type EnvironmentPhase = EnvironmentState['phase'];
 
+/** The folder that has a branch checked out. Git allows a branch one folder at a time. */
+export interface BranchHolder {
+  /** The folder, with the home directory abbreviated to `~`. */
+  readonly displayPath: string;
+  /** The workspace whose folder it is, when it is one's. */
+  readonly workspace: string | null;
+}
+
+/** A local branch of a project, which a workspace can start on. */
+export interface BranchInfo {
+  readonly name: string;
+  /** Its commit, abbreviated. */
+  readonly commit: string;
+  readonly holder: BranchHolder | null;
+}
+
+/** Why a branch cannot be a workspace's. The window and the runtime refuse in the same words. */
+export const branchRefusals = {
+  checkedOut: (branch: string, { displayPath, workspace }: BranchHolder) =>
+    `${branch} is checked out in ${displayPath}${
+      workspace === null ? '' : `, the folder of ${workspace}`
+    }. A branch can be checked out in one folder at a time.`,
+} as const;
+
 export interface WorkspaceInfo {
   readonly id: WorkspaceId;
   readonly projectId: ProjectId;
   readonly name: string;
-  /** The branch Disnodo created for the workspace. */
+  /** The branch the workspace was created on: one Disnodo made for it, or one that was there. */
   readonly branch: string;
   /** The checkout's folder. */
   readonly path: string;
@@ -118,7 +142,7 @@ export const nameRefusals = {
   taken: (project: string, name: string) => `${project} already has a workspace named ${name}.`,
 } as const;
 
-/** The branch checked out in the workspace, or the one Disnodo created when Git reports none. */
+/** The branch checked out in the workspace, or the one it was created on when Git reports none. */
 export function currentBranch(workspace: WorkspaceInfo): string {
   const { checkout } = workspace;
   return checkout.kind === 'ready' && checkout.branch !== null ? checkout.branch : workspace.branch;

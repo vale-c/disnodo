@@ -30,7 +30,12 @@ const schemas = {
   move: z.object({ id: workspaceId, towards: z.enum(['start', 'end']) }),
   editor: z.object({ editor }),
   openInEditor: z.object({ id: workspaceId, editor }),
-  create: z.object({ projectId, name: z.string().max(200) }),
+  // A branch's name is a ref's, which no filesystem holds past 255 bytes.
+  create: z.object({
+    projectId,
+    name: z.string().max(200),
+    branch: z.string().min(1).max(255).optional(),
+  }),
   save: z.object({
     projectId,
     recipe: z.object({
@@ -115,8 +120,11 @@ export function registerWorkspaceBridge(router: IpcRouter, options: WorkspaceBri
   );
 
   router.handle(channels.workspaceList, schemas.none, () => manager.workspaces());
-  router.handle(channels.workspaceCreate, schemas.create, ({ projectId, name }) =>
-    attempt(() => manager.createWorkspace(projectId, name)),
+  router.handle(channels.workspaceCreate, schemas.create, ({ projectId, name, branch }) =>
+    attempt(() => manager.createWorkspace(projectId, name, branch)),
+  );
+  router.handle(channels.workspaceBranches, schemas.project, ({ id }) =>
+    attempt(() => manager.branches(id)),
   );
   router.handle(channels.workspaceStart, schemas.workspace, ({ id }) =>
     attempt(async () => outcome(await manager.start(id))),
