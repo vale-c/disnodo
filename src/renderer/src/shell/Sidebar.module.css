@@ -338,16 +338,20 @@
 }
 
 .footer {
+  display: flex;
   flex: none;
+  align-items: center;
+  gap: var(--space-1);
   padding: var(--space-2);
   border-top: 1px solid var(--border-subtle);
 }
 
 .paletteHint {
   display: flex;
+  flex: 1;
   align-items: center;
   justify-content: space-between;
-  width: 100%;
+  min-width: 0;
   height: 28px;
   padding: 0 var(--space-2);
   border: 0;

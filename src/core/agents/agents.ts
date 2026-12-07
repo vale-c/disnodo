@@ -26,11 +26,13 @@ export async function availableAgents(env: NodeJS.ProcessEnv): Promise<AgentInfo
 export function agentLaunch(
   id: AgentId,
   shell: { readonly file: string; readonly args: readonly string[] },
+  extra: readonly string[] = [],
 ): { file: string; args: string[]; name: string } {
   const reopen = [shell.file, ...shell.args].map(shellQuote).join(' ');
+  const command = [agentCommands[id], ...extra.map(shellQuote)].join(' ');
   return {
     file: shell.file,
-    args: [...shell.args, '-i', '-c', `${agentCommands[id]}; exec ${reopen}`],
+    args: [...shell.args, '-i', '-c', `${command}; exec ${reopen}`],
     name: agentNames[id],
   };
 }

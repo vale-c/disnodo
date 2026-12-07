@@ -32,6 +32,12 @@ describe('agents', () => {
     ]);
   });
 
+  it('adds the user arguments to the agent command as quoted words', () => {
+    expect(
+      agentLaunch('claude', { file: '/bin/zsh', args: ['-l'] }, ['--model', "it's"]).args.at(-1),
+    ).toBe(`claude '--model' 'it'\\''s'; exec '/bin/zsh' '-l'`);
+  });
+
   it('starts the agent in an interactive shell that becomes a shell again when it exits', () => {
     expect(agentLaunch('claude', { file: '/bin/zsh', args: ['-l'] })).toEqual({
       file: '/bin/zsh',

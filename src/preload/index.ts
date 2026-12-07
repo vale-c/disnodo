@@ -107,6 +107,10 @@ const api: DisnodoApi = {
       }),
     onOutput: (listener) => onWorkspaceOutput(listener),
   },
+  settings: {
+    get: () => ipcRenderer.invoke(channels.settingsGet),
+    set: (change) => ipcRenderer.invoke(channels.settingsSet, change),
+  },
   toggleDevTools: () => ipcRenderer.invoke(channels.appToggleDevTools),
   openLink: (address) => ipcRenderer.invoke(channels.appOpenLink, { address }),
   onCommand: (listener) => onCommand(listener),
