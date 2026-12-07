@@ -116,7 +116,7 @@
 .itemButton[data-rows] {
   display: grid;
   grid-template-columns: 12px minmax(0, 1fr) auto;
-  grid-template-rows: 20px 16px;
+  grid-template-rows: var(--leading-normal) var(--leading-tight);
   grid-template-areas:
     'lead name marks'
     '. detail detail';
