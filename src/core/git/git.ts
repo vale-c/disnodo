@@ -119,11 +119,14 @@ function signalGroup(group: number, signal: NodeJS.Signals | 0): boolean {
   }
 }
 
-/** A worktree path or branch that is already taken. */
+/**
+ * A worktree path or branch that is already taken. `free-branch` is a branch that no worktree
+ * has checked out, so a worktree could still be added for it as it is.
+ */
 export class AlreadyExists extends Error {
   constructor(
     message: string,
-    readonly taken: 'folder' | 'branch',
+    readonly taken: 'folder' | 'branch' | 'free-branch',
     options?: ErrorOptions,
   ) {
     super(message, options);
@@ -138,6 +141,12 @@ export interface LocalBranch {
   readonly commit: string;
   /** The worktree that has it checked out, when one has. Git allows one at a time. */
   readonly worktree: string | undefined;
+  /**
+   * The ref this name points at, when it is a symbolic ref and so a second name for another
+   * branch. Git checks out the branch it points at, and does not count that as this name's
+   * checkout, so nothing above says whether a worktree has it.
+   */
+  readonly aliasOf: string | undefined;
 }
 
 const heads = 'refs/heads/';
@@ -155,39 +164,50 @@ async function readBranches(
       '--sort=-committerdate',
       ...(limit === undefined ? [] : [`--count=${String(limit)}`]),
       // NUL after every field: a worktree's path may hold any other character.
-      '--format=%(refname)%00%(objectname)%00%(worktreepath)%00',
+      '--format=%(refname)%00%(objectname)%00%(worktreepath)%00%(symref)%00',
       pattern,
     ],
     { ...options, cwd: repository },
   );
   const fields = output.split('\0');
   const branches: LocalBranch[] = [];
-  for (let index = 0; index + 2 < fields.length; index += 3) {
+  for (let index = 0; index + 3 < fields.length; index += 4) {
     // Git ends each record with a newline, which lands before the next record's name.
     const ref = (fields[index] ?? '').replace(/^\n/, '');
     const worktree = fields[index + 2];
+    const symref = fields[index + 3];
     if (!ref.startsWith(heads)) continue;
     branches.push({
       name: ref.slice(heads.length),
       commit: fields[index + 1] ?? '',
       worktree: worktree === '' ? undefined : worktree,
+      aliasOf: symref === '' ? undefined : symref,
     });
   }
   return branches;
 }
 
-/** The repository's local branches, the one committed to last first, and no more than `limit`. */
-export function listBranches(
+/**
+ * The repository's local branches, the one committed to last first, and no more than `limit`.
+ * A second name for another branch is left out: the branch is listed under its own name.
+ */
+export async function listBranches(
   repository: string,
   options: Omit<GitOptions, 'cwd'> & { readonly limit?: number } = {},
 ): Promise<LocalBranch[]> {
   const { limit, ...gitOptions } = options;
-  return readBranches(repository, 'refs/heads', gitOptions, limit);
+  const read = await readBranches(repository, 'refs/heads', gitOptions, limit);
+  return read.filter((branch) => branch.aliasOf === undefined);
 }
+
+/** A ref's name as a branch's, where it is one. */
+export const branchName = (ref: string): string =>
+  ref.startsWith(heads) ? ref.slice(heads.length) : ref;
 
 /**
  * The local branch with exactly this name. A name is matched as a ref and never read as a
- * revision, so `main@{1}`, a tag or a remote's branch finds nothing.
+ * revision, so `main@{1}`, a tag or a remote's branch finds nothing. A second name for another
+ * branch is found, and says so in `aliasOf`.
  */
 export async function findBranch(
   repository: string,
@@ -233,13 +253,21 @@ export async function addWorktree(
   const there = await findBranch(repository, branch, gitOptions);
   if (existing) {
     if (!there) throw new Error(`There is no branch named ${branch}`);
+    if (there.aliasOf !== undefined) {
+      // Git would check out the branch it points at, in a second worktree if one has it.
+      throw new Error(`${branch} is another name for ${branchName(there.aliasOf)}`);
+    }
     if (there.worktree !== undefined) {
       throw new CheckedOut(`${branch} is checked out in ${there.worktree}`);
     }
   } else if (there) {
     // Seen before anything is claimed, so an interrupted creation below never takes a
     // branch that was already there for its own.
-    throw new AlreadyExists(`A branch named ${branch} already exists`, 'branch');
+    const free = there.worktree === undefined && there.aliasOf === undefined;
+    throw new AlreadyExists(
+      `A branch named ${branch} already exists`,
+      free ? 'free-branch' : 'branch',
+    );
   }
   /** The commit this call makes the branch at. Undefined for a branch that is there already. */
   const madeAt = existing
