@@ -1,7 +1,7 @@
 import { FitAddon } from '@xterm/addon-fit';
 import { Terminal, type ITheme } from '@xterm/xterm';
 import '@xterm/xterm/css/xterm.css';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { flowAckBatch, type TerminalExit, type TerminalSessionId } from '@shared/terminal';
 import { enableUnicode11 } from '@shared/unicode-widths';
 import { useColorScheme, useLook } from '../theme';
@@ -149,6 +149,12 @@ export function TerminalView({ sessionId, visible, focusRequest }: TerminalViewP
   useEffect(() => {
     if (terminalRef.current) terminalRef.current.options.theme = readTheme();
   }, [colorScheme, look]);
+
+  // Chromium takes focus from a hidden element only at the next frame. Keys that
+  // arrive before then would reach this session while another workspace is shown.
+  useLayoutEffect(() => {
+    if (!visible) terminalRef.current?.blur();
+  }, [visible]);
 
   useEffect(() => {
     if (visible) terminalRef.current?.focus();
