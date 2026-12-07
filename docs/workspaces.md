@@ -18,7 +18,7 @@ A name whose branch or folder is taken is refused with "Give the workspace anoth
 
 A workspace can also start on a local branch that exists. "Use an existing branch…" in the form lists the project's local branches, the ones no folder has first. The workspace takes the branch as it is: no branch is made, and the folder comes from the workspace's name. Git allows a branch one folder at a time, so a branch that a folder has checked out is refused, with the folder and its workspace named. A folder deleted by hand still counts for Git until `git worktree prune` runs, and the refusal says so. Disnodo prunes nothing itself.
 
-Only a local branch is matched, by its exact name. A tag, a remote's branch and a revision such as `main@{1}` are refused, because Git would make a branch or detach the checkout for those. A second name for a branch, which is a symbolic ref under `refs/heads`, is refused too, because Git would check the branch itself out in a second folder. A creation that fails keeps the branch: what a failed creation may delete is what it made, and here it made no branch. `ROADMAP.md` lists the limits, under "Unverified or limited".
+Only a local branch is matched, by its exact name. A tag, a remote's branch and a revision such as `main@{1}` are refused, because Git would make a branch or detach the checkout for those. A second name for a branch, which is a symbolic ref under `refs/heads`, is refused too, because Git would check the branch itself out in a second folder. A creation that fails keeps the branch: what a failed creation may delete is what it made, and here it made no branch. `ROADMAP.md` at commit `5325ca5` lists the limits, under "Unverified or limited".
 
 ## Finding the page
 
