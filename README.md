@@ -24,7 +24,7 @@ Disnodo is a desktop app for software work with coding agents. Its goal is one w
 
 - **Workspaces.** Add any Git repository. Each workspace gets its own worktree and branch, a new branch or a local one you already have, a block of ports, copies of the untracked files you choose, such as `.env.local`, and its own dev server. Disnodo suggests how the project installs and runs, and nothing runs until you approve that recipe.
 - **Preview.** The run pane shows the page that the workspace's own server serves, even when the server ignores `PORT`. Each workspace has its own cookies and storage. The preview can load only loopback addresses, and it has no access to Node, the app, popups, or device permissions.
-- **Terminals and agents.** Terminals, Claude Code, and Codex start in the workspace with the tools your login shell finds. Shells keep running when the window reloads. Each workspace row in the sidebar says whether an agent is working, waiting for you, or has a result, and names what it wants, such as approve or answer. A status report from a program you started by hand shows as a claim and never as a request. The header above the terminal counts the requests that wait. <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>J</kbd> goes to the next one, and <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>H</kbd> returns to where you were. <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>K</kbd> shows the next request beside your own terminal, so you can answer it without leaving, and <kbd>Esc</kbd> puts the keyboard back.
+- **Terminals and agents.** Terminals, Claude Code, and Codex start in the workspace with the tools your login shell finds. Shells keep running when the window reloads. What an agent finished, and whether it was still working or waiting, outlives a quit or a crash until you close it. Each workspace row in the sidebar says whether an agent is working, waiting for you, or has a result, and names what it wants, such as approve or answer. A status report from a program you started by hand shows as a claim and never as a request. The header above the terminal counts the requests that wait. <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>J</kbd> goes to the next one, and <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>H</kbd> returns to where you were. <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd> puts a request off until nothing else waits. <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>K</kbd> shows the next request beside your own terminal, so you can answer it without leaving, and <kbd>Esc</kbd> puts the keyboard back.
 - **Safe stop and archive.** Stop ends everything the server started. Archive asks before it ends a running job and keeps the worktree, the branch, and every file. After a crash or a relaunch, nothing starts by itself.
 - **Command palette.** Press <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd> to search every command and its shortcut.
 - **Actions at the row.** Right-click a project, a workspace, or a session for what you can do to it, such as copying a workspace's path or its branch name. The palette offers the same actions under the same names. After an archive, a notice offers to restore the workspace.
@@ -43,9 +43,8 @@ Disnodo is a desktop app for software work with coding agents. Its goal is one w
 
 The next milestones add these features, in this order:
 
-1. Parallel work. You switch between workspaces and see which ones need you.
-2. Review. You see changed files, diffs, the right preview, and check results next to the agent that made them.
-3. Daily-use hardening, guided by measured friction in real projects.
+1. Review. You see changed files, diffs, the right preview, and check results next to the agent that made them.
+2. Daily-use hardening, guided by measured friction in real projects.
 
 [`ROADMAP.md`](ROADMAP.md) has the acceptance gates for each milestone and the current checkpoint.
 
@@ -77,6 +76,7 @@ To add a project, choose any folder in a Git repository, from the first screen o
 | `pnpm check` | Runs type-check, lint, format check, and unit tests. |
 | `pnpm test:e2e` | Builds the app and runs the Playwright end-to-end tests in headless Electron. |
 | `pnpm package` | Builds an installable app into `release/`. |
+| `pnpm test:package` | Builds the unpacked app and checks that it runs a real shell. |
 | `pnpm screenshots` | Regenerates the images in this README. |
 
 Read [`AGENTS.md`](AGENTS.md) before you contribute. It covers how work is planned, tested, and reviewed in this repository.
