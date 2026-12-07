@@ -327,8 +327,10 @@ test('eight workspaces in seven states read differently, a forged report is a cl
     expect(await terminalBackground()).not.toBe(graphiteTerminal);
     expect(await rowBoxes(page)).toEqual(graphiteBoxes);
 
+    // The plate is on the blocked request that arrived first: Rounding question's report came
+    // before Billing approval's, though Billing approval is first in the sidebar.
     await expect(page.locator('[data-head]')).toHaveCount(1);
-    await expect(rowOf(page, 'Billing approval').locator('[data-head]')).toHaveCount(1);
+    await expect(rowOf(page, 'Rounding question').locator('[data-head]')).toHaveCount(1);
     const grounds = await page.evaluate(() =>
       [...document.querySelectorAll('[data-level]')].map((word) => ({
         head: word.hasAttribute('data-head'),
