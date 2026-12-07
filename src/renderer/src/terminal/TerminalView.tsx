@@ -1,17 +1,23 @@
 import { FitAddon } from '@xterm/addon-fit';
 import { Terminal, type ITheme } from '@xterm/xterm';
 import '@xterm/xterm/css/xterm.css';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
 import { flowAckBatch, type TerminalExit, type TerminalSessionId } from '@shared/terminal';
 import { enableUnicode11 } from '@shared/unicode-widths';
 import { useColorScheme, useLook } from '../theme';
+import { peekMark } from '../workspace/usePeek';
 import styles from './TerminalView.module.css';
 
 interface TerminalViewProps {
   readonly sessionId: TerminalSessionId;
-  /** Hidden terminals stay mounted, keeping their screen and scroll position. */
-  readonly visible: boolean;
-  /** Takes keyboard focus whenever this changes while visible. */
+  /**
+   * In its pane, laid over the peek frame, or hidden. A hidden terminal stays mounted, keeping
+   * its screen and scroll position.
+   */
+  readonly place: 'pane' | 'peek' | 'hidden';
+  /** At most one terminal holds the keyboard, and with a peek open it is the peeked one. */
+  readonly keyboard: boolean;
+  /** Takes keyboard focus whenever this changes while it holds the keyboard. */
   readonly focusRequest: number;
 }
 
@@ -51,7 +57,7 @@ function readTheme(): ITheme {
  * A real terminal bound to a runtime session. Output is written straight into
  * xterm.js and acknowledged once parsed; nothing streams through React state.
  */
-export function TerminalView({ sessionId, visible, focusRequest }: TerminalViewProps) {
+export function TerminalView({ sessionId, place, keyboard, focusRequest }: TerminalViewProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const terminalRef = useRef<Terminal | null>(null);
   const [exit, setExit] = useState<TerminalExit | null>(null);
@@ -68,6 +74,8 @@ export function TerminalView({ sessionId, visible, focusRequest }: TerminalViewP
       lineHeight: 1.25,
       cursorBlink: true,
       cursorStyle: 'bar',
+      // With a peek open two terminals are on screen. Only the one with the keyboard shows a caret.
+      cursorInactiveStyle: 'none',
       scrollback: 5_000,
       macOptionIsMeta: true,
       theme: readTheme(),
@@ -152,16 +160,30 @@ export function TerminalView({ sessionId, visible, focusRequest }: TerminalViewP
 
   // Chromium takes focus from a hidden element only at the next frame. Keys that
   // arrive before then would reach this session while another workspace is shown.
+  // The terminal a peek takes the keyboard from stays on screen, and gives it up as early.
   useLayoutEffect(() => {
-    if (!visible) terminalRef.current?.blur();
-  }, [visible]);
+    if (!keyboard) terminalRef.current?.blur();
+  }, [keyboard]);
 
+  const takeKeyboard = useEffectEvent(() => {
+    if (!keyboard) return;
+    terminalRef.current?.focus();
+    // A request is at the end of the output, wherever this terminal was last scrolled to.
+    if (place === 'peek') terminalRef.current?.scrollToBottom();
+  });
+  // Only on arriving or on request. A terminal that is on screen when a peek closes does not
+  // take the keyboard back by itself: closing puts it where it was, which may be elsewhere.
+  const shown = place !== 'hidden';
   useEffect(() => {
-    if (visible) terminalRef.current?.focus();
-  }, [visible, focusRequest]);
+    if (shown) takeKeyboard();
+  }, [shown, focusRequest]);
 
   return (
-    <div className={styles.root} hidden={!visible}>
+    <div
+      className={styles.root}
+      hidden={!shown}
+      {...(place === 'peek' && { [peekMark]: 'terminal' })}
+    >
       <div ref={containerRef} className={styles.viewport} data-testid="terminal" />
       {exit && (
         <p className={styles.exit} role="status">

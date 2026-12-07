@@ -3,13 +3,27 @@ import type { Page } from '@playwright/test';
 const mac = process.platform === 'darwin';
 export const slotChord = (slot: number) => `${mac ? 'Meta' : 'Alt'}+${slot}`;
 
+/** A chord of the application, pressed with its modifiers held. */
+export interface AppChord {
+  readonly code: string;
+  readonly key: string;
+  readonly virtualKey: number;
+}
+
+/** Ctrl+Shift+K, or ⇧⌘K on macOS. */
+export const peekKey: AppChord = { code: 'KeyK', key: 'K', virtualKey: 75 };
+
 /**
- * Keys with no wait between them: a number is that slot's chord, 'Enter' is
- * Enter, and any other text is typed letter by letter. Playwright's keyboard
+ * Keys with no wait between them: a number is that slot's chord, an `AppChord`
+ * is pressed with Ctrl+Shift (⇧⌘ on macOS), 'Enter' and 'Escape' are those
+ * keys, and any other text is typed letter by letter. Playwright's keyboard
  * waits for each key, which gives the window a frame to move focus; a fast
  * typist, or a busy window, does not.
  */
-export async function burst(page: Page, ...keys: readonly (number | string)[]): Promise<void> {
+export async function burst(
+  page: Page,
+  ...keys: readonly (number | string | AppChord)[]
+): Promise<void> {
   const session = await page.context().newCDPSession(page);
   const held = mac
     ? { code: 'MetaLeft', key: 'Meta', virtualKey: 91, bit: 4 }
@@ -43,6 +57,16 @@ export async function burst(page: Page, ...keys: readonly (number | string)[]): 
     key('keyDown', 'Enter', 'Enter', 13, 0, '\r'),
     key('keyUp', 'Enter', 'Enter', 13, 0),
   ];
+  const escape = () => [
+    key('rawKeyDown', 'Escape', 'Escape', 27, 0),
+    key('keyUp', 'Escape', 'Escape', 27, 0),
+  ];
+  // Shift is 8, with Meta (4) on macOS and Ctrl (2) elsewhere.
+  const appModifiers = mac ? 12 : 10;
+  const appChord = ({ code, key: name, virtualKey }: AppChord) => [
+    key('rawKeyDown', code, name, virtualKey, appModifiers),
+    key('keyUp', code, name, virtualKey, appModifiers),
+  ];
   const letters = (text: string) =>
     Array.from(text).flatMap((letter) => {
       const upper = letter.toUpperCase();
@@ -53,7 +77,9 @@ export async function burst(page: Page, ...keys: readonly (number | string)[]): 
     await Promise.all(
       keys.flatMap((next) => {
         if (typeof next === 'number') return chord(next);
-        return next === 'Enter' ? enter() : letters(next);
+        if (typeof next !== 'string') return appChord(next);
+        if (next === 'Enter') return enter();
+        return next === 'Escape' ? escape() : letters(next);
       }),
     );
   } finally {

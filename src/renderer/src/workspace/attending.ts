@@ -51,7 +51,7 @@ export function homeReleased(home: Home, now: Surroundings): boolean {
   return sessionId === undefined || sessionId === now.activeId || !now.sessionIds.has(sessionId);
 }
 
-function sameSelection(selection: Selection, other: Selection | undefined): boolean {
+export function sameSelection(selection: Selection, other: Selection | undefined): boolean {
   if (other?.kind !== selection.kind) return false;
   return selection.kind === 'workspace'
     ? other.kind === 'workspace' && other.id === selection.id

@@ -35,3 +35,8 @@
   color: var(--text-primary);
   overflow-wrap: anywhere;
 }
+
+/* The peek frame covers this panel, and more when the panel is narrow or collapsed. */
+.runPanel {
+  anchor-name: --run-pane;
+}

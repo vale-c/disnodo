@@ -14,6 +14,8 @@ interface TerminalPaneProps {
   /** Every session, so each keeps its screen while another workspace is shown. */
   readonly sessions: readonly TerminalSessionInfo[];
   readonly activeId: TerminalSessionId | undefined;
+  /** A session of another place, laid over the peek frame with the keyboard in it. */
+  readonly peekId: TerminalSessionId | undefined;
   /** The workspace the pane works in, named in its header. */
   readonly context: string | undefined;
   readonly focusRequest: number;
@@ -35,6 +37,7 @@ interface TerminalPaneProps {
 export function TerminalPane({
   sessions,
   activeId,
+  peekId,
   context,
   focusRequest,
   docket,
@@ -121,7 +124,8 @@ export function TerminalPane({
           <TerminalView
             key={session.id}
             sessionId={session.id}
-            visible={session.id === activeId}
+            place={session.id === peekId ? 'peek' : session.id === activeId ? 'pane' : 'hidden'}
+            keyboard={session.id === (peekId ?? activeId)}
             focusRequest={focusRequest}
           />
         ))}
