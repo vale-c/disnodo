@@ -10,6 +10,7 @@ import {
   workspaceSlug,
   type BranchHolder,
   type BranchInfo,
+  type ChangeSummary,
   type CheckoutState,
   type EnvironmentState,
   type OutputSlice,
@@ -19,6 +20,7 @@ import {
   type RecipeStatus,
   type Removal,
   type WorkspaceId,
+  type WorkspaceChanges,
   type WorkspaceInfo,
 } from '@shared/workspace';
 import {
@@ -42,6 +44,7 @@ import {
   type RecipeRevision,
 } from '../environment/recipe';
 import { suggestRecipe } from '../environment/suggest';
+import { changeSummary, workspaceChanges } from '../git/changes';
 import {
   addWorktree,
   AlreadyExists,
@@ -693,6 +696,38 @@ export class WorkspaceManager {
 
   output(id: WorkspaceId, since: number): OutputSlice {
     return this.#environments.get(id)?.output(since) ?? { start: 0, end: 0, text: '' };
+  }
+
+  /** The workspace's work against the project's base branch, with a patch to render. */
+  async changes(id: WorkspaceId): Promise<WorkspaceChanges> {
+    return workspaceChanges(await this.#changeOptions(id));
+  }
+
+  /** Changed files and lines for every active workspace with a checkout. */
+  async changeSummaries(): Promise<Partial<Record<WorkspaceId, ChangeSummary>>> {
+    const summaries: Partial<Record<WorkspaceId, ChangeSummary>> = {};
+    const active = this.#catalog
+      .workspaces()
+      .filter(
+        (record) => record.archivedAt === null && this.#checkouts.get(record.id)?.kind === 'ready',
+      );
+    await Promise.all(
+      active.map(async (record) => {
+        try {
+          summaries[record.id] = await changeSummary(await this.#changeOptions(record.id));
+        } catch {
+          // A checkout Git cannot read right now shows no count; the next poll tries again.
+        }
+      }),
+    );
+    return summaries;
+  }
+
+  async #changeOptions(id: WorkspaceId) {
+    const { record, project } = this.#active(id);
+    const env = await this.#gitEnv();
+    const base = await currentBase(project.root, env).catch(() => record.baseCommit);
+    return { cwd: record.path, base, fallback: record.baseCommit, env };
   }
 
   /** The checkout terminals open in, for an active workspace that has one. */

@@ -9,6 +9,8 @@ export interface GitOptions {
   /** Base environment; Disnodo's own and repository-redirecting variables are always removed. */
   readonly env?: NodeJS.ProcessEnv;
   readonly timeoutMs?: number;
+  /** Exit codes besides 0 that mean success, such as 1 from `diff --no-index` when files differ. */
+  readonly successCodes?: readonly number[];
 }
 
 /** A run ended by its deadline or its output limit; what it changed is unknown. */
@@ -77,7 +79,7 @@ export function git(args: readonly string[], options: GitOptions): Promise<strin
         void ended.then((failure) => {
           reject(failure ?? new GitInterrupted(`${command} ${reason}`));
         });
-      } else if (code === 0) {
+      } else if (code === 0 || (code !== null && options.successCodes?.includes(code))) {
         resolve(stdout);
       } else {
         const status = signal ? `killed by ${signal}` : `exit code ${String(code)}`;

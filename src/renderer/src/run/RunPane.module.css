@@ -28,6 +28,58 @@
   user-select: text;
 }
 
+.tabs {
+  display: flex;
+  flex: none;
+  gap: 2px;
+  margin-right: var(--space-1);
+  padding: 2px;
+  border-radius: var(--radius-md);
+  background: var(--surface-hover);
+}
+
+.tab {
+  height: 22px;
+  padding: 0 var(--space-2);
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-tertiary);
+  font: inherit;
+  font-size: var(--text-sm);
+  font-weight: 500;
+}
+
+.tab[aria-selected='true'] {
+  background: var(--surface-raised);
+  color: var(--text-primary);
+  box-shadow: 0 1px 2px oklch(0.2 0.02 260 / 0.12);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .tab[aria-selected='false']:hover {
+    color: var(--text-secondary);
+  }
+}
+
+.changeSummary {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.against {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-tertiary);
+  text-overflow: ellipsis;
+}
+
 .address[data-mono] {
   font-family: var(--font-mono);
   font-size: var(--text-sm);

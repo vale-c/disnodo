@@ -24,7 +24,8 @@ export type AppCommandId =
   | 'sidebar.toggle'
   | 'preview.toggle'
   | 'preview.reload'
-  | 'preview.devtools';
+  | 'preview.devtools'
+  | 'changes.toggle';
 
 export const slotNumbers = [1, 2, 3, 4, 5, 6, 7, 8, 9] as const;
 export type SlotNumber = (typeof slotNumbers)[number];
@@ -76,6 +77,7 @@ const appBindings: Readonly<Record<AppCommandId, Binding>> = {
   'preview.toggle': { mac: { code: 'Backslash', meta: true }, other: ctrlShift('Backslash') },
   'preview.reload': { mac: { code: 'KeyR', meta: true }, other: ctrlShift('KeyR') },
   'preview.devtools': {},
+  'changes.toggle': { mac: { code: 'KeyG', meta: true, shift: true }, other: ctrlShift('KeyG') },
 };
 
 export function slotCommand(slot: SlotNumber): SlotCommandId {

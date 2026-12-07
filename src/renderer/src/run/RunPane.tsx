@@ -1,4 +1,16 @@
-import { AppWindow, Bug, PanelRightClose, Play, RotateCw, ScrollText, Square } from 'lucide-react';
+import {
+  AppWindow,
+  Bug,
+  Columns2,
+  PanelRightClose,
+  Play,
+  RotateCw,
+  Rows2,
+  ScrollText,
+  Square,
+} from 'lucide-react';
+import { ChangesView, LineCounts, type DiffStyle } from '../changes/ChangesView';
+import { useChanges } from '../changes/useChanges';
 import { useEffect, useState } from 'react';
 import { exitedCleanly } from '@shared/attention';
 import type { CommandResult } from '@shared/ipc';
@@ -16,6 +28,8 @@ import { RecipeForm } from './RecipeForm';
 import styles from './RunPane.module.css';
 
 export type RunView = 'page' | 'output';
+/** What the pane is for: running the work, or reviewing what changed. */
+export type RunTab = 'run' | 'changes';
 
 interface RunPaneProps {
   readonly project: ProjectInfo | undefined;
@@ -24,6 +38,10 @@ interface RunPaneProps {
   readonly preview: PreviewState | null | undefined;
   readonly view: RunView;
   readonly onViewChange: (view: RunView) => void;
+  readonly tab: RunTab;
+  readonly onTabChange: (tab: RunTab) => void;
+  readonly diffStyle: DiffStyle;
+  readonly onDiffStyleChange: (style: DiffStyle) => void;
   readonly editingRecipe: boolean;
   readonly onEditRecipe: (editing: boolean) => void;
   /** An overlay covers the pane; the native view must step aside for it. */
@@ -56,7 +74,9 @@ export function RunPane(props: RunPaneProps) {
   const page = environment.phase === 'running' ? environment.page : null;
   const reviewing =
     project !== undefined && !running && (editingRecipe || recipe?.kind !== 'approved');
-  const showsPage = Boolean(page) && view === 'page' && !reviewing;
+  const reviewingChanges = props.tab === 'changes' && Boolean(usable);
+  const showsPage = Boolean(page) && view === 'page' && !reviewing && !reviewingChanges;
+  const changes = useChanges(reviewingChanges ? workspace?.id : undefined);
 
   const act = async (command: () => Promise<CommandResult<unknown>>) => {
     setPending(environment.phase);
@@ -74,56 +94,110 @@ export function RunPane(props: RunPaneProps) {
   return (
     <section className={styles.pane} aria-label="Run">
       <header className={styles.toolbar}>
-        <Glyph state={status.glyph} label={status.label} />
-        <span
-          className={styles.address}
-          data-mono={status.mono ? '' : undefined}
-          title={status.text}
-        >
-          {status.text}
-        </span>
-        {page && !reviewing && (
-          <IconButton
-            label={view === 'page' ? 'Show output' : 'Show page'}
-            aria-pressed={view === 'output'}
-            onClick={() => {
-              props.onViewChange(view === 'page' ? 'output' : 'page');
-            }}
-          >
-            {view === 'page' ? <ScrollText /> : <AppWindow />}
-          </IconButton>
+        {usable && (
+          <div className={styles.tabs} role="tablist" aria-label="Run pane">
+            {(['run', 'changes'] as const).map((tab) => (
+              <button
+                key={tab}
+                type="button"
+                role="tab"
+                className={styles.tab}
+                aria-selected={props.tab === tab}
+                title={tab === 'changes' ? `Changes (${shortcutLabel('changes.toggle')})` : 'Run'}
+                onClick={() => {
+                  props.onTabChange(tab);
+                }}
+              >
+                {tab === 'run' ? 'Run' : 'Changes'}
+              </button>
+            ))}
+          </div>
         )}
-        {showsPage && (
+        {reviewingChanges ? (
           <>
+            <span className={styles.changeSummary}>
+              {changes.kind === 'ready' && (
+                <>
+                  <span>
+                    {changes.changes.fileCount === 0
+                      ? 'No changes'
+                      : `${changes.changes.fileCount} ${changes.changes.fileCount === 1 ? 'file' : 'files'}`}
+                  </span>
+                  <LineCounts
+                    additions={changes.changes.additions}
+                    deletions={changes.changes.deletions}
+                  />
+                  <span className={styles.against}>vs {changes.changes.base}</span>
+                </>
+              )}
+            </span>
             <IconButton
-              label="Reload preview"
-              shortcut={shortcutLabel('preview.reload')}
-              onClick={() => void window.disnodo.preview.reload()}
+              label={props.diffStyle === 'unified' ? 'Show side by side' : 'Show unified'}
+              onClick={() => {
+                props.onDiffStyleChange(props.diffStyle === 'unified' ? 'split' : 'unified');
+              }}
             >
-              <RotateCw />
-            </IconButton>
-            <IconButton
-              label="Preview developer tools"
-              onClick={() => void window.disnodo.preview.toggleDevTools()}
-            >
-              <Bug />
+              {props.diffStyle === 'unified' ? <Columns2 /> : <Rows2 />}
             </IconButton>
           </>
-        )}
-        {usable &&
-          (running ? (
-            <IconButton
-              label="Stop service"
-              disabled={waiting || environment.phase === 'stopping'}
-              onClick={stop}
+        ) : (
+          <>
+            <Glyph state={status.glyph} label={status.label} />
+            <span
+              className={styles.address}
+              data-mono={status.mono ? '' : undefined}
+              title={status.text}
             >
-              <Square />
-            </IconButton>
-          ) : (
-            <IconButton label="Start service" disabled={waiting || !approved?.run} onClick={start}>
-              <Play />
-            </IconButton>
-          ))}
+              {status.text}
+            </span>
+            {page && !reviewing && (
+              <IconButton
+                label={view === 'page' ? 'Show output' : 'Show page'}
+                aria-pressed={view === 'output'}
+                onClick={() => {
+                  props.onViewChange(view === 'page' ? 'output' : 'page');
+                }}
+              >
+                {view === 'page' ? <ScrollText /> : <AppWindow />}
+              </IconButton>
+            )}
+            {showsPage && (
+              <>
+                <IconButton
+                  label="Reload preview"
+                  shortcut={shortcutLabel('preview.reload')}
+                  onClick={() => void window.disnodo.preview.reload()}
+                >
+                  <RotateCw />
+                </IconButton>
+                <IconButton
+                  label="Preview developer tools"
+                  onClick={() => void window.disnodo.preview.toggleDevTools()}
+                >
+                  <Bug />
+                </IconButton>
+              </>
+            )}
+            {usable &&
+              (running ? (
+                <IconButton
+                  label="Stop service"
+                  disabled={waiting || environment.phase === 'stopping'}
+                  onClick={stop}
+                >
+                  <Square />
+                </IconButton>
+              ) : (
+                <IconButton
+                  label="Start service"
+                  disabled={waiting || !approved?.run}
+                  onClick={start}
+                >
+                  <Play />
+                </IconButton>
+              ))}
+          </>
+        )}
         <IconButton
           label="Hide run pane"
           shortcut={shortcutLabel('preview.toggle')}
@@ -133,7 +207,9 @@ export function RunPane(props: RunPaneProps) {
         </IconButton>
       </header>
 
-      {showsPage ? (
+      {reviewingChanges ? (
+        <ChangesView state={changes} diffStyle={props.diffStyle} />
+      ) : showsPage ? (
         <PreviewSurface state={preview} overlay={overlay} />
       ) : (
         <div className={styles.body}>

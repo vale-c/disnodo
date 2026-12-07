@@ -101,6 +101,7 @@ describe('keymap', () => {
       'preview.toggle': true,
       'preview.reload': true,
       'preview.devtools': true,
+      'changes.toggle': true,
     };
     const commands = [
       ...(Object.keys(application) as AppCommandId[]),
