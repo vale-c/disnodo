@@ -58,11 +58,16 @@ export async function launchApp(
   if (!headed) {
     // Headless Electron aborts (SIGTRAP) on a native message box. A dialog no
     // test answered is logged and accepted instead, and close() reports it.
+    // Electron reports an uncaught exception in the main process through an
+    // error box, so that is logged too, with its stack.
     await app.evaluate(({ dialog }) => {
       dialog.showMessageBox = (...args: unknown[]) => {
         const options = args.at(-1) as Electron.MessageBoxOptions;
         console.error(`unexpected dialog: ${options.message}`);
         return Promise.resolve({ response: 0, checkboxChecked: false });
+      };
+      dialog.showErrorBox = (title: string, content: string) => {
+        console.error(`unexpected dialog: ${title}\n${content}`);
       };
     });
   }
