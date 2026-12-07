@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import css from './tokens.css?raw';
-import look from './timetable.css?raw';
 
 type Oklch = readonly [lightness: number, chroma: number, hue: number];
 
@@ -47,39 +46,10 @@ const uses = [
   { prefix: 'state-', need: 3 },
 ] as const;
 
-function hexes(source: string): Record<string, number> {
-  const found: Record<string, number> = {};
-  for (const [, name, hex] of source.matchAll(/--(terminal-[\w-]+):\s*#([0-9a-f]{6})\b/g)) {
-    const channel = (at: number) => {
-      const value = parseInt(hex!.slice(at, at + 2), 16) / 255;
-      return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
-    };
-    found[name!] = 0.2126 * channel(0) + 0.7152 * channel(2) + 0.0722 * channel(4);
-  }
-  return found;
-}
-
-const lookDarkAt = look.indexOf('@media (prefers-color-scheme: dark)');
-const railAt = look.indexOf("[data-surface='rail']");
-const lookLight = look.slice(0, lookDarkAt);
-const lookDark = look.slice(lookDarkAt, railAt);
-const lookRail = look.slice(railAt, look.indexOf('}', railAt));
-const graphiteLight = css.slice(0, darkAt);
-const graphiteDark = css.slice(darkAt);
-
-const lookScopes = {
-  light: { ...light, ...colours(lookLight) },
-  dark: { ...appearances.dark, ...colours(lookLight), ...colours(lookDark) },
-  rail: colours(lookRail),
-};
-
 describe('colour tokens', () => {
   const scopes = {
     light,
     dark: appearances.dark,
-    'Timetable light': lookScopes.light,
-    'Timetable dark': lookScopes.dark,
-    'Timetable rail': lookScopes.rail,
   };
   for (const [scope, tokens] of Object.entries(scopes)) {
     it(`gives every text colour 4.5:1 and every state colour 3:1 on every surface, ${scope}`, () => {
@@ -102,56 +72,6 @@ describe('colour tokens', () => {
       expect(surfaces.length).toBeGreaterThan(0);
       expect(checked.length).toBeGreaterThan(0);
       expect(below).toEqual([]);
-    });
-  }
-});
-
-describe('Timetable look scope', () => {
-  it('writes every rule under the look, so none reaches Graphite', () => {
-    const selectors = [...look.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{/g)]
-      .map(([, prelude]) => prelude!.trim())
-      .filter((prelude) => !prelude.startsWith('@'))
-      // A comma inside :not() separates arguments, not selectors.
-      .flatMap((prelude) => prelude.split(/,(?![^()]*\))/).map((selector) => selector.trim()));
-    expect(selectors.length).toBeGreaterThan(10);
-    expect(
-      selectors.filter((selector) => !selector.startsWith(":root[data-look='timetable']")),
-    ).toEqual([]);
-  });
-});
-
-describe('Timetable look colour tokens', () => {
-  it('reads the plate ink at 4.5:1 on the plate', () => {
-    const plate = colours(lookLight);
-    expect(contrast(plate['plate-ink']!, plate.plate!)).toBeGreaterThanOrEqual(4.5);
-  });
-
-  const inks = [
-    'terminal-foreground',
-    ...['black', 'red', 'green', 'yellow', 'blue', 'magenta', 'cyan', 'white'].flatMap((name) => [
-      `terminal-${name}`,
-      `terminal-bright-${name}`,
-    ]),
-  ];
-
-  for (const [appearance, graphite, timetable] of [
-    ['light', hexes(graphiteLight), hexes(lookLight)],
-    ['dark', { ...hexes(graphiteLight), ...hexes(graphiteDark) }, hexes(lookDark)],
-  ] as const) {
-    it(`keeps the terminal inks at least as readable as Graphite's, ${appearance}`, () => {
-      const worse: string[] = [];
-      for (const ink of inks) {
-        const own = timetable[ink];
-        const base = graphite[ink];
-        if (own === undefined || base === undefined) {
-          worse.push(`${ink}: missing`);
-          continue;
-        }
-        const mine = ratio(own, timetable['terminal-background']!);
-        const theirs = ratio(base, graphite['terminal-background']!);
-        if (mine < theirs) worse.push(`${ink}: ${mine.toFixed(2)} (Graphite ${theirs.toFixed(2)})`);
-      }
-      expect(worse).toEqual([]);
     });
   }
 });

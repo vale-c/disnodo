@@ -127,14 +127,6 @@ export function toggleLater(
   return next;
 }
 
-/** The workspace whose row the Timetable look plates. */
-export function headOf(docket: Docket): WorkspaceId | undefined {
-  const [first] = docket.line;
-  return first && !first.deferred && needKinds[first.kind].level === 'blocked'
-    ? first.workspaceId
-    : undefined;
-}
-
 export interface DocketPart {
   readonly level: 'blocked' | 'ready' | 'later';
   readonly count: number;

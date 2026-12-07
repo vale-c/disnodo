@@ -114,9 +114,7 @@ export function NewWorkspace({
         }
       }}
     >
-      <h1 className={styles.title} data-voice="label">
-        New workspace in {project.name}
-      </h1>
+      <h1 className={styles.title}>New workspace in {project.name}</h1>
       <input
         ref={nameField}
         className={styles.nameInput}

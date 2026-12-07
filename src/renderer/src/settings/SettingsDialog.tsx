@@ -5,7 +5,6 @@ import type { SettingsChange } from '../../../preload/api';
 import type { EditorChoice, EditorId } from '@shared/editor';
 import type { Settings, Theme } from '@shared/settings';
 import { agentNames, type AgentId, type AgentInfo } from '@shared/workspace';
-import type { Look } from '../theme';
 import { IconButton } from '../ui/IconButton';
 import styles from './SettingsDialog.module.css';
 
@@ -17,8 +16,6 @@ interface SettingsDialogProps {
   readonly agents: readonly AgentInfo[];
   readonly editors: EditorChoice;
   readonly onChooseEditor: (editor: EditorId) => void;
-  readonly look: Look;
-  readonly onLook: (look: Look) => void;
 }
 
 const themeNames: Record<Theme, string> = { system: 'System', light: 'Light', dark: 'Dark' };
@@ -58,17 +55,6 @@ export function SettingsDialog(props: SettingsDialogProps) {
                   }))}
                   value={settings.theme}
                   onChange={(theme) => void props.onChange({ theme })}
-                />
-              </Row>
-              <Row label="Sidebar" hint="Timetable is on trial.">
-                <Segmented
-                  label="Sidebar look"
-                  options={[
-                    { value: 'graphite', label: 'Graphite' },
-                    { value: 'timetable', label: 'Timetable' },
-                  ]}
-                  value={props.look}
-                  onChange={props.onLook}
                 />
               </Row>
             </Section>
@@ -137,9 +123,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className={styles.section} aria-label={title}>
-      <h3 className={styles.sectionTitle} data-voice="label">
-        {title}
-      </h3>
+      <h3 className={styles.sectionTitle}>{title}</h3>
       {children}
     </section>
   );

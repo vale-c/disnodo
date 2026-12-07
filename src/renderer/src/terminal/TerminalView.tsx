@@ -7,7 +7,7 @@ import { flowAckBatch, type TerminalExit, type TerminalSessionId } from '@shared
 import { enableUnicode11 } from '@shared/unicode-widths';
 import { webAddress } from '@shared/web-address';
 import { platform } from '../platform';
-import { useColorScheme, useLook } from '../theme';
+import { useColorScheme } from '../theme';
 import { peekMark } from '../workspace/usePeek';
 import styles from './TerminalView.module.css';
 
@@ -110,7 +110,6 @@ export function TerminalView(props: TerminalViewProps) {
     });
   });
   const colorScheme = useColorScheme();
-  const look = useLook();
 
   useEffect(() => {
     const container = containerRef.current;
@@ -217,7 +216,7 @@ export function TerminalView(props: TerminalViewProps) {
 
   useEffect(() => {
     if (terminalRef.current) terminalRef.current.options.theme = readTheme();
-  }, [colorScheme, look]);
+  }, [colorScheme]);
 
   // With a peek open two terminals are on screen, and only the one with the keyboard shows a
   // caret. Alone on screen, a terminal that lost the keyboard keeps its outline. This runs

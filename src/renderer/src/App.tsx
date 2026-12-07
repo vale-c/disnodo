@@ -38,7 +38,6 @@ import { useRowMenu } from './shell/useRowMenu';
 import { Welcome } from './shell/Welcome';
 import { SettingsDialog } from './settings/SettingsDialog';
 import { useSettings } from './settings/useSettings';
-import { setLook, useLook } from './theme';
 import { hasScreen, sessionToShow } from './terminal/session-state';
 import { useTerminalSessions } from './terminal/useTerminalSessions';
 import { Button } from './ui/Button';
@@ -146,7 +145,6 @@ export function App() {
   /** The agent New agent session starts: the chosen one while it is found, else the first. */
   const defaultAgent = agents.find((agent) => agent.id === settings.agent) ?? agents[0];
   const { editors, refresh: refreshEditors } = useEditors();
-  const look = useLook();
   const sessions = useTerminalSessions();
   const preview = usePreviewState();
   const [chosen, setChosen] = useState(() =>
@@ -823,13 +821,6 @@ export function App() {
         selectSession(session.id);
       },
     })),
-    {
-      id: 'look.toggle',
-      title: look === 'graphite' ? 'Try the Timetable look (trial)' : 'Use the Graphite look',
-      run: () => {
-        setLook(look === 'graphite' ? 'timetable' : 'graphite');
-      },
-    },
     { id: 'app.devtools', title: 'Developer tools', run: () => void api.toggleDevTools() },
   ];
 
@@ -892,7 +883,6 @@ export function App() {
             rows={rows}
             changes={changeSummaries}
             deferred={attending.deferred}
-            headId={attending.head}
             selection={selection}
             activeSessionId={activeId}
             onSelectWorkspace={selectWorkspace}
@@ -1060,8 +1050,6 @@ export function App() {
         agents={agents}
         editors={editors}
         onChooseEditor={(editor) => void chooseEditor(editor)}
-        look={look}
-        onLook={setLook}
       />
       <DeleteWorkspace
         target={deleting}

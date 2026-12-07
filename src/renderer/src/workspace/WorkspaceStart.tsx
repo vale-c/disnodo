@@ -20,10 +20,8 @@ export function WorkspaceStart(props: WorkspaceStartProps) {
   const { workspace } = props;
   return (
     <div className={styles.view}>
-      <h1 className={styles.title} data-voice="label">
-        {workspace.name}
-      </h1>
-      <p className={styles.meta} data-voice="detail">
+      <h1 className={styles.title}>{workspace.name}</h1>
+      <p className={styles.meta}>
         {workspace.branch} · {workspace.displayPath}
       </p>
       <WorkspaceNext {...props} />

@@ -27,7 +27,7 @@ export function PastSessionNote({ session, onClose, children }: PastSessionNoteP
   return (
     <div className={styles.scroll}>
       <div className={styles.view}>
-        <h1 ref={heading} tabIndex={-1} className={styles.title} data-voice="label">
+        <h1 ref={heading} tabIndex={-1} className={styles.title}>
           {session.title}
         </h1>
         <p className={styles.detail}>

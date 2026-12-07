@@ -121,7 +121,7 @@ async function expectKept(page: Page, names: readonly SeedName[], where: string)
   }
   for (const glyph of ['active', 'paused', 'quiet', 'attention'])
     await expect(anywhere(page, glyph), `${glyph}, ${where}`).toHaveCount(0);
-  await expect(page.locator('[data-head], [data-needs="blocked"]'), where).toHaveCount(0);
+  await expect(page.locator('[data-needs="blocked"]'), where).toHaveCount(0);
   const sessions = await listSessions(page);
   expect(sessions.map(({ status }) => status.kind)).toEqual(sessions.map(() => 'past'));
   expect(sessions, where).toHaveLength(names.length);

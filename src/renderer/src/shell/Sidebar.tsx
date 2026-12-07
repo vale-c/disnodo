@@ -28,7 +28,6 @@ interface SidebarProps {
   readonly changes: Partial<Record<WorkspaceId, ChangeSummary>>;
   /** The keys of the requests put off; a row prints them after the others, as later. */
   readonly deferred: ReadonlySet<string>;
-  readonly headId: WorkspaceId | undefined;
   readonly selection: Selection | undefined;
   readonly activeSessionId: TerminalSessionId | undefined;
   readonly onSelectWorkspace: (id: WorkspaceId) => void;
@@ -65,7 +64,6 @@ function renameField({ rename }: SidebarProps, target: RenameTarget, name: strin
       className={styles.itemTitle}
       label={`Name of ${name}`}
       name={name}
-      voice={target.kind === 'workspace' ? 'name' : undefined}
       placeholder={target.kind === 'session' ? 'Title from the program' : undefined}
       onCommit={rename.commit}
       onEnd={(ending) => {
@@ -98,16 +96,14 @@ function menuOf({ menus }: SidebarProps, row: string) {
  * The tree keeps the order work was created in, so nothing moves on its own.
  */
 export function Sidebar(props: SidebarProps) {
-  const { projects, workspaces, rows, headId, selection, onAddProject, onOpenPalette } = props;
+  const { projects, workspaces, rows, selection, onAddProject, onOpenPalette } = props;
   const paletteShortcut = shortcutLabel('palette.toggle');
   const order = slotOrder(projects, workspaces);
 
   return (
-    <aside className={styles.sidebar} data-surface="rail">
+    <aside className={styles.sidebar}>
       <header className={styles.header}>
-        <h2 className={styles.headerTitle} data-voice="label">
-          Projects
-        </h2>
+        <h2 className={styles.headerTitle}>Projects</h2>
         <IconButton label="Add project" onClick={onAddProject}>
           <FolderPlus />
         </IconButton>
@@ -129,7 +125,7 @@ export function Sidebar(props: SidebarProps) {
                 {...menuOf(props, `project:${project.id}`)}
                 row={<div className={styles.projectRow} />}
               >
-                <h3 className={styles.projectName} data-voice="label" title={project.displayRoot}>
+                <h3 className={styles.projectName} title={project.displayRoot}>
                   {project.name}
                 </h3>
                 {add && (
@@ -152,7 +148,6 @@ export function Sidebar(props: SidebarProps) {
                         key={workspace.id}
                         workspace={workspace}
                         row={row}
-                        head={workspace.id === headId}
                         slot={slotOf(order, workspace.id)}
                         {...props}
                       />
@@ -165,16 +160,14 @@ export function Sidebar(props: SidebarProps) {
                       <span className={styles.lead}>
                         <Glyph state="unknown" />
                       </span>
-                      <span className={styles.itemTitle} data-voice="name">
-                        New workspace
-                      </span>
+                      <span className={styles.itemTitle}>New workspace</span>
                     </span>
                   </li>
                 )}
               </ul>
               {archived.length > 0 && (
                 <details className={styles.archived}>
-                  <summary className={styles.archivedSummary} data-voice="label">
+                  <summary className={styles.archivedSummary}>
                     Archived <span className={styles.count}>{archived.length}</span>
                   </summary>
                   <ul className={styles.list}>
@@ -186,7 +179,6 @@ export function Sidebar(props: SidebarProps) {
                             key={workspace.id}
                             workspace={workspace}
                             row={row}
-                            head={false}
                             slot={undefined}
                             {...props}
                           />
@@ -203,7 +195,7 @@ export function Sidebar(props: SidebarProps) {
 
       <footer className={styles.footer}>
         <button type="button" className={styles.paletteHint} onClick={onOpenPalette}>
-          <span data-voice="detail">Commands</span>
+          <span>Commands</span>
           {paletteShortcut && <Kbd>{paletteShortcut}</Kbd>}
         </button>
         <IconButton
@@ -224,11 +216,10 @@ function WorkspaceItem(
   props: SidebarProps & {
     readonly workspace: WorkspaceInfo;
     readonly row: WorkspaceRow;
-    readonly head: boolean;
     readonly slot: SlotNumber | undefined;
   },
 ) {
-  const { workspace, row, head, slot, deferred, sessions, selection, activeSessionId } = props;
+  const { workspace, row, slot, deferred, sessions, selection, activeSessionId } = props;
   const { onSelectWorkspace, onSelectSession } = props;
   const own = sessions.filter((session) => session.workspaceId === workspace.id);
   const selected = selection?.kind === 'workspace' && selection.id === workspace.id;
@@ -239,17 +230,10 @@ function WorkspaceItem(
   const field = renameField(props, { kind: 'workspace', id: workspace.id }, workspace.name);
   const content = (
     <WorkspaceRowContent
-      title={
-        field ?? (
-          <span className={styles.itemTitle} data-voice="name">
-            {workspace.name}
-          </span>
-        )
-      }
+      title={field ?? <span className={styles.itemTitle}>{workspace.name}</span>}
       row={row}
       needs={needs}
       deferred={deferred}
-      head={head}
       change={props.changes[workspace.id]}
     />
   );
@@ -325,11 +309,7 @@ function WorkspaceItem(
               <>
                 <Glyph state={line.glyph} label={line.text} />
                 {sessionField ?? <span className={styles.itemTitle}>{session.title}</span>}
-                {line.text !== 'running' && (
-                  <span className={styles.itemStatus} data-voice="detail">
-                    {line.text}
-                  </span>
-                )}
+                {line.text !== 'running' && <span className={styles.itemStatus}>{line.text}</span>}
               </>
             );
             return (
@@ -377,7 +357,6 @@ function WorkspaceRowContent({
   row,
   needs,
   deferred,
-  head,
   change,
 }: {
   readonly change?: ChangeSummary | undefined;
@@ -387,7 +366,6 @@ function WorkspaceRowContent({
   /** The row's needs, those put off last. */
   readonly needs: readonly Need[];
   readonly deferred: ReadonlySet<string>;
-  readonly head: boolean;
 }) {
   switch (row.kind) {
     case 'archived':
@@ -407,7 +385,7 @@ function WorkspaceRowContent({
           </span>
           {title}
           {row.text && (
-            <span className={styles.detail} data-voice="detail">
+            <span className={styles.detail}>
               <span className={styles.fact}>{row.text}</span>
             </span>
           )}
@@ -422,9 +400,9 @@ function WorkspaceRowContent({
           </span>
           {title}
           {top && <NeedMarks needs={needs} deferred={deferred} />}
-          <span className={styles.detail} data-voice="detail">
+          <span className={styles.detail}>
             {top ? (
-              <TopNeed need={top} deferred={deferred.has(top.key)} head={head} />
+              <TopNeed need={top} deferred={deferred.has(top.key)} />
             ) : (
               <span className={styles.fact} data-source={row.activity.source}>
                 {row.activity.text}
@@ -474,19 +452,11 @@ function NeedMarks({
   );
 }
 
-function TopNeed({
-  need,
-  deferred,
-  head,
-}: {
-  readonly need: Need;
-  readonly deferred: boolean;
-  readonly head: boolean;
-}) {
+function TopNeed({ need, deferred }: { readonly need: Need; readonly deferred: boolean }) {
   const { level, source, word, fact } = topNeed(need, deferred);
   return (
     <>
-      <b className={styles.word} data-level={level} data-head={head || undefined}>
+      <b className={styles.word} data-level={level}>
         {word}
       </b>{' '}
       <span className={styles.fact} data-source={source}>
