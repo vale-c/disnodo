@@ -575,6 +575,24 @@ describe('program status', () => {
     ]);
   });
 
+  it('stops crediting the agent once its launch shell is gone, even if no report was there to see it', async () => {
+    const host = createHost();
+    // The agent exits at once and reports nothing.
+    const info = agentSession(host, 'true');
+    const session = host.get(info.id)!;
+    // Past the launch check, which runs once a second.
+    await new Promise((resolve) => setTimeout(resolve, 1_300));
+    // The later shell replaces itself with a command that ends with the launch arguments.
+    // `true` after the sleep keeps the shell from replacing itself once more with `sleep`.
+    session.write(
+      `exec /bin/sh -c 'printf "${report('state=blocked:kind=permission')}"; sleep 3; true' x -i -c 'true; exec /bin/sh'\r`,
+    );
+    await until(() => host.list()[0]?.programs.length === 1);
+    expect(host.list()[0]?.programs).toMatchObject([
+      { state: 'blocked', kind: 'permission', source: 'unverified' },
+    ]);
+  });
+
   it('credits the agent when the shell is a wrapper script that starts the real shell', async () => {
     const host = createHost();
     // The kernel runs the script as `/bin/sh <script> <arguments>`, and the script

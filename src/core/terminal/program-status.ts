@@ -117,6 +117,15 @@ export interface ReportWriter {
 export const reporterLimit = 32;
 
 /**
+ * A job's name as a record keeps it. The job chooses its own name, so only
+ * plain characters stay: it cannot carry a space, a quote, a control or a
+ * direction override into the row.
+ */
+export function reporterName(job: string): string {
+  return job.slice(0, reporterLimit).replace(/[^A-Za-z0-9_.+-]/g, '?');
+}
+
+/**
  * Applies a report to the records, most recently updated last. Records are
  * keyed by source and id: a report, a `clear` and the limit touch only the
  * writer's own source. Returns the same array when nothing changed, so a
@@ -140,7 +149,7 @@ export function applyProgramReport(
   const stamped: ProgramRecord = {
     ...report.record,
     source: writer.source,
-    ...(writer.reporter !== undefined && { reporter: writer.reporter.slice(0, reporterLimit) }),
+    ...(writer.reporter !== undefined && { reporter: reporterName(writer.reporter) }),
   };
   const existing = records.find(
     (candidate) => candidate.source === writer.source && candidate.id === stamped.id,
