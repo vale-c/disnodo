@@ -3,6 +3,12 @@ import { statSync } from 'node:fs';
 import type { TerminalSessionId, TerminalSessionInfo, TerminalSize } from '@shared/terminal';
 import type { AgentId, WorkspaceId } from '@shared/workspace';
 import { childEnvironment } from '../process/environment';
+import {
+  remainsOf,
+  remainsSignature,
+  type KeptSessionStore,
+  type PastSessionInfo,
+} from './kept-sessions';
 import { TerminalSession } from './terminal-session';
 
 export interface CreateTerminalOptions {
@@ -27,6 +33,11 @@ export interface TerminalHostOptions {
   readonly baseEnv: NodeJS.ProcessEnv;
   readonly platform: NodeJS.Platform;
   readonly quietAfterMs?: number;
+  /**
+   * Holds what each session still owes the developer across runs. Sessions it
+   * holds when the host starts are listed as past ones.
+   */
+  readonly keptSessions?: KeptSessionStore;
 }
 
 export const defaultQuietAfterMs = 120_000;
@@ -34,11 +45,15 @@ export const defaultQuietAfterMs = 120_000;
 /** Owns every terminal session for the lifetime of the runtime. */
 export class TerminalHost {
   readonly #sessions = new Map<TerminalSessionId, TerminalSession>();
+  readonly #past = new Map<TerminalSessionId, PastSessionInfo>();
+  /** What the store holds for each live session, as `remainsSignature` reads it. */
+  readonly #storedSignatures = new Map<TerminalSessionId, string>();
   readonly #listeners = new Set<() => void>();
   readonly #options: TerminalHostOptions;
 
   constructor(options: TerminalHostOptions) {
     this.#options = options;
+    for (const session of options.keptSessions?.all() ?? []) this.#past.set(session.id, session);
   }
 
   create(options: CreateTerminalOptions): TerminalSessionInfo {
@@ -59,6 +74,7 @@ export class TerminalHost {
       },
       options.size,
       () => {
+        this.#keep(id);
         this.#emitChange();
       },
       this.#options.quietAfterMs ?? defaultQuietAfterMs,
@@ -77,16 +93,22 @@ export class TerminalHost {
     return [...this.#sessions.values()].flatMap((session) => session.foregroundJob ?? []);
   }
 
+  /** Sessions from earlier runs first, then live ones. */
   list(): TerminalSessionInfo[] {
-    return [...this.#sessions.values()].map((session) => session.info);
+    return [...this.#past.values(), ...[...this.#sessions.values()].map((session) => session.info)];
   }
 
-  /** Hangs up the session if it is still running and forgets it. */
+  /** Hangs up the session if it is still running, forgets it, and drops what it left. */
   close(id: TerminalSessionId): void {
     const session = this.#sessions.get(id);
-    if (!session) return;
+    if (!session && !this.#past.has(id)) return;
     this.#sessions.delete(id);
-    session.dispose();
+    this.#past.delete(id);
+    session?.dispose();
+    this.#storedSignatures.delete(id);
+    this.#write((store) => {
+      store.delete(id);
+    });
     this.#emitChange();
   }
 
@@ -102,10 +124,46 @@ export class TerminalHost {
    * after the JavaScript environment is gone.
    */
   async shutdown({ graceMs = 2_000 }: { graceMs?: number } = {}): Promise<void> {
+    // A change is announced late, so store what each session leaves before hanging up.
+    for (const id of this.#sessions.keys()) this.#keep(id);
     const sessions = [...this.#sessions.values()];
+    // Forgotten before they end: an agent that clears its records when it is
+    // hung up must not empty what was stored.
     this.#sessions.clear();
     this.#listeners.clear();
     await Promise.all(sessions.map((session) => session.end(graceMs)));
+  }
+
+  /** Stores what the live session leaves, but only when that differs from what is stored. */
+  #keep(id: TerminalSessionId): void {
+    const session = this.#sessions.get(id);
+    if (!session) return;
+    const left = remainsOf(session.info);
+    const signature = left && remainsSignature(left);
+    if (this.#storedSignatures.get(id) === signature) return;
+    const written = this.#write((store) => {
+      if (left) store.put(left);
+      else store.delete(id);
+    });
+    if (!written) return;
+    if (signature === undefined) this.#storedSignatures.delete(id);
+    else this.#storedSignatures.set(id, signature);
+  }
+
+  /**
+   * A failed write must not stop the terminal. It is logged and tried again on
+   * the session's next change. Returns whether it succeeded.
+   */
+  #write(write: (store: KeptSessionStore) => void): boolean {
+    const store = this.#options.keptSessions;
+    if (!store) return false;
+    try {
+      write(store);
+      return true;
+    } catch (error) {
+      console.error('[sessions] keeping a session failed', error);
+      return false;
+    }
   }
 
   #emitChange(): void {

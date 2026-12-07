@@ -78,6 +78,13 @@ export function sessionNeeds(session: TerminalSessionInfo): Need[] {
         : 'ended while it waited, no report';
     needs.push({ kind: 'stopped', fact, sessionId: session.id });
   }
+  if (session.status.kind === 'past' && session.status.lastSeen !== undefined) {
+    const fact =
+      session.status.lastSeen === 'working'
+        ? 'was mid-turn when Disnodo ended'
+        : 'was waiting when Disnodo ended';
+    needs.push({ kind: 'stopped', fact, sessionId: session.id });
+  }
   return needs;
 }
 
@@ -107,8 +114,8 @@ export function environmentNeeds(environment: EnvironmentState): Need[] {
 }
 
 export function sessionActivity(session: TerminalSessionInfo): Activity {
-  // Nothing runs in a terminal whose process has exited, whatever its records say.
-  if (session.status.kind === 'exited') return { kind: 'none' };
+  // Nothing runs in a terminal whose process has exited or is gone, whatever its records say.
+  if (session.status.kind !== 'running') return { kind: 'none' };
   const working = session.programs.filter((record) => record.state === 'working');
   const record = working.find((candidate) => candidate.source === 'agent') ?? working.at(-1);
   if (record !== undefined) {

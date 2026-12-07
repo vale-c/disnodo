@@ -38,8 +38,8 @@ export async function waitForTerminal(page: Page, pattern: RegExp): Promise<RegE
 export async function killSessions(page: Page | undefined): Promise<void> {
   await page
     ?.evaluate(async () => {
-      for (const { id } of await window.disnodo.terminal.list())
-        await window.disnodo.terminal.kill(id);
+      for (const { id, status } of await window.disnodo.terminal.list())
+        if (status.kind !== 'past') await window.disnodo.terminal.kill(id);
     })
     .catch(() => undefined);
 }
