@@ -144,9 +144,10 @@ export function registerWorkspaceBridge(router: IpcRouter, options: WorkspaceBri
           terminalBridge.close(session.id);
         }
       }
-      await manager.archive(id);
       // What earlier runs left goes only now: a refused archive keeps it.
-      closeSessionsOf(id);
+      await manager.archive(id, () => {
+        closeSessionsOf(id);
+      });
       return true;
     }),
   );
