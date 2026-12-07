@@ -89,7 +89,7 @@ Maintain a short current checkpoint here: active task, verified outcomes, unveri
 
 ### Checkpoint
 
-**Active:** M2, in the order above. The user started it on 2026-12-07. Step 1, the status encoding, is merged. The Timetable look is in the app on trial: the palette command "Try the Timetable look (trial)" turns it on, and "Use the Graphite look" turns it off. Step 2, fixed slots, is merged. Step 3, durable attention, is merged. Step 4, the docket, Next and Back, is merged. Step 5, Peek, passed its spike and is built on branch `feat/m2-peek`, which lands through its pull request. Next: the user's own runs. Use Peek and Next with real agents, time five runs of each as the gate asks, and decide on the Timetable look. M3 follows. M0 is complete, and M1 meets its gate on Linux with the limits listed below.
+**Active:** the usability pass between M2 and M3, starting with slice 1, row actions. M2 is built. The user started it on 2026-12-07, its five steps are merged, the last being Peek, and its gate is met in automated runs with fixture agents, as mapped under "M2 gate" below. Four calls on M2 stay with the user and hold nothing up: runs of Peek and Next with real Claude Code and Codex, the five timed runs per model that the gate asks for before Peek replaces Next as the main route, whether a request can be dismissed, and the verdict on the Timetable look. That look stays in the app on trial: the palette command "Try the Timetable look (trial)" turns it on, and "Use the Graphite look" turns it off. M3 follows the pass. M0 is complete, and M1 meets its gate on Linux with the limits listed below.
 
 **Verified (automated, Linux aarch64, headless Electron, 2026-12-06):** build, type-check, lint, format and 147 unit tests (`pnpm check`); 42 end-to-end tests (`pnpm test:e2e`); a packaged build that runs a real shell (`pnpm test:package`); Linux CI. Every end-to-end teardown asserts a clean exit. The M1 gate is covered by `e2e/workspaces.spec.ts` through the window, unless a line says unit test:
 
@@ -174,6 +174,20 @@ Unit tests hold the stamps, the order of the line with a seeded property test, a
 
 - One end-to-end test, `e2e/peek.spec.ts`, holds what must not regress: keys behind the key and behind `Esc` reach the right session, one caret is drawn, the developer's terminal keeps its box and its size, the page is not drawn over the peek, and the close-terminal key closes no terminal. It fails when the keyboard is left in the developer's terminal. Unit tests hold which session a peek shows.
 - Used through the harness and not kept as tests: stepping through two requests and past the end, Later from a peek, the developer's own slot key, Next from a peek and Back, the palette, clicks inside and outside, the run pane collapsed under a peek, a 760 px window, a peek opened from the new-workspace form and from the preview page, and both looks in both appearances.
+- One independent review read the change for keys that reach the wrong terminal, a terminal fitted to the wrong box, and the caret. It found neither of the first two. It found that every terminal lost its outline caret when it lost the keyboard, with or without a peek. Now only the terminal a peek took the keyboard from hides its caret, and a press anywhere on the frame leaves the keyboard where it was. Both were checked in the running app.
+
+**M2 gate** (automated, Linux, headless Electron, fixture agents, 2026-12-07). Each line of the gate and what holds it:
+
+- The seven facts in text, the rows that read differently, the claim and the contrast floors: `e2e/attention.spec.ts` and the token unit tests.
+- One workspace with nothing waiting equals M1 by role and name: `e2e/single-task.spec.ts`.
+- No row, bound or focus moves while typing through eight background events, and `Alt n` reaches the same workspace: `e2e/slots.spec.ts`.
+- Nothing reads as working or waiting after a quit, and each of the four is still named: `e2e/durable.spec.ts`.
+- A request stays open until answered, Later and its return, claims last and uncounted, Back to the caret and the draft, approval in two interactions: `e2e/docket.spec.ts` and `e2e/later.spec.ts`.
+- Peek: `e2e/peek.spec.ts`.
+- The command, the directory and whether it can be undone show before the key that approves, with fixture agents only. What a real agent prints there is in the limits below.
+- The timed runs, five per model, are the user's. They are owed before Peek replaces Next as the main route, and it has not.
+
+Resource use with several workspaces was measured once, through the harness, headless, with fixture agents, over the app's own process tree. One workspace with one session held 554 MB and 0.94% of a core at rest. Eight workspaces with eight sessions held 568 MB and 1.29%. The scrollback was almost empty, so real agents will hold more memory than this.
 
 **Real project** (manual run, 2026-12-06): a `create-vite` React and TypeScript app with a Git-ignored `.env.local`. Disnodo suggested `pnpm install`, `pnpm run dev` and `.env.local`. The page showed the copied value, Vite's own port 5173 was found although Vite ignores `PORT`, a second workspace got 5174, and hot reload kept component state. Inspected in light and dark. Create to page, `pnpm install` included, took 0.9–1.1 s.
 
@@ -208,7 +222,6 @@ Unit tests hold the stamps, the order of the line with a seeded property test, a
 - A peek fits the peeked program to the frame, so its terminal is resized when the peek opens and again when its workspace is next shown. At the default layout that is 67 to 69 columns, and about 56 in a 760 px window. No real agent was run under a peek, so how Claude Code and Codex redraw after those two resizes is not known. If they redraw badly, the fallback is to mirror the screen at its own size.
 - `Esc` cannot be sent to a peeked program, because it closes the peek. To answer with `Esc`, go there with Next. A peek reaches only requests that have a live terminal, so a failed service and a session from an earlier run are left to Next.
 - A peek opened while the preview page held the keyboard returns the keyboard to the window, not to the page. In a narrow window, or with the run pane collapsed, the frame covers the right of the developer's own terminal and the header's counts.
-- A terminal draws its caret only while it holds the keyboard. With the palette open, or the window in the background, no terminal shows one.
 - No request can be dismissed short of closing its session. A result stays ready until its agent moves on, and a failed service until it starts again. Later quiets it. Whether to add a dismissal is the user's call.
 - Back exists only after Next, so a slot key or a row click leaves no way back. Back does not restore a name typed into the new-workspace form, and it leaves the run pane as Next opened it. In a pane of about 556 px with all three counts shown, the Timetable look cuts Back's name to one letter, and the tooltip still gives it in full. Reaching Back's place by another route ends the walk, so the next Next starts from the head of the line.
 - A deferral lasts for one run. Later has a key and a palette command and no button. The session line and the header's glyph do not say `later`. A row orders its needs by kind and the line by arrival. A session kept from before step 4 has no arrival time and comes first in its level.
