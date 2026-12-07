@@ -58,25 +58,42 @@ describe('ProgramStatus', () => {
 });
 
 describe('an agent session whose launch cannot be read for a while', () => {
+  const agentSession = (host: TerminalHost, script: string) =>
+    host.create({
+      workspaceId: 'test-workspace' as WorkspaceId,
+      cwd: tmpdir(),
+      size: { cols: 80, rows: 24 },
+      command: { file: '/bin/sh', args: ['-i', '-c', `${script}; exec /bin/sh`] },
+      agent: 'claude',
+    });
+
+  it('does not take the agent for ended when a prompt mark drops its records', async () => {
+    const host = new TerminalHost({ baseEnv: { ...process.env, PS1: '$ ' }, platform: 'linux' });
+    try {
+      agentSession(
+        host,
+        // The reports as `printf` writes them: ESC, BEL and the closing backslash in octal.
+        `sh -c 'printf "\\033]7501;state=working\\033\\134"; sleep 0.6; printf "\\033]133;A\\007"; sleep 1.5'`,
+      );
+      await vi.waitFor(() => {
+        expect(host.list()[0]?.programs).toMatchObject([{ state: 'working', source: 'agent' }]);
+      });
+      procfs.failing = true;
+      await vi.waitFor(() => {
+        expect(host.list()[0]?.programs).toEqual([]);
+      }, 3_000);
+      procfs.failing = false;
+      expect(host.list()[0]?.endedDuring).toBeUndefined();
+    } finally {
+      await host.shutdown({ graceMs: 200 });
+    }
+  });
+
   it('still credits the agent once the read works again', async () => {
     const host = new TerminalHost({ baseEnv: { ...process.env, PS1: '$ ' }, platform: 'linux' });
     try {
       procfs.failing = true;
-      host.create({
-        workspaceId: 'test-workspace' as WorkspaceId,
-        cwd: tmpdir(),
-        size: { cols: 80, rows: 24 },
-        command: {
-          file: '/bin/sh',
-          args: [
-            '-i',
-            '-c',
-            // The report as `printf` writes it: ESC and the closing backslash in octal.
-            `sh -c 'sleep 1.6; printf "\\033]7501;state=done\\033\\134"; sleep 0.5'; exec /bin/sh`,
-          ],
-        },
-        agent: 'claude',
-      });
+      agentSession(host, `sh -c 'sleep 1.6; printf "\\033]7501;state=done\\033\\134"; sleep 0.5'`);
       // Past the launch check, which runs once a second and fails this time.
       await new Promise((resolve) => setTimeout(resolve, 1_300));
       procfs.failing = false;
