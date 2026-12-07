@@ -217,7 +217,8 @@
   text-transform: uppercase;
 }
 
-:root[data-look='timetable'] [data-level='claim'] {
+:root[data-look='timetable'] [data-level='claim'],
+:root[data-look='timetable'] [data-level='later'] {
   font-weight: 500;
 }
 

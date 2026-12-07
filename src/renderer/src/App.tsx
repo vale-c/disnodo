@@ -51,6 +51,8 @@ const commandTitles: Record<Exclude<AppCommandId, 'palette.toggle'>, string> = {
   'request.next': 'Next request',
   // The palette names the place it goes to.
   'request.back': 'Back',
+  // The palette says what it will do to what is on screen.
+  'request.later': 'Put off this request',
   'sidebar.toggle': 'Toggle sidebar',
   'preview.toggle': 'Toggle run pane',
   'preview.reload': 'Reload preview',
@@ -318,6 +320,9 @@ export function App() {
       case 'request.back':
         attending.goBack();
         break;
+      case 'request.later':
+        attending.later();
+        break;
       case 'sidebar.toggle':
         requestPanel('sidebar', 'toggle');
         focusTerminal();
@@ -380,6 +385,8 @@ export function App() {
         return attending.docket.line.length > 0;
       case 'request.back':
         return attending.back !== undefined;
+      case 'request.later':
+        return attending.laterTitle !== undefined;
       case 'preview.reload':
       case 'preview.devtools':
         return Boolean(page);
@@ -396,13 +403,16 @@ export function App() {
   const running =
     environment === 'setting-up' || environment === 'running' || environment === 'stopping';
 
+  const commandTitle = (command: PaletteCommandId): string => {
+    if (command === 'request.back') return `Back to ${attending.back?.name ?? ''}`;
+    if (command === 'request.later') return attending.laterTitle ?? commandTitles[command];
+    return commandTitles[command];
+  };
+
   const paletteCommands: PaletteCommand[] = [
     ...(Object.keys(commandTitles) as PaletteCommandId[]).filter(available).map((command) => ({
       id: command,
-      title:
-        command === 'request.back'
-          ? `Back to ${attending.back?.name ?? ''}`
-          : commandTitles[command],
+      title: commandTitle(command),
       shortcut: shortcutLabel(command),
       run: () => {
         run(command);
@@ -530,6 +540,7 @@ export function App() {
             workspaces={workspaces}
             sessions={allSessions}
             rows={rows}
+            deferred={attending.deferred}
             headId={attending.head}
             selection={selection}
             activeSessionId={activeId}

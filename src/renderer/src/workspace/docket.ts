@@ -153,16 +153,32 @@ export function headOf(docket: Docket): WorkspaceId | undefined {
 }
 
 export interface DocketPart {
-  readonly level: 'blocked' | 'ready';
+  readonly level: 'blocked' | 'ready' | 'later';
   readonly count: number;
-  readonly word: 'waiting' | 'ready';
+  readonly word: 'waiting' | 'ready' | 'later';
 }
 
-/** What the docket button says: each count that is not zero, blocked first. */
-export function docketParts({ blocked, ready }: Pick<Docket, 'blocked' | 'ready'>): DocketPart[] {
+/** What the docket button says: each count that is not zero, blocked first and deferred last. */
+export function docketParts({
+  blocked,
+  ready,
+  later,
+}: Pick<Docket, 'blocked' | 'ready' | 'later'>): DocketPart[] {
   const parts: DocketPart[] = [
     { level: 'blocked', count: blocked, word: 'waiting' },
     { level: 'ready', count: ready, word: 'ready' },
+    { level: 'later', count: later, word: 'later' },
   ];
   return parts.filter(({ count }) => count > 0);
+}
+
+/**
+ * What the palette calls Later for the requests on screen, saying what it
+ * will do. Absent when none is on screen.
+ */
+export function laterTitle(present: readonly Request[]): string | undefined {
+  if (present.length === 0) return undefined;
+  const take = present.every((request) => request.deferred);
+  const what = present.length === 1 ? 'this request' : `these ${present.length} requests`;
+  return take ? `Take up ${what} again` : `Put off ${what}`;
 }

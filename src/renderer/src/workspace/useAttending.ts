@@ -1,8 +1,26 @@
 import { useState } from 'react';
 import type { TerminalSessionId, TerminalSessionInfo } from '@shared/terminal';
 import type { ProjectInfo, WorkspaceId } from '@shared/workspace';
-import { homeReleased, landingOf, placeOf, type Home, type Landing } from './attending';
-import { atPlace, docketOf, headOf, nextRequest, type Docket, type DocketRow } from './docket';
+import {
+  deferredKey,
+  homeReleased,
+  landingOf,
+  parseDeferred,
+  placeOf,
+  type Home,
+  type Landing,
+} from './attending';
+import {
+  atPlace,
+  docketOf,
+  headOf,
+  laterTitle,
+  nextRequest,
+  requestsAt,
+  toggleLater,
+  type Docket,
+  type DocketRow,
+} from './docket';
 import type { Selection } from './selection';
 
 interface Walk {
@@ -13,8 +31,6 @@ interface Walk {
 }
 
 const fresh: Walk = { home: undefined, shown: new Set() };
-/** Nothing is deferred until Later exists. */
-const noneDeferred: ReadonlySet<string> = new Set();
 
 interface AttendingInput {
   /** The active workspaces in sidebar order, each with the row the sidebar draws. */
@@ -29,12 +45,26 @@ interface AttendingInput {
 
 export interface Attending {
   readonly docket: Docket;
+  /** The keys of the requests put off. A row shows one as later. */
+  readonly deferred: ReadonlySet<string>;
   /** The workspace the Timetable look plates. */
   readonly head: WorkspaceId | undefined;
   /** Present while home is held. */
   readonly back: { readonly name: string } | undefined;
   readonly next: () => void;
   readonly goBack: () => void;
+  /** What the palette calls Later, absent while no request is on screen. */
+  readonly laterTitle: string | undefined;
+  /** Puts off the requests on screen, or takes them up again. Does nothing with none on screen. */
+  readonly later: () => void;
+}
+
+function readDeferred(): string | null {
+  try {
+    return sessionStorage.getItem(deferredKey);
+  } catch {
+    return null;
+  }
 }
 
 const newWorkspaceName = 'New workspace';
@@ -53,7 +83,8 @@ export function useAttending({
   land,
 }: AttendingInput): Attending {
   const [walk, setWalk] = useState(fresh);
-  const docket = docketOf(rows, noneDeferred);
+  const [deferred, setDeferred] = useState(() => parseDeferred(readDeferred()));
+  const docket = docketOf(rows, deferred);
   const here = placeOf(selection, activeId);
   const sessionIds = new Set(sessions.map(({ id }) => id));
 
@@ -94,14 +125,26 @@ export function useAttending({
     setWalk(fresh);
   };
 
+  const present = requestsAt(docket.line, here);
+  const later = () => {
+    if (present.length === 0) return;
+    // Pruned here and nowhere else: the lists are empty for a moment after a reload.
+    const next = toggleLater(docket.line, here, deferred);
+    sessionStorage.setItem(deferredKey, JSON.stringify([...next]));
+    setDeferred(next);
+  };
+
   const homeId = held?.selection.kind === 'workspace' ? held.selection.id : undefined;
   const homeName = rows.find(({ workspace }) => workspace.id === homeId)?.workspace.name;
 
   return {
     docket,
+    deferred,
     head: headOf(docket),
     back: held && { name: homeName ?? newWorkspaceName },
     next,
     goBack,
+    laterTitle: laterTitle(present),
+    later,
   };
 }

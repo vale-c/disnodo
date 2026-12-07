@@ -8,6 +8,7 @@ import {
   docketParts,
   docketRows,
   headOf,
+  laterTitle,
   nextRequest,
   requestsAt,
   toggleLater,
@@ -194,17 +195,47 @@ describe('headOf', () => {
 });
 
 describe('docketParts', () => {
-  it('names each count that is not zero, blocked first', () => {
-    expect(docketParts({ blocked: 2, ready: 1 })).toEqual([
+  const parts = (blocked: number, ready: number, later: number) =>
+    docketParts({ blocked, ready, later });
+
+  it('names each count that is not zero, blocked first and later last', () => {
+    expect(parts(2, 1, 1)).toEqual([
       { level: 'blocked', count: 2, word: 'waiting' },
       { level: 'ready', count: 1, word: 'ready' },
+      { level: 'later', count: 1, word: 'later' },
     ]);
-    expect(docketParts({ blocked: 0, ready: 3 }).map(({ word }) => word)).toEqual(['ready']);
-    expect(docketParts({ blocked: 1, ready: 0 }).map(({ word }) => word)).toEqual(['waiting']);
+    expect(parts(0, 3, 0).map(({ word }) => word)).toEqual(['ready']);
+    expect(parts(1, 0, 0).map(({ word }) => word)).toEqual(['waiting']);
+    expect(parts(0, 0, 2)).toEqual([{ level: 'later', count: 2, word: 'later' }]);
   });
 
   it('is empty when nothing waits, so no button is drawn', () => {
-    expect(docketParts({ blocked: 0, ready: 0 })).toEqual([]);
+    expect(parts(0, 0, 0)).toEqual([]);
+  });
+});
+
+describe('laterTitle', () => {
+  const request = (key: string, deferred: boolean): Request => ({
+    ...need(key, 'approve', 1, 's1'),
+    workspaceId: ws('a'),
+    deferred,
+  });
+
+  it('is absent when no request is on screen', () => {
+    expect(laterTitle([])).toBeUndefined();
+  });
+
+  it('says it will put off what is not deferred, counting what is there', () => {
+    expect(laterTitle([request('x', false)])).toBe('Put off this request');
+    expect(laterTitle([request('x', false), request('y', false)])).toBe('Put off these 2 requests');
+    expect(laterTitle([request('x', true), request('y', false)])).toBe('Put off these 2 requests');
+  });
+
+  it('says it will take them up again only when all are deferred', () => {
+    expect(laterTitle([request('x', true)])).toBe('Take up this request again');
+    expect(laterTitle([request('x', true), request('y', true)])).toBe(
+      'Take up these 2 requests again',
+    );
   });
 });
 
