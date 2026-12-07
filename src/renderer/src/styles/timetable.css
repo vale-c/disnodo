@@ -1,0 +1,228 @@
+/*
+ * The Timetable look, on trial. It is not adopted: DESIGN.md's Identity
+ * describes Graphite, and Graphite is what the app shows unless the user turns
+ * this on from the command palette. When the trial is decided, this file goes
+ * or its values move into tokens.css. ROADMAP.md lists what goes with it.
+ *
+ * From the printed railway timetable and the station board.
+ * Type: Archivo at one size. Rank comes from weight, width, case and rule.
+ * Palette: ivory paper, a slate rail, carbon ink. Goldenrod means needs you,
+ *   vermilion means failed, green means confirmed. Nothing else in the chrome
+ *   has a hue.
+ * Density: square corners and ruled rows.
+ * Signature: at most one reversed plate on screen, on the blocked request at
+ *   the head of the line.
+ *
+ * A look lends type, palette, density and one signature. It never changes
+ * layout, navigation or controls: the same markup, and every workspace row in
+ * the box Graphite gives it.
+ */
+:root[data-look='timetable'] {
+  --font-ui: 'Archivo Variable', system-ui, sans-serif;
+  --font-features: 'tnum';
+
+  --text-xs: 13px;
+  --text-sm: 13px;
+  --text-md: 13px;
+  --text-lg: 13px;
+  --leading-tight: 18px;
+  --leading-normal: 18px;
+
+  --radius-sm: 0px;
+  --radius-md: 0px;
+  --radius-lg: 0px;
+
+  --plate: oklch(0.83 0.15 85);
+  --plate-ink: oklch(0.21 0.012 250);
+
+  --surface-work: oklch(0.972 0.016 92);
+  --surface-base: oklch(0.945 0.02 92);
+  --surface-raised: oklch(0.985 0.012 92);
+  --surface-hover: oklch(0.915 0.024 92);
+  --surface-selected: oklch(0.885 0.03 92);
+  --border-subtle: oklch(0.86 0.024 92);
+  --border-strong: oklch(0.42 0.02 240);
+  --text-primary: oklch(0.21 0.012 250);
+  --text-secondary: oklch(0.37 0.016 245);
+  --text-tertiary: oklch(0.48 0.016 240);
+  --text-attention: oklch(0.47 0.11 78);
+  /* Focus takes the ink in every scope. Goldenrod is kept for what needs the user. */
+  --focus-ring: oklch(0.21 0.012 250);
+  --state-attention: oklch(0.49 0.11 78);
+  --state-activity: oklch(0.37 0.03 240);
+  --state-success: oklch(0.44 0.1 155);
+  --state-danger: oklch(0.52 0.2 33);
+  --shadow-popover: 0 12px 32px oklch(0.21 0.012 250 / 0.16), 0 2px 6px oklch(0.21 0.012 250 / 0.1);
+
+  /* Each ink has on ivory at least the contrast Graphite's has on its own ground. */
+  --terminal-background: #f9f6ea;
+  --terminal-foreground: #14191e;
+  --terminal-cursor: #14191e;
+  --terminal-selection: #444f5733;
+  --terminal-black: #26292e;
+  --terminal-red: #b9282d;
+  --terminal-green: #087233;
+  --terminal-yellow: #986300;
+  --terminal-blue: #105db1;
+  --terminal-magenta: #873499;
+  --terminal-cyan: #00727c;
+  --terminal-white: #7f8185;
+  --terminal-bright-black: #4e5157;
+  --terminal-bright-red: #d14240;
+  --terminal-bright-green: #1e8844;
+  --terminal-bright-yellow: #ad7a00;
+  --terminal-bright-blue: #2e76cb;
+  --terminal-bright-magenta: #a04db2;
+  --terminal-bright-cyan: #208792;
+  --terminal-bright-white: #b6b8ba;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root[data-look='timetable'] {
+    --surface-work: oklch(0.19 0.008 250);
+    --surface-base: oklch(0.225 0.012 245);
+    --surface-raised: oklch(0.27 0.016 240);
+    --surface-hover: oklch(0.265 0.016 240);
+    --surface-selected: oklch(0.31 0.02 238);
+    --border-subtle: oklch(0.3 0.016 240);
+    --border-strong: oklch(0.52 0.02 238);
+    --text-primary: oklch(0.945 0.02 92);
+    --text-secondary: oklch(0.8 0.02 92);
+    --text-tertiary: oklch(0.74 0.018 92);
+    --text-attention: oklch(0.83 0.15 85);
+    --focus-ring: oklch(0.945 0.02 92);
+    --state-attention: oklch(0.83 0.15 85);
+    --state-activity: oklch(0.8 0.02 92);
+    --state-success: oklch(0.76 0.13 155);
+    --state-danger: oklch(0.72 0.17 35);
+    --shadow-popover: 0 16px 40px oklch(0 0 0 / 0.5), 0 2px 8px oklch(0 0 0 / 0.3);
+
+    --terminal-background: #111417;
+    --terminal-foreground: #f1edde;
+    --terminal-cursor: #f1edde;
+    --terminal-selection: #f1edde40;
+    --terminal-black: #383a3e;
+    --terminal-red: #f07870;
+    --terminal-green: #72cb86;
+    --terminal-yellow: #f1c35e;
+    --terminal-blue: #79aeef;
+    --terminal-magenta: #cc90da;
+    --terminal-cyan: #71cfd4;
+    --terminal-white: #ccced1;
+    --terminal-bright-black: #5d6064;
+    --terminal-bright-red: #ff928a;
+    --terminal-bright-green: #89e29d;
+    --terminal-bright-yellow: #fdda7c;
+    --terminal-bright-blue: #94c4ff;
+    --terminal-bright-magenta: #e0aaed;
+    --terminal-bright-cyan: #93e4e9;
+    --terminal-bright-white: #f7f8fa;
+  }
+}
+
+/* The rail. Slate in both appearances, with its own ink. */
+:root[data-look='timetable'] [data-surface='rail'] {
+  color-scheme: dark;
+  color: var(--text-primary);
+
+  --surface-work: oklch(0.3 0.024 236);
+  --surface-base: oklch(0.3 0.024 236);
+  --surface-raised: oklch(0.34 0.026 236);
+  --surface-hover: oklch(0.34 0.026 236);
+  --surface-selected: oklch(0.385 0.03 236);
+  /* Lighter than the selected fill, so a selected row keeps its rule. */
+  --border-subtle: oklch(0.47 0.024 236);
+  --border-strong: oklch(0.56 0.02 236);
+  --text-primary: oklch(0.955 0.022 92);
+  --text-secondary: oklch(0.85 0.022 92);
+  --text-tertiary: oklch(0.8 0.02 92);
+  --text-attention: oklch(0.83 0.15 85);
+  --focus-ring: oklch(0.955 0.022 92);
+  --state-attention: oklch(0.83 0.15 85);
+  --state-activity: oklch(0.85 0.022 92);
+  --state-success: oklch(0.78 0.13 155);
+  --state-danger: oklch(0.74 0.16 35);
+}
+
+/* Voices. Markup names the role with data-voice, and Graphite gives it no rule. */
+:root[data-look='timetable'] [data-voice='label'] {
+  font-stretch: 75%;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+/* A field's label ranks below the heading of its form. */
+:root[data-look='timetable'] label > [data-voice='label'] {
+  font-weight: 500;
+}
+
+:root[data-look='timetable'] [data-voice='name'] {
+  font-weight: 600;
+}
+
+:root[data-look='timetable'] [data-voice='detail'] {
+  font-stretch: 88%;
+}
+
+/* A shortcut is the narrowest voice, so it stays apart from the label beside it. */
+:root[data-look='timetable'] [data-voice='key'] {
+  font-stretch: 62%;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+/* On the rail the workspaces lead, and a project heads its group. */
+:root[data-look='timetable'] [data-surface='rail'] h3[data-voice='label'] {
+  color: var(--text-secondary);
+}
+
+:root[data-look='timetable'] [data-rows]:not([data-archived], [data-draft]) > [data-voice='name'] {
+  color: var(--text-primary);
+}
+
+/* Rows are ruled: a workspace's row, and each session listed under it. */
+:root[data-look='timetable'] [data-rows],
+:root[data-look='timetable'] [data-surface='rail'] li > button:first-child {
+  box-shadow: inset 0 -1px 0 var(--border-subtle);
+}
+
+/* Actions are outlined, so the plate stays the only reversed block. */
+:root[data-look='timetable'] button[data-variant='primary'] {
+  border-color: var(--text-primary);
+  background: var(--surface-raised);
+  box-shadow: inset 0 0 0 1px var(--text-primary);
+  color: var(--text-primary);
+  font-weight: 700;
+}
+
+:root[data-look='timetable'] button[data-variant='primary'] kbd {
+  color: var(--text-tertiary);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  :root[data-look='timetable'] button[data-variant='primary']:hover:not(:disabled) {
+    background: var(--surface-hover);
+  }
+}
+
+:root[data-look='timetable'] ::-webkit-scrollbar-thumb {
+  border-radius: 0;
+}
+
+/* The word that names a need. */
+:root[data-look='timetable'] [data-level] {
+  font-stretch: 75%;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+:root[data-look='timetable'] [data-level='claim'] {
+  font-weight: 500;
+}
+
+:root[data-look='timetable'] [data-level='blocked'][data-head] {
+  padding: 0 5px;
+  background: var(--plate);
+  color: var(--plate-ink);
+}

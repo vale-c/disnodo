@@ -13,6 +13,7 @@ import { CommandPalette, type PaletteCommand } from './shell/CommandPalette';
 import { Sidebar } from './shell/Sidebar';
 import { TerminalPane } from './shell/TerminalPane';
 import { Welcome } from './shell/Welcome';
+import { setLook, useLook } from './theme';
 import { useTerminalSessions } from './terminal/useTerminalSessions';
 import { NewWorkspace } from './workspace/NewWorkspace';
 import { resolveSelection, type Selection } from './workspace/selection';
@@ -68,6 +69,7 @@ export function App() {
   const api = window.disnodo;
   const { catalog, refresh } = useWorkspaces();
   const agents = useAgents();
+  const look = useLook();
   const sessions = useTerminalSessions();
   const preview = usePreviewState();
   const [chosen, setChosen] = useState(() =>
@@ -394,6 +396,13 @@ export function App() {
         selectSession(session.id);
       },
     })),
+    {
+      id: 'look.toggle',
+      title: look === 'graphite' ? 'Try the Timetable look (trial)' : 'Use the Graphite look',
+      run: () => {
+        setLook(look === 'graphite' ? 'timetable' : 'graphite');
+      },
+    },
     { id: 'app.devtools', title: 'Developer tools', run: () => void api.toggleDevTools() },
   ];
 

@@ -4,7 +4,7 @@ import '@xterm/xterm/css/xterm.css';
 import { useEffect, useRef, useState } from 'react';
 import { flowAckBatch, type TerminalExit, type TerminalSessionId } from '@shared/terminal';
 import { enableUnicode11 } from '@shared/unicode-widths';
-import { useColorScheme } from '../theme';
+import { useColorScheme, useLook } from '../theme';
 import styles from './TerminalView.module.css';
 
 interface TerminalViewProps {
@@ -56,6 +56,7 @@ export function TerminalView({ sessionId, visible, focusRequest }: TerminalViewP
   const terminalRef = useRef<Terminal | null>(null);
   const [exit, setExit] = useState<TerminalExit | null>(null);
   const colorScheme = useColorScheme();
+  const look = useLook();
 
   useEffect(() => {
     const container = containerRef.current;
@@ -147,7 +148,7 @@ export function TerminalView({ sessionId, visible, focusRequest }: TerminalViewP
 
   useEffect(() => {
     if (terminalRef.current) terminalRef.current.options.theme = readTheme();
-  }, [colorScheme]);
+  }, [colorScheme, look]);
 
   useEffect(() => {
     if (visible) terminalRef.current?.focus();
