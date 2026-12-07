@@ -84,18 +84,20 @@ test('Later prints later in the row, counts the request apart, and Next leaves i
     for (const look of looks) {
       await chooseLook(page, look);
       expect(await reading(rowOf(page, 'Alpha'), 'Alpha'), look).toContain(
-        `later approve · ${asking}`,
+        `later approve ${asking}`,
       );
       await expect(docketButton(page), look).toHaveAccessibleName(
         'Next request: 1 waiting, 1 later',
       );
       await expect(docketButton(page), look).toContainText('1 waiting');
       await expect(docketButton(page), look).toContainText('1 later');
-      await expect(rowOf(page, 'Alpha').locator('[data-level="later"]'), look).toHaveText('later');
+      await expect(rowOf(page, 'Alpha').locator('[data-level="later"]'), look).toHaveText(
+        'later approve',
+      );
       await expect(page.locator('[data-head]'), look).toHaveCount(1);
       await expect(rowOf(page, 'Bravo').locator('[data-head]'), look).toHaveCount(1);
     }
-    await expect(rowOf(page, 'Alpha').getByRole('img', { name: 'approve later' })).toHaveCount(1);
+    await expect(rowOf(page, 'Alpha').getByRole('img', { name: 'later approve' })).toHaveCount(1);
 
     // From another workspace, Next goes to Bravo, and goes on staying there while Bravo is open.
     await page.keyboard.press(slotChord(3));
@@ -237,7 +239,7 @@ test('a claim can be put off, and is in no count before or after', async () => {
 
     await page.keyboard.press(laterChord);
     await expect(rowOf(page, 'Alpha')).toHaveAttribute('data-needs', 'later');
-    expect(await reading(rowOf(page, 'Alpha'), 'Alpha')).toContain('later claim ·');
+    expect(await reading(rowOf(page, 'Alpha'), 'Alpha')).toContain('later claim node says');
     await expect(docketButton(page)).toHaveCount(0);
 
     await page.keyboard.press(laterChord);
@@ -340,7 +342,7 @@ test('a row is as tall deferred as not, and the later word and its glyph read in
       await expect.poll(() => landed(page)).toBe('Bravo');
       expect(await heights()).toEqual([height]);
       await expect(
-        rowOf(page, 'Alpha').getByRole('img', { name: 'approve later, error later' }),
+        rowOf(page, 'Alpha').getByRole('img', { name: 'later approve, later error' }),
       ).toHaveCount(1);
 
       await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -354,8 +356,9 @@ test('a row is as tall deferred as not, and the later word and its glyph read in
         expect(found.filter(below), where).toEqual([]);
         for (const region of ['aside', 'header']) {
           const own = found.filter(({ what }) => what.startsWith(region));
+          const word = region === 'aside' ? 'later approve' : 'later';
           expect(
-            own.some(({ sample, kind }) => sample === 'later' && kind === 'text'),
+            own.some(({ sample, kind }) => sample === word && kind === 'text'),
             `${where}: ${region} later`,
           ).toBe(true);
           expect(
