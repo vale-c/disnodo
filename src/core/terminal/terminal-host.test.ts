@@ -963,7 +963,7 @@ describe('kept sessions', () => {
     expect(counting.deletes).toBe(0);
   });
 
-  it('writes once for a record, not again for the title changes after it', async () => {
+  it('writes once for a record, not for the title changes after it, and stores the last title at shutdown', async () => {
     const counting = new CountingStore(openStore());
     const host = createHost({ keptSessions: counting });
     host.create({
@@ -976,6 +976,10 @@ describe('kept sessions', () => {
     });
     await until(() => host.list().some((session) => session.title === 'title 12'));
     expect(counting.puts).toBe(1);
+
+    await host.shutdown({ graceMs: 200 });
+    expect(counting.puts).toBe(2);
+    expect(counting.all()[0]?.title).toBe('title 12');
   });
 
   it('deletes nothing when it shuts down, whatever the sessions do while they end', async () => {
