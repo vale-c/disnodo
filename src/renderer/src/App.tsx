@@ -52,6 +52,8 @@ const activeSessionsKey = 'disnodo:active-sessions';
 const initialSize = { cols: 80, rows: 24 };
 /** How long a notice stays on screen. */
 const noticeMs = 8_000;
+/** A notice that only confirms covers the terminal's last lines, so it goes sooner. */
+const confirmationMs = 2_500;
 
 /** What the window says about the last action: why it failed, or that it is done and the way back. */
 interface Notice {
@@ -167,9 +169,13 @@ export function App() {
 
   useEffect(() => {
     if (!notice) return;
-    const timer = setTimeout(() => {
-      setNotice(undefined);
-    }, noticeMs);
+    const confirms = notice.tone === 'done' && !notice.action;
+    const timer = setTimeout(
+      () => {
+        setNotice(undefined);
+      },
+      confirms ? confirmationMs : noticeMs,
+    );
     return () => {
       clearTimeout(timer);
     };

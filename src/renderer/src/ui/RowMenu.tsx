@@ -1,5 +1,12 @@
 import { ContextMenu } from '@base-ui/react/context-menu';
-import { useRef, useState, type ReactElement, type ReactNode } from 'react';
+import {
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+  type ReactElement,
+  type ReactNode,
+} from 'react';
 import styles from './RowMenu.module.css';
 
 /** One thing the user can do to an object, in the same words wherever it is offered. */
@@ -32,6 +39,17 @@ export function RowMenu(props: RowMenuProps) {
   // item under the pointer.
   const [shown, setShown] = useState(actions);
   const caret = useRef<Element | null>(null);
+
+  // A row that goes away takes its menu with it. The library reports no closing for it.
+  const onGone = useEffectEvent(() => {
+    if (open) onClose('focus-left');
+  });
+  useEffect(
+    () => () => {
+      onGone();
+    },
+    [],
+  );
 
   return (
     <ContextMenu.Root
