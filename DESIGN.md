@@ -22,6 +22,17 @@ Keep activity (what is running), attention (what may require judgment), verifica
 
 Restore workspace context on navigation, including supported sessions, layout, tool selection and preview location. Do not silently launch new processes or imply a session survived when it did not. Offer review or archive deliberately; neither should require a separate Kanban system.
 
+## Everyday operations
+
+These rules are proposed with the usability pass in `ROADMAP.md`. They describe nothing that is built yet, and they become design direction when the user approves the pass.
+
+- **Object first, then action.** Every action on a project, a workspace or a session is offered at the object, in a menu that opens by pointer and by key, and in the palette, with one name and one key. A menu is never the only route to an action, and it holds no action that the palette lacks. Showing the actions beside the object spares the developer from recalling a command.
+- **Rename where the name is read.** `Enter` keeps the new name and `Esc` keeps the old one. While a name is edited, no key reaches a terminal.
+- **A way back before a question.** A slip is the right intention carried out wrong, such as a click on the wrong row's Archive. A way back answers a slip, so an action that loses nothing asks nothing and shows how to take it back. A mistake is the wrong intention, such as removing a workspace whose files are still needed. Only a statement of the loss answers a mistake. Ask before something is lost and at no other time. The question names what is lost and what is kept, asks one thing, and its Cancel changes nothing.
+- **One meaning for each verb.** Close ends a session, or clears what an ended session left. Stop ends a service. Archive puts a workspace away and keeps everything. Restore brings it back. Forget drops Disnodo's record and changes nothing on disk. Remove deletes a folder from disk.
+- **Focus goes back.** When a menu, a rename or a question ends, focus returns to where it was. Keys typed straight after reach nothing else.
+- **Count the interactions.** Before a change to a frequent task, count its key presses and pointer actions. The change must not raise the count.
+
 ## Layout and behavior
 
 Begin with one excellent default: a compact navigation area, primary working area, contextual terminal and inspection surfaces, flexible splits and command palette. Keep controls near the work they affect. Panels should be collapsible when useful. Exact navigation grouping, layout, shortcuts and palette are reversible choices.
