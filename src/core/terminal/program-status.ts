@@ -188,6 +188,18 @@ export function finishedRecords(records: readonly ProgramRecord[]): readonly Pro
   return finished.length === records.length ? records : finished;
 }
 
+/** The state the agent's last unfinished record is in, if it has one. */
+export function unfinishedAgentState(
+  records: readonly ProgramRecord[],
+): 'working' | 'blocked' | undefined {
+  for (const record of records.toReversed()) {
+    if (record.source === 'agent' && (record.state === 'working' || record.state === 'blocked')) {
+      return record.state;
+    }
+  }
+  return undefined;
+}
+
 const probes = ['\x1b]7501;?\x1b\\', '\x1b]7501;?\x07'];
 
 /**
