@@ -21,6 +21,7 @@ const schemas = {
     agent: z.enum(['claude', 'codex']).optional(),
   }),
   session: sessionRequest,
+  rename: z.object({ id: sessionId, name: z.string().max(200) }),
   input: z.object({
     id: sessionId,
     data: z.string().max(maxInputLength),
@@ -126,6 +127,10 @@ export function registerTerminalBridge(
     }
     close(id);
     return true;
+  });
+
+  router.handle(channels.terminalRename, schemas.rename, ({ id, name }) => {
+    host.rename(id, name);
   });
 
   let invalidation: NodeJS.Timeout | undefined;

@@ -97,6 +97,9 @@ export class TerminalSession {
   readonly #file: string;
   readonly #program: string;
   readonly #launchArgs: readonly string[];
+  /** The title the program last set, shown while the user has given no name. */
+  #programTitle: string;
+  #givenName: string | undefined;
   #launchEnded = false;
   #launchWatch: NodeJS.Timeout | undefined;
   #info: TerminalSessionInfo;
@@ -119,6 +122,7 @@ export class TerminalSession {
     this.#quietAfterMs = quietAfterMs;
     this.#file = spec.file;
     this.#program = spec.name ?? basename(spec.file);
+    this.#programTitle = this.#program;
     this.#launchArgs = spec.args;
     this.#mirror = new HeadlessTerminal({
       cols: size.cols,
@@ -169,7 +173,8 @@ export class TerminalSession {
     if (spec.agent !== undefined) this.#watchLaunch();
 
     this.#mirror.onTitleChange((title) => {
-      this.#update({ title: title.trim() || this.#program });
+      this.#programTitle = title.trim() || this.#program;
+      if (this.#givenName === undefined) this.#update({ title: this.#programTitle });
     });
     this.#pty.onData((chunk) => {
       this.#receive(chunk);
@@ -185,6 +190,15 @@ export class TerminalSession {
 
   get info(): TerminalSessionInfo {
     return this.#info;
+  }
+
+  /**
+   * Gives the session a name of the user's, which holds when its program sets
+   * a title. An empty name returns the program's title.
+   */
+  rename(name: string): void {
+    this.#givenName = name.trim() || undefined;
+    this.#update({ title: this.#givenName ?? this.#programTitle });
   }
 
   /**

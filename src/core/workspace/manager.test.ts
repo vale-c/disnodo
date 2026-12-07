@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type { DatabaseSync } from 'node:sqlite';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { WorkspaceId, WorkspaceInfo } from '@shared/workspace';
 import { createFixture, fixtureRecipe, gitEnv, type Fixture } from '../environment/fixture';
@@ -97,6 +98,98 @@ describe('projects', () => {
       error: message,
     });
     await expect(manager.createWorkspace(gone.id, 'anything')).rejects.toThrow(message);
+  });
+});
+
+describe('forgetting a project', { timeout: 40_000 }, () => {
+  async function approve(manager: WorkspaceManager, folder: string) {
+    const project = await manager.addProject(folder);
+    const info = (await manager.projects()).find((other) => other.id === project.id);
+    if (info?.recipe.kind !== 'unapproved') throw new Error('expected an unapproved recipe');
+    await manager.approveRecipe(project.id, info.recipe.fingerprint);
+    return project;
+  }
+
+  const count = (db: DatabaseSync, table: string) =>
+    db.prepare(`SELECT COUNT(*) AS rows FROM ${table}`).get()?.['rows'];
+
+  it('keeps a project that has workspaces while its folder is there', async () => {
+    const { db, fixture, manager } = await setUp();
+    const project = await manager.addProject(fixture.project);
+    const created = await manager.createWorkspace(project.id, 'here');
+    let ran = false;
+    await expect(
+      manager.forgetProject(project.id, () => {
+        ran = true;
+      }),
+    ).rejects.toThrow('project still has workspaces, so Disnodo keeps it.');
+    expect(ran).toBe(false);
+    expect((await manager.projects()).map((info) => info.gone)).toEqual([false]);
+    expect((await manager.workspaces()).map((info) => info.id)).toEqual([created.id]);
+    expect(count(db, 'port_leases')).toBe(1);
+    // Nothing was marked as closing: the workspace still archives.
+    await manager.archive(created.id);
+  });
+
+  it('forgets a project with no workspaces and changes no file', async () => {
+    const { db, fixture, manager } = await setUp();
+    const project = await approve(manager, fixture.project);
+    expect(count(db, 'recipe_approvals')).toBe(1);
+    expect(await manager.forgetProject(project.id)).toEqual([]);
+    expect(await manager.projects()).toEqual([]);
+    expect(count(db, 'recipe_approvals')).toBe(0);
+    expect(existsSync(join(fixture.project, recipePath))).toBe(true);
+    // Added again, it is a new project whose recipe was never approved.
+    await manager.addProject(fixture.project);
+    expect((await manager.projects()).map((info) => info.recipe.kind)).toEqual(['unapproved']);
+  });
+
+  it('forgets a project whose folder is gone with its workspaces, and only their records', async () => {
+    const { db, fixture, manager } = await setUp();
+    const other = await createFixture();
+    cleanups.push(() => other.remove());
+    const stays = await approve(manager, other.project);
+    const staying = await manager.createWorkspace(stays.id, 'staying');
+    await waitFor(manager, staying.id, { phase: 'running' });
+
+    const project = await approve(manager, fixture.project);
+    const created = await manager.createWorkspace(project.id, 'Left behind');
+    await waitFor(manager, created.id, { phase: 'running', page: { port: created.ports[0] } });
+    const folder = join(fixture.root, 'workspaces/project/left-behind');
+    await writeFile(join(folder, 'notes.txt'), 'unsaved idea\n');
+    const keep = db.prepare('INSERT INTO kept_sessions (id, workspace_id, info) VALUES (?, ?, ?)');
+    keep.run('left', created.id, '{}');
+    keep.run('stayed', staying.id, '{}');
+
+    // The folder is moved away: its files must still be there afterwards.
+    const moved = join(fixture.root, 'moved');
+    await rename(fixture.project, moved);
+    expect((await manager.projects()).find((info) => info.id === project.id)?.gone).toBe(true);
+
+    const atHook: unknown[] = [];
+    const folders = await manager.forgetProject(project.id, (workspaces) => {
+      atHook.push(workspaces, count(db, 'workspaces'));
+    });
+    expect(atHook).toEqual([[created.id], 2]);
+    expect(folders).toEqual([folder]);
+
+    expect((await manager.projects()).map((info) => info.id)).toEqual([stays.id]);
+    expect((await manager.workspaces()).map((info) => info.id)).toEqual([staying.id]);
+    expect(db.prepare('SELECT workspace_id FROM port_leases').all()).toEqual([
+      { workspace_id: staying.id },
+    ]);
+    expect(db.prepare('SELECT project_id FROM recipe_approvals').all()).toEqual([
+      { project_id: stays.id },
+    ]);
+    expect(db.prepare('SELECT id FROM kept_sessions').all()).toEqual([{ id: 'stayed' }]);
+    // Its service was stopped, and the other project's still runs.
+    expect(await isPortFree(created.ports[0]!)).toBe(true);
+    expect((await workspace(manager, staying.id)).environment.phase).toBe('running');
+    // No file changed: the checkout with its unsaved work, and the folder that was moved.
+    expect(await readFile(join(folder, 'notes.txt'), 'utf8')).toBe('unsaved idea\n');
+    expect(await readFile(join(folder, 'setup.marker'), 'utf8')).toBe('setup-ran\n');
+    expect(await readFile(join(moved, 'README.md'), 'utf8')).toBe('fixture\n');
+    expect(existsSync(join(moved, '.git/worktrees/left-behind'))).toBe(true);
   });
 });
 
@@ -458,6 +551,64 @@ PATH='${path}' exec git "$@"
       kind: 'ready',
       branch: 'linked',
     });
+  });
+
+  it('renames the label only, moves a workspace among the active ones, and keeps both across a restart', async () => {
+    const database = join(await mkdtemp(join(tmpdir(), 'disnodo-db-')), 'state.db');
+    cleanups.push(() => rm(join(database, '..'), { recursive: true, force: true }));
+    const fixture = await createFixture();
+    cleanups.push(() => fixture.remove());
+    const { manager } = open(fixture, database);
+    const project = await manager.addProject(fixture.project);
+    const one = await manager.createWorkspace(project.id, 'one');
+    const two = await manager.createWorkspace(project.id, 'two');
+    const three = await manager.createWorkspace(project.id, 'three');
+    const names = async (from = manager) => (await from.workspaces()).map((info) => info.name);
+
+    manager.rename(one.id, '  Auth work ');
+    expect(await workspace(manager, one.id)).toMatchObject({
+      name: 'Auth work',
+      branch: 'one',
+      path: one.path,
+      checkout: { kind: 'ready', branch: 'one' },
+    });
+    expect(() => {
+      manager.rename(two.id, '   ');
+    }).toThrow('A workspace needs a name.');
+    expect(() => {
+      manager.rename(two.id, 'Auth work');
+    }).toThrow('project already has a workspace named Auth work.');
+    manager.rename(two.id, ' two ');
+    expect(await names()).toEqual(['Auth work', 'two', 'three']);
+    // The branch the renamed workspace still holds is named by who holds it.
+    await expect(manager.createWorkspace(project.id, 'One')).rejects.toThrow(
+      'Auth work already uses the branch one in project. Give the workspace another name.',
+    );
+
+    manager.move(three.id, 'start');
+    manager.move(three.id, 'start');
+    expect(await names()).toEqual(['three', 'Auth work', 'two']);
+    // Already first: nothing changes.
+    manager.move(three.id, 'start');
+    expect(await names()).toEqual(['three', 'Auth work', 'two']);
+    // An archived workspace keeps its place, and the others move past it.
+    await manager.archive(one.id);
+    manager.move(two.id, 'start');
+    expect(await names()).toEqual(['two', 'Auth work', 'three']);
+    manager.move(two.id, 'end');
+    expect(await names()).toEqual(['three', 'Auth work', 'two']);
+    expect(() => {
+      manager.move(one.id, 'end');
+    }).toThrow('Auth work is archived.');
+    // A new workspace goes last.
+    await manager.createWorkspace(project.id, 'four');
+    expect(await names()).toEqual(['three', 'Auth work', 'two', 'four']);
+
+    await manager.shutdown();
+    const { manager: relaunched } = open(fixture, database);
+    await relaunched.reconcile();
+    expect(await names(relaunched)).toEqual(['three', 'Auth work', 'two', 'four']);
+    expect(await workspace(relaunched, one.id)).toMatchObject({ branch: 'one', archived: true });
   });
 
   it('refuses to forget a workspace that still has its checkout', async () => {

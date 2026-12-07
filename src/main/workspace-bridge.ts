@@ -19,6 +19,9 @@ const command = z.string().max(4_096);
 const schemas = {
   none: z.undefined(),
   workspace: z.object({ id: workspaceId }),
+  project: z.object({ id: projectId }),
+  rename: z.object({ id: workspaceId, name: z.string().max(200) }),
+  move: z.object({ id: workspaceId, towards: z.enum(['start', 'end']) }),
   create: z.object({ projectId, name: z.string().max(200) }),
   save: z.object({
     projectId,
@@ -49,19 +52,25 @@ interface WorkspaceBridgeOptions {
 export function registerWorkspaceBridge(router: IpcRouter, options: WorkspaceBridgeOptions): void {
   const { manager, terminals, terminalBridge } = options;
 
-  /** Asks first when the action would end jobs running in the workspace's terminals. */
+  /** Asks first when the action would end jobs running in the workspaces' terminals. */
+  const mayEndJobsIn = (
+    ids: readonly WorkspaceId[],
+    ending: { kind: 'archive' | 'forget'; name: string },
+    contents: WebContents,
+  ): boolean | Promise<boolean> => {
+    const jobs = terminals
+      .list()
+      .filter((session) => ids.includes(session.workspaceId))
+      .flatMap((session) => terminals.get(session.id)?.foregroundJob ?? []);
+    return jobs.length === 0 || confirmEnding(contents, { ...ending, jobs });
+  };
   const mayEndJobsOf = async (
     id: WorkspaceId,
     kind: 'archive' | 'forget',
     contents: WebContents,
   ): Promise<boolean> => {
-    const jobs = terminals
-      .list()
-      .filter((session) => session.workspaceId === id)
-      .flatMap((session) => terminals.get(session.id)?.foregroundJob ?? []);
-    if (jobs.length === 0) return true;
-    const workspace = (await manager.workspaces()).find((info) => info.id === id)?.name ?? '';
-    return confirmEnding(contents, { kind, workspace, jobs });
+    const name = (await manager.workspaces()).find((info) => info.id === id)?.name ?? '';
+    return mayEndJobsIn([id], { kind, name }, contents);
   };
 
   const closeSessionsOf = (id: WorkspaceId) => {
@@ -75,6 +84,18 @@ export function registerWorkspaceBridge(router: IpcRouter, options: WorkspaceBri
     attempt(async () => {
       const folder = await chooseFolder(contents);
       return folder === undefined ? null : manager.addProject(folder);
+    }),
+  );
+  router.handle(channels.projectForget, schemas.project, ({ id }, contents) =>
+    attempt(async () => {
+      const name = (await manager.projects()).find((info) => info.id === id)?.name ?? '';
+      const own = (await manager.workspaces()).filter((info) => info.projectId === id);
+      const ids = own.map((info) => info.id);
+      if (!(await mayEndJobsIn(ids, { kind: 'forget', name }, contents))) return null;
+      // As for one workspace: sessions end before the records go.
+      return manager.forgetProject(id, (workspaces) => {
+        for (const workspace of workspaces) closeSessionsOf(workspace);
+      });
     }),
   );
   router.handle(channels.recipeSave, schemas.save, ({ projectId, recipe, revision }) =>
@@ -125,6 +146,18 @@ export function registerWorkspaceBridge(router: IpcRouter, options: WorkspaceBri
       await manager.forget(id, () => {
         closeSessionsOf(id);
       });
+    }),
+  );
+  router.handle(channels.workspaceRename, schemas.rename, ({ id, name }) =>
+    attempt(() => {
+      manager.rename(id, name);
+      return undefined;
+    }),
+  );
+  router.handle(channels.workspaceMove, schemas.move, ({ id, towards }) =>
+    attempt(() => {
+      manager.move(id, towards);
+      return undefined;
     }),
   );
   router.handle(channels.workspaceReveal, schemas.workspace, ({ id }) =>

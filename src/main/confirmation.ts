@@ -5,7 +5,8 @@ export type Ending =
   | { readonly kind: 'close-terminal'; readonly job: string }
   | {
       readonly kind: 'archive' | 'forget';
-      readonly workspace: string;
+      /** The workspace, or the project, that is archived or forgotten. */
+      readonly name: string;
       readonly jobs: readonly string[];
     }
   | { readonly kind: 'quit'; readonly jobs: readonly string[] };
@@ -42,9 +43,9 @@ function promptFor(ending: Ending, subject: string): { message: string; button: 
     case 'quit':
       return { message: `Quit with ${subject} running?`, button: 'Quit' };
     case 'archive':
-      return { message: `Archive ${ending.workspace} with ${subject} running?`, button: 'Archive' };
+      return { message: `Archive ${ending.name} with ${subject} running?`, button: 'Archive' };
     case 'forget':
-      return { message: `Forget ${ending.workspace} with ${subject} running?`, button: 'Forget' };
+      return { message: `Forget ${ending.name} with ${subject} running?`, button: 'Forget' };
     case 'close-terminal':
       return { message: `Close the terminal running ${subject}?`, button: 'Close terminal' };
   }

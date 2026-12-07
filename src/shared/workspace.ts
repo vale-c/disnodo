@@ -27,6 +27,8 @@ export type RecipeStatus =
 export interface ProjectInfo {
   readonly id: ProjectId;
   readonly name: string;
+  /** The project's folder no longer exists, so nothing can be created or run from it. */
+  readonly gone: boolean;
   /** The main checkout, with the home directory abbreviated to `~`. */
   readonly displayRoot: string;
   /** The branch new workspaces start from, or a short commit when detached. */
