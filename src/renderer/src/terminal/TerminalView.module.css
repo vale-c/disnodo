@@ -29,19 +29,17 @@
 
 /*
  * Where the link under the pointer leads and how to follow it. Laid over the output, so the
- * terminal keeps its size, and never under the pointer: by the bottom edge it moves to the top.
- * A long address wraps instead of being cut, so the host is read whole.
+ * terminal keeps its size, in the half the pointer is not in. It wraps and is never cut, so
+ * the host is read whole. The view shortens what follows the host.
  */
 .link {
   position: absolute;
   bottom: 0;
   left: 0;
   z-index: 1;
-  display: -webkit-box;
   max-width: 100%;
   margin: 0;
   padding: var(--space-1) var(--space-3);
-  overflow: hidden;
   border: solid var(--border-strong);
   border-width: 1px 1px 0 0;
   border-top-right-radius: var(--radius-sm);
@@ -50,8 +48,6 @@
   font-size: var(--text-sm);
   overflow-wrap: anywhere;
   pointer-events: none;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 4;
 }
 
 .link strong {

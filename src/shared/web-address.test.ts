@@ -20,6 +20,10 @@ describe('webAddress', () => {
     expect(webAddress('http://user:secret@localhost:8080/a?b#c')).toBe(
       'http://localhost:8080/a?b#c',
     );
+    // The longest host there is still opens.
+    const longest = `${'a.'.repeat(120)}evil.example`;
+    expect(longest).toHaveLength(252);
+    expect(webAddress(`https://${longest}/`)).toBe(`https://${longest}/`);
   });
 
   it('gives the same address when given its own answer', () => {
@@ -48,6 +52,8 @@ describe('webAddress', () => {
       '',
       'https://',
       `https://example.com/${'a'.repeat(8_192)}`,
+      // A host no resolver takes, long enough to hide where it ends.
+      `https://${'a.'.repeat(126)}evil.example/`,
       // Short as text, too long once escaped.
       `https://example.com/${'é'.repeat(2_000)}`,
     ]) {

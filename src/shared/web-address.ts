@@ -1,5 +1,7 @@
 /** Room for a sign-in link with its tokens, and a bound on what a program can hand over. */
 export const maxAddressLength = 8_192;
+/** The longest name the domain name system carries. */
+const maxHostLength = 253;
 
 /**
  * The address as a browser gets it, when it is one Disnodo opens outside itself: `http` or
@@ -16,6 +18,8 @@ export function webAddress(raw: string): string | undefined {
     return undefined;
   }
   if (url.protocol !== 'http:' && url.protocol !== 'https:') return undefined;
+  // No longer name resolves, and one this long could push its own end out of sight.
+  if (url.hostname.length > maxHostLength) return undefined;
   url.username = '';
   url.password = '';
   // Escaping can make the parsed address several times longer than the text it came from.
