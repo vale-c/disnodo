@@ -1,13 +1,15 @@
 import { Archive, FolderPlus, Plus, X } from 'lucide-react';
 import { needKinds, type Need } from '@shared/attention';
+import type { SlotNumber } from '@shared/keymap';
 import type { TerminalSessionId, TerminalSessionInfo } from '@shared/terminal';
 import type { ProjectId, ProjectInfo, WorkspaceId, WorkspaceInfo } from '@shared/workspace';
-import { shortcutLabel } from '../platform';
+import { shortcutLabel, slotAriaShortcut } from '../platform';
 import { needGlyphs, sessionLine } from '../terminal/session-state';
 import { Glyph } from '../ui/Glyph';
 import { IconButton } from '../ui/IconButton';
 import { Kbd } from '../ui/Kbd';
 import type { Selection } from '../workspace/selection';
+import { slotOf, slotOrder } from '../workspace/slots';
 import { headOfLine, workspaceRow, type WorkspaceRow } from '../workspace/workspace-row';
 import styles from './Sidebar.module.css';
 
@@ -33,18 +35,15 @@ interface SidebarProps {
 export function Sidebar(props: SidebarProps) {
   const { projects, workspaces, selection, onAddProject, onOpenPalette } = props;
   const paletteShortcut = shortcutLabel('palette.toggle');
+  const order = slotOrder(projects, workspaces);
   const head = headOfLine(
-    projects.flatMap((project) =>
-      workspaces
-        .filter((workspace) => workspace.projectId === project.id && !workspace.archived)
-        .map((workspace) => ({
-          id: workspace.id,
-          row: workspaceRow(
-            workspace,
-            props.sessions.filter((session) => session.workspaceId === workspace.id),
-          ),
-        })),
-    ),
+    order.map((workspace) => ({
+      id: workspace.id,
+      row: workspaceRow(
+        workspace,
+        props.sessions.filter((session) => session.workspaceId === workspace.id),
+      ),
+    })),
   );
 
   return (
@@ -61,7 +60,7 @@ export function Sidebar(props: SidebarProps) {
       <nav className={styles.tree} aria-label="Workspaces">
         {projects.map((project) => {
           const own = workspaces.filter((workspace) => workspace.projectId === project.id);
-          const active = own.filter((workspace) => !workspace.archived);
+          const active = order.filter((workspace) => workspace.projectId === project.id);
           const archived = own.filter((workspace) => workspace.archived);
           const drafting = selection?.kind === 'new' && selection.projectId === project.id;
           return (
@@ -87,6 +86,7 @@ export function Sidebar(props: SidebarProps) {
                     key={workspace.id}
                     workspace={workspace}
                     head={workspace.id === head}
+                    slot={slotOf(order, workspace.id)}
                     {...props}
                   />
                 ))}
@@ -114,6 +114,7 @@ export function Sidebar(props: SidebarProps) {
                         key={workspace.id}
                         workspace={workspace}
                         head={false}
+                        slot={undefined}
                         {...props}
                       />
                     ))}
@@ -140,6 +141,7 @@ const maxMarks = 3;
 function WorkspaceItem({
   workspace,
   head,
+  slot,
   sessions,
   selection,
   activeSessionId,
@@ -147,7 +149,11 @@ function WorkspaceItem({
   onSelectSession,
   onCloseSession,
   onArchive,
-}: SidebarProps & { readonly workspace: WorkspaceInfo; readonly head: boolean }) {
+}: SidebarProps & {
+  readonly workspace: WorkspaceInfo;
+  readonly head: boolean;
+  readonly slot: SlotNumber | undefined;
+}) {
   const own = sessions.filter((session) => session.workspaceId === workspace.id);
   const selected = selection?.kind === 'workspace' && selection.id === workspace.id;
   const row = workspaceRow(workspace, own);
@@ -169,6 +175,8 @@ function WorkspaceItem({
               : undefined
           }
           data-rows="two"
+          data-slot={slot}
+          aria-keyshortcuts={slot && slotAriaShortcut(slot)}
           title={workspace.displayPath}
           onClick={() => {
             onSelectWorkspace(workspace.id);

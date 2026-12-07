@@ -3,8 +3,8 @@ import type { ProjectId, ProjectInfo, WorkspaceId, WorkspaceInfo } from '@shared
 import { resolveSelection, type Selection } from './selection';
 
 const project = (id: string) => ({ id: id as ProjectId }) as ProjectInfo;
-const workspace = (id: string, archived = false) =>
-  ({ id: id as WorkspaceId, archived }) as WorkspaceInfo;
+const workspace = (id: string, archived = false, projectId = 'p') =>
+  ({ id: id as WorkspaceId, projectId: projectId as ProjectId, archived }) as WorkspaceInfo;
 const chosen = (id: string): Selection => ({ kind: 'workspace', id: id as WorkspaceId });
 
 describe('resolveSelection', () => {
@@ -26,6 +26,13 @@ describe('resolveSelection', () => {
   it('keeps a workspace being created while its project exists', () => {
     const creating: Selection = { kind: 'new', projectId: 'p' as ProjectId };
     expect(resolveSelection(creating, [project('p')], [workspace('a')])).toEqual(creating);
+  });
+
+  it('falls back to slot 1, the first row on the rail, not the oldest workspace', () => {
+    const workspaces = [workspace('q1', false, 'q'), workspace('p1')];
+    expect(resolveSelection(chosen('gone'), [project('p'), project('q')], workspaces)).toEqual(
+      chosen('p1'),
+    );
   });
 
   it('moves only when the chosen one is gone: to the first active workspace, then to a new one', () => {

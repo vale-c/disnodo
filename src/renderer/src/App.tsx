@@ -2,7 +2,14 @@ import { useEffect, useEffectEvent, useState } from 'react';
 import { Group, Panel, Separator, useDefaultLayout, usePanelRef } from 'react-resizable-panels';
 import type { PanelImperativeHandle } from 'react-resizable-panels';
 import type { CommandResult } from '@shared/ipc';
-import { commandForKey, type CommandId } from '@shared/keymap';
+import {
+  commandForKey,
+  isSlotCommand,
+  slotCommand,
+  slotOfCommand,
+  type AppCommandId,
+  type CommandId,
+} from '@shared/keymap';
 import type { TerminalSessionId } from '@shared/terminal';
 import { isForgettable, type AgentId, type ProjectId, type WorkspaceId } from '@shared/workspace';
 import styles from './App.module.css';
@@ -17,6 +24,7 @@ import { setLook, useLook } from './theme';
 import { useTerminalSessions } from './terminal/useTerminalSessions';
 import { NewWorkspace } from './workspace/NewWorkspace';
 import { resolveSelection, type Selection } from './workspace/selection';
+import { slotOf, slotOrder } from './workspace/slots';
 import { useAgents, useWorkspaces } from './workspace/useWorkspaces';
 import { WorkspaceStart } from './workspace/WorkspaceStart';
 
@@ -27,7 +35,7 @@ const initialSize = { cols: 80, rows: 24 };
 /** How long an action's failure stays on screen. */
 const noticeMs = 8_000;
 
-const commandTitles: Record<Exclude<CommandId, 'palette.toggle'>, string> = {
+const commandTitles: Record<Exclude<AppCommandId, 'palette.toggle'>, string> = {
   'workspace.new': 'New workspace',
   'terminal.new': 'New terminal',
   'terminal.close': 'Close terminal',
@@ -97,6 +105,7 @@ export function App() {
   const projects = catalog?.projects ?? [];
   const workspaces = catalog?.workspaces ?? [];
   const allSessions = sessions ?? [];
+  const order = slotOrder(projects, workspaces);
   const selection = resolveSelection(chosen, projects, workspaces);
   const workspace =
     selection?.kind === 'workspace'
@@ -230,6 +239,16 @@ export function App() {
   };
 
   const run = (command: CommandId) => {
+    if (isSlotCommand(command)) {
+      const slot = slotOfCommand(command);
+      const target = slot && order[slot - 1];
+      if (!target) return;
+      setPaletteOpen(false);
+      // Choosing the workspace on screen again would close its recipe editor.
+      if (target.id === workspace?.id) focusTerminal();
+      else selectWorkspace(target.id);
+      return;
+    }
     if (command !== 'palette.toggle') setPaletteOpen(false);
     switch (command) {
       case 'palette.toggle':
@@ -380,15 +399,19 @@ export function App() {
       },
     ),
     { id: 'project.add', title: 'Add project', run: () => void addProject() },
-    ...workspaces
-      .filter((candidate) => !candidate.archived && candidate.id !== workspace?.id)
-      .map((candidate) => ({
-        id: `workspace:${candidate.id}`,
-        title: `Workspace: ${candidate.name}`,
-        run: () => {
-          selectWorkspace(candidate.id);
-        },
-      })),
+    ...order
+      .filter((candidate) => candidate.id !== workspace?.id)
+      .map((candidate) => {
+        const slot = slotOf(order, candidate.id);
+        return {
+          id: `workspace:${candidate.id}`,
+          title: `Workspace: ${candidate.name}`,
+          shortcut: slot && shortcutLabel(slotCommand(slot)),
+          run: () => {
+            selectWorkspace(candidate.id);
+          },
+        };
+      }),
     ...workspaceSessions.map((session) => ({
       id: `terminal:${session.id}`,
       title: `Terminal: ${session.title}`,
