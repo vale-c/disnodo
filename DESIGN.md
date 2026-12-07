@@ -26,7 +26,7 @@ Restore workspace context on navigation, including supported sessions, layout, t
 
 ## Everyday operations
 
-These rules govern the usability pass in `ROADMAP.md`. The user approved the pass on 2026-12-07. Its first four slices, row actions, names and order, outside tools and getting around, are built.
+These rules govern the usability pass in `ROADMAP.md`. The user approved the pass on 2026-12-07. Its five slices, row actions, names and order, outside tools, getting around and existing branches, are built.
 
 - **Object first, then action.** Every action on a project, a workspace or a session is offered at the object, in a menu that opens by pointer and by key, and in the palette. An action has one name, one rule for when it is available and one behaviour, wherever it is offered. A menu is never the only route to an action. A shortcut is for an action used many times a day, and most actions have none. Showing the actions beside the object spares the developer from recalling a command. A right press opens the menu at the pointer, and `Shift+F10` or the menu key opens it at a row that holds the keyboard. A press outside ends the menu and does nothing else. The list is the one the menu opened with, so a background event moves no item under the pointer.
 - **Rename where the name is read.** `Enter` keeps the new name. `Esc`, a command and a press elsewhere keep the old one. While a name is edited, no key reaches a terminal. A name that cannot be kept leaves the field open and says why. The field keeps the row's height.
@@ -35,6 +35,7 @@ These rules govern the usability pass in `ROADMAP.md`. The user approved the pas
 - **Two kinds of return.** Back answers attention. It returns to the place that Next left, with its caret and draft. Previous workspace answers ordinary navigation. It returns to the workspace shown before, by whatever route the developer left it. They are separate commands with separate keys. Previous workspace has the digit no slot has, `Alt+0` or `⌘0`, beside the keys that go to a workspace. The form for a new workspace is not a place to return to.
 - **Focus goes back.** When a menu, a rename or a question ends, focus returns to where it was. Keys typed straight after reach nothing else.
 - **A link is followed on purpose.** `Ctrl`+click follows a link in a terminal, `Cmd`+click on macOS. A plain click belongs to the program on screen and to selecting text. Under the pointer a link shows the address it opens, with the host set apart and always whole. The note lies over the output, so the terminal keeps its size, in the half the pointer is not in.
+- **A list to choose from is the palette's list.** A list such as a project's branches opens as the palette does, under its own words. Typing narrows it, `Enter` takes the first and `Esc` leaves everything as it was. What can be chosen comes first. What cannot is still listed, with where it is, and choosing it gives the reason.
 - **Count the interactions.** Before a change to a frequent task, count its key presses and pointer actions. The change must not raise the count.
 
 ## Layout and behavior

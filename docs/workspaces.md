@@ -14,7 +14,11 @@ No command runs until the user approves the exact recipe. The approval form show
 
 The form shows what creating will make before anything is made: the branch, its base, the folder, and what runs next. Creating then claims the folder and the branch atomically, adds the worktree, leases a block of ports, copies the approved files, runs setup and starts the service. A failed step shows its output and retries. A failed creation removes only what it can show is its own.
 
-A name whose branch or folder is taken is refused with "Give the workspace another name." Archiving and forgetting keep the branch, so this is common. Disnodo does not pick `fix-login-2` by itself. The plan the form shows stays what is created, and a workspace for an existing branch is a separate feature that M1 does not have.
+A name whose branch or folder is taken is refused with "Give the workspace another name." Archiving and forgetting keep the branch, so this is common. Disnodo does not pick `fix-login-2` by itself. The plan the form shows stays what is created. When the branch in the way is one that no folder has, the refusal adds that the workspace can start on that branch.
+
+A workspace can also start on a local branch that exists. "Use an existing branch…" in the form lists the project's local branches, the ones no folder has first. The workspace takes the branch as it is: no branch is made, and the folder comes from the workspace's name. Git allows a branch one folder at a time, so a branch that a folder has checked out is refused, with the folder and its workspace named. A folder deleted by hand still counts for Git until `git worktree prune` runs, and the refusal says so. Disnodo prunes nothing itself.
+
+Only a local branch is matched, by its exact name. A tag, a remote's branch and a revision such as `main@{1}` are refused, because Git would make a branch or detach the checkout for those. A second name for a branch, which is a symbolic ref under `refs/heads`, is refused too, because Git would check the branch itself out in a second folder. A creation that fails keeps the branch: what a failed creation may delete is what it made, and here it made no branch. `ROADMAP.md` lists the limits, under "Unverified or limited".
 
 ## Finding the page
 
@@ -49,6 +53,6 @@ End-to-end tests cover every row: `e2e/workspaces.spec.ts`, and `e2e/preview.spe
 - Owned processes and listener attribution need POSIX. Listener attribution reads procfs on Linux and asks `lsof` on macOS, which is untested.
 - Services and setup inherit the runtime's file descriptors that lack close-on-exec, such as Chromium's listeners. Disnodo no longer credits them to a service, but it does not close them, because a POSIX shell cannot portably close descriptors above 9.
 - A service killed by a signal reports exit code 128 plus the signal's number, as shells do, such as 137 for `SIGKILL`.
-- A project whose folder is deleted or moved stays in the sidebar and says its folder is gone. Disnodo cannot remove a project yet.
+- A project whose folder is deleted or moved stays in the sidebar and says its folder is gone, until it is forgotten or the folder is moved back.
 - Workspaces live in a folder named after the project, so two projects whose folders share a name share it, and a workspace name one of them uses is refused for the other.
 - Repository scripts run with the user's permissions. Worktrees and browser partitions isolate files and cookies, not processes.
