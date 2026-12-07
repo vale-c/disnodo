@@ -170,7 +170,8 @@ export function exitText(exit: ProcessExit): string {
   return exit.signal === null ? `exit ${exit.code ?? '?'}` : `signal ${exit.signal}`;
 }
 
-function exitedCleanly(exit: ProcessExit): boolean {
+/** Code 0 and no signal. */
+export function exitedCleanly(exit: ProcessExit): boolean {
   return exit.code === 0 && exit.signal === null;
 }
 
