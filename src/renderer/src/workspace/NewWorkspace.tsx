@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import {
   branchRefusals,
   workspaceSlug,
+  type BranchHolder,
   type BranchInfo,
   type ProjectInfo,
   type RecipeStatus,
@@ -195,9 +196,7 @@ export function NewWorkspace({
           commands={[...offered.filter(isFree), ...offered.filter(isHeld)].map((branch) => ({
             id: branch.name,
             title: branch.name,
-            note: branch.holder
-              ? `in ${branch.holder.workspace ?? branch.holder.displayPath}`
-              : branch.commit,
+            note: branch.holder ? heldNote(branch.holder) : branch.commit,
             run: () => {
               take(branch);
             },
@@ -211,6 +210,9 @@ export function NewWorkspace({
   );
 }
 
+/** Where a branch is checked out, in the few words the list has room for. */
+const heldNote = ({ workspace, displayPath, gone }: BranchHolder) =>
+  `in ${workspace ?? displayPath}${gone ? ', folder gone' : ''}`;
 const isHeld = (branch: BranchInfo) => branch.holder !== null;
 const isFree = (branch: BranchInfo) => branch.holder === null;
 

@@ -259,11 +259,13 @@ export class WorkspaceManager {
     const env = await this.#gitEnv();
     const listed = await listBranches(project.root, { env, limit: branchLimit });
     const folders = await this.#workspaceFolders();
-    return listed.map(({ name, commit, worktree }) => ({
-      name,
-      commit: commit.slice(0, 7),
-      holder: worktree === undefined ? null : this.#holder(worktree, folders),
-    }));
+    return Promise.all(
+      listed.map(async ({ name, commit, worktree }) => ({
+        name,
+        commit: commit.slice(0, 7),
+        holder: worktree === undefined ? null : await this.#holder(worktree, folders),
+      })),
+    );
   }
 
   /** Each workspace's name by its folder's real path, which is how Git lists a worktree. */
@@ -275,10 +277,11 @@ export class WorkspaceManager {
     return folders;
   }
 
-  #holder(worktree: string, folders: ReadonlyMap<string, string>): BranchHolder {
+  async #holder(worktree: string, folders: ReadonlyMap<string, string>): Promise<BranchHolder> {
     return {
       displayPath: displayPath(worktree, this.#options.home),
       workspace: folders.get(worktree) ?? null,
+      gone: await isGone(worktree),
     };
   }
 
@@ -291,7 +294,7 @@ export class WorkspaceManager {
     const branch = await findBranch(project.root, name, env === undefined ? {} : { env });
     if (!branch) throw new WorkspaceError(`${project.name} has no branch named ${name}.`);
     if (branch.worktree !== undefined) {
-      const holder = this.#holder(branch.worktree, await this.#workspaceFolders());
+      const holder = await this.#holder(branch.worktree, await this.#workspaceFolders());
       throw new WorkspaceError(branchRefusals.checkedOut(name, holder));
     }
     return branch.commit;
