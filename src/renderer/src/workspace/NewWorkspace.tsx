@@ -215,7 +215,7 @@ export function NewWorkspace({
 const nameFor = (branch: BranchInfo) => branch.name.slice(0, workspaceNameLimit);
 /** Where a branch is checked out, in the few words the list has room for. */
 const heldNote = ({ workspace, displayPath, gone }: BranchHolder) =>
-  `in ${workspace ?? displayPath}${gone ? ', folder gone' : ''}`;
+  `in ${workspace?.name ?? displayPath}${gone ? ', folder gone' : ''}`;
 const isHeld = (branch: BranchInfo) => branch.holder !== null;
 const isFree = (branch: BranchInfo) => branch.holder === null;
 

@@ -4,6 +4,7 @@ import { basename, dirname, join } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import {
   branchRefusals,
+  forgetting,
   isForgettable,
   nameRefusals,
   workspaceSlug,
@@ -285,9 +286,12 @@ export class WorkspaceManager {
       realpath(path).catch(async () =>
         join(await realpath(dirname(path)).catch(() => dirname(path)), basename(path)),
       );
-    const workspaces = new Map<string, string>();
+    const workspaces = new Map<string, NonNullable<BranchHolder['workspace']>>();
     for (const record of this.#catalog.workspaces()) {
-      workspaces.set(await listedAs(record.path), record.name);
+      workspaces.set(await listedAs(record.path), {
+        name: record.name,
+        archived: record.archivedAt !== null,
+      });
     }
     const prunable = new Set(
       parseWorktreeList(
@@ -346,7 +350,7 @@ export class WorkspaceManager {
       const checkout = this.#checkouts.get(onBranch.id);
       const wayOut =
         checkout && isForgettable(checkout)
-          ? `Its folder is gone, so forgetting ${onBranch.name} frees the branch.`
+          ? `Its folder is gone. ${forgetting({ name: onBranch.name, archived: onBranch.archivedAt !== null })} to free the branch.`
           : 'Choose another branch.';
       return `${onBranch.name} was created on the branch ${record.branch}, and a branch has one workspace. ${wayOut}`;
     }

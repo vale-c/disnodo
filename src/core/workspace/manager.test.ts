@@ -718,7 +718,11 @@ describe('a workspace on a branch that exists', { timeout: 40_000 }, () => {
     expect(listed.find(({ name }) => name === 'feature/login')).toEqual({
       name: 'feature/login',
       commit: tip.slice(0, 7),
-      holder: { displayPath: created.path, workspace: 'Login', gone: false },
+      holder: {
+        displayPath: created.path,
+        workspace: { name: 'Login', archived: false },
+        gone: false,
+      },
     });
     expect(listed.find(({ name }) => name === 'main')?.holder).toEqual({
       displayPath: project.displayRoot,
@@ -845,11 +849,32 @@ describe('a workspace on a branch that exists', { timeout: 40_000 }, () => {
     await run(['worktree', 'prune']);
     await manager.refresh();
     await expect(manager.createWorkspace(project.id, 'Twice', 'feature/login')).rejects.toThrow(
-      'Login was created on the branch feature/login, and a branch has one workspace. Its folder is gone, so forgetting Login frees the branch.',
+      'Login was created on the branch feature/login, and a branch has one workspace. Its folder is gone. Forget Login to free the branch.',
     );
     await manager.forget(login.id);
     const twice = await manager.createWorkspace(project.id, 'Twice', 'feature/login');
     expect(twice.branch).toBe('feature/login');
+  });
+
+  it('says to restore an archived workspace whose folder is gone before forgetting it', async () => {
+    const { manager, project, run } = await projectWithBranch();
+    // Archived first, as a workspace often is before its folder is deleted.
+    const old = await manager.createWorkspace(project.id, 'Old');
+    await manager.archive(old.id);
+    await rm(old.path, { recursive: true });
+    await manager.refresh();
+
+    // Forget is offered for a workspace that is not archived, so the refusal says to restore.
+    await expect(manager.createWorkspace(project.id, 'Older', 'old')).rejects.toThrow(
+      `Git still has old checked out in ${old.path}, the folder of Old, which is gone. Restore Old and forget it, then run git worktree prune in the project to free the branch.`,
+    );
+    await run(['worktree', 'prune']);
+    await expect(manager.createWorkspace(project.id, 'Older', 'old')).rejects.toThrow(
+      'Old was created on the branch old, and a branch has one workspace. Its folder is gone. Restore Old and forget it to free the branch.',
+    );
+    manager.restore(old.id);
+    await manager.forget(old.id);
+    expect((await manager.createWorkspace(project.id, 'Older', 'old')).branch).toBe('old');
   });
 
   it('says how to free a branch whose folder was removed by hand', async () => {
