@@ -61,21 +61,27 @@ You need Node.js 22.12 or later and pnpm 10. On Linux, `pnpm install` compiles `
 	pnpm install
 	```
 
-2. Start the app in development mode:
+2. Build the app and start it:
 
 	```sh
-	pnpm dev
+	pnpm start
 	```
 
-To add a project, choose any folder in a Git repository, from the first screen or with the **Add project** button in the sidebar. Disnodo creates workspaces in `~/.disnodo/workspaces/<project>/<branch>` and keeps the project's recipe in `.disnodo/environment.json` in the repository's main folder. [`docs/workspaces.md`](docs/workspaces.md) explains what each step does and what survives a quit or a crash.
+	This is the app to use day to day. It runs the production build from `out/`, without a dev server or hot reload. `pnpm dev`, `pnpm build` and the test scripts all rewrite `out/`, so run the daily app from one checkout and work on Disnodo in another, such as a Git worktree.
+
+To work on Disnodo itself, run `pnpm dev`. It keeps its own state and worktrees, apart from `pnpm start`, so both can run at once and a development build never changes the state of the app you use. On Linux, `pnpm start` keeps its state in `~/.config/Disnodo` and `pnpm dev` in `~/.config/Disnodo Dev`.
+
+To add a project, choose any folder in a Git repository, from the first screen or with the **Add project** button in the sidebar. Disnodo creates workspaces in `~/.disnodo/workspaces/<project>/<branch>` (`~/.disnodo/dev-workspaces` under `pnpm dev`) and keeps the project's recipe in `.disnodo/environment.json` in the repository's main folder. [`docs/workspaces.md`](docs/workspaces.md) explains what each step does and what survives a quit or a crash.
 
 ## Development
 
 | Command | What it does |
 | --- | --- |
-| `pnpm dev` | Runs the app with hot reload. |
+| `pnpm dev` | Runs the app with hot reload, on its own state. |
+| `pnpm start` | Builds the app and runs the production build. |
 | `pnpm check` | Runs type-check, lint, format check, and unit tests. |
-| `pnpm test:e2e` | Builds the app and runs the Playwright end-to-end tests in headless Electron. |
+| `pnpm test:smoke` | Builds the app and runs the end-to-end tests tagged `@smoke`: a project through a worktree, its terminal and service, stop, archive and restore, a relaunch after a crash, and a clean quit. It takes about 15 seconds. |
+| `pnpm test:e2e` | Builds the app and runs every Playwright end-to-end test in headless Electron. |
 | `pnpm package` | Builds an installable app into `release/`. |
 | `pnpm screenshots` | Regenerates the images in this README. |
 

@@ -74,7 +74,7 @@ test.afterEach(async () => {
   }
 });
 
-test('a folder becomes a running workspace through the window, and stops, archives and restores safely', async () => {
+test('a folder becomes a running workspace through the window, and stops, archives and restores safely @smoke', async () => {
   test.setTimeout(90_000);
   const mode = `e2e-flow-${process.pid}`;
   repo = await createRepo({ app: true, recipe: { run: viteCommand({ mode }) } });
@@ -222,7 +222,7 @@ test('two workspaces each preview their own service, without sharing cookies', a
   expect(await evaluateInPreview(app, 'document.cookie')).toBe('who=alpha');
 });
 
-test('after a crash nothing starts by itself, everything else is kept, and a deleted worktree can be forgotten', async () => {
+test('after a crash nothing starts by itself, everything else is kept, and a deleted worktree can be forgotten @smoke', async () => {
   test.setTimeout(90_000);
   const mode = `e2e-crash-${process.pid}`;
   repo = await createRepo({ app: true, recipe: { run: viteCommand({ mode }) } });

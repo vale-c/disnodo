@@ -30,13 +30,21 @@ const rendererOrigin = originOf(rendererUrl) ?? appOrigin;
 
 registerAppScheme();
 
+// `pnpm dev` keeps its own state and worktrees. It then runs beside the built
+// app the developer uses every day, which would otherwise hold the
+// single-instance lock, and never migrates that app's state.
+const dev = devServerUrl !== undefined;
+
 // Lets tests and multiple development checkouts run with isolated state.
-const userDataOverride = process.env['DISNODO_USER_DATA_DIR'];
+const userDataOverride =
+  process.env['DISNODO_USER_DATA_DIR'] ??
+  (dev ? join(app.getPath('appData'), 'Disnodo Dev') : undefined);
 if (userDataOverride) app.setPath('userData', userDataOverride);
 
 // Tests and several development checkouts keep their worktrees apart.
 const workspacesRoot =
-  process.env['DISNODO_WORKSPACES_DIR'] ?? join(homedir(), '.disnodo', 'workspaces');
+  process.env['DISNODO_WORKSPACES_DIR'] ??
+  join(homedir(), '.disnodo', dev ? 'dev-workspaces' : 'workspaces');
 /** A renderer that crashes again within this long after a reload is not reloaded. */
 const recrashWindowMs = 10_000;
 
