@@ -67,7 +67,7 @@ You need Node.js 22.12 or later and pnpm 10. On Linux, `pnpm install` compiles `
 	pnpm start
 	```
 
-	This is the app to use day to day. It runs the production build from `out/`, without a dev server or hot reload. Run it from a checkout you do not build in, because a later build replaces `out/` under the running app.
+	This is the app to use day to day. It runs the production build from `out/`, without a dev server or hot reload. `pnpm dev`, `pnpm build` and the test scripts all rewrite `out/`, so run the daily app from one checkout and work on Disnodo in another, such as a Git worktree.
 
 To work on Disnodo itself, run `pnpm dev`. It keeps its own state and worktrees, apart from `pnpm start`, so both can run at once and a development build never changes the state of the app you use. On Linux, `pnpm start` keeps its state in `~/.config/Disnodo` and `pnpm dev` in `~/.config/Disnodo Dev`.
 
