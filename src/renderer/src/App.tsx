@@ -21,7 +21,7 @@ import { Sidebar } from './shell/Sidebar';
 import { TerminalPane } from './shell/TerminalPane';
 import { Welcome } from './shell/Welcome';
 import { setLook, useLook } from './theme';
-import { hasScreen } from './terminal/session-state';
+import { hasScreen, sessionToShow } from './terminal/session-state';
 import { useTerminalSessions } from './terminal/useTerminalSessions';
 import { NewWorkspace } from './workspace/NewWorkspace';
 import { PastSessionNote } from './workspace/PastSessionNote';
@@ -120,8 +120,7 @@ export function App() {
     ? allSessions.filter((session) => session.workspaceId === workspace.id)
     : [];
   const remembered = workspace && activeSessions[workspace.id];
-  const activeSession =
-    workspaceSessions.find((session) => session.id === remembered) ?? workspaceSessions[0];
+  const activeSession = sessionToShow(workspaceSessions, remembered ?? undefined);
   const activeId = activeSession?.id;
   const shownWorkspace = workspace?.id ?? null;
   const page = workspace?.environment.phase === 'running' ? workspace.environment.page : null;
