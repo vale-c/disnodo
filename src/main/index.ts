@@ -4,6 +4,7 @@ import { BrowserWindow, app, dialog, nativeTheme } from 'electron';
 import { agentLaunch } from '../core/agents/agents';
 import { loginShellEnvironment } from '../core/process/shell-environment';
 import { openDatabase } from '../core/storage/database';
+import { Preferences } from '../core/storage/preferences';
 import { KeptSessions } from '../core/terminal/kept-sessions';
 import { defaultShell, TerminalHost } from '../core/terminal/terminal-host';
 import { WorkspaceManager } from '../core/workspace/manager';
@@ -199,6 +200,7 @@ if (!app.requestSingleInstanceLock()) {
       terminals: host,
       terminalBridge,
       environment,
+      preferences: new Preferences(db),
     });
     registerPreviewBridge(
       router,
