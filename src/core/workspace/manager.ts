@@ -319,8 +319,10 @@ export class WorkspaceManager {
   /**
    * Forgets a workspace whose checkout is missing or incomplete. Nothing on
    * disk is removed, except the workspace's own folder when it is empty.
+   * `beforeRemoval` runs once nothing refuses the forgetting, before the
+   * record is deleted.
    */
-  async forget(id: WorkspaceId): Promise<void> {
+  async forget(id: WorkspaceId, beforeRemoval?: () => void): Promise<void> {
     const record = this.#record(id);
     const checkout = this.#checkouts.get(id) ?? { kind: 'unknown' };
     if (checkout.kind === 'ready') {
@@ -333,6 +335,7 @@ export class WorkspaceManager {
     }
     await this.#closingAs(id, 'forgotten', async () => {
       await this.#stopCompletely(id, 'forget');
+      beforeRemoval?.();
       this.#environments.delete(id);
       await rmdir(record.path).catch(() => undefined);
       this.#leases.release(id);

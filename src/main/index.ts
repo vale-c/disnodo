@@ -4,6 +4,7 @@ import { BrowserWindow, app, dialog, nativeTheme } from 'electron';
 import { agentLaunch } from '../core/agents/agents';
 import { loginShellEnvironment } from '../core/process/shell-environment';
 import { openDatabase } from '../core/storage/database';
+import { KeptSessions } from '../core/terminal/kept-sessions';
 import { defaultShell, TerminalHost } from '../core/terminal/terminal-host';
 import { WorkspaceManager } from '../core/workspace/manager';
 import { originOf } from '@shared/origin';
@@ -136,11 +137,6 @@ if (!app.requestSingleInstanceLock()) {
 
   // Lets tests shorten the silence that marks a working program as quiet.
   const quietAfterMs = Number(process.env['DISNODO_QUIET_AFTER_MS']);
-  const terminals = new TerminalHost({
-    baseEnv: process.env,
-    platform: process.platform,
-    ...(Number.isInteger(quietAfterMs) && quietAfterMs > 0 && { quietAfterMs }),
-  });
   // Read once: tools installed through shell profiles resolve as in the user's terminal.
   const environment =
     process.platform === 'win32'
@@ -150,10 +146,12 @@ if (!app.requestSingleInstanceLock()) {
           base: process.env,
           nodePath: process.execPath,
         });
+  // Both need the database, so they exist once it has opened.
+  let terminals: TerminalHost | undefined;
   let manager: WorkspaceManager | undefined;
   const guardWindow = installQuitFlow({
-    runningJobs: () => terminals.foregroundJobs(),
-    shutdown: () => Promise.allSettled([terminals.shutdown(), manager?.shutdown()]),
+    runningJobs: () => terminals?.foregroundJobs() ?? [],
+    shutdown: () => Promise.allSettled([terminals?.shutdown(), manager?.shutdown()]),
     window: () => mainWindow,
   });
 
@@ -169,6 +167,13 @@ if (!app.requestSingleInstanceLock()) {
       app.exit(1);
       return;
     }
+    const host = new TerminalHost({
+      baseEnv: process.env,
+      platform: process.platform,
+      keptSessions: new KeptSessions(db),
+      ...(Number.isInteger(quietAfterMs) && quietAfterMs > 0 && { quietAfterMs }),
+    });
+    terminals = host;
     const workspaces = new WorkspaceManager({ db, workspacesRoot, environment });
     manager = workspaces;
     registerAppProtocol();
@@ -188,10 +193,10 @@ if (!app.requestSingleInstanceLock()) {
         ...(agent === undefined ? {} : { command: agentLaunch(agent, shell), agent }),
       };
     };
-    const terminalBridge = registerTerminalBridge(router, terminals, launch);
+    const terminalBridge = registerTerminalBridge(router, host, launch);
     registerWorkspaceBridge(router, {
       manager: workspaces,
-      terminals,
+      terminals: host,
       terminalBridge,
       environment,
     });
