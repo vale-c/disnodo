@@ -20,18 +20,6 @@ export async function reading(row: Locator, name: string): Promise<string> {
 export const listSessions = (page: Page): Promise<TerminalSessionInfo[]> =>
   page.evaluate(() => window.disnodo.terminal.list());
 
-export const rowBoxes = (page: Page) =>
-  page.evaluate(
-    (rows) =>
-      Object.fromEntries(
-        [...document.querySelectorAll(`nav ${rows}`)].map((button) => {
-          const { x, y, width, height } = button.getBoundingClientRect();
-          return [button.getAttribute('title') ?? '', { x, y, width, height }];
-        }),
-      ),
-    workspaceRows,
-  );
-
 export const paletteChord = process.platform === 'darwin' ? 'Meta+k' : 'Control+Shift+p';
 
 /** Runs the first command the palette offers for `query`, which must read as `expected`. */
@@ -44,22 +32,6 @@ export async function runFromPalette(page: Page, query: string, expected: RegExp
   await page.keyboard.press('Enter');
   await expect(palette).toBeHidden();
 }
-
-/** Through the palette: setting the attribute by hand would skip the switch the user has. */
-export const chooseLook = (page: Page, command: string) => runFromPalette(page, command, /look/);
-
-export const painted = (page: Page) =>
-  page.evaluate(
-    () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
-  );
-
-export const inAppearance = async (page: Page, theme: 'light' | 'dark') => {
-  await page.waitForFunction(
-    (dark) => matchMedia('(prefers-color-scheme: dark)').matches === dark,
-    theme === 'dark',
-  );
-  await painted(page);
-};
 
 export async function startSession(page: Page, name: string, choice: 'Claude Code' | 'Terminal') {
   await rowOf(page, name).click();
