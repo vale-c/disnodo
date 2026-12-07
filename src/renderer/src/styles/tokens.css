@@ -34,7 +34,6 @@
 
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --duration-fast: 120ms;
-  --duration-base: 180ms;
 
   --surface-work: oklch(0.993 0.002 260);
   --surface-base: oklch(0.965 0.004 260);

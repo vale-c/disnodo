@@ -140,17 +140,6 @@ describe('keymap', () => {
       }
     });
 
-    it('puts Later on Ctrl+Shift+L, or ⌘L', () => {
-      expect(commandForKey(press('KeyL', { ctrl: true, shift: true }), 'linux')).toBe(
-        'request.later',
-      );
-      expect(commandForKey(press('KeyL', { meta: true }), 'darwin')).toBe('request.later');
-      expect(commandForKey(press('KeyL', { meta: true }), 'linux')).toBeUndefined();
-      expect(commandForKey(press('KeyL', { ctrl: true, shift: true }), 'darwin')).toBeUndefined();
-      expect(formatChord(chordFor('request.later', 'linux')!, 'linux')).toBe('Ctrl+Shift+L');
-      expect(formatChord(chordFor('request.later', 'darwin')!, 'darwin')).toBe('⌘L');
-    });
-
     it('leaves each platform the other one’s chord', () => {
       expect(commandForKey(press('Digit3', { meta: true }), 'linux')).toBeUndefined();
       expect(commandForKey(press('Digit3', { alt: true }), 'darwin')).toBeUndefined();

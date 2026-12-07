@@ -204,7 +204,7 @@ export function RunPane(props: RunPaneProps) {
 
 const idle: EnvironmentState = { phase: 'idle' };
 
-function isRunning(environment: EnvironmentState): boolean {
+export function isRunning(environment: EnvironmentState): boolean {
   return (
     environment.phase === 'setting-up' ||
     environment.phase === 'running' ||

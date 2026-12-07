@@ -4,7 +4,8 @@ import { createAgentShim } from './agent-shim';
 import { launchApp, type LaunchedApp } from './launch';
 import { processesMentioning } from './preview-helpers';
 import { quitApp } from './quit-helpers';
-import { listSessions, reading, rowOf, startSession } from './sidebar-helpers';
+import { burst } from './keys';
+import { listSessions, paletteChord, reading, rowOf, startSession, tree } from './sidebar-helpers';
 import { killSessions, typeInTerminal } from './terminal-helpers';
 import { addProject, createRepo, createWorkspace } from './workspace';
 
@@ -140,6 +141,36 @@ const ended = {
   },
 } as const;
 
+/**
+ * A note's Close deletes its record for good, so an Enter typed behind a slot key
+ * or the palette must not reach it. Archiving a workspace removes its records.
+ */
+async function onlyAnArchiveRemovesRecords(page: Page): Promise<void> {
+  const allKept = async (where: string) => {
+    await expect(
+      page.getByRole('region', { name: 'Terminal' }).getByRole('button', { name: 'Close' }),
+      where,
+    ).toBeVisible();
+    await page.waitForTimeout(400);
+    expect(await listSessions(page), where).toHaveLength(seedNames.length);
+  };
+  await burst(page, 2, 'Enter', 'Enter');
+  await expect(rowOf(page, 'Result two')).toHaveAttribute('aria-current', 'true');
+  await allKept('slot key, then Enter');
+
+  await page.keyboard.press(paletteChord);
+  const palette = page.getByRole('dialog', { name: 'Command palette' });
+  await expect(palette.getByRole('combobox')).toBeFocused();
+  await page.keyboard.type('Workspace: Approval');
+  await expect(palette.getByRole('option')).toHaveCount(1);
+  await burst(page, 'Enter', 'Enter');
+  await expect(rowOf(page, 'Approval')).toHaveAttribute('aria-current', 'true');
+  await allKept('palette, then Enter');
+
+  await tree(page).getByRole('button', { name: 'Archive Result two', exact: true }).click();
+  await expect.poll(async () => (await listSessions(page)).length).toBe(seedNames.length - 1);
+}
+
 for (const how of ['quit', 'kill'] as const) {
   test(`after ${how === 'quit' ? 'quitting' : 'a SIGKILL'} with two results and two sessions waiting, nothing reads as working or waiting and each of the four is still named`, async () => {
     test.setTimeout(120_000);
@@ -151,6 +182,7 @@ for (const how of ['quit', 'kill'] as const) {
       await expectKept(run.window, seedNames, 'after the relaunch');
       // A request that was open keeps no text: only finished records are stored.
       await expect(rowOf(run.window, 'Approval')).not.toContainText('stripe');
+      if (how === 'quit') await onlyAnArchiveRemovesRecords(run.window);
       await run.close();
     });
   });
