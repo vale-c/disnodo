@@ -366,9 +366,10 @@ test('a past session shows a note, never a terminal, and the note closes it or s
     }));
     expect(wrapped.clipped).toBe(false);
     expect(wrapped.height).toBeGreaterThan(wrapped.line * 1.5);
-    expect(
-      await relaunched.evaluate(() => document.activeElement?.closest('section') !== null),
-    ).toBe(false);
+    // The heading has the focus: a typed key closes nothing, and one Tab reaches Close.
+    expect(await relaunched.evaluate(() => document.activeElement?.tagName)).toBe('H1');
+    await relaunched.keyboard.press('Tab');
+    await expect(pane.getByRole('button', { name: 'Close', exact: true })).toBeFocused();
 
     await expect(
       pane.getByRole('group', { name: 'Start a new session in this workspace', exact: true }),
@@ -425,6 +426,10 @@ test('keys typed after closing one past session close none of the others', async
       .getByRole('button', { name: 'Close', exact: true })
       .click();
     await expect.poll(async () => (await sessionsOf(relaunched, many)).length).toBe(2);
+    // The next note is on screen before a key is typed, so no key lands on the Close that is leaving.
+    await expect(
+      relaunched.getByRole('list', { name: 'Many sessions' }).getByRole('listitem'),
+    ).toHaveCount(2);
 
     // Typed as into a terminal. A Close that kept focus would take the space and the Enter.
     await relaunched.keyboard.type('git status');
@@ -432,7 +437,30 @@ test('keys typed after closing one past session close none of the others', async
     await relaunched.keyboard.press('Space');
     await relaunched.waitForTimeout(400);
     expect(await sessionsOf(relaunched, many)).toHaveLength(2);
-    expect(await relaunched.evaluate(() => document.activeElement?.tagName)).toBe('BODY');
+    expect(await relaunched.evaluate(() => document.activeElement?.tagName)).toBe('H1');
+    await run.close();
+  });
+});
+
+test('a note taller than its pane scrolls to its Close', async () => {
+  test.setTimeout(120_000);
+  await withWorld(['Tall'], async (world, first) => {
+    const page = first.window;
+    await startSession(page, 'Tall', 'Claude Code');
+    const long = 'Lint failed in the billing module. '.repeat(40);
+    await typeInTerminal(page, said('error', long, ':id=lint'));
+    await typeInTerminal(page, said('error', long, ':id=types'));
+    await expect.poll(async () => (await listSessions(page))[0]?.programs.length).toBe(2);
+    await quitApp(first);
+
+    const run = await world.relaunch();
+    const pane = run.window.getByRole('region', { name: 'Terminal' });
+    const close = pane.getByRole('button', { name: 'Close', exact: true });
+    await expect(pane.getByRole('list', { name: 'Left by Claude Code' })).toBeVisible();
+    await expect(close).not.toBeInViewport();
+    await pane.hover();
+    await run.window.mouse.wheel(0, 10_000);
+    await expect(close).toBeInViewport();
     await run.close();
   });
 });

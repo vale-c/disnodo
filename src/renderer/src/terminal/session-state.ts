@@ -6,7 +6,7 @@ import {
   type Activity,
   type NeedLevel,
 } from '@shared/attention';
-import type { TerminalSessionInfo } from '@shared/terminal';
+import type { TerminalSessionId, TerminalSessionInfo } from '@shared/terminal';
 import type { GlyphState } from '../ui/Glyph';
 
 export interface SessionLine {
@@ -17,6 +17,20 @@ export interface SessionLine {
 /** A past session was kept without its screen, so there is no terminal to show. */
 export function hasScreen(session: TerminalSessionInfo): boolean {
   return session.status.kind !== 'past';
+}
+
+/**
+ * The session a workspace shows: the one it last showed, else one with a
+ * screen, else what an earlier run left. Past sessions are listed first, and
+ * closing a terminal should land on another terminal while there is one.
+ */
+export function sessionToShow(
+  sessions: readonly TerminalSessionInfo[],
+  lastShown: TerminalSessionId | undefined,
+): TerminalSessionInfo | undefined {
+  return (
+    sessions.find((session) => session.id === lastShown) ?? sessions.find(hasScreen) ?? sessions[0]
+  );
 }
 
 export function clockTime(epochMs: number): string {

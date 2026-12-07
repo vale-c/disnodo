@@ -14,6 +14,12 @@
   background: var(--surface-work);
 }
 
+/* A view that can outgrow its pane. */
+.scroll {
+  height: 100%;
+  overflow-y: auto;
+}
+
 .title {
   margin: 0;
   overflow-wrap: anywhere;
