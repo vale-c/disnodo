@@ -116,6 +116,8 @@ Maintain a short current checkpoint here: active task, verified outcomes, unveri
 
 **Active:** M3, the verification loop, is next. The usability pass between M2 and M3 is built: its five slices, row actions, names and order, outside tools, getting around and existing branches, are merged. M2 is built. The user started it on 2026-12-07, its five steps are merged, the last being Peek, and its gate is met in automated runs with fixture agents, as mapped under "M2 gate" below. Four calls on M2 stay with the user and hold nothing up: runs of Peek and Next with real Claude Code and Codex, the five timed runs per model that the gate asks for before Peek replaces Next as the main route, whether a request can be dismissed, and the verdict on the Timetable look. That look stays in the app on trial: the palette command "Try the Timetable look (trial)" turns it on, and "Use the Graphite look" turns it off. M0 is complete, and M1 meets its gate on Linux with the limits listed below.
 
+**The end-to-end suite cut** (2026-12-07). The suite kept only what `AGENTS.md` calls guarantees: security, terminal fidelity, process ownership, what survives a quit or a crash, and the workspace flow from folder to archive. It went from 109 tests in 22 files and 6,997 lines to 38 tests in 12 files and 2,578 lines. CI ran 104 of the old tests in 7.8 minutes. The 33 that run now took 91 seconds locally, twice. Deleted tests held layout, wording, styling, contrast in the window, attention order, focus after menus, rename, Later and notes, and rules that unit tests hold with real Git, terminals and processes. Keys typed straight after a slot key, and keys behind Peek, keep their tests. Faults planted in the stored records, in the blur on a slot jump and in the peek's focus each failed a kept test. An entry below that names a removed spec records what held a line when it was written.
+
 **Verified (automated, Linux aarch64, headless Electron, 2026-12-06):** build, type-check, lint, format and 147 unit tests (`pnpm check`); 42 end-to-end tests (`pnpm test:e2e`); a packaged build that runs a real shell (`pnpm test:package`); Linux CI. Every end-to-end teardown asserts a clean exit. The M1 gate is covered by `e2e/workspaces.spec.ts` through the window, unless a line says unit test:
 
 - Any folder in a repository, a linked worktree included, adds its main worktree once. Other folders are refused, and so are bare and commit-less repositories (unit test).
@@ -203,11 +205,11 @@ Unit tests hold the stamps, the order of the line with a seeded property test, a
 
 **M2 gate** (automated, Linux, headless Electron, fixture agents, 2026-12-07). Each line of the gate and what holds it:
 
-- The seven facts in text, the rows that read differently, the claim and the contrast floors: `e2e/attention.spec.ts` and the token unit tests.
-- One workspace with nothing waiting equals M1 by role and name: `e2e/single-task.spec.ts`.
-- No row, bound or focus moves while typing through eight background events, and `Alt n` reaches the same workspace: `e2e/slots.spec.ts`.
+- The seven facts in text, the rows that read differently, the claim and the contrast floors: unit tests of the row's text and the claim (`workspace-row.test.ts`, `attention.test.ts`) and of the contrast floors (`tokens.test.ts`). The end-to-end test that measured the rendered rows was removed with the suite cut.
+- One workspace with nothing waiting equals M1 by role and name: checked when the gate was met. No test holds it since the suite cut.
+- No row, bound or focus moves while typing through eight background events, and `Alt n` reaches the same workspace: `e2e/slots.spec.ts` holds that keys typed straight after `Alt n` reach the workspace switched to. The rest was checked when the gate was met, and no test holds it since the suite cut.
 - Nothing reads as working or waiting after a quit, and each of the four is still named: `e2e/durable.spec.ts`.
-- A request stays open until answered, Later and its return, claims last and uncounted, Back to the caret and the draft, approval in two interactions: `e2e/docket.spec.ts` and `e2e/later.spec.ts`.
+- A request stays open until answered, Later and its return, claims last and uncounted, Back to the caret and the draft, approval in two interactions: `docket.test.ts` holds the order, the counts and Later. Back to the caret and the draft, and approval in two interactions, were checked when the gate was met, and no test holds them since the suite cut.
 - Peek: `e2e/peek.spec.ts`.
 - The command, the directory and whether it can be undone show before the key that approves, with fixture agents only. What a real agent prints there is in the limits below.
 - The timed runs, five per model, are the user's. They are owed before Peek replaces Next as the main route, and it has not.
