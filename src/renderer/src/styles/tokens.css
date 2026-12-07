@@ -2,6 +2,8 @@
  * Semantic tokens. Surfaces and text are a cool neutral; colour carries
  * meaning only: attention (needs judgment), activity, success and danger.
  * Every state that uses a colour also has a shape or text label.
+ * `--state-*` colours ink drawn glyphs (3:1). Words use `--text-*` (4.5:1),
+ * which is why attention has one of each.
  */
 :root {
   color-scheme: light;
@@ -43,6 +45,7 @@
   --text-primary: oklch(0.24 0.01 260);
   --text-secondary: oklch(0.42 0.012 260);
   --text-tertiary: oklch(0.49 0.012 260);
+  --text-attention: oklch(0.5 0.13 58);
   --focus-ring: oklch(0.5 0.15 255);
   --state-attention: oklch(0.6 0.16 58);
   --state-activity: oklch(0.5 0.15 255);
@@ -86,6 +89,7 @@
     --text-primary: oklch(0.93 0.004 260);
     --text-secondary: oklch(0.75 0.008 260);
     --text-tertiary: oklch(0.68 0.01 260);
+    --text-attention: oklch(0.8 0.15 70);
     --focus-ring: oklch(0.8 0.09 255);
     --state-attention: oklch(0.8 0.15 70);
     --state-activity: oklch(0.73 0.11 255);

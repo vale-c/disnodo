@@ -1,13 +1,14 @@
 import { Archive, FolderPlus, Plus, X } from 'lucide-react';
+import { needKinds, type Need } from '@shared/attention';
 import type { TerminalSessionId, TerminalSessionInfo } from '@shared/terminal';
 import type { ProjectId, ProjectInfo, WorkspaceId, WorkspaceInfo } from '@shared/workspace';
 import { shortcutLabel } from '../platform';
-import { sessionGlyph, sessionStatusText } from '../terminal/session-state';
+import { needGlyphs, sessionLine } from '../terminal/session-state';
 import { Glyph } from '../ui/Glyph';
 import { IconButton } from '../ui/IconButton';
 import { Kbd } from '../ui/Kbd';
-import { workspaceStatus } from '../workspace/workspace-status';
 import type { Selection } from '../workspace/selection';
+import { workspaceRow, type WorkspaceRow } from '../workspace/workspace-row';
 import styles from './Sidebar.module.css';
 
 interface SidebarProps {
@@ -105,6 +106,9 @@ export function Sidebar(props: SidebarProps) {
   );
 }
 
+/** Marks for the most pressing needs. The words behind them are on the row. */
+const maxMarks = 3;
+
 function WorkspaceItem({
   workspace,
   sessions,
@@ -117,7 +121,7 @@ function WorkspaceItem({
 }: SidebarProps & { readonly workspace: WorkspaceInfo }) {
   const own = sessions.filter((session) => session.workspaceId === workspace.id);
   const selected = selection?.kind === 'workspace' && selection.id === workspace.id;
-  const status = workspaceStatus(workspace, own);
+  const row = workspaceRow(workspace, own);
   const archivable = !workspace.archived && workspace.checkout.kind === 'ready';
 
   return (
@@ -128,14 +132,20 @@ function WorkspaceItem({
           className={styles.itemButton}
           aria-current={selected ? 'true' : undefined}
           data-archived={workspace.archived || undefined}
+          data-needs={
+            row.kind === 'usable'
+              ? row.needs[0]
+                ? needKinds[row.needs[0].kind].level
+                : 'none'
+              : undefined
+          }
+          data-rows={row.kind === 'usable' ? 'two' : undefined}
           title={workspace.displayPath}
           onClick={() => {
             onSelectWorkspace(workspace.id);
           }}
         >
-          <Glyph state={status.glyph} label={status.text || 'not running'} />
-          <span className={styles.itemTitle}>{workspace.name}</span>
-          {status.text && <span className={styles.itemStatus}>{status.text}</span>}
+          <WorkspaceRowContent name={workspace.name} row={row} />
         </button>
         {archivable && (
           <IconButton
@@ -152,7 +162,7 @@ function WorkspaceItem({
       {selected && own.length > 0 && (
         <ul className={styles.sessions} aria-label={`${workspace.name} sessions`}>
           {own.map((session) => {
-            const text = sessionStatusText(session);
+            const line = sessionLine(session);
             const active = session.id === activeSessionId;
             return (
               <li key={session.id} className={styles.item} data-active={active || undefined}>
@@ -164,9 +174,11 @@ function WorkspaceItem({
                     onSelectSession(session.id);
                   }}
                 >
-                  <Glyph state={sessionGlyph(session)} label={text} />
+                  <Glyph state={line.glyph} label={line.text} />
                   <span className={styles.itemTitle}>{session.title}</span>
-                  {text !== 'running' && <span className={styles.itemStatus}>{text}</span>}
+                  {line.text !== 'running' && (
+                    <span className={styles.itemStatus}>{line.text}</span>
+                  )}
                 </button>
                 <IconButton
                   className={styles.itemAction}
@@ -183,5 +195,83 @@ function WorkspaceItem({
         </ul>
       )}
     </li>
+  );
+}
+
+/**
+ * A usable workspace has two lines in fixed places, whatever its state:
+ * what runs, the name and the need marks, then the top need in words, the
+ * other needs and the service.
+ */
+function WorkspaceRowContent({ name, row }: { readonly name: string; readonly row: WorkspaceRow }) {
+  switch (row.kind) {
+    case 'archived':
+      return (
+        <>
+          <Glyph state="idle" label="archived" />
+          <span className={styles.itemTitle}>{name}</span>
+        </>
+      );
+    case 'unavailable':
+      return (
+        <>
+          <Glyph state="unknown" label={row.text || 'not checked'} />
+          <span className={styles.itemTitle}>{name}</span>
+          {row.text && <span className={styles.itemStatus}>{row.text}</span>}
+        </>
+      );
+    case 'usable': {
+      const [top, ...others] = row.needs;
+      return (
+        <>
+          <span className={styles.lead}>
+            <Glyph state={row.lead.glyph} label={row.lead.label} />
+          </span>
+          <span className={styles.itemTitle}>{name}</span>
+          {top && <NeedMarks needs={row.needs} />}
+          <span className={styles.detail}>
+            {top ? <TopNeed need={top} /> : <span className={styles.fact}>{row.activityText}</span>}
+            <span className={styles.tail}>
+              {others.length > 0 && (
+                <span className={styles.others}>
+                  {others[0] && others.length === 1
+                    ? `+${needKinds[others[0].kind].word}`
+                    : `+${others.length}`}
+                </span>
+              )}
+              {row.serviceText && <span className={styles.service}>{row.serviceText}</span>}
+            </span>
+          </span>
+        </>
+      );
+    }
+  }
+}
+
+function NeedMarks({ needs }: { readonly needs: readonly Need[] }) {
+  return (
+    <span
+      className={styles.marks}
+      role="img"
+      aria-label={needs.map((need) => needKinds[need.kind].word).join(', ')}
+    >
+      {needs.slice(0, maxMarks).map((need, index) => (
+        <Glyph key={index} state={needGlyphs[needKinds[need.kind].level]} />
+      ))}
+    </span>
+  );
+}
+
+function TopNeed({ need }: { readonly need: Need }) {
+  const { level, source, word } = needKinds[need.kind];
+  return (
+    <>
+      <b className={styles.word} data-level={level}>
+        {word}
+      </b>{' '}
+      <span className={styles.fact} data-source={source}>
+        {need.fact}
+      </span>
+    </>
   );
 }
