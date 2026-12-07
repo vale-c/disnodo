@@ -99,6 +99,8 @@ export interface BranchHolder {
   readonly displayPath: string;
   /** The workspace whose folder it is, when it is one's. */
   readonly workspace: string | null;
+  /** The folder was seen not to exist. Git counts the branch as checked out there until pruned. */
+  readonly gone: boolean;
 }
 
 /** A local branch of a project, which a workspace can start on. */
@@ -111,10 +113,16 @@ export interface BranchInfo {
 
 /** Why a branch cannot be a workspace's. The window and the runtime refuse in the same words. */
 export const branchRefusals = {
-  checkedOut: (branch: string, { displayPath, workspace }: BranchHolder) =>
-    `${branch} is checked out in ${displayPath}${
-      workspace === null ? '' : `, the folder of ${workspace}`
-    }. A branch can be checked out in one folder at a time.`,
+  checkedOut: (branch: string, { displayPath, workspace, gone }: BranchHolder) => {
+    if (!gone) {
+      const whose = workspace === null ? '' : `, the folder of ${workspace}`;
+      return `${branch} is checked out in ${displayPath}${whose}. A branch can be checked out in one folder at a time.`;
+    }
+    // A folder removed by hand: Git keeps its record of the checkout until it is pruned.
+    return workspace === null
+      ? `Git still has ${branch} checked out in ${displayPath}, a folder that is gone. Run git worktree prune in the project to free the branch.`
+      : `Git still has ${branch} checked out in ${displayPath}, the folder of ${workspace}, which is gone. Forget ${workspace}, then run git worktree prune in the project to free the branch.`;
+  },
 } as const;
 
 export interface WorkspaceInfo {
