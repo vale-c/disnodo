@@ -4,6 +4,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { createAgentShim, statusAgentCommand } from './agent-shim';
 import { capture, useColorScheme } from './capture';
 import { measureContrast, type Measurement } from './contrast';
+import { dumpStyles } from './style-dump';
 import { typeInTerminal, waitForTerminal } from './terminal-helpers';
 import {
   addProject,
@@ -54,6 +55,20 @@ const rowBoxes = (page: Page) =>
       ),
     workspaceRows,
   );
+
+const transparent = 'rgba(0, 0, 0, 0)';
+const paletteChord = process.platform === 'darwin' ? 'Meta+k' : 'Control+Shift+p';
+
+/** Through the palette: setting the attribute by hand would skip the switch the user has. */
+async function chooseLook(page: Page, command: string): Promise<void> {
+  await page.keyboard.press(paletteChord);
+  const palette = page.getByRole('dialog', { name: 'Command palette' });
+  await expect(palette.getByRole('combobox')).toBeFocused();
+  await page.keyboard.type(command);
+  await expect(palette.getByRole('option').first()).toContainText(/look/);
+  await page.keyboard.press('Enter');
+  await expect(palette).toBeHidden();
+}
 
 const inAppearance = async (page: Page, theme: 'light' | 'dark') => {
   await page.waitForFunction(
@@ -283,53 +298,142 @@ test('eight workspaces in seven states read differently, a forged report is a cl
 
     const captureDir = process.env['DISNODO_CAPTURE_DIR'];
     if (captureDir) await mkdir(captureDir, { recursive: true });
-    for (const theme of ['light', 'dark'] as const) {
-      await useColorScheme(app, page, theme);
-      await inAppearance(page, theme);
-      for (const view of views) {
-        await rowOf(page, view.selected).click();
-        await rowOf(page, view.hovered).hover();
-        await painted(page);
-        const measured = await measureContrast(page);
-        const where = `${theme}, ${view.selected} selected, ${view.hovered} hovered`;
-        expect(measured.filter(isBelow), where).toEqual([]);
-        expect(
-          measured.filter(({ kind }) => kind === 'glyph').map(({ sample }) => sample),
-          where,
-        ).toEqual(
-          expect.arrayContaining([
-            'attention',
-            'paused',
-            'need-ready',
-            'need-claim',
-            'idle',
-            'failure',
-          ]),
-        );
-        const words = measured.filter(({ kind }) => kind === 'text').map(({ sample }) => sample);
-        for (const word of [
-          'approve',
-          'answer',
-          'result',
-          'error',
-          'stopped',
-          'server',
-          'setup',
-          'claim',
-        ])
-          expect(words, where).toContain(word);
-        expect(
-          measured.map(({ ground }) => ground),
-          where,
-        ).toEqual(expect.arrayContaining(['selected', 'hover', 'plain']));
+    // Buttons cross-fade for 120 ms when the appearance or the look changes. Without
+    // motion the colours are final at once, so no measurement reads a mixed one.
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    const readAppearances = async (look: 'graphite' | 'timetable') => {
+      const suffix = look === 'graphite' ? '' : `-${look}`;
+      for (const theme of ['light', 'dark'] as const) {
+        await useColorScheme(app, page, theme);
+        await inAppearance(page, theme);
+        for (const view of views) {
+          await rowOf(page, view.selected).click();
+          await rowOf(page, view.hovered).hover();
+          await painted(page);
+          const measured = await measureContrast(page);
+          const where = `${look}, ${theme}, ${view.selected} selected, ${view.hovered} hovered`;
+          expect(measured.filter(isBelow), where).toEqual([]);
+          expect(
+            measured.filter(({ kind }) => kind === 'glyph').map(({ sample }) => sample),
+            where,
+          ).toEqual(
+            expect.arrayContaining([
+              'attention',
+              'paused',
+              'need-ready',
+              'need-claim',
+              'idle',
+              'failure',
+            ]),
+          );
+          const words = measured.filter(({ kind }) => kind === 'text').map(({ sample }) => sample);
+          for (const word of [
+            'approve',
+            'answer',
+            'result',
+            'error',
+            'stopped',
+            'server',
+            'setup',
+            'claim',
+          ])
+            expect(words, where).toContain(word);
+          expect(
+            measured.map(({ ground }) => ground),
+            where,
+          ).toEqual(expect.arrayContaining(['selected', 'hover', 'plain']));
+        }
+        if (captureDir) {
+          await rowOf(page, 'Typed by hand').click();
+          await page.mouse.move(700, 400);
+          await painted(page);
+          await capture(app, page, join(captureDir, `attention${suffix}-${theme}.png`));
+          await dumpStyles(page, join(captureDir, `styles${suffix}-${theme}.json`));
+        }
       }
-      if (captureDir) {
-        await rowOf(page, 'Typed by hand').click();
-        await page.mouse.move(700, 400);
-        await painted(page);
-        await capture(app, page, join(captureDir, `attention-${theme}.png`));
-      }
+    };
+    await readAppearances('graphite');
+
+    const graphiteBoxes = await rowBoxes(page);
+    // xterm paints the theme's background on the element that wraps its scrolling viewport.
+    const terminalBackground = () =>
+      page
+        .locator('[data-testid="terminal"]:visible .xterm-scrollable-element')
+        .evaluate((screen) => screen.style.backgroundColor);
+    const tokenAsColour = (name: string) =>
+      page.evaluate((token) => {
+        const probe = document.body.appendChild(document.createElement('div'));
+        probe.style.backgroundColor = getComputedStyle(document.documentElement)
+          .getPropertyValue(token)
+          .trim();
+        const colour = getComputedStyle(probe).backgroundColor;
+        probe.remove();
+        return colour;
+      }, name);
+
+    const graphiteTerminal = await terminalBackground();
+    await chooseLook(page, 'Timetable');
+    await expect(page.locator('html')).toHaveAttribute('data-look', 'timetable');
+    await expect.poll(terminalBackground).toBe(await tokenAsColour('--terminal-background'));
+    expect(await terminalBackground()).not.toBe(graphiteTerminal);
+    expect(await rowBoxes(page)).toEqual(graphiteBoxes);
+
+    await expect(page.locator('[data-head]')).toHaveCount(1);
+    await expect(rowOf(page, 'Billing approval').locator('[data-head]')).toHaveCount(1);
+    const grounds = await page.evaluate(() =>
+      [...document.querySelectorAll('[data-level]')].map((word) => ({
+        head: word.hasAttribute('data-head'),
+        background: getComputedStyle(word).backgroundColor,
+      })),
+    );
+    expect(grounds.filter(({ head }) => head).map(({ background }) => background)).not.toContain(
+      transparent,
+    );
+    expect(grounds.filter(({ head }) => !head).length).toBeGreaterThan(1);
+    expect(grounds.filter(({ head }) => !head).map(({ background }) => background)).toEqual(
+      grounds.filter(({ head }) => !head).map(() => transparent),
+    );
+
+    for (const [voice, stretch] of [
+      ['label', '75%'],
+      ['key', '62%'],
+    ] as const) {
+      const voices = await page.evaluate(
+        (role) =>
+          [...document.querySelectorAll(`[data-voice="${role}"]`)]
+            .filter((element) => element.checkVisibility())
+            .map((element) => {
+              const style = getComputedStyle(element);
+              return { transform: style.textTransform, stretch: style.fontStretch };
+            }),
+        voice,
+      );
+      expect(voices.length, voice).toBeGreaterThan(0);
+      expect(voices, voice).toEqual(voices.map(() => ({ transform: 'uppercase', stretch })));
     }
+
+    // A font without a width axis draws both widths alike, so this also waits for Archivo to load.
+    const widthRatio = () =>
+      page.evaluate(() => {
+        const measure = (stretch: string) => {
+          const probe = document.body.appendChild(document.createElement('span'));
+          probe.style.cssText = `position:absolute;white-space:pre;font-stretch:${stretch}`;
+          probe.textContent = 'WORKSPACES';
+          const { width } = probe.getBoundingClientRect();
+          probe.remove();
+          return width;
+        };
+        return measure('100%') / measure('75%');
+      });
+    await expect.poll(widthRatio).toBeGreaterThanOrEqual(1.1);
+
+    await readAppearances('timetable');
+
+    await chooseLook(page, 'Graphite');
+    await expect(page.locator('html')).not.toHaveAttribute('data-look');
+    await expect.poll(terminalBackground).toBe(graphiteTerminal);
+    expect(graphiteTerminal).toBe(await tokenAsColour('--terminal-background'));
+    expect(await rowBoxes(page)).toEqual(graphiteBoxes);
   } finally {
     try {
       // Agents still running would make closing the window ask to confirm, and that
@@ -371,6 +475,7 @@ test('a program that says it works and goes quiet is told apart from one that is
     const clock = (await reading(row, 'Fixture work')).slice('no output since '.length);
     expect([minute(started - 5_000), minute(started), minute(Date.now())]).toContain(clock);
     await expect(row.getByRole('img', { name: 'Claude Code quiet', exact: true })).toHaveCount(1);
+    await expect(page.locator('[data-head]')).toHaveCount(0);
 
     await typeInTerminal(page, 'bel');
     await expect.poll(() => reading(row, 'Fixture work')).toBe('working');
