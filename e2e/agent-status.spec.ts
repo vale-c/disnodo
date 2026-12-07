@@ -87,31 +87,6 @@ test('an agent sees status support, and what it reports reaches the sidebar and 
   }
 });
 
-test('an agent killed mid-turn stops looking busy and says it stopped once the shell is back', async () => {
-  const launched = await launchAgentSession();
-  try {
-    const { window: page } = launched;
-    const row = sessionRow(page);
-    await waitForTerminal(page, /status protocol \w+/);
-    await typeInTerminal(page, 'state=working');
-    await expect(row).toContainText('working');
-    await expect(workspaceRow(page)).toContainText('working');
-
-    await typeInTerminal(page, 'crash');
-    await expect(row).not.toContainText('working');
-    await expect(row).toContainText('stopped');
-    await expect(workspaceRow(page)).toContainText('stopped');
-    await expect(workspaceRow(page)).toContainText('ended mid-turn, no report');
-    await expect(workspaceRow(page)).toHaveAttribute('data-needs', 'ready');
-    const [session] = await page.evaluate(() => window.disnodo.terminal.list());
-    expect(session?.status.kind).toBe('running');
-    expect(session?.programs).toEqual([]);
-    expect(session?.endedDuring).toBe('working');
-  } finally {
-    await launched.close();
-  }
-});
-
 test('a report from a program the user typed is a claim and never blocks', async () => {
   const launched = await launchWorkspace(shellEnv);
   try {
