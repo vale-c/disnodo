@@ -12,6 +12,9 @@ import { KeptSessions, type KeptSessionStore, type PastSessionInfo } from './kep
 import { TerminalHost, terminalEnvironment } from './terminal-host';
 import type { TerminalSession, TerminalSink } from './terminal-session';
 
+/** Stands for a stamp whose value the test does not know, and is checked where it matters. */
+const aTimestamp = expect.any(Number) as number;
+
 const workspaceId = 'test-workspace' as WorkspaceId;
 
 const hosts: TerminalHost[] = [];
@@ -426,6 +429,7 @@ describe('program status', () => {
 
   it('keeps what a program reports and drops its unfinished records when it exits', async () => {
     const host = createHost();
+    const before = Date.now();
     host.create({
       workspaceId,
       cwd: tmpdir(),
@@ -439,6 +443,10 @@ describe('program status', () => {
       { id: '', state: 'working', app: 'agent' },
       { id: 'build', state: 'done' },
     ]);
+    for (const record of host.list()[0]?.programs ?? []) {
+      expect(record.since).toBeGreaterThanOrEqual(before);
+      expect(record.since).toBeLessThanOrEqual(Date.now());
+    }
     await until(() => host.list()[0]?.status.kind === 'exited');
     expect(host.list()[0]?.programs).toMatchObject([{ id: 'build', state: 'done' }]);
   });
@@ -627,7 +635,14 @@ describe('program status', () => {
         .write(`printf '${report('state=blocked:kind=permission')}' > crafted; tail -f crafted\r`);
       await until(() => host.list()[0]?.programs.length === 1);
       expect(host.list()[0]?.programs).toEqual([
-        { id: '', state: 'blocked', kind: 'permission', source: 'unverified', reporter: 'tail' },
+        {
+          id: '',
+          state: 'blocked',
+          kind: 'permission',
+          source: 'unverified',
+          reporter: 'tail',
+          since: aTimestamp,
+        },
       ]);
     } finally {
       await host.shutdown({ graceMs: 200 });
@@ -646,8 +661,11 @@ describe('program status', () => {
       const session = host.get(info.id)!;
       await until(() => host.list()[0]?.programs.length === 1);
       expect(host.list()[0]?.endedDuring).toBeUndefined();
+      expect(host.list()[0]?.endedAt).toBeUndefined();
+      const reportedAt = host.list()[0]?.programs[0]?.since ?? Infinity;
       await until(() => host.list()[0]?.endedDuring !== undefined);
       expect(host.list()[0]?.endedDuring).toBe(during);
+      expect(host.list()[0]?.endedAt).toBeGreaterThan(reportedAt);
       expect(host.list()[0]?.programs).toEqual([]);
 
       session.write(`printf '${report('state=done')}${report('state=clear')}'; printf '\\033c'\r`);
@@ -850,7 +868,7 @@ describe('kept sessions', () => {
     status: { kind: 'past', lastSeen: 'blocked' },
     createdAt: 1,
     agent: 'claude',
-    programs: [{ id: '', state: 'done', message: 'Rebased', source: 'agent' }],
+    programs: [{ id: '', state: 'done', message: 'Rebased', source: 'agent', since: 1 }],
   };
 
   /** A store that counts what the host asks of it. */

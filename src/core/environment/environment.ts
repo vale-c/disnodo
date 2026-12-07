@@ -178,7 +178,7 @@ export class WorkspaceEnvironment {
       if (cancelling) return this.#setupCancelled();
       if (exit.code === 0) return this.#setupReady(recipe, files);
       this.#append(`\n${describeExit(exit)}\n`);
-      this.#setState({ phase: 'setup-failed', exit });
+      this.#setState({ phase: 'setup-failed', since: Date.now(), exit });
       return { kind: 'failed', exit, output: setup.output };
     } finally {
       signal.removeEventListener('abort', abort);
@@ -191,7 +191,7 @@ export class WorkspaceEnvironment {
 
   #setupCouldNotRun(error: unknown): SetupResult {
     this.#append(`\n${error instanceof Error ? error.message : String(error)}\n`);
-    this.#setState({ phase: 'setup-failed', exit: null });
+    this.#setState({ phase: 'setup-failed', since: Date.now(), exit: null });
     return { kind: 'failed', exit: null, output: this.output().text };
   }
 
@@ -215,7 +215,11 @@ export class WorkspaceEnvironment {
     await this.#service?.stop();
     const busy = await busyPorts(lease.ports);
     if (busy.length > 0) {
-      this.#setState({ phase: 'port-conflict', ports: busy });
+      this.#setState({
+        phase: 'port-conflict',
+        since: this.#heldSince('port-conflict'),
+        ports: busy,
+      });
       return { kind: 'port-conflict', ports: busy };
     }
     this.#append(`\n$ ${recipe.run}\n`);
@@ -237,7 +241,7 @@ export class WorkspaceEnvironment {
       this.#keepSeenPorts(held);
       this.#append(`\n${describeExit(exit)}\n`);
       // At once, so the preview never shows whatever takes the port next.
-      this.#setState({ phase: 'exited', exit });
+      this.#setState({ phase: 'exited', since: Date.now(), exit });
     });
     void this.#findPage(service);
     return { kind: 'started' };
@@ -319,7 +323,11 @@ export class WorkspaceEnvironment {
     // The service is forgotten only once its ports are free, so a repeated
     // stop, or a refused start, keeps reporting what still holds them.
     if (busy.length > 0) {
-      this.#setState({ phase: 'ports-still-bound', ports: busy });
+      this.#setState({
+        phase: 'ports-still-bound',
+        since: this.#heldSince('ports-still-bound'),
+        ports: busy,
+      });
       return { kind: 'ports-still-bound', ports: busy };
     }
     this.#service = undefined;
@@ -344,6 +352,11 @@ export class WorkspaceEnvironment {
   #setState(state: EnvironmentState): void {
     this.#state = state;
     this.#spec.onChange?.();
+  }
+
+  /** A refused start or a repeated stop finds the request it raised before, so it keeps that stamp. */
+  #heldSince(phase: 'port-conflict' | 'ports-still-bound'): number {
+    return this.#state.phase === phase ? this.#state.since : Date.now();
   }
 
   #append(text: string): void {

@@ -72,7 +72,7 @@ export function workspaceRow(
       break;
   }
 
-  const fromEnvironment = environmentNeeds(workspace.environment);
+  const fromEnvironment = environmentNeeds(workspace.id, workspace.environment);
   const needs = sortNeeds([...sessions.flatMap(sessionNeeds), ...fromEnvironment]);
   const activity = mostActive(sessions.map(sessionActivity));
   const service = serviceState(workspace.environment);

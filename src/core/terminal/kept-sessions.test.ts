@@ -30,6 +30,7 @@ const live = (patch: Partial<TerminalSessionInfo> = {}): TerminalSessionInfo => 
 const record = (source: ReportSource, reported: ReportedProgram): ProgramRecord => ({
   ...reported,
   source,
+  since: 0,
   ...(source === 'unverified' && { reporter: 'cat' }),
 });
 const byAgent = (reported: ReportedProgram) => record('agent', reported);
@@ -205,6 +206,49 @@ describe('KeptSessions', () => {
     };
     store.put(info);
     expect(store.all()).toEqual([info]);
+  });
+
+  it('keeps when a record arose and when an end was seen', () => {
+    const { store } = setUp();
+    const info: PastSessionInfo = {
+      ...kept('a'),
+      endedDuring: 'working',
+      endedAt: 4321,
+      programs: [{ ...byAgent({ id: '', state: 'done' }), since: 1234 }],
+    };
+    store.put(info);
+    const [read] = store.all();
+    expect(read?.endedAt).toBe(4321);
+    expect(read?.programs[0]?.since).toBe(1234);
+    expect(read).toEqual(info);
+  });
+
+  it('carries both from a live session into what it leaves', () => {
+    const left = remainsOf(
+      live({
+        endedDuring: 'blocked',
+        endedAt: 99,
+        programs: [{ ...byAgent({ id: '', state: 'error' }), since: 55 }],
+      }),
+    );
+    expect(left?.endedAt).toBe(99);
+    expect(left?.programs[0]?.since).toBe(55);
+  });
+
+  it('reads a row written before records were stamped as the oldest', () => {
+    const { db, store } = setUp();
+    // The way a row from before the stamp was written: no `since` on its records.
+    const unstamped = JSON.stringify(kept('old'), (key, value: unknown) =>
+      key === 'since' ? undefined : value,
+    );
+    db.prepare('INSERT INTO kept_sessions (id, workspace_id, info) VALUES (?, ?, ?)').run(
+      'old',
+      'w1',
+      unstamped,
+    );
+    const [read] = store.all();
+    expect(read?.programs[0]?.since).toBe(0);
+    expect(read).not.toHaveProperty('endedAt');
   });
 
   it('removes a workspace’s rows when the workspace is deleted', () => {
