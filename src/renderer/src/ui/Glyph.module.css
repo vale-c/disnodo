@@ -12,7 +12,9 @@
   color: var(--state-activity);
 }
 
-.glyph[data-state='attention'] {
+.glyph[data-state='attention'],
+.glyph[data-state='paused'],
+.glyph[data-state='need-ready'] {
   color: var(--state-attention);
 }
 
@@ -25,12 +27,16 @@
 }
 
 .glyph[data-state='idle'],
-.glyph[data-state='unknown'] {
+.glyph[data-state='unknown'],
+.glyph[data-state='quiet'],
+.glyph[data-state='need-claim'] {
   color: var(--text-tertiary);
 }
 
 .halo,
 .ring,
+.outline,
+.hand,
 .stroke {
   fill: none;
   stroke: currentColor;
@@ -41,12 +47,24 @@
   opacity: 0.45;
 }
 
-.ring {
+.ring,
+.outline {
   stroke-width: 1.5;
+}
+
+.hand {
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 .dashed {
   stroke-dasharray: 2.2 1.6;
+}
+
+/* One gap per side: the diamond's path length is set to 12 in Glyph.tsx. */
+.outline.dashed {
+  stroke-dasharray: 2 1;
 }
 
 .stroke {

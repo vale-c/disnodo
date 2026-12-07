@@ -1,5 +1,16 @@
-import { exitedCleanly, exitText } from '@shared/attention';
-import type { EnvironmentState } from '@shared/workspace';
+import {
+  environmentNeeds,
+  exitedCleanly,
+  exitText,
+  sessionActivity,
+  sessionNeeds,
+  sortNeeds,
+  type Activity,
+  type Need,
+} from '@shared/attention';
+import type { TerminalSessionInfo } from '@shared/terminal';
+import type { EnvironmentState, WorkspaceInfo } from '@shared/workspace';
+import { activityText } from '../terminal/session-state';
 import type { GlyphState } from '../ui/Glyph';
 
 export interface ServiceState {
@@ -30,6 +41,81 @@ export function serviceState(environment: EnvironmentState): ServiceState {
     case 'port-conflict':
       return { glyph: 'failure', text: 'ports in use' };
     case 'ports-still-bound':
-      return { glyph: 'attention', text: 'ports held' };
+      return { glyph: 'failure', text: 'ports held' };
+  }
+}
+
+/** What a workspace says in the sidebar: what runs, what needs the user, and the service. */
+export type WorkspaceRow =
+  | { readonly kind: 'archived' }
+  /** The checkout is gone, half-made or not checked yet: nothing else is known. */
+  | { readonly kind: 'unavailable'; readonly text: 'missing' | 'interrupted' | '' }
+  | {
+      readonly kind: 'usable';
+      /** The leading mark and its accessible name. */
+      readonly lead: { readonly glyph: GlyphState; readonly label: string };
+      /** Open needs, most pressing first. */
+      readonly needs: readonly Need[];
+      /** What a program here is doing. Empty when nothing to say. The lead's label says who. */
+      readonly activityText: string;
+      /** The service's state in a few words. Empty when a need already states it. */
+      readonly serviceText: string;
+    };
+
+export function workspaceRow(
+  workspace: WorkspaceInfo,
+  sessions: readonly TerminalSessionInfo[],
+): WorkspaceRow {
+  if (workspace.archived) return { kind: 'archived' };
+  switch (workspace.checkout.kind) {
+    case 'missing':
+      return { kind: 'unavailable', text: 'missing' };
+    case 'incomplete':
+      return { kind: 'unavailable', text: 'interrupted' };
+    case 'unknown':
+      return { kind: 'unavailable', text: '' };
+    case 'ready':
+      break;
+  }
+
+  const fromEnvironment = environmentNeeds(workspace.environment);
+  const needs = sortNeeds([...sessions.flatMap(sessionNeeds), ...fromEnvironment]);
+  const activity = mostActive(sessions.map(sessionActivity));
+  const service = serviceState(workspace.environment);
+  return {
+    kind: 'usable',
+    lead: lead(activity, service),
+    needs,
+    activityText: activityText(activity),
+    serviceText: fromEnvironment.length > 0 ? '' : service.text,
+  };
+}
+
+const activityRank: Record<Activity['kind'], number> = {
+  none: 0,
+  waiting: 1,
+  working: 2,
+  quiet: 3,
+};
+
+/** Quiet, then working, then waiting, then none; the first of equals. */
+function mostActive(activities: readonly Activity[]): Activity {
+  let found: Activity = { kind: 'none' };
+  for (const activity of activities) {
+    if (activityRank[activity.kind] > activityRank[found.kind]) found = activity;
+  }
+  return found;
+}
+
+function lead(activity: Activity, service: ServiceState): { glyph: GlyphState; label: string } {
+  switch (activity.kind) {
+    case 'quiet':
+      return { glyph: 'quiet', label: `${activity.who} quiet` };
+    case 'working':
+      return { glyph: 'active', label: `${activity.who} working` };
+    case 'waiting':
+      return { glyph: 'paused', label: `${activity.who} waiting` };
+    case 'none':
+      return { glyph: service.glyph, label: service.text || 'not running' };
   }
 }

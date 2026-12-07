@@ -2,7 +2,7 @@ import { PanelLeftOpen, PanelRightOpen, Plus } from 'lucide-react';
 import type { ReactNode } from 'react';
 import type { TerminalSessionId, TerminalSessionInfo } from '@shared/terminal';
 import { shortcutLabel } from '../platform';
-import { sessionGlyph, sessionStatusText } from '../terminal/session-state';
+import { sessionLine } from '../terminal/session-state';
 import { TerminalView } from '../terminal/TerminalView';
 import { Glyph } from '../ui/Glyph';
 import { IconButton } from '../ui/IconButton';
@@ -38,6 +38,7 @@ export function TerminalPane({
   children,
 }: TerminalPaneProps) {
   const active = sessions.find((session) => session.id === activeId);
+  const activeLine = active && sessionLine(active);
 
   return (
     <section className={styles.pane} aria-label="Terminal">
@@ -52,9 +53,9 @@ export function TerminalPane({
           </IconButton>
         )}
         {context && <span className={styles.context}>{context}</span>}
-        {active && (
+        {active && activeLine && (
           <>
-            <Glyph state={sessionGlyph(active)} label={sessionStatusText(active)} />
+            <Glyph state={activeLine.glyph} label={activeLine.text} />
             <span className={styles.title}>{active.title}</span>
           </>
         )}
