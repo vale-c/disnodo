@@ -195,7 +195,8 @@
   color: var(--text-primary);
 }
 
-.word[data-level='claim'] {
+.word[data-level='claim'],
+.word[data-level='later'] {
   color: var(--text-tertiary);
   font-weight: 400;
 }

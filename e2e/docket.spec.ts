@@ -1,16 +1,40 @@
-import { mkdir, rm } from 'node:fs/promises';
+import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { expect, test, type ElectronApplication, type Locator, type Page } from '@playwright/test';
-import { createAgentShim, statusAgentCommand } from './agent-shim';
+import { expect, test } from '@playwright/test';
 import { capture, useColorScheme } from './capture';
 import { measureContrast } from './contrast';
+import {
+  approval,
+  asking,
+  backButton,
+  backChord,
+  boxOf,
+  claim,
+  docketButton,
+  focusNow,
+  header,
+  keyboardInTerminal,
+  landed,
+  mac,
+  newWorkspaceChord,
+  offered,
+  nextChord,
+  report,
+  result,
+  say,
+  sessionsIn,
+  terminalBox,
+  untilPaletteClosed,
+  visibleTerminal,
+  withWorld,
+  encode,
+  type Plan,
+} from './docket-world';
 import { slotChord } from './keys';
-import { launchApp, type LaunchedApp } from './launch';
 import { quitApp } from './quit-helpers';
 import {
   chooseLook,
   inAppearance,
-  listSessions,
   painted,
   paletteChord,
   reading,
@@ -18,190 +42,11 @@ import {
   runFromPalette,
   startSession,
   tree,
-  workspaceRows,
 } from './sidebar-helpers';
-import { killSessions, terminalText, typeInTerminal, waitForTerminal } from './terminal-helpers';
-import {
-  addProject,
-  approveRecipe,
-  createRepo,
-  createWorkspace,
-  type FixtureRepo,
-} from './workspace';
-import type { TerminalSessionId } from '../src/shared/terminal';
-import type { ProjectInfo, WorkspaceInfo } from '../src/shared/workspace';
+import { terminalText, typeInTerminal, waitForTerminal } from './terminal-helpers';
 
 // M2 step 4 in the real window: the docket counts what waits, Next pulls the
 // next request in a stated order, and Back returns to the exact place.
-
-const mac = process.platform === 'darwin';
-const nextChord = mac ? 'Meta+j' : 'Control+Shift+j';
-const backChord = mac ? 'Meta+Shift+j' : 'Control+Shift+h';
-const newWorkspaceChord = mac ? 'Meta+n' : 'Control+Shift+n';
-
-const encode = (text: string) => Buffer.from(text).toString('base64');
-const result = 'state=done';
-const approval = (text: string) => `state=blocked:kind=permission:msg=${encode(text)}`;
-const asking = 'Run pnpm add stripe';
-
-type RepoOptions = Parameters<typeof createRepo>[0];
-
-interface Plan {
-  readonly repos?: readonly RepoOptions[];
-  /** Repositories whose recipe is approved before any workspace is made in them. */
-  readonly approved?: readonly number[];
-  /** Project index and name, in the order the workspaces are made. */
-  readonly workspaces: readonly (readonly [project: number, name: string])[];
-}
-
-interface World {
-  readonly app: ElectronApplication;
-  readonly page: Page;
-  readonly projects: readonly ProjectInfo[];
-  readonly made: ReadonlyMap<string, WorkspaceInfo>;
-  /** The next run on the same state, after this one ended. */
-  relaunch(): Promise<LaunchedApp>;
-}
-
-async function withWorld(plan: Plan, body: (world: World) => Promise<void>): Promise<void> {
-  const shim = await createAgentShim();
-  const repos: FixtureRepo[] = [];
-  const runs: LaunchedApp[] = [];
-  let userDataDir: string | undefined;
-  const launch = async (reuse?: string) => {
-    const run = await launchApp(shim.env, {
-      keepUserData: true,
-      ...(reuse !== undefined && { userDataDir: reuse }),
-    });
-    runs.push(run);
-    userDataDir = run.userDataDir;
-    return run;
-  };
-  try {
-    for (const options of plan.repos ?? [undefined]) repos.push(await createRepo(options));
-    const first = await launch();
-    const { app, window: page } = first;
-    const projects: ProjectInfo[] = [];
-    for (const [index, repo] of repos.entries()) {
-      const project = await addProject(first, repo.root);
-      if (plan.approved?.includes(index)) await approveRecipe(page, project);
-      projects.push(project);
-    }
-    const made = new Map<string, WorkspaceInfo>();
-    for (const [index, name] of plan.workspaces) {
-      const project = projects[index];
-      if (!project) throw new Error(`no project ${index}`);
-      made.set(name, await createWorkspace(page, project, name));
-    }
-    // Creating a workspace runs its setup first, so a row is usable only a moment later.
-    await expect(tree(page).locator('button[data-needs]')).toHaveCount(plan.workspaces.length);
-    const dir = first.userDataDir;
-    await body({ app, page, projects, made, relaunch: () => launch(dir) });
-  } finally {
-    try {
-      for (const run of runs) {
-        await killSessions(run.window);
-        await run.close();
-      }
-    } finally {
-      if (userDataDir) await rm(userDataDir, { recursive: true, force: true });
-      await shim.remove();
-      await Promise.all(repos.map((repo) => repo.remove()));
-    }
-  }
-}
-
-/**
- * A dialog tells the app it closed a few milliseconds after it is hidden, and that news would
- * close a palette opened again in the meantime. Wait for it before the next chord.
- */
-async function untilPaletteClosed(page: Page, close: () => Promise<void>): Promise<void> {
-  const told = 'paletteToldClosed';
-  await page.evaluate((name) => {
-    const dialog = document.querySelector('dialog');
-    Object.assign(window, {
-      [name]: new Promise<void>((resolve) => {
-        dialog?.addEventListener(
-          'close',
-          () => {
-            resolve();
-          },
-          { once: true },
-        );
-      }),
-    });
-  }, told);
-  await close();
-  await page.evaluate((name) => (window as unknown as Record<string, Promise<void>>)[name], told);
-}
-
-const docketButton = (page: Page) => page.getByRole('button', { name: /^Next request/ });
-const backButton = (page: Page) => page.getByRole('button', { name: /^Back to / });
-const header = (page: Page) => page.getByRole('region', { name: 'Terminal' }).locator('header');
-const visibleTerminal = (page: Page) => page.locator('[data-testid="terminal"]:visible');
-
-const levelOf = (page: Page, name: string) => rowOf(page, name).getAttribute('data-needs');
-/** The workspace the window shows, by name; read at once, so a poll never waits on a row that is not there. */
-const landed = (page: Page) =>
-  page.evaluate(
-    (rows) =>
-      document.querySelector(`nav ${rows}[aria-current]`)?.querySelector('[data-voice="name"]')
-        ?.textContent ?? null,
-    workspaceRows,
-  );
-
-const say = (page: Page, session: TerminalSessionId, line: string) =>
-  page.evaluate(
-    ([id, text]) => {
-      window.disnodo.terminal.input(id, `${text}\r`);
-    },
-    [session, line] as const,
-  );
-
-async function sessionsIn({ page, made }: World, name: string) {
-  const id = made.get(name)?.id;
-  const found = (await listSessions(page)).filter(({ workspaceId }) => workspaceId === id);
-  if (found.length === 0) throw new Error(`no session in ${name}`);
-  return found;
-}
-
-/** A report from the workspace's first session, waited for until its row shows the level. */
-async function report(
-  world: World,
-  name: string,
-  line: string,
-  level: 'blocked' | 'ready' | 'claim' | 'none',
-): Promise<void> {
-  const [session] = await sessionsIn(world, name);
-  await say(world.page, session!.id, line);
-  await expect(rowOf(world.page, name)).toHaveAttribute('data-needs', level);
-}
-
-/** Where the keyboard is, and whether that terminal is the one on screen. */
-const focusNow = (page: Page) =>
-  page.evaluate(() => {
-    const element = document.activeElement;
-    const terminal = element?.closest('[data-testid="terminal"]');
-    return {
-      element: element?.tagName.toLowerCase() ?? 'none',
-      inTerminal: Boolean(terminal),
-      terminalVisible: terminal?.checkVisibility() ?? false,
-    };
-  });
-const keyboardInTerminal = { element: 'textarea', inTerminal: true, terminalVisible: true };
-
-const terminalBox = (page: Page) => visibleTerminal(page).boundingBox();
-const boxOf = (locator: Locator) => locator.boundingBox();
-
-/** Starts a plain terminal in the workspace and has the status fixture claim to be blocked. */
-async function claim(world: World, name: string): Promise<void> {
-  const { page } = world;
-  await startSession(page, name, 'Terminal');
-  await typeInTerminal(page, statusAgentCommand);
-  await waitForTerminal(page, /status protocol \w+/);
-  await typeInTerminal(page, 'state=blocked:kind=permission');
-  await expect.poll(() => levelOf(page, name)).toBe('claim');
-}
 
 test('the docket counts blocked and ready requests, never a claim, and keeps the terminal and header where they are, in both looks and appearances', async () => {
   test.setTimeout(180_000);
@@ -534,30 +379,17 @@ test('Back is offered only while it has somewhere to go, from the keys, the butt
       await expect(rowOf(page, 'Bravo')).toHaveAttribute('data-needs', 'blocked');
 
       const palette = page.getByRole('dialog', { name: 'Command palette' });
-      // The palette matches letters in order, so a command is found by its whole title.
-      const offered = async (title: string) => {
-        await page.keyboard.press(paletteChord);
-        await expect(palette.getByRole('combobox')).toBeFocused();
-        await page.keyboard.type(title);
-        const options = await palette.getByRole('option').allTextContents();
-        await untilPaletteClosed(page, async () => {
-          await page.keyboard.press('Escape');
-          await expect(palette).toBeHidden();
-        });
-        return options.filter((option) => option.startsWith(title));
-      };
-
       // Before Next: the docket is there, Back is not, in the window and in the palette.
       await expect(backButton(page)).toHaveCount(0);
-      expect(await offered('Next request')).toHaveLength(1);
-      expect(await offered('Back to')).toEqual([]);
+      expect(await offered(page, 'Next request')).toHaveLength(1);
+      expect(await offered(page, 'Back to')).toEqual([]);
 
       await page.keyboard.press(nextChord);
       await expect.poll(() => landed(page)).toBe('Bravo');
       await expect(backButton(page)).toHaveAccessibleName('Back to Alpha');
       await expect(backButton(page)).toContainText('Alpha');
       await expect(backButton(page)).toHaveAttribute('title', /^Back to Alpha \(.+\)$/);
-      expect(await offered('Back to')).toEqual([expect.stringContaining('Back to Alpha')]);
+      expect(await offered(page, 'Back to')).toEqual([expect.stringContaining('Back to Alpha')]);
 
       // After Back, it is gone again.
       await untilPaletteClosed(page, () => runFromPalette(page, 'Back to Alpha', /Back to Alpha/));
@@ -581,7 +413,7 @@ test('Back is offered only while it has somewhere to go, from the keys, the butt
       await page.keyboard.press(slotChord(2));
       await expect.poll(() => landed(page)).toBe('Bravo');
       await expect(backButton(page)).toHaveCount(0);
-      expect(await offered('Back to')).toEqual([]);
+      expect(await offered(page, 'Back to')).toEqual([]);
 
       // The form for a new workspace is a place too, and Back names it.
       await page.keyboard.press(newWorkspaceChord);
