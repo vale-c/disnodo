@@ -99,7 +99,10 @@ export interface BranchHolder {
   readonly displayPath: string;
   /** The workspace whose folder it is, when it is one's. */
   readonly workspace: string | null;
-  /** The folder was seen not to exist. Git counts the branch as checked out there until pruned. */
+  /**
+   * Git lists the folder as gone, so `git worktree prune` frees the branch. A locked folder that
+   * is away, such as one on a drive that is not mounted, still has the branch and is not gone.
+   */
   readonly gone: boolean;
 }
 
@@ -143,6 +146,9 @@ export interface WorkspaceInfo {
   readonly prepared: boolean;
   readonly environment: EnvironmentState;
 }
+
+/** The longest name a workspace can have, in the window's field and in what the runtime takes. */
+export const workspaceNameLimit = 200;
 
 /** Why a name cannot be a workspace's. The window and the runtime refuse in the same words. */
 export const nameRefusals = {
