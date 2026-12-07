@@ -22,6 +22,7 @@ export function Button({
       type={type}
       className={className ? `${styles.button} ${className}` : styles.button}
       data-variant={variant}
+      data-voice="label"
       {...rest}
     >
       <span>{children}</span>

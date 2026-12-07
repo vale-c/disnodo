@@ -24,8 +24,10 @@ export function WorkspaceStart({
 }: WorkspaceStartProps) {
   const heading = (
     <>
-      <h1 className={styles.title}>{workspace.name}</h1>
-      <p className={styles.meta}>
+      <h1 className={styles.title} data-voice="label">
+        {workspace.name}
+      </h1>
+      <p className={styles.meta} data-voice="detail">
         {workspace.branch} · {workspace.displayPath}
       </p>
     </>
@@ -100,7 +102,7 @@ export function WorkspaceStart({
         ))}
       </div>
       {agents.length === 0 && (
-        <p className={styles.hint}>
+        <p className={styles.hint} data-voice="detail">
           Claude Code and Codex appear here when your login shell can find them.
         </p>
       )}

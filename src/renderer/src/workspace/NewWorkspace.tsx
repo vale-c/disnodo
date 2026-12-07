@@ -46,7 +46,9 @@ export function NewWorkspace({ project, onCreated, onCancel }: NewWorkspaceProps
         }
       }}
     >
-      <h1 className={styles.title}>New workspace in {project.name}</h1>
+      <h1 className={styles.title} data-voice="label">
+        New workspace in {project.name}
+      </h1>
       <input
         className={styles.nameInput}
         aria-label="Workspace name"
