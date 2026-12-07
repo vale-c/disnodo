@@ -17,7 +17,7 @@ interface TerminalPaneProps {
   /** The workspace the pane works in, named in its header. */
   readonly context: string | undefined;
   readonly focusRequest: number;
-  readonly docket: Pick<Docket, 'blocked' | 'ready'>;
+  readonly docket: Pick<Docket, 'blocked' | 'ready' | 'later'>;
   /** Present while Back has a place to return to. */
   readonly back: { readonly name: string } | undefined;
   readonly onNext: () => void;

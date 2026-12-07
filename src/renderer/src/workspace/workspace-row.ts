@@ -1,5 +1,6 @@
 import {
   environmentNeeds,
+  needKinds,
   exitedCleanly,
   exitText,
   sessionActivity,
@@ -7,10 +8,11 @@ import {
   sortNeeds,
   type Activity,
   type Need,
+  type NeedLevel,
 } from '@shared/attention';
 import type { ReportSource, TerminalSessionInfo } from '@shared/terminal';
 import type { EnvironmentState, WorkspaceInfo } from '@shared/workspace';
-import { activityText } from '../terminal/session-state';
+import { activityText, needGlyphs } from '../terminal/session-state';
 import type { GlyphState } from '../ui/Glyph';
 
 export interface ServiceState {
@@ -122,4 +124,53 @@ function named(
   other: string,
 ): string {
   return `${activity.who} ${activity.source === 'agent' ? agent : other}`;
+}
+
+/** A row's needs with those put off after the others, each group in the order it had. */
+export function deferredLast(needs: readonly Need[], deferred: ReadonlySet<string>): Need[] {
+  return [
+    ...needs.filter((need) => !deferred.has(need.key)),
+    ...needs.filter((need) => deferred.has(need.key)),
+  ];
+}
+
+export interface TopNeed {
+  /** What the row's second line is led by. A deferred need reads as `later`, whatever it was. */
+  readonly level: NeedLevel | 'later';
+  readonly word: string;
+  readonly fact: string;
+  readonly source: 'observed' | 'reported';
+}
+
+/** The word and fact a row prints for its first need. A deferred one keeps its own words in the fact. */
+export function topNeed(need: Need, deferred: boolean): TopNeed {
+  const { level, source, word } = needKinds[need.kind];
+  return deferred
+    ? { level: 'later', word: 'later', fact: `${word} · ${need.fact}`, source }
+    : { level, word, fact: need.fact, source };
+}
+
+export interface NeedMarks {
+  readonly glyphs: readonly GlyphState[];
+  /** The marks' accessible name: each need's word, `later` after one that is put off. */
+  readonly label: string;
+}
+
+/** The marks on a row's first line: one glyph per need, the first `max` of them. */
+export function needMarks(
+  needs: readonly Need[],
+  deferred: ReadonlySet<string>,
+  max: number,
+): NeedMarks {
+  const marked = needs.slice(0, max);
+  const words = marked
+    .map((need) => `${needKinds[need.kind].word}${deferred.has(need.key) ? ' later' : ''}`)
+    .join(', ');
+  const more = needs.length - marked.length;
+  return {
+    glyphs: marked.map((need) =>
+      deferred.has(need.key) ? 'later' : needGlyphs[needKinds[need.kind].level],
+    ),
+    label: more > 0 ? `${words} and ${more} more` : words,
+  };
 }

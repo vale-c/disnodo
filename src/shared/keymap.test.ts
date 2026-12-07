@@ -63,6 +63,17 @@ describe('keymap', () => {
       expect(formatChord(chordFor('request.back', 'darwin')!, 'darwin')).toBe('⇧⌘J');
     });
 
+    it('puts Later on Ctrl+Shift+L, or ⌘L', () => {
+      expect(commandForKey(press('KeyL', { ctrl: true, shift: true }), 'linux')).toBe(
+        'request.later',
+      );
+      expect(commandForKey(press('KeyL', { meta: true }), 'darwin')).toBe('request.later');
+      expect(commandForKey(press('KeyL', { meta: true }), 'linux')).toBeUndefined();
+      expect(commandForKey(press('KeyL', { ctrl: true, shift: true }), 'darwin')).toBeUndefined();
+      expect(formatChord(chordFor('request.later', 'linux')!, 'linux')).toBe('Ctrl+Shift+L');
+      expect(formatChord(chordFor('request.later', 'darwin')!, 'darwin')).toBe('⌘L');
+    });
+
     it('leaves each platform the other one’s chord, and ⌘H to macOS', () => {
       expect(commandForKey(press('KeyJ', { meta: true }), 'linux')).toBeUndefined();
       expect(commandForKey(press('KeyJ', { ctrl: true, shift: true }), 'darwin')).toBeUndefined();
@@ -83,6 +94,7 @@ describe('keymap', () => {
       'terminal.focus': true,
       'request.next': true,
       'request.back': true,
+      'request.later': true,
       'sidebar.toggle': true,
       'preview.toggle': true,
       'preview.reload': true,
@@ -124,6 +136,17 @@ describe('keymap', () => {
         expect(commandForKey(press(code, { meta: true }), 'darwin')).toBe(slotCommand(slot));
         expect(slotOfCommand(slotCommand(slot))).toBe(slot);
       }
+    });
+
+    it('puts Later on Ctrl+Shift+L, or ⌘L', () => {
+      expect(commandForKey(press('KeyL', { ctrl: true, shift: true }), 'linux')).toBe(
+        'request.later',
+      );
+      expect(commandForKey(press('KeyL', { meta: true }), 'darwin')).toBe('request.later');
+      expect(commandForKey(press('KeyL', { meta: true }), 'linux')).toBeUndefined();
+      expect(commandForKey(press('KeyL', { ctrl: true, shift: true }), 'darwin')).toBeUndefined();
+      expect(formatChord(chordFor('request.later', 'linux')!, 'linux')).toBe('Ctrl+Shift+L');
+      expect(formatChord(chordFor('request.later', 'darwin')!, 'darwin')).toBe('⌘L');
     });
 
     it('leaves each platform the other one’s chord', () => {
