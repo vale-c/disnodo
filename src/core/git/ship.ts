@@ -11,7 +11,7 @@ interface ShipOptions {
 }
 
 /** Runs GitHub's CLI without prompts; rejects with its own message when it fails. */
-function gh(
+export function gh(
   args: readonly string[],
   { cwd, env }: Pick<ShipOptions, 'cwd' | 'env'>,
   timeoutMs = 30_000,
@@ -71,7 +71,7 @@ const reviews: Record<string, PullRequestInfo['review']> = {
   REVIEW_REQUIRED: 'review required',
 };
 
-const prFields = 'number,url,state,isDraft,statusCheckRollup,reviewDecision';
+const prFields = 'number,url,state,isDraft,statusCheckRollup,reviewDecision,latestReviews';
 
 interface RawPullRequest {
   readonly number: number;
@@ -80,7 +80,21 @@ interface RawPullRequest {
   readonly isDraft: boolean;
   readonly statusCheckRollup: RawCheck[] | null;
   readonly reviewDecision: string | null;
+  readonly latestReviews?: readonly { readonly state: string }[] | null;
   readonly headRefName?: string;
+}
+
+/**
+ * The review in one word. A repository that requires no review has no decision, so the
+ * latest review of each reviewer says it instead.
+ */
+function reviewOf(pr: RawPullRequest): PullRequestInfo['review'] {
+  const decided = reviews[pr.reviewDecision ?? ''];
+  if (decided) return decided;
+  const states = (pr.latestReviews ?? []).map((review) => review.state);
+  if (states.includes('CHANGES_REQUESTED')) return 'changes requested';
+  if (states.includes('COMMENTED')) return 'commented';
+  return null;
 }
 
 function pullRequestInfo(pr: RawPullRequest): PullRequestInfo {
@@ -90,7 +104,7 @@ function pullRequestInfo(pr: RawPullRequest): PullRequestInfo {
     state: pr.state === 'MERGED' ? 'merged' : pr.state === 'CLOSED' ? 'closed' : 'open',
     draft: pr.isDraft,
     checks: checksOf(pr.statusCheckRollup ?? []),
-    review: reviews[pr.reviewDecision ?? ''] ?? null,
+    review: reviewOf(pr),
   };
 }
 

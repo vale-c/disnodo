@@ -25,6 +25,8 @@ import {
   type WorkspaceFiles,
   type FileContent,
   type WorkspaceInfo,
+  type PullRequestFailures,
+  type PullRequestReview,
   type ShipState,
   type PullRequestInfo,
 } from '@shared/workspace';
@@ -51,6 +53,7 @@ import {
 import { suggestRecipe } from '../environment/suggest';
 import { changeSummary, discardFile, workspaceChanges } from '../git/changes';
 import { listFiles, readWorkspaceFile } from '../git/files';
+import { pullRequestFailures, pullRequestReview } from '../git/feedback';
 import { pullRequestsByBranch, ship, shipState } from '../git/ship';
 import { cloneTarget } from '@shared/clone';
 import {
@@ -788,6 +791,18 @@ export class WorkspaceManager {
   async ship(id: WorkspaceId, message: string | null): Promise<ShipState> {
     const { cwd, env, base } = await this.#changeOptions(id);
     return ship({ cwd, env, base }, message);
+  }
+
+  /** The failed checks of the workspace branch's pull request, with their logs' ends. */
+  async pullRequestFailures(id: WorkspaceId): Promise<PullRequestFailures> {
+    const { cwd, env } = await this.#changeOptions(id);
+    return pullRequestFailures({ cwd, env });
+  }
+
+  /** What reviewers left on the workspace branch's pull request that is still to do. */
+  async pullRequestReview(id: WorkspaceId): Promise<PullRequestReview> {
+    const { cwd, env } = await this.#changeOptions(id);
+    return pullRequestReview({ cwd, env });
   }
 
   /** The checkout's files, ignored ones aside. */

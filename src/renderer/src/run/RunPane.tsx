@@ -405,7 +405,11 @@ export function RunPane(props: RunPaneProps) {
 
       {tab === 'changes' && workspace && (
         <>
-          <ShipBar workspace={workspace} onFinish={props.onFinish} />
+          <ShipBar
+            workspace={workspace}
+            onFinish={props.onFinish}
+            onSendToAgent={props.onSendToAgent}
+          />
           <ChangesView
             state={changes}
             diffStyle={props.diffStyle}

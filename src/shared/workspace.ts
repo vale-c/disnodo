@@ -256,7 +256,45 @@ export interface PullRequestInfo {
   readonly state: 'open' | 'merged' | 'closed';
   readonly draft: boolean;
   readonly checks: 'passing' | 'failing' | 'pending' | 'none';
-  readonly review: 'approved' | 'changes requested' | 'review required' | null;
+  readonly review: 'approved' | 'changes requested' | 'review required' | 'commented' | null;
+}
+
+/** A check that failed on a pull request, with the end of its job's log where `gh` can read it. */
+export interface FailedCheck {
+  readonly name: string;
+  /** How it ended, in GitHub's words, such as failure or timed_out. */
+  readonly conclusion: string;
+  readonly url: string | null;
+  /** The last lines of the failed steps; null for a check that is not a GitHub Actions job. */
+  readonly log: string | null;
+}
+
+/** One comment of a review thread. */
+export interface ReviewThreadComment {
+  readonly author: string;
+  readonly body: string;
+}
+
+/** A review thread on a pull request that nobody resolved. */
+export interface ReviewThread {
+  readonly path: string;
+  /** The line it is on now, or was on when the code moved; null for a comment on the file. */
+  readonly line: number | null;
+  readonly comments: readonly ReviewThreadComment[];
+}
+
+/** What reviewers left on a pull request that is still to do. */
+export interface PullRequestReview {
+  readonly number: number;
+  readonly threads: readonly ReviewThread[];
+  /** The bodies of reviews that request changes, by author. */
+  readonly requests: readonly ReviewThreadComment[];
+}
+
+/** The pull request's failed checks. */
+export interface PullRequestFailures {
+  readonly number: number;
+  readonly checks: readonly FailedCheck[];
 }
 
 /** Where a workspace's branch stands on its way to a merged pull request. */
