@@ -107,6 +107,11 @@ const api: DisnodoApi = {
     pullRequestReview: (id) => ipcRenderer.invoke(channels.workspacePullRequestReview, { id }),
     files: (id) => ipcRenderer.invoke(channels.workspaceFiles, { id }),
     readFile: (id, path) => ipcRenderer.invoke(channels.workspaceReadFile, { id, path }),
+    writeFile: (id, path, text, version) =>
+      ipcRenderer.invoke(channels.workspaceWriteFile, { id, path, text, version }),
+    reportUnsaved: (paths) => {
+      ipcRenderer.send(channels.filesUnsaved, paths);
+    },
     discardFile: (id, path) => ipcRenderer.invoke(channels.workspaceDiscardFile, { id, path }),
     changeSummaries: () => ipcRenderer.invoke(channels.workspaceChangeSummaries),
     pullRequests: () => ipcRenderer.invoke(channels.workspacePullRequests),

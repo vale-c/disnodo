@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { BrowserWindow, app, dialog, nativeTheme } from 'electron';
+import { z } from 'zod';
 import { agentCommand, agentLaunch, installLaunch } from '../core/agents/agents';
 import { findCodexSession } from '../core/agents/codex-sessions';
 import { agentProvider, isAgentId } from '@shared/agents';
@@ -13,6 +14,7 @@ import { KeptSessions } from '../core/terminal/kept-sessions';
 import { KeptDelegations } from './delegation-store';
 import { defaultShell, TerminalHost } from '../core/terminal/terminal-host';
 import { WorkspaceManager } from '../core/workspace/manager';
+import { channels } from '@shared/ipc';
 import { originOf } from '@shared/origin';
 import type { WorkspaceId } from '@shared/workspace';
 import type { TerminalSessionId } from '@shared/terminal';
@@ -194,8 +196,11 @@ if (!app.requestSingleInstanceLock()) {
   // Both need the database, so they exist once it has opened.
   let terminals: TerminalHost | undefined;
   let manager: WorkspaceManager | undefined;
+  // Files the window holds edits to that are not saved; it reports each change.
+  let unsavedFiles: readonly string[] = [];
   const guardWindow = installQuitFlow({
     runningJobs: () => terminals?.foregroundJobs() ?? [],
+    unsavedFiles: () => unsavedFiles,
     shutdown: () => Promise.allSettled([terminals?.shutdown(), manager?.shutdown()]),
     window: () => mainWindow,
   });
@@ -228,6 +233,9 @@ if (!app.requestSingleInstanceLock()) {
     const router = new IpcRouter(rendererOrigin);
     registerAppBridge(router, () => mainWindow);
     registerSettingsBridge(router, preferences);
+    router.on(channels.filesUnsaved, z.array(z.string().max(4_096)).max(1_000), (paths) => {
+      unsavedFiles = paths;
+    });
     const launch: TerminalLauncher = async ({
       workspaceId,
       size,

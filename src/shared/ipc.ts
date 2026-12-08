@@ -46,6 +46,9 @@ export const channels = {
   workspaceDiscardFile: 'workspace:discard-file',
   workspaceFiles: 'workspace:files',
   workspaceReadFile: 'workspace:read-file',
+  workspaceWriteFile: 'workspace:write-file',
+  /** The files with unsaved edits in the window, so quitting can ask before losing them. */
+  filesUnsaved: 'files:unsaved',
   workspaceShipState: 'workspace:ship-state',
   workspacePullRequests: 'workspace:pull-requests',
   workspaceShip: 'workspace:ship',
