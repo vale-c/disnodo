@@ -7,6 +7,7 @@ import { useChanges } from '../changes/useChanges';
 import { FilesView } from '../files/FilesView';
 import { useEffect, useMemo, useState } from 'react';
 import { exitedCleanly } from '@shared/attention';
+import { originOf } from '@shared/origin';
 import type { CommandResult } from '@shared/ipc';
 import type { PreviewState } from '@shared/preview';
 import type {
@@ -143,7 +144,8 @@ export function RunPane(props: RunPaneProps) {
         : serviceState(environment).glyph;
 
   const more = [
-    ...(page
+    // Opens the service's page; an address entered by hand is not the service's to open.
+    ...(page && originOf(preview?.url ?? page.url) === originOf(page.url)
       ? [
           {
             id: 'open',
