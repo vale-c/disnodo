@@ -10,16 +10,14 @@ export interface DocketRow {
 
 export interface Request extends Need {
   readonly workspaceId: WorkspaceId;
-  readonly deferred: boolean;
 }
 
 export interface Docket {
   /** Every open request, in the order Next visits. */
   readonly line: readonly Request[];
   readonly blocked: number;
+  /** Claims are in the line and in no count. */
   readonly ready: number;
-  /** Deferred blocked and ready requests. Claims are in the line and in no count. */
-  readonly later: number;
 }
 
 export interface Place {
@@ -39,11 +37,11 @@ export function docketRows(
 
 const levelRank: Record<NeedLevel, number> = { blocked: 0, ready: 1, claim: 2 };
 
-export function docketOf(rows: readonly DocketRow[], deferred: ReadonlySet<string>): Docket {
+export function docketOf(rows: readonly DocketRow[]): Docket {
   const found = rows.flatMap(({ workspace, row }, position) =>
     row.kind === 'usable'
       ? row.needs.map((need, index) => ({
-          request: { ...need, workspaceId: workspace.id, deferred: deferred.has(need.key) },
+          request: { ...need, workspaceId: workspace.id },
           position,
           index,
         }))
@@ -51,7 +49,6 @@ export function docketOf(rows: readonly DocketRow[], deferred: ReadonlySet<strin
   );
   found.sort(
     (a, b) =>
-      Number(a.request.deferred) - Number(b.request.deferred) ||
       levelRank[needKinds[a.request.kind].level] - levelRank[needKinds[b.request.kind].level] ||
       a.request.since - b.request.since ||
       a.position - b.position ||
@@ -61,15 +58,12 @@ export function docketOf(rows: readonly DocketRow[], deferred: ReadonlySet<strin
 
   let blocked = 0;
   let ready = 0;
-  let later = 0;
   for (const request of line) {
     const level = needKinds[request.kind].level;
-    if (level === 'claim') continue;
-    if (request.deferred) later += 1;
-    else if (level === 'blocked') blocked += 1;
-    else ready += 1;
+    if (level === 'blocked') blocked += 1;
+    else if (level === 'ready') ready += 1;
   }
-  return { line, blocked, ready, later };
+  return { line, blocked, ready };
 }
 
 export function atPlace(request: Request, here: Place | undefined): boolean {
@@ -87,17 +81,15 @@ export function nextRequest(
   shown: ReadonlySet<string>,
   here: Place | undefined,
 ): { readonly request: Request; readonly shown: ReadonlySet<string> } | undefined {
-  const open = line.filter((request) => !request.deferred);
-  const candidates = open.length > 0 ? open : line;
-  const [first] = candidates;
+  const [first] = line;
   if (first === undefined) return undefined;
 
   const onScreen = requestsAt(line, here).map((request) => request.key);
   let seen = new Set([...shown, ...onScreen]);
-  let request = candidates.find((candidate) => !seen.has(candidate.key));
+  let request = line.find((candidate) => !seen.has(candidate.key));
   if (request === undefined) {
     seen = new Set(onScreen);
-    request = candidates.find((candidate) => !seen.has(candidate.key)) ?? first;
+    request = line.find((candidate) => !seen.has(candidate.key)) ?? first;
   }
   // Landing on a place shows everything that is on screen there, not only this request.
   const there: Place = {
@@ -108,47 +100,16 @@ export function nextRequest(
   return { request, shown: seen };
 }
 
-/**
- * Keys of requests that have closed stay in the set. The set lasts for one run, and dropping
- * them here once lost every deferral made before a reload, while the lists were still loading.
- */
-export function toggleLater(
-  line: readonly Request[],
-  here: Place | undefined,
-  deferred: ReadonlySet<string>,
-): ReadonlySet<string> {
-  const present = requestsAt(line, here);
-  const defer = present.some((request) => !request.deferred);
-  const next = new Set(deferred);
-  for (const request of present) {
-    if (defer) next.add(request.key);
-    else next.delete(request.key);
-  }
-  return next;
-}
-
 export interface DocketPart {
-  readonly level: 'blocked' | 'ready' | 'later';
+  readonly level: 'blocked' | 'ready';
   readonly count: number;
-  readonly word: 'waiting' | 'ready' | 'later';
+  readonly word: 'waiting' | 'ready';
 }
 
-export function docketParts({
-  blocked,
-  ready,
-  later,
-}: Pick<Docket, 'blocked' | 'ready' | 'later'>): DocketPart[] {
+export function docketParts({ blocked, ready }: Pick<Docket, 'blocked' | 'ready'>): DocketPart[] {
   const parts: DocketPart[] = [
     { level: 'blocked', count: blocked, word: 'waiting' },
     { level: 'ready', count: ready, word: 'ready' },
-    { level: 'later', count: later, word: 'later' },
   ];
   return parts.filter(({ count }) => count > 0);
-}
-
-export function laterTitle(present: readonly Request[]): string | undefined {
-  if (present.length === 0) return undefined;
-  const take = present.every((request) => request.deferred);
-  const what = present.length === 1 ? 'this request' : `these ${present.length} requests`;
-  return take ? `Take up ${what} again` : `Put off ${what}`;
 }

@@ -11,8 +11,10 @@ import { launchWorkspace, openTerminal, type LaunchedWorkspace } from './workspa
 
 // The fixture stands in for an agent CLI: it probes for the Program Status
 // Protocol the way Claude Code does, then emits the reports it is told to.
-const sessionRow = (page: Page) =>
-  page.getByRole('list', { name: 'Fixture work sessions' }).getByRole('listitem').first();
+const sessions = (page: Page) =>
+  page.getByRole('list', { name: 'Fixture work sessions' }).getByRole('listitem');
+const sessionRow = (page: Page) => sessions(page).first();
+const newTerminalChord = process.platform === 'darwin' ? 'Meta+T' : 'Control+Shift+T';
 const workspaceRow = (page: Page) =>
   page
     .getByRole('navigation')
@@ -72,16 +74,24 @@ test('an agent sees status support, and what it reports reaches the sidebar and 
     await expect(row).toContainText('working 40%');
     await expect(workspaceRow(page)).toContainText('working 40%');
 
-    await typeInTerminal(page, 'state=done');
+    // A finished turn is news while the developer looks elsewhere, and only until they look.
+    await typeInTerminal(page, 'after 1500 state=done');
+    await page.keyboard.press(newTerminalChord);
+    await expect(sessions(page)).toHaveCount(2);
     await expect(row).toContainText('result');
     await expect(workspaceRow(page)).toContainText('result');
     await expect(workspaceRow(page)).toHaveAttribute('data-needs', 'ready');
 
-    // A done record outlives the program that reported it.
+    await row.click();
+    await expect(workspaceRow(page)).toHaveAttribute('data-needs', 'none');
+    await expect(row).not.toContainText('result');
+
+    await page.reload();
+    await page.locator('[data-testid="terminal"] textarea').first().waitFor();
+    await expect(workspaceRow(page)).toHaveAttribute('data-needs', 'none');
+
     await typeInTerminal(page, 'quit');
-    await waitForTerminal(page, /bye[\s\S]*\$/);
-    await expect(row).toContainText('result');
-    await expect(workspaceRow(page)).toHaveAttribute('data-needs', 'ready');
+    await waitForTerminal(page, /bye/);
   } finally {
     await launched.close();
   }
@@ -97,7 +107,10 @@ test('a report from a program the user typed is a claim and never blocks', async
     // Node runs the fixture.
     const reporter = basename(process.execPath).slice(0, 15);
 
-    await typeInTerminal(page, 'state=blocked:kind=permission:app=fixture');
+    // Reported while another terminal is in front, since looking at a claim clears it.
+    await typeInTerminal(page, 'after 1500 state=blocked:kind=permission:app=fixture');
+    await page.keyboard.press(newTerminalChord);
+    await expect(sessions(page)).toHaveCount(2);
     await expect(row).toContainText('claim');
     await expect(row).not.toContainText('needs approval');
     await expect(workspaceRow(page)).toContainText(`claim ${reporter} says "needs approval"`);
@@ -113,6 +126,8 @@ test('a report from a program the user typed is a claim and never blocks', async
     ]);
 
     // Closing the window asks to confirm while a job runs.
+    await row.click();
+    await expect(row).not.toContainText('claim');
     await typeInTerminal(page, 'quit');
     await waitForTerminal(page, /bye[\s\S]*\$/);
   } finally {

@@ -20,7 +20,7 @@ import { RowMenu, type RowAction } from '../ui/RowMenu';
 import type { WorkspaceAction } from '../workspace/actions';
 import type { Selection } from '../workspace/selection';
 import { slotOf, slotOrder } from '../workspace/slots';
-import { deferredLast, needMarks, topNeed, type WorkspaceRow } from '../workspace/workspace-row';
+import { needMarks, topNeed, type WorkspaceRow } from '../workspace/workspace-row';
 import styles from './Sidebar.module.css';
 import type { RenameEnding, RenameTarget } from './useRename';
 import type { MenuEnding, RowMenus } from './useRowMenu';
@@ -33,8 +33,8 @@ interface SidebarProps {
   /** Changed files and lines against the base branch, by workspace. */
   readonly changes: Partial<Record<WorkspaceId, ChangeSummary>>;
   readonly pullRequests: Partial<Record<WorkspaceId, PullRequestInfo>>;
-  /** The keys of the requests put off; a row prints them after the others, as later. */
-  readonly deferred: ReadonlySet<string>;
+  /** The keys of the needs the developer has seen; a session's line leaves them out. */
+  readonly seen: ReadonlySet<string>;
   readonly selection: Selection | undefined;
   readonly activeSessionId: TerminalSessionId | undefined;
   readonly onSelectWorkspace: (id: WorkspaceId) => void;
@@ -226,13 +226,13 @@ function WorkspaceItem(
     readonly slot: SlotNumber | undefined;
   },
 ) {
-  const { workspace, row, slot, deferred, sessions, selection, activeSessionId } = props;
+  const { workspace, row, slot, seen, sessions, selection, activeSessionId } = props;
   const { onSelectWorkspace, onSelectSession } = props;
   const own = sessions.filter((session) => session.workspaceId === workspace.id);
   const selected = selection?.kind === 'workspace' && selection.id === workspace.id;
   const actions = props.actions.workspace(workspace);
   const archive = pick(actions, 'archive');
-  const needs = row.kind === 'usable' ? deferredLast(row.needs, deferred) : [];
+  const needs = row.kind === 'usable' ? row.needs : [];
   const [top] = needs;
   const field = renameField(props, { kind: 'workspace', id: workspace.id }, workspace.name);
   const content = (
@@ -240,19 +240,13 @@ function WorkspaceItem(
       title={field ?? <span className={styles.itemTitle}>{workspace.name}</span>}
       row={row}
       needs={needs}
-      deferred={deferred}
       change={props.changes[workspace.id]}
       pullRequest={props.pullRequests[workspace.id]}
     />
   );
   const rowState = {
     'data-archived': workspace.archived || undefined,
-    'data-needs':
-      row.kind === 'usable'
-        ? top
-          ? topNeed(top, deferred.has(top.key)).level
-          : 'none'
-        : undefined,
+    'data-needs': row.kind === 'usable' ? (top ? topNeed(top).level : 'none') : undefined,
     'data-rows': 'two',
     'data-slot': slot,
   };
@@ -304,7 +298,7 @@ function WorkspaceItem(
       {selected && own.length > 0 && (
         <ul className={styles.sessions} aria-label={`${workspace.name} sessions`}>
           {own.map((session) => {
-            const line = sessionLine(session);
+            const line = sessionLine(session, seen);
             const active = session.id === activeSessionId;
             const sessionActions = props.actions.session(session);
             const close = pick(sessionActions, 'close');
@@ -364,7 +358,6 @@ function WorkspaceRowContent({
   title,
   row,
   needs,
-  deferred,
   change,
   pullRequest,
 }: {
@@ -373,9 +366,7 @@ function WorkspaceRowContent({
   /** The workspace's name, or the field it is edited in. */
   readonly title: ReactNode;
   readonly row: WorkspaceRow;
-  /** The row's needs, those put off last. */
   readonly needs: readonly Need[];
-  readonly deferred: ReadonlySet<string>;
 }) {
   switch (row.kind) {
     case 'archived':
@@ -409,10 +400,10 @@ function WorkspaceRowContent({
             <Glyph state={row.lead.glyph} label={row.lead.label} />
           </span>
           {title}
-          {top && <NeedMarks needs={needs} deferred={deferred} />}
+          {top && <NeedMarks needs={needs} />}
           <span className={styles.detail}>
             {top ? (
-              <TopNeed need={top} deferred={deferred.has(top.key)} />
+              <TopNeed need={top} />
             ) : (
               <span className={styles.fact} data-source={row.activity.source}>
                 {row.activity.text}
@@ -446,14 +437,8 @@ function WorkspaceRowContent({
   }
 }
 
-function NeedMarks({
-  needs,
-  deferred,
-}: {
-  readonly needs: readonly Need[];
-  readonly deferred: ReadonlySet<string>;
-}) {
-  const { glyphs, label } = needMarks(needs, deferred, maxMarks);
+function NeedMarks({ needs }: { readonly needs: readonly Need[] }) {
+  const { glyphs, label } = needMarks(needs, maxMarks);
   return (
     <span className={styles.marks} role="img" aria-label={label}>
       {glyphs.map((state, index) => (
@@ -463,8 +448,8 @@ function NeedMarks({
   );
 }
 
-function TopNeed({ need, deferred }: { readonly need: Need; readonly deferred: boolean }) {
-  const { level, source, word, fact } = topNeed(need, deferred);
+function TopNeed({ need }: { readonly need: Need }) {
+  const { level, source, word, fact } = topNeed(need);
   return (
     <>
       <b className={styles.word} data-level={level}>

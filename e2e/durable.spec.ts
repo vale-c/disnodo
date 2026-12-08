@@ -98,10 +98,16 @@ async function withWorld(
   }
 }
 
-/** Starts the agent in the workspace, has it report, and waits until its row says so. */
+const newTaskChord = process.platform === 'darwin' ? 'Meta+n' : 'Control+Shift+n';
+
+/**
+ * Starts the agent in the workspace, has it report once the developer has left for the
+ * new-task form, since looking at a result clears it, and waits until its row says so.
+ */
 async function seed(page: Page, name: SeedName): Promise<void> {
   await startSession(page, name, 'Claude Code');
-  for (const line of seeds[name].say) await typeInTerminal(page, line);
+  for (const line of seeds[name].say) await typeInTerminal(page, `after 1000 ${line}`);
+  await page.keyboard.press(newTaskChord);
   await expect.poll(() => reading(rowOf(page, name), name)).toBe(seeds[name].live);
 }
 

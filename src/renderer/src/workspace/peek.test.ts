@@ -11,7 +11,6 @@ const request = (key: string, session?: string): Request => ({
   since: 0,
   key,
   workspaceId: 'w' as WorkspaceId,
-  deferred: false,
   ...(session !== undefined && { sessionId: sid(session) }),
 });
 

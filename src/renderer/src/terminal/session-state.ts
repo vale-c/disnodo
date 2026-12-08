@@ -8,6 +8,7 @@ import {
 } from '@shared/attention';
 import type { TerminalSessionId, TerminalSessionInfo } from '@shared/terminal';
 import type { GlyphState } from '../ui/Glyph';
+import { clearsOnView } from '../workspace/seen';
 
 export interface SessionLine {
   readonly glyph: GlyphState;
@@ -58,7 +59,10 @@ export function activityText(activity: Activity): string {
 }
 
 /** A short, factual line. A finished turn says "result", never "done". */
-export function sessionLine(session: TerminalSessionInfo): SessionLine {
+export function sessionLine(
+  session: TerminalSessionInfo,
+  seen: ReadonlySet<string> = new Set(),
+): SessionLine {
   const { status } = session;
   if (status.kind === 'exited') {
     if (status.signal !== null) return { glyph: 'failure', text: `signal ${status.signal}` };
@@ -66,7 +70,9 @@ export function sessionLine(session: TerminalSessionInfo): SessionLine {
       ? { glyph: 'success', text: 'exited' }
       : { glyph: 'failure', text: `exit ${status.exitCode}` };
   }
-  const [need] = sortNeeds(sessionNeeds(session));
+  const [need] = sortNeeds(
+    sessionNeeds(session).filter((need) => !(clearsOnView(need) && seen.has(need.key))),
+  );
   if (need) {
     const { level, word } = needKinds[need.kind];
     return { glyph: needGlyphs[level], text: word };

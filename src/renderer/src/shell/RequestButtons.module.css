@@ -64,12 +64,6 @@
   font-weight: 600;
 }
 
-/* A request put off is counted as quietly as its row reads. */
-.part[data-part='later'] .count {
-  color: inherit;
-  font-weight: 400;
-}
-
 .backName {
   min-width: 0;
   max-width: 14ch;

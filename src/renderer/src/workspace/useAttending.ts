@@ -1,26 +1,8 @@
 import { useState } from 'react';
 import type { TerminalSessionId, TerminalSessionInfo } from '@shared/terminal';
 import type { ProjectInfo } from '@shared/workspace';
-import {
-  deferredKey,
-  homeReleased,
-  landingOf,
-  parseDeferred,
-  placeOf,
-  type Home,
-  type Landing,
-} from './attending';
-import {
-  atPlace,
-  docketOf,
-  laterTitle,
-  nextRequest,
-  requestsAt,
-  toggleLater,
-  type Docket,
-  type DocketRow,
-  type Place,
-} from './docket';
+import { homeReleased, landingOf, placeOf, type Home, type Landing } from './attending';
+import { atPlace, docketOf, nextRequest, type Docket, type DocketRow } from './docket';
 import type { Selection } from './selection';
 
 interface Walk {
@@ -43,25 +25,9 @@ interface AttendingInput {
 
 export interface Attending {
   readonly docket: Docket;
-  /** The keys of the requests put off. A row shows one as later. */
-  readonly deferred: ReadonlySet<string>;
   readonly back: { readonly name: string } | undefined;
   readonly next: () => void;
   readonly goBack: () => void;
-  readonly laterTitle: string | undefined;
-  /**
-   * Puts off the requests at a place, or takes them up again. The place is the one on screen
-   * unless another is given. Does nothing with no request there.
-   */
-  readonly later: (at?: Place) => void;
-}
-
-function readDeferred(): string | null {
-  try {
-    return sessionStorage.getItem(deferredKey);
-  } catch {
-    return null;
-  }
 }
 
 const newWorkspaceName = 'New task';
@@ -75,8 +41,7 @@ export function useAttending({
   land,
 }: AttendingInput): Attending {
   const [walk, setWalk] = useState(fresh);
-  const [deferred, setDeferred] = useState(() => parseDeferred(readDeferred()));
-  const docket = docketOf(rows, deferred);
+  const docket = docketOf(rows);
   const here = placeOf(selection, activeId);
   const sessionIds = new Set(sessions.map(({ id }) => id));
 
@@ -116,24 +81,13 @@ export function useAttending({
     setWalk(fresh);
   };
 
-  const present = requestsAt(docket.line, here);
-  const later = (at: Place | undefined = here) => {
-    if (requestsAt(docket.line, at).length === 0) return;
-    const next = toggleLater(docket.line, at, deferred);
-    setDeferred(next);
-    sessionStorage.setItem(deferredKey, JSON.stringify([...next]));
-  };
-
   const homeId = held?.selection.kind === 'workspace' ? held.selection.id : undefined;
   const homeName = rows.find(({ workspace }) => workspace.id === homeId)?.workspace.name;
 
   return {
     docket,
-    deferred,
     back: held && { name: homeName ?? newWorkspaceName },
     next,
     goBack,
-    laterTitle: laterTitle(present),
-    later,
   };
 }
