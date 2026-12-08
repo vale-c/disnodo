@@ -23,6 +23,11 @@ export interface AgentProvider {
   readonly fullAccess?: readonly string[];
   /** The vendor's own install command, run in a terminal the developer watches. */
   readonly install?: string;
+  /**
+   * Kept so sessions and settings from before still read, but no longer offered: what it
+   * became instead.
+   */
+  readonly retired?: string;
   /** Words that pick the model, and the models offered when the CLI does not list its own. */
   readonly model?: {
     readonly words: (model: string) => readonly string[];
@@ -133,6 +138,22 @@ export const agentProviders = [
     },
     install: 'curl -fsSL https://chatgpt.com/codex/install.sh | sh',
   },
+  // Google's terminal agent; Gemini CLI is being folded into it.
+  {
+    id: 'antigravity',
+    name: 'Antigravity',
+    commands: ['agy'],
+    prompt: flag('--prompt-interactive'),
+    integration: 'basic',
+    fullAccess: ['--dangerously-skip-permissions'],
+    // Its models depend on the account, so it offers none of its own here.
+    model: { words: (model) => ['--model', model] },
+    effort: {
+      words: (level) => ['--effort', level],
+      levels: ['low', 'medium', 'high', 'xhigh', 'max'],
+    },
+    install: 'curl -fsSL https://antigravity.google/cli/install.sh | bash',
+  },
   {
     id: 'gemini',
     name: 'Gemini CLI',
@@ -158,7 +179,7 @@ export const agentProviders = [
     prompt: positional,
     integration: 'basic',
     fullAccess: ['--force'],
-    install: 'curl -fsS https://cursor.com/install | bash',
+    retired: 'Cursor is now Grok Build, and its terminal agent is part of grok.',
   },
   {
     id: 'opencode',
@@ -212,6 +233,23 @@ export const agentProviders = [
     prompt: none,
     integration: 'basic',
     install: 'curl -fsSL https://ampcode.com/install.sh | bash',
+  },
+  // Nous Research's Hermes Agent. It starts in its own terminal interface and is handed the task
+  // once ready.
+  {
+    id: 'hermes',
+    name: 'Hermes',
+    commands: ['hermes'],
+    leadingArgs: ['--tui'],
+    prompt: none,
+    integration: 'basic',
+    fullAccess: ['--yolo'],
+    model: { words: (model) => ['--model', model] },
+    effort: {
+      words: (level) => ['--reasoning', level],
+      levels: ['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'],
+    },
+    install: 'curl -fsSL https://hermes-agent.nousresearch.com/install.sh | bash',
   },
   {
     id: 'aider',
