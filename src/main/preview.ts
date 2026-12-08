@@ -321,7 +321,10 @@ export class PreviewController {
     const empty: unknown = await contents
       .executeJavaScriptInIsolatedWorld(emptyCheckWorld, [{ code: emptyDocument }])
       .catch(() => false);
-    if (empty !== true || this.#view?.webContents !== contents || this.#status !== answered) return;
+    // A load that started meanwhile, a reload included, decides for itself.
+    const current =
+      this.#view?.webContents === contents && this.#status === answered && !contents.isLoading();
+    if (empty !== true || !current) return;
     const host = new URL(contents.getURL()).host;
     const reply = [String(answered.code), answered.text].filter(Boolean).join(' ');
     this.#update({

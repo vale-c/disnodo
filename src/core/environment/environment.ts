@@ -47,6 +47,8 @@ export type StopResult =
 
 /** How long a page probe waits for an HTTP answer; a first render can take seconds. */
 const probeTimeoutMs = 5_000;
+/** How long a port that answered without a page waits before it is asked again. */
+const notPageRetryMs = 10_000;
 /** How long a page on another port stands in while the service may still open PORT. */
 const portWaitMs = 60_000;
 
@@ -270,6 +272,9 @@ export class WorkspaceEnvironment {
     let printed = new AbortController();
     let giveUpAt = Infinity;
     let shownRank = Infinity;
+    // When ports last answered without a page. They are asked again only now and
+    // then: each probe is a line in their log, and a page may follow once they boot.
+    const notPages = new Map<number, number>();
     const stopWatching = service.onOutput(() => {
       printed.abort();
     });
@@ -284,9 +289,15 @@ export class WorkspaceEnvironment {
         // Only listeners that could outrank the page shown are asked, all at once:
         // a socket that never answers, or a slow first render, delays no other.
         const candidates = listeners.filter(
-          (listener) => (rank(listener.port, true, leased) ?? Infinity) < shownRank,
+          (listener) =>
+            Date.now() - (notPages.get(listener.port) ?? -Infinity) >= notPageRetryMs &&
+            (rank(listener.port, true, leased) ?? Infinity) < shownRank,
         );
-        const best = bestAnswer(await Promise.all(candidates.map(probe)), leased);
+        const answers = await Promise.all(candidates.map(probe));
+        for (const answer of answers) {
+          if (answer && !answer.page) notPages.set(answer.listener.port, Date.now());
+        }
+        const best = bestAnswer(answers, leased);
         const state = this.#state;
         if (
           best &&
