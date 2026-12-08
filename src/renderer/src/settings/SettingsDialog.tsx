@@ -1,6 +1,6 @@
 import { Dialog } from '@base-ui/react/dialog';
 import { X } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { SettingsChange } from '../../../preload/api';
 import type { EditorChoice, EditorId } from '@shared/editor';
 import type { Settings, Theme } from '@shared/settings';
@@ -254,7 +254,7 @@ function AppearanceRows({
         <FontField
           label="Interface font"
           value={appearance.uiFont}
-          suggestions={uiFonts}
+          fonts={uiFonts}
           onChange={(uiFont) => {
             onChange({ uiFont });
           }}
@@ -265,7 +265,7 @@ function AppearanceRows({
           <FontField
             label="Code font"
             value={appearance.monoFont}
-            suggestions={monoFonts}
+            fonts={monoFonts}
             onChange={(monoFont) => {
               onChange({ monoFont });
             }}
@@ -290,42 +290,74 @@ function AppearanceRows({
   );
 }
 
-/** A font family: one of the suggestions or any installed family, typed. */
+const otherFont = ':other';
+
+/**
+ * A font family: one shipped with the app, each shown in its own face, or any installed family
+ * named by hand after choosing Other.
+ */
 function FontField(props: {
   label: string;
   value: string;
-  suggestions: readonly string[];
+  fonts: readonly { readonly name: string; readonly label: string; readonly family: string }[];
   onChange: (font: string) => void;
 }) {
-  const [draft, setDraft] = useState<string>();
-  const listId = `${props.label.replaceAll(' ', '-')}-fonts`;
-  const commit = () => {
-    const font = draft?.trim();
-    if (font && font !== props.value) props.onChange(font);
-    setDraft(undefined);
-  };
-  return (
-    <>
+  const [typing, setTyping] = useState(false);
+  const [draft, setDraft] = useState('');
+  const field = useRef<HTMLInputElement>(null);
+  // Focus after the closing list has handed focus back, or it takes the focus straight away.
+  useEffect(() => {
+    if (!typing) return;
+    const timer = setTimeout(() => field.current?.focus(), 30);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [typing]);
+  const shipped = props.fonts.some((font) => font.name === props.value);
+  if (typing) {
+    const commit = () => {
+      const font = draft.trim();
+      if (font && font !== props.value) props.onChange(font);
+      setTyping(false);
+    };
+    return (
       <input
+        ref={field}
         className={styles.input}
-        aria-label={props.label}
-        list={listId}
+        aria-label={`${props.label}, an installed family`}
+        placeholder="Installed family name"
         spellCheck={false}
-        value={draft ?? props.value}
+        value={draft}
         onChange={(event) => {
           setDraft(event.target.value);
         }}
         onBlur={commit}
         onKeyDown={(event) => {
           if (event.key === 'Enter') commit();
+          if (event.key === 'Escape') {
+            event.stopPropagation();
+            setTyping(false);
+          }
         }}
       />
-      <datalist id={listId}>
-        {props.suggestions.map((font) => (
-          <option key={font} value={font} />
-        ))}
-      </datalist>
-    </>
+    );
+  }
+  return (
+    <Select
+      label={props.label}
+      value={props.value}
+      options={[
+        ...props.fonts.map((font) => ({ value: font.name, label: font.label, font: font.family })),
+        ...(shipped ? [] : [{ value: props.value, label: props.value, font: `'${props.value}'` }]),
+        { value: otherFont, label: 'Other installed font…' },
+      ]}
+      onChange={(font) => {
+        if (font === otherFont) {
+          setDraft(shipped ? '' : props.value);
+          setTyping(true);
+        } else props.onChange(font);
+      }}
+    />
   );
 }
 

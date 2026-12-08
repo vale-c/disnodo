@@ -37,7 +37,7 @@
   /* Enough to read as a cut name. Its glyph alone would pass for one of the docket's. */
   min-width: 3ch;
   overflow: hidden;
-  font-weight: 500;
+  font-weight: 550;
   text-overflow: ellipsis;
   white-space: nowrap;
 }

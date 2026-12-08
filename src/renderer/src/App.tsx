@@ -1108,7 +1108,6 @@ export function App() {
         selectSession(session.id);
       },
     })),
-    { id: 'app.devtools', title: 'Developer tools', run: () => void api.toggleDevTools() },
   ];
 
   const palette = (

@@ -244,9 +244,28 @@ export type AccentName = (typeof accentNames)[number];
 export const densities = ['compact', 'cozy'] as const;
 export type Density = (typeof densities)[number];
 
-/** Fonts offered by name; any installed family can be typed instead. */
-export const uiFonts = ['Inter Variable', 'Geist', 'IBM Plex Sans', 'system-ui'] as const;
-export const monoFonts = ['JetBrains Mono', 'Geist Mono', 'IBM Plex Mono', 'Fira Code'] as const;
+/**
+ * Fonts offered by name, each shipped with the app so it looks the same on every machine. The
+ * name is what is stored; `family` is the face it loads as. `system-ui` is the platform's own.
+ * Any other installed family can still be named.
+ */
+export const uiFonts = [
+  { name: 'Inter Variable', label: 'Inter', family: "'Inter Variable'" },
+  { name: 'Geist', label: 'Geist', family: "'Geist Variable'" },
+  { name: 'IBM Plex Sans', label: 'IBM Plex Sans', family: "'IBM Plex Sans Variable'" },
+  { name: 'system-ui', label: 'System', family: 'system-ui' },
+] as const;
+export const monoFonts = [
+  { name: 'JetBrains Mono', label: 'JetBrains Mono', family: "'JetBrains Mono Variable'" },
+  { name: 'Geist Mono', label: 'Geist Mono', family: "'Geist Mono Variable'" },
+  { name: 'IBM Plex Mono', label: 'IBM Plex Mono', family: "'IBM Plex Mono'" },
+  { name: 'Fira Code', label: 'Fira Code', family: "'Fira Code Variable'" },
+] as const;
+
+/** The CSS family a stored font name loads as: the shipped face, or an installed one by name. */
+export function fontFamilyFor(name: string): string {
+  return [...uiFonts, ...monoFonts].find((font) => font.name === name)?.family ?? `'${name}'`;
+}
 
 /** How the window looks, beyond light or dark. */
 export interface Appearance {
