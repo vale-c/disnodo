@@ -76,7 +76,14 @@ describe('pullRequestFailures', () => {
   it('reads the log of each failed Actions job, and only links other checks', async () => {
     const rollup = JSON.stringify({
       number: 7,
+      url: 'https://github.com/O/r/pull/7',
       statusCheckRollup: [
+        {
+          __typename: 'CheckRun',
+          name: 'elsewhere',
+          conclusion: 'FAILURE',
+          detailsUrl: 'https://github.com/other/secret/actions/runs/1/job/2',
+        },
         {
           __typename: 'CheckRun',
           name: 'test',
@@ -100,6 +107,12 @@ esac`);
       number: 7,
       checks: [
         {
+          name: 'elsewhere',
+          conclusion: 'failure',
+          url: 'https://github.com/other/secret/actions/runs/1/job/2',
+          log: null,
+        },
+        {
           name: 'test',
           conclusion: 'failure',
           url: 'https://github.com/o/r/actions/runs/5/job/9',
@@ -108,7 +121,10 @@ esac`);
         { name: 'ci/external', conclusion: 'error', url: 'https://ci.example.com/1', log: null },
       ],
     });
-    expect(await gh.calls()).toContain('run view --repo github.com/o/r --job 9 --log-failed');
+    const calls = await gh.calls();
+    expect(calls).toContain('run view --repo github.com/o/r --job 9 --log-failed');
+    // A check may link to any repository; only the pull request's own logs are read.
+    expect(calls.filter((call) => call.startsWith('run '))).toHaveLength(1);
   });
 });
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatFailures, formatPullRequestReview, formatReview } from './review';
+import { formatFailures, formatPullRequestReview, formatReview, reviewBudget } from './review';
 
 describe('messages to the agent', () => {
   it('gives a pull request’s review the shape of a line-comment review', () => {
@@ -59,5 +59,22 @@ describe('messages to the agent', () => {
         '- ci/external (error)',
       ].join('\n'),
     );
+  });
+});
+
+describe('formatPullRequestReview budget', () => {
+  it('keeps a long review under what a paste may carry', () => {
+    const body = 'x'.repeat(4_000);
+    const message = formatPullRequestReview({
+      number: 1,
+      threads: Array.from({ length: 50 }, (_, index) => ({
+        path: `f${String(index)}.ts`,
+        line: 1,
+        comments: [{ author: 'bot', body }],
+      })),
+      requests: [],
+    });
+    expect(message.length).toBeLessThan(reviewBudget + 200);
+    expect(message).toContain('read the rest on the pull request');
   });
 });
