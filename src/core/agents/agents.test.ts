@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { agentLaunch, availableAgents } from './agents';
+import { canResume } from '@shared/agents';
 
 let root: string;
 afterEach(async () => {
@@ -81,6 +82,11 @@ describe('agents', () => {
     expect(line('codex', shell, { extra, resume: true })).toBe(
       `codex 'resume' '--last' '--model' 'x'${reopen}`,
     );
+    // Claude Code never falls back to the folder's latest conversation.
+    expect(() => line('claude', shell, { resume: true })).toThrow(/only by a session id/);
+    expect(canResume({ agent: 'claude' })).toBe(false);
+    expect(canResume({ agent: 'claude', resumeId: id })).toBe(true);
+    expect(canResume({ agent: 'codex' })).toBe(true);
     // An agent without its own resume ignores the id.
     expect(line('gemini', shell, { sessionId: id })).toBe(`gemini${reopen}`);
   });
