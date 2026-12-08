@@ -1,8 +1,8 @@
 import { execFileSync } from 'node:child_process';
-import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { test, type Page } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { capture, useColorScheme } from './capture';
 import { launchApp } from './launch';
 import { waitForPreview } from './preview-helpers';
@@ -43,6 +43,26 @@ async function makeHome(): Promise<{ home: string; shell: string; project: strin
   );
   await chmod(shell, 0o755);
   return { home, shell, project };
+}
+
+/** Makes the edits an agent might: a new message and a calmer hint, for the Changes view. */
+async function editLikeAnAgent(home: string): Promise<void> {
+  const root = join(home, '.disnodo/workspaces/disnodo');
+  const [folder] = await readdir(root);
+  if (!folder) throw new Error('No workspace folder');
+  const app = join(root, folder, 'fixtures/preview-app');
+  await writeFile(
+    join(app, 'message.js'),
+    "export const message = 'Preview toolbar, polished';\nexport const hint = 'Reload keeps your route';\n",
+  );
+  const css = await readFile(join(app, 'style.css'), 'utf8');
+  await writeFile(
+    join(app, 'style.css'),
+    css.replace(
+      'opacity: 0.7;\n  font-size: 0.875rem;',
+      'opacity: 0.6;\n  font-size: 0.8125rem;\n  letter-spacing: 0.01em;',
+    ),
+  );
 }
 
 /** Drags the terminal and preview divider right, so log lines fit without wrapping. */
@@ -87,6 +107,14 @@ for (const theme of ['light', 'dark'] as const) {
       // Let the cursor, fonts and the preview settle.
       await page.waitForTimeout(1000);
       await capture(app, page, join(outputDir, `workspace-${theme}.png`));
+
+      await editLikeAnAgent(home);
+      const changes = page.getByRole('tab', { name: /^Changes/ });
+      await changes.click();
+      await expect(changes).toHaveAttribute('aria-selected', 'true');
+      await expect(page.getByText('style.css').first()).toBeVisible({ timeout: 15_000 });
+      await page.waitForTimeout(1000);
+      await capture(app, page, join(outputDir, `changes-${theme}.png`));
 
       await page.keyboard.press(process.platform === 'darwin' ? 'Meta+k' : 'Control+Shift+p');
       await page.getByRole('dialog').waitFor();
