@@ -107,9 +107,7 @@ test('a folder becomes a running workspace through the window, and stops, archiv
   // macOS's temporary folder is a symlink; the app shows the real path.
   expect(project?.displayRoot).toBe(realpathSync(repo.root));
   await expect(form).toContainText('fix-login from main');
-  await expect(form).toContainText(
-    `${realpathSync(launched.userDataDir)}/workspaces/${project!.name}/fix-login`,
-  );
+  await expect(form).toContainText(`${launched.userDataDir}/workspaces/${project!.name}/fix-login`);
   await expect(form).toContainText('Nothing runs until you approve the recipe.');
 
   // The recipe is reviewed where it will run, and nothing runs before approval.
