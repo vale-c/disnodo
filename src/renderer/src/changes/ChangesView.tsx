@@ -19,7 +19,7 @@ interface ChangesViewProps {
   readonly reveal?: string | undefined;
   readonly onRevealed?: () => void;
   /** Sends the review to the workspace's agent; false when there is no agent to take it. */
-  readonly onSend: (text: string) => boolean;
+  readonly onSend: (text: string) => Promise<boolean>;
   /** Puts a file back as it is on the base branch; answers Git's error when it could not. */
   readonly onDiscard: (path: string) => Promise<string | undefined>;
 }
@@ -106,9 +106,9 @@ function Changes({
     onRevealed?.();
   }, [reveal, onRevealed]);
 
-  const send = () => {
+  const send = async () => {
     if (comments.length === 0) return;
-    if (onSend(formatReview(comments))) review.clear();
+    if (await onSend(formatReview(comments))) review.clear();
   };
 
   const notesFor = (path: string): DiffLineAnnotation<Note>[] => [
@@ -142,7 +142,7 @@ function Changes({
           <Button variant="quiet" onClick={review.clear}>
             Discard
           </Button>
-          <Button variant="primary" onClick={send}>
+          <Button variant="primary" onClick={() => void send()}>
             Send to agent
           </Button>
         </div>
@@ -286,9 +286,12 @@ function Changes({
                           const made = { ...draftOf(annotation.metadata), text };
                           setDraft(undefined);
                           if (andSend) {
-                            if (onSend(formatReview([...comments, { ...made, id: '' }]))) {
-                              review.clear();
-                            } else review.add(made);
+                            void onSend(formatReview([...comments, { ...made, id: '' }])).then(
+                              (sent) => {
+                                if (sent) review.clear();
+                                else review.add(made);
+                              },
+                            );
                           } else review.add(made);
                         }}
                       />

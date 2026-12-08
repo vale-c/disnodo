@@ -9,7 +9,7 @@ interface PageErrorsProps {
   readonly url: string;
   readonly errors: readonly PreviewError[];
   /** Gives the errors to the workspace's agent; false when no agent can take them. */
-  readonly onSend: (text: string) => boolean;
+  readonly onSend: (text: string) => Promise<boolean>;
   readonly onOpenChange: (open: boolean) => void;
 }
 
@@ -59,10 +59,12 @@ export function PageErrors({ url, errors, onSend, onOpenChange }: PageErrorsProp
               <Button
                 variant="primary"
                 onClick={() => {
-                  if (!onSend(formatPreviewErrors(url, errors))) return;
-                  // Sent, as review comments are: what the page logs from here on is new.
-                  void window.disnodo.preview.clearErrors();
-                  change(false);
+                  void onSend(formatPreviewErrors(url, errors)).then((sent) => {
+                    if (!sent) return;
+                    // Sent, as review comments are: what the page logs from here on is new.
+                    void window.disnodo.preview.clearErrors();
+                    change(false);
+                  });
                 }}
               >
                 Send to agent

@@ -19,7 +19,7 @@ export function ShipBar({
   workspace: WorkspaceInfo;
   onFinish: (action: 'archive' | 'delete') => void;
   /** Types text into the workspace's agent; false when none is running. */
-  onSendToAgent: (text: string, subject: string) => boolean;
+  onSendToAgent: (text: string, subject: string) => Promise<boolean>;
 }) {
   const api = window.disnodo.workspaces;
   const [state, setState] = useState<ShipState>();

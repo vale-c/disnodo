@@ -21,7 +21,7 @@ interface PullRequestFeedbackProps {
   /** The state word the popover opens from, such as "checks fail". */
   readonly label: string;
   /** Gives the text to the workspace's agent; false when no agent can take it. */
-  readonly onSend: (text: string, subject: string) => boolean;
+  readonly onSend: (text: string, subject: string) => Promise<boolean>;
 }
 
 /**
@@ -69,12 +69,12 @@ export function PullRequestFeedback({
       ? feedback.value.checks.length
       : feedback.value.threads.length + feedback.value.requests.length;
 
-  const send = () => {
+  const send = async () => {
     if (!feedback || count === 0) return;
     const sent =
       feedback.kind === 'failures'
-        ? onSend(formatFailures(feedback.value), 'the failed checks')
-        : onSend(formatPullRequestReview(feedback.value), 'the pull request’s review');
+        ? await onSend(formatFailures(feedback.value), 'the failed checks')
+        : await onSend(formatPullRequestReview(feedback.value), 'the pull request’s review');
     if (sent) setOpen(false);
   };
 
@@ -159,7 +159,7 @@ export function PullRequestFeedback({
               </ol>
             )}
             <div className={errorStyles.errorsActions}>
-              <Button variant="primary" disabled={count === 0} onClick={send}>
+              <Button variant="primary" disabled={count === 0} onClick={() => void send()}>
                 {kind === 'failures' ? 'Send failures to agent' : 'Send review to agent'}
               </Button>
             </div>

@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -624,6 +625,26 @@ describe('program status', () => {
     expect(host.list()[0]?.programs).toMatchObject([
       { state: 'blocked', kind: 'permission', source: 'unverified' },
     ]);
+  });
+
+  it('types text into a running agent, and never into the shell an ended agent leaves', async () => {
+    const host = createHost();
+    const dir = await mkdtemp(join(tmpdir(), 'disnodo-send-'));
+    try {
+      const running = host.get(agentSession(host, 'cat').id)!;
+      expect(await running.sendToAgent('hello')).toEqual({ sent: true });
+
+      // The agent exits at once; its terminal is now a shell that would run the text.
+      const ended = host.get(agentSession(host, 'true').id)!;
+      const ran = join(dir, 'ran');
+      expect(await ended.sendToAgent(`touch '${ran}'`)).toEqual({ sent: false, reason: 'ended' });
+      const marker = join(dir, 'shell-ran');
+      ended.write(`touch '${marker}'\r`);
+      await until(() => existsSync(marker));
+      expect(existsSync(ran)).toBe(false);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 
   it('credits the agent when the shell is a wrapper script that starts the real shell', async () => {
