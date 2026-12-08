@@ -2,7 +2,7 @@ import { parsePatchFiles, type DiffLineAnnotation, type FileDiffMetadata } from 
 import { usePalette } from '../theme';
 import { FileDiff } from '@pierre/diffs/react';
 import { ChevronRight } from 'lucide-react';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '../ui/Button';
 import { formatReview, signature, type Review, type ReviewComment, type Side } from './review';
 import type { ChangedFile, WorkspaceChanges } from '@shared/workspace';
@@ -15,6 +15,9 @@ interface ChangesViewProps {
   readonly state: ChangesState;
   readonly diffStyle: DiffStyle;
   readonly review: Review;
+  /** A file to scroll to, open, once its diff is on screen. */
+  readonly reveal?: string | undefined;
+  readonly onRevealed?: () => void;
   /** Sends the review to the workspace's agent; false when there is no agent to take it. */
   readonly onSend: (text: string) => boolean;
   /** Puts a file back as it is on the base branch; answers Git's error when it could not. */
@@ -22,7 +25,8 @@ interface ChangesViewProps {
 }
 
 /** The workspace's work against its base branch: a list of files, then each file's diff. */
-export function ChangesView({ state, diffStyle, review, onSend, onDiscard }: ChangesViewProps) {
+export function ChangesView(props: ChangesViewProps) {
+  const { state } = props;
   if (state.kind === 'loading') return <div className={styles.empty} />;
   if (state.kind === 'failed') {
     return (
@@ -40,15 +44,7 @@ export function ChangesView({ state, diffStyle, review, onSend, onDiscard }: Cha
       </div>
     );
   }
-  return (
-    <Changes
-      changes={changes}
-      diffStyle={diffStyle}
-      review={review}
-      onSend={onSend}
-      onDiscard={onDiscard}
-    />
-  );
+  return <Changes {...props} changes={changes} />;
 }
 
 /** Lines a comment is being written on. */
@@ -65,15 +61,11 @@ function Changes({
   changes,
   diffStyle,
   review,
+  reveal,
+  onRevealed,
   onSend,
   onDiscard,
-}: {
-  changes: WorkspaceChanges;
-  diffStyle: DiffStyle;
-  review: Review;
-  onSend: (text: string) => boolean;
-  onDiscard: (path: string) => Promise<string | undefined>;
-}) {
+}: ChangesViewProps & { readonly changes: WorkspaceChanges }) {
   /** The file whose discard is being asked about, and Git's refusal if it came. */
   const [discarding, setDiscarding] = useState<{ path: string; error?: string }>();
   const [draft, setDraft] = useState<Draft>();
@@ -93,6 +85,26 @@ function Changes({
     return byPath;
   }, [diffs]);
   const comments = review.comments;
+
+  // A file asked for from elsewhere opens, even a reviewed one, and comes into view.
+  const [revealed, setRevealed] = useState<string>();
+  if (reveal !== revealed) {
+    setRevealed(reveal);
+    if (reveal) {
+      setCollapsed((previous) => {
+        const next = new Set(previous);
+        // A reviewed file is folded unless the set names it; any other, unless the set does.
+        if (review.isReviewed(reveal, signatures.get(reveal) ?? '')) next.add(reveal);
+        else next.delete(reveal);
+        return next;
+      });
+    }
+  }
+  useEffect(() => {
+    if (!reveal) return;
+    sections.current.get(reveal)?.scrollIntoView({ block: 'start' });
+    onRevealed?.();
+  }, [reveal, onRevealed]);
 
   const send = () => {
     if (comments.length === 0) return;
@@ -430,7 +442,7 @@ const statusLetters: Record<ChangedFile['status'], string> = {
   renamed: 'R',
 };
 
-function StatusMark({ status }: { status: ChangedFile['status'] }) {
+export function StatusMark({ status }: { status: ChangedFile['status'] }) {
   return (
     <span className={styles.status} data-status={status} title={status}>
       {statusLetters[status]}

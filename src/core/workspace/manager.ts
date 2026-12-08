@@ -21,6 +21,8 @@ import {
   type Removal,
   type WorkspaceId,
   type WorkspaceChanges,
+  type WorkspaceFiles,
+  type FileContent,
   type WorkspaceInfo,
   type ShipState,
   type PullRequestInfo,
@@ -47,6 +49,7 @@ import {
 } from '../environment/recipe';
 import { suggestRecipe } from '../environment/suggest';
 import { changeSummary, discardFile, workspaceChanges } from '../git/changes';
+import { listFiles, readWorkspaceFile } from '../git/files';
 import { pullRequestsByBranch, ship, shipState } from '../git/ship';
 import { cloneTarget } from '@shared/clone';
 import {
@@ -757,6 +760,16 @@ export class WorkspaceManager {
   async ship(id: WorkspaceId, message: string | null): Promise<ShipState> {
     const { cwd, env, base } = await this.#changeOptions(id);
     return ship({ cwd, env, base }, message);
+  }
+
+  /** The checkout's files, ignored ones aside. */
+  async files(id: WorkspaceId): Promise<WorkspaceFiles> {
+    return listFiles(this.checkoutPath(id), await this.#gitEnv());
+  }
+
+  /** One file of the checkout, to look at; nothing outside the checkout is read. */
+  async readFile(id: WorkspaceId, path: string): Promise<FileContent> {
+    return readWorkspaceFile(this.checkoutPath(id), path);
   }
 
   /** Puts one changed file back as it is at the merge-base. Its changes are lost. */

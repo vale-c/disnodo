@@ -21,7 +21,9 @@ test('the preview shows the running page with no privileges', async () => {
   try {
     const { app, window: page } = launched;
     const state = await waitForPreview(page);
-    await expect(page.getByRole('region', { name: 'Run' })).toContainText(new URL(state.url!).host);
+    await expect(page.getByRole('region', { name: 'Workspace panel' })).toContainText(
+      new URL(state.url!).host,
+    );
     expect(await previewVisible(app)).toBe(true);
     expect(await evaluateInPreview(app, `document.querySelector('#message').textContent`)).toBe(
       'Hello from the preview fixture',

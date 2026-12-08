@@ -21,6 +21,8 @@ import type {
   ShipState,
   PullRequestInfo,
   WorkspaceChanges,
+  WorkspaceFiles,
+  FileContent,
   WorkspaceId,
   WorkspaceInfo,
 } from '../shared/workspace';
@@ -94,6 +96,10 @@ export interface WorkspaceApi {
   shipState(id: WorkspaceId): Promise<CommandResult<ShipState>>;
   /** Commits everything with `message`, pushes, and opens a pull request if there is none. */
   ship(id: WorkspaceId, message: string | null): Promise<CommandResult<ShipState>>;
+  /** The checkout's files, Git's ignored ones aside. */
+  files(id: WorkspaceId): Promise<CommandResult<WorkspaceFiles>>;
+  /** One file of the checkout, read to be shown; nothing outside it can be read. */
+  readFile(id: WorkspaceId, path: string): Promise<CommandResult<FileContent>>;
   /** Puts one changed file back as it is on the base branch; its changes are lost. */
   discardFile(id: WorkspaceId, path: string): Promise<CommandResult>;
   changeSummaries(): Promise<Partial<Record<WorkspaceId, ChangeSummary>>>;

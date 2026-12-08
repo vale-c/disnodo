@@ -1,7 +1,7 @@
+import { Menu } from '@base-ui/react/menu';
 import {
-  AppWindow,
-  Bug,
   Columns2,
+  Ellipsis,
   PanelRightClose,
   Play,
   RotateCw,
@@ -13,15 +13,24 @@ import { ChangesView, LineCounts, type DiffStyle } from '../changes/ChangesView'
 import { useReview } from '../changes/review';
 import { ShipBar } from '../changes/ShipBar';
 import { useChanges } from '../changes/useChanges';
-import { useEffect, useState } from 'react';
+import { FilesView } from '../files/FilesView';
+import { useEffect, useMemo, useState } from 'react';
 import { exitedCleanly } from '@shared/attention';
 import type { CommandResult } from '@shared/ipc';
 import type { PreviewState } from '@shared/preview';
-import type { EnvironmentState, ProjectInfo, RecipeDraft, WorkspaceInfo } from '@shared/workspace';
+import type {
+  ChangedFile,
+  ChangeSummary,
+  EnvironmentState,
+  ProjectInfo,
+  RecipeDraft,
+  WorkspaceInfo,
+} from '@shared/workspace';
 import { shortcutLabel } from '../platform';
 import { Button } from '../ui/Button';
 import { Glyph, type GlyphState } from '../ui/Glyph';
 import { IconButton } from '../ui/IconButton';
+import menuStyles from '../ui/RowMenu.module.css';
 import { useWorkspaceOutput } from '../workspace/useWorkspaceOutput';
 import { serviceState } from '../workspace/workspace-row';
 import { OutputView } from './OutputView';
@@ -30,8 +39,15 @@ import { RecipeForm } from './RecipeForm';
 import styles from './RunPane.module.css';
 
 export type RunView = 'page' | 'output';
-/** What the pane is for: running the work, or reviewing what changed. */
-export type RunTab = 'run' | 'changes';
+/** What the panel shows of the work: what changed, its files, or the running app. */
+export type PanelTab = 'changes' | 'files' | 'preview';
+export const panelTabs: readonly PanelTab[] = ['changes', 'files', 'preview'];
+
+const tabTitles: Record<PanelTab, string> = {
+  changes: 'Changes',
+  files: 'Files',
+  preview: 'Preview',
+};
 
 interface RunPaneProps {
   readonly project: ProjectInfo | undefined;
@@ -40,8 +56,10 @@ interface RunPaneProps {
   readonly preview: PreviewState | null | undefined;
   readonly view: RunView;
   readonly onViewChange: (view: RunView) => void;
-  readonly tab: RunTab;
-  readonly onTabChange: (tab: RunTab) => void;
+  readonly tab: PanelTab;
+  readonly onTabChange: (tab: PanelTab) => void;
+  /** The workspace's change counts, for the Changes tab before it is opened. */
+  readonly changeSummary: ChangeSummary | undefined;
   readonly diffStyle: DiffStyle;
   readonly onDiffStyleChange: (style: DiffStyle) => void;
   readonly editingRecipe: boolean;
@@ -59,16 +77,22 @@ interface RunPaneProps {
 const pageHintAfterSeconds = 15;
 
 /**
- * The workspace's running application: its page once the service serves
- * one, and until then what the environment is doing and what to do next.
+ * The workspace's companion beside the terminal: what the agent changed, the files it works
+ * in, and the running application. The service that serves the preview, its recipe and its
+ * output stay with the preview, out of the way until they are wanted.
  */
 export function RunPane(props: RunPaneProps) {
-  const { project, workspace, preview, view, editingRecipe, overlay } = props;
+  const { project, workspace, preview, view, editingRecipe } = props;
   const api = window.disnodo.workspaces;
   const environment = workspace?.environment ?? idle;
   const output = useWorkspaceOutput(workspace?.id);
   const [pending, setPending] = useState<EnvironmentState['phase']>();
   const [error, setError] = useState<string>();
+  const [menuOpen, setMenuOpen] = useState(false);
+  /** The file read in Files; kept while other tabs are shown. */
+  const [openFile, setOpenFile] = useState<string>();
+  /** A file Changes scrolls to once, asked for from Files. */
+  const [reveal, setReveal] = useState<string>();
   const elapsed = useElapsed('since' in environment ? environment.since : undefined);
 
   // An action is pending until the environment moves or the command answers.
@@ -80,10 +104,19 @@ export function RunPane(props: RunPaneProps) {
   const page = environment.phase === 'running' ? environment.page : null;
   const reviewing =
     project !== undefined && !running && (editingRecipe || recipe?.kind !== 'approved');
-  const reviewingChanges = props.tab === 'changes' && Boolean(usable);
-  const showsPage = Boolean(page) && view === 'page' && !reviewing && !reviewingChanges;
-  const changes = useChanges(reviewingChanges ? workspace?.id : undefined);
+  // Without a usable checkout there is nothing to inspect, only what the service would do.
+  const tab: PanelTab = usable ? props.tab : 'preview';
+  const showsPage = Boolean(page) && view === 'page' && !reviewing && tab === 'preview';
+  const changes = useChanges(usable && tab !== 'preview' ? workspace.id : undefined);
   const review = useReview(workspace?.id);
+  const changed = useMemo(() => {
+    const byPath = new Map<string, ChangedFile['status']>();
+    if (changes.kind === 'ready') {
+      for (const file of changes.changes.files) byPath.set(file.path, file.status);
+    }
+    return byPath;
+  }, [changes]);
+  const overlay: Overlay = props.overlay === 'none' && menuOpen ? 'partial' : props.overlay;
 
   const act = async (command: () => Promise<CommandResult<unknown>>) => {
     setPending(environment.phase);
@@ -97,46 +130,98 @@ export function RunPane(props: RunPaneProps) {
   const setup = () => workspace && void act(() => api.setup(workspace.id));
 
   const status = toolbarStatus({ workspace, environment, page, preview, reviewing, elapsed });
+  const fileCount =
+    changes.kind === 'ready' ? changes.changes.fileCount : props.changeSummary?.fileCount;
+  // The preview's tab carries the service's state, so it reads from any tab.
+  const previewGlyph: GlyphState | undefined = reviewing
+    ? 'attention'
+    : environment.phase === 'idle' || (environment.phase === 'exited' && status.glyph === 'idle')
+      ? undefined
+      : serviceState(environment).glyph;
+
+  const more = [
+    ...(page
+      ? [
+          {
+            id: 'open',
+            title: 'Open in browser',
+            run: () => workspace && void api.openPage(workspace.id),
+          },
+        ]
+      : []),
+    ...(showsPage
+      ? [
+          {
+            id: 'devtools',
+            title: 'Preview developer tools',
+            run: () => void window.disnodo.preview.toggleDevTools(),
+          },
+        ]
+      : []),
+    ...(approved?.setup && !running
+      ? [{ id: 'setup', title: workspace?.prepared ? 'Run setup again' : 'Run setup', run: setup }]
+      : []),
+    ...(recipe?.kind === 'approved' && !running && !editingRecipe
+      ? [
+          {
+            id: 'recipe',
+            title: 'Edit recipe',
+            run: () => {
+              props.onEditRecipe(true);
+            },
+          },
+        ]
+      : []),
+  ];
 
   return (
-    <section className={`${styles.pane} panel-card`} aria-label="Run">
+    <section className={`${styles.pane} panel-card`} aria-label="Workspace panel">
       <header className={styles.toolbar}>
-        {usable && (
-          <div className={styles.tabs} role="tablist" aria-label="Run pane">
-            {(['run', 'changes'] as const).map((tab) => (
+        {usable ? (
+          <div className={styles.tabs} role="tablist" aria-label="Workspace panel">
+            {panelTabs.map((each) => (
               <button
-                key={tab}
+                key={each}
                 type="button"
                 role="tab"
                 className={styles.tab}
-                aria-selected={props.tab === tab}
-                title={tab === 'changes' ? `Changes (${shortcutLabel('changes.toggle')})` : 'Run'}
+                aria-selected={tab === each}
+                title={
+                  each === 'changes'
+                    ? `Changes (${shortcutLabel('changes.toggle')})`
+                    : tabTitles[each]
+                }
                 onClick={() => {
-                  props.onTabChange(tab);
+                  props.onTabChange(each);
                 }}
               >
-                {tab === 'run' ? 'Run' : 'Changes'}
+                {tabTitles[each]}
+                {each === 'changes' && fileCount !== undefined && fileCount > 0 && (
+                  <span className={styles.count}>{fileCount}</span>
+                )}
+                {each === 'preview' && previewGlyph && (
+                  <Glyph state={previewGlyph} label={status.label} />
+                )}
               </button>
             ))}
           </div>
+        ) : (
+          <>
+            <Glyph state={status.glyph} label={status.label} />
+            <span className={styles.address} title={status.text}>
+              {status.text}
+            </span>
+          </>
         )}
-        {reviewingChanges ? (
+        <span className={styles.spacer} />
+        {tab === 'changes' && changes.kind === 'ready' && changes.changes.fileCount > 0 && (
           <>
             <span className={styles.changeSummary}>
-              {changes.kind === 'ready' && (
-                <>
-                  <span>
-                    {changes.changes.fileCount === 0
-                      ? 'No changes'
-                      : `${changes.changes.fileCount} ${changes.changes.fileCount === 1 ? 'file' : 'files'}`}
-                  </span>
-                  <LineCounts
-                    additions={changes.changes.additions}
-                    deletions={changes.changes.deletions}
-                  />
-                  <span className={styles.against}>vs {changes.changes.base}</span>
-                </>
-              )}
+              <LineCounts
+                additions={changes.changes.additions}
+                deletions={changes.changes.deletions}
+              />
+              <span className={styles.against}>vs {changes.changes.base}</span>
             </span>
             <IconButton
               label={props.diffStyle === 'unified' ? 'Show side by side' : 'Show unified'}
@@ -147,66 +232,9 @@ export function RunPane(props: RunPaneProps) {
               {props.diffStyle === 'unified' ? <Columns2 /> : <Rows2 />}
             </IconButton>
           </>
-        ) : (
-          <>
-            <Glyph state={status.glyph} label={status.label} />
-            <span
-              className={styles.address}
-              data-mono={status.mono ? '' : undefined}
-              title={status.text}
-            >
-              {status.text}
-            </span>
-            {page && !reviewing && (
-              <IconButton
-                label={view === 'page' ? 'Show output' : 'Show page'}
-                aria-pressed={view === 'output'}
-                onClick={() => {
-                  props.onViewChange(view === 'page' ? 'output' : 'page');
-                }}
-              >
-                {view === 'page' ? <ScrollText /> : <AppWindow />}
-              </IconButton>
-            )}
-            {showsPage && (
-              <>
-                <IconButton
-                  label="Reload preview"
-                  shortcut={shortcutLabel('preview.reload')}
-                  onClick={() => void window.disnodo.preview.reload()}
-                >
-                  <RotateCw />
-                </IconButton>
-                <IconButton
-                  label="Preview developer tools"
-                  onClick={() => void window.disnodo.preview.toggleDevTools()}
-                >
-                  <Bug />
-                </IconButton>
-              </>
-            )}
-            {usable &&
-              (running ? (
-                <IconButton
-                  label="Stop service"
-                  disabled={waiting || environment.phase === 'stopping'}
-                  onClick={stop}
-                >
-                  <Square />
-                </IconButton>
-              ) : (
-                <IconButton
-                  label="Start service"
-                  disabled={waiting || !approved?.run}
-                  onClick={start}
-                >
-                  <Play />
-                </IconButton>
-              ))}
-          </>
         )}
         <IconButton
-          label="Hide run pane"
+          label="Hide panel"
           shortcut={shortcutLabel('preview.toggle')}
           onClick={props.onCollapse}
         >
@@ -214,84 +242,173 @@ export function RunPane(props: RunPaneProps) {
         </IconButton>
       </header>
 
-      {reviewingChanges && workspace && <ShipBar workspace={workspace} onFinish={props.onFinish} />}
-      {reviewingChanges ? (
-        <ChangesView
-          state={changes}
-          diffStyle={props.diffStyle}
-          review={review}
-          onSend={props.onSendReview}
-          onDiscard={async (path) => {
-            if (!workspace) return 'No workspace';
-            const result = await api.discardFile(workspace.id, path);
-            return result.ok ? undefined : result.error;
-          }}
-        />
-      ) : showsPage ? (
-        <PreviewSurface state={preview} overlay={overlay} />
-      ) : (
-        <div className={styles.body}>
-          {!project ? null : workspace && !usable ? (
-            <p className={styles.quiet}>Nothing runs in this workspace.</p>
-          ) : reviewing ? (
-            <RecipeForm
-              key={`${project.id}:${project.recipeRevision ?? ''}:${recipe?.kind ?? ''}`}
-              project={project}
-              workspace={workspace}
-              onCancel={
-                recipe?.kind === 'approved'
-                  ? () => {
-                      props.onEditRecipe(false);
-                    }
-                  : undefined
-              }
-              onApproved={(startNow) => {
-                props.onEditRecipe(false);
-                if (startNow) start();
+      {usable && tab === 'preview' && (
+        <div className={styles.addressBar}>
+          <Glyph state={status.glyph} label={status.label} />
+          <span
+            className={styles.address}
+            data-mono={status.mono ? '' : undefined}
+            title={status.text}
+          >
+            {status.text}
+          </span>
+          {page && !reviewing && (
+            <IconButton
+              label={view === 'page' ? 'Show logs' : 'Show page'}
+              aria-pressed={view === 'output'}
+              onClick={() => {
+                props.onViewChange(view === 'page' ? 'output' : 'page');
               }}
-            />
-          ) : !workspace ? (
-            approved && (
-              <div className={styles.status}>
-                <p className={styles.detail}>Each new workspace in {project.name} runs:</p>
-                <RecipeSummary recipe={approved} />
-                <div className={styles.actions}>
-                  <Button
-                    variant="quiet"
-                    onClick={() => {
-                      props.onEditRecipe(true);
-                    }}
-                  >
-                    Edit recipe
-                  </Button>
-                </div>
-              </div>
-            )
+            >
+              <ScrollText />
+            </IconButton>
+          )}
+          {showsPage && (
+            <IconButton
+              label="Reload preview"
+              shortcut={shortcutLabel('preview.reload')}
+              onClick={() => void window.disnodo.preview.reload()}
+            >
+              <RotateCw />
+            </IconButton>
+          )}
+          {running ? (
+            <IconButton
+              label="Stop service"
+              disabled={waiting || environment.phase === 'stopping'}
+              onClick={stop}
+            >
+              <Square />
+            </IconButton>
           ) : (
-            <>
-              <EnvironmentDetail
-                workspace={workspace}
-                environment={environment}
-                recipe={approved}
-                elapsed={elapsed}
-                waiting={waiting}
-                onStart={start}
-                onStop={stop}
-                onSetup={setup}
-                onEditRecipe={() => {
-                  props.onEditRecipe(true);
-                }}
+            approved?.run && (
+              <IconButton label="Start service" disabled={waiting} onClick={start}>
+                <Play />
+              </IconButton>
+            )
+          )}
+          {more.length > 0 && (
+            <Menu.Root open={menuOpen} onOpenChange={setMenuOpen}>
+              <Menu.Trigger
+                render={
+                  <IconButton label="More service actions">
+                    <Ellipsis />
+                  </IconButton>
+                }
               />
-              {error && (
-                <p className={styles.error} role="alert">
-                  {error}
-                </p>
-              )}
-              <OutputView text={output} />
-            </>
+              <Menu.Portal>
+                <Menu.Positioner className={menuStyles.positioner} align="end" sideOffset={4}>
+                  <Menu.Popup className={menuStyles.popup}>
+                    {more.map((action) => (
+                      <Menu.Item key={action.id} className={menuStyles.item} onClick={action.run}>
+                        {action.title}
+                      </Menu.Item>
+                    ))}
+                  </Menu.Popup>
+                </Menu.Positioner>
+              </Menu.Portal>
+            </Menu.Root>
           )}
         </div>
       )}
+
+      {tab === 'changes' && workspace && (
+        <>
+          <ShipBar workspace={workspace} onFinish={props.onFinish} />
+          <ChangesView
+            state={changes}
+            diffStyle={props.diffStyle}
+            review={review}
+            reveal={reveal}
+            onRevealed={() => {
+              setReveal(undefined);
+            }}
+            onSend={props.onSendReview}
+            onDiscard={async (path) => {
+              const result = await api.discardFile(workspace.id, path);
+              return result.ok ? undefined : result.error;
+            }}
+          />
+        </>
+      )}
+      {tab === 'files' && workspace && (
+        <FilesView
+          workspaceId={workspace.id}
+          changed={changed}
+          open={openFile}
+          onOpen={setOpenFile}
+          onShowChange={(path) => {
+            setReveal(path);
+            props.onTabChange('changes');
+          }}
+        />
+      )}
+      {tab === 'preview' &&
+        (showsPage ? (
+          <PreviewSurface state={preview} overlay={overlay} />
+        ) : (
+          <div className={styles.body}>
+            {!project ? null : workspace && !usable ? (
+              <p className={styles.quiet}>Nothing runs in this workspace.</p>
+            ) : reviewing ? (
+              <RecipeForm
+                key={`${project.id}:${project.recipeRevision ?? ''}:${recipe?.kind ?? ''}`}
+                project={project}
+                workspace={workspace}
+                onCancel={
+                  recipe?.kind === 'approved'
+                    ? () => {
+                        props.onEditRecipe(false);
+                      }
+                    : undefined
+                }
+                onApproved={(startNow) => {
+                  props.onEditRecipe(false);
+                  if (startNow) start();
+                }}
+              />
+            ) : !workspace ? (
+              approved && (
+                <div className={styles.status}>
+                  <p className={styles.detail}>Each new workspace in {project.name} runs:</p>
+                  <RecipeSummary recipe={approved} />
+                  <div className={styles.actions}>
+                    <Button
+                      variant="quiet"
+                      onClick={() => {
+                        props.onEditRecipe(true);
+                      }}
+                    >
+                      Edit recipe
+                    </Button>
+                  </div>
+                </div>
+              )
+            ) : (
+              <>
+                <EnvironmentDetail
+                  workspace={workspace}
+                  environment={environment}
+                  recipe={approved}
+                  elapsed={elapsed}
+                  waiting={waiting}
+                  onStart={start}
+                  onStop={stop}
+                  onSetup={setup}
+                  onEditRecipe={() => {
+                    props.onEditRecipe(true);
+                  }}
+                />
+                {error && (
+                  <p className={styles.error} role="alert">
+                    {error}
+                  </p>
+                )}
+                <OutputView text={output} />
+              </>
+            )}
+          </div>
+        ))}
     </section>
   );
 }

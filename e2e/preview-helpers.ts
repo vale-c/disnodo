@@ -2,8 +2,15 @@ import { execFileSync } from 'node:child_process';
 import { expect, type ElectronApplication, type Page } from '@playwright/test';
 import type { PreviewState } from '../src/shared/preview';
 
-/** Waits until the preview has finished loading a page and returns its state. */
+/**
+ * Waits until the preview has finished loading a page and returns its state. The page loads
+ * only once it has a place on screen, so this shows the panel's Preview first.
+ */
 export async function waitForPreview(page: Page): Promise<PreviewState> {
+  const tab = page.getByRole('tab', { name: /^Preview/ });
+  if ((await tab.count()) > 0 && (await tab.getAttribute('aria-selected')) !== 'true') {
+    await showPreviewTab(page);
+  }
   let state: PreviewState | null = null;
   await expect
     .poll(
@@ -15,6 +22,13 @@ export async function waitForPreview(page: Page): Promise<PreviewState> {
     )
     .toBe(true);
   return state!;
+}
+
+/** Shows the Preview view of the workspace panel; Changes is the panel's first view. */
+export async function showPreviewTab(page: Page): Promise<void> {
+  const tab = page.getByRole('tab', { name: /^Preview/ });
+  await tab.click();
+  await expect(tab).toHaveAttribute('aria-selected', 'true');
 }
 
 /** Evaluates `source` inside the preview page. */
