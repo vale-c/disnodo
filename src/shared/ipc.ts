@@ -71,6 +71,10 @@ export const channels = {
   appOpenLink: 'app:open-link',
   /** Runtime → renderer: run an application command (a shortcut pressed in a native view). */
   appCommand: 'app:command',
+  /** Shows a desktop notification, unless the window has focus. */
+  appNotify: 'app:notify',
+  /** Runtime → renderer: the developer clicked a notification; open what it named. */
+  appNotificationClicked: 'app:notification-clicked',
   previewState: 'preview:state',
   /** Which workspace's page the preview shows, or none. */
   previewShow: 'preview:show',
@@ -112,4 +116,17 @@ export interface RendererEvents {
   [channels.workspaceOutputChanged]: WorkspaceId;
   [channels.previewChanged]: undefined;
   [channels.appCommand]: CommandId;
+  [channels.appNotificationClicked]: NotificationTarget;
+}
+
+/** A desktop notification. Clicking it brings the window up and opens `target`. */
+export interface DesktopNotification {
+  readonly title: string;
+  readonly body: string;
+  readonly target: NotificationTarget;
+}
+
+export interface NotificationTarget {
+  readonly workspaceId: WorkspaceId;
+  readonly sessionId?: TerminalSessionId | undefined;
 }

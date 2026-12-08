@@ -1,8 +1,14 @@
-import type { CommandResult, CreateTerminalRequest, StartOutcome } from '../shared/ipc';
+import type {
+  CommandResult,
+  CreateTerminalRequest,
+  DesktopNotification,
+  NotificationTarget,
+  StartOutcome,
+} from '../shared/ipc';
 import type { EditorChoice, EditorId } from '../shared/editor';
 import type { CommandId, Platform } from '../shared/keymap';
 import type { PreviewBounds, PreviewState } from '../shared/preview';
-import type { Settings, Theme } from '../shared/settings';
+import type { NotifySettings, Settings, Theme } from '../shared/settings';
 import type { Appearance } from '../shared/themes';
 import type {
   TerminalEvent,
@@ -158,6 +164,8 @@ export interface SettingsChange {
   readonly agentArgs?: { readonly id: AgentId; readonly text: string };
   /** The appearance fields to change; the others keep their values. */
   readonly appearance?: Partial<Appearance>;
+  /** The notification choices to change; the others keep their values. */
+  readonly notify?: Partial<NotifySettings>;
 }
 
 /** The narrow API the preload script exposes to the renderer as `window.disnodo`. */
@@ -175,4 +183,8 @@ export interface DisnodoApi {
   openLink(address: string): Promise<CommandResult>;
   /** Commands triggered by shortcuts pressed while a native view had focus. */
   onCommand(listener: (command: CommandId) => void): () => void;
+  /** Tells a developer who is elsewhere; the runtime drops it while the window has focus. */
+  notify(notification: DesktopNotification): void;
+  /** The developer clicked a notification, and the window has come up. */
+  onNotificationClicked(listener: (target: NotificationTarget) => void): () => void;
 }
