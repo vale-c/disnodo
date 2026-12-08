@@ -1,27 +1,12 @@
 import { WebContentsView, session, type BrowserWindow } from 'electron';
 import { commandForKey, type CommandId, type Platform } from '@shared/keymap';
 import { originOf } from '@shared/origin';
-import type { PreviewBounds, PreviewState } from '@shared/preview';
+import { isPreviewableUrl, type PreviewBounds, type PreviewState } from '@shared/preview';
 
 const platform: Platform =
   process.platform === 'darwin' || process.platform === 'linux' || process.platform === 'win32'
     ? process.platform
     : 'other';
-
-const loopbackHosts = new Set(['localhost', '127.0.0.1', '[::1]']);
-
-/** Previews show local development services only. */
-export function isPreviewableUrl(url: string): boolean {
-  try {
-    const parsed = new URL(url);
-    return (
-      (parsed.protocol === 'http:' || parsed.protocol === 'https:') &&
-      loopbackHosts.has(parsed.hostname)
-    );
-  } catch {
-    return false;
-  }
-}
 
 const securedPartitions = new Set<string>();
 
@@ -64,7 +49,15 @@ export class PreviewController {
   #view: WebContentsView | undefined;
   #target: PreviewTarget | null = null;
   #bounds: PreviewBounds | null = null;
-  #state: PreviewState = { target: null, url: null, title: '', loading: false, error: null };
+  #state: PreviewState = {
+    target: null,
+    url: null,
+    title: '',
+    loading: false,
+    error: null,
+    canGoBack: false,
+    canGoForward: false,
+  };
 
   constructor(
     window: BrowserWindow,
@@ -93,6 +86,8 @@ export class PreviewController {
       title: '',
       loading: false,
       error: null,
+      canGoBack: false,
+      canGoForward: false,
     });
     if (target === null || target.partition !== current?.partition) {
       this.#destroyView();
@@ -111,6 +106,26 @@ export class PreviewController {
     if (!this.#view) return;
     if (bounds) this.#view.setBounds(roundBounds(bounds));
     this.#view.setVisible(bounds !== null);
+  }
+
+  /** Loads `target`, even when it is the one shown, as an address entered again does. */
+  open(target: PreviewTarget): void {
+    const current = this.#target;
+    if (this.#view && current?.url === target.url && current.partition === target.partition) {
+      void this.#view.webContents.loadURL(target.url);
+      return;
+    }
+    this.setTarget(target);
+  }
+
+  back(): void {
+    const history = this.#view?.webContents.navigationHistory;
+    if (history?.canGoBack()) history.goBack();
+  }
+
+  forward(): void {
+    const history = this.#view?.webContents.navigationHistory;
+    if (history?.canGoForward()) history.goForward();
   }
 
   reload(): void {
@@ -160,6 +175,20 @@ export class PreviewController {
     // Application shortcuts keep working while the page has focus.
     contents.on('before-input-event', (event, input) => {
       if (input.type !== 'keyDown') return;
+      // The browser's own keys for history: Alt+arrows, and Cmd+[ and ] on macOS.
+      const step =
+        (input.alt && input.code === 'ArrowLeft') || (input.meta && input.code === 'BracketLeft')
+          ? -1
+          : (input.alt && input.code === 'ArrowRight') ||
+              (input.meta && input.code === 'BracketRight')
+            ? 1
+            : 0;
+      if (step !== 0 && !input.control && !input.shift) {
+        event.preventDefault();
+        if (step < 0) this.back();
+        else this.forward();
+        return;
+      }
       const command = commandForKey(
         {
           code: input.code,
@@ -180,13 +209,29 @@ export class PreviewController {
       this.#update({ loading: true, error: null });
     });
     contents.on('did-stop-loading', () => {
-      this.#update({ loading: false, url: contents.getURL(), title: contents.getTitle() });
+      this.#update({
+        loading: false,
+        url: contents.getURL(),
+        title: contents.getTitle(),
+        canGoBack: contents.navigationHistory.canGoBack(),
+        canGoForward: contents.navigationHistory.canGoForward(),
+      });
     });
     contents.on('page-title-updated', (_event, title) => {
       this.#update({ title });
     });
+    const navigated = (url: string) => {
+      this.#update({
+        url,
+        canGoBack: contents.navigationHistory.canGoBack(),
+        canGoForward: contents.navigationHistory.canGoForward(),
+      });
+    };
     contents.on('did-navigate', (_event, url) => {
-      this.#update({ url });
+      navigated(url);
+    });
+    contents.on('did-navigate-in-page', (_event, url, isMainFrame) => {
+      if (isMainFrame) navigated(url);
     });
     contents.on('render-process-gone', (_event, details) => {
       this.#update({ loading: false, error: `The page stopped unexpectedly (${details.reason})` });

@@ -77,6 +77,10 @@ export const channels = {
   previewCapture: 'preview:capture',
   previewSetBounds: 'preview:set-bounds',
   previewReload: 'preview:reload',
+  /** Loads a local address the developer entered for the shown workspace. */
+  previewOpen: 'preview:open',
+  previewBack: 'preview:back',
+  previewForward: 'preview:forward',
   previewToggleDevTools: 'preview:toggle-dev-tools',
   /** Runtime → renderer: the preview state changed; query it again. */
   previewChanged: 'preview:changed',

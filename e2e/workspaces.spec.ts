@@ -128,7 +128,9 @@ test('a folder becomes a running workspace through the window, and stops, archiv
     .annotations.push({ type: 'create to page', description: `${Date.now() - created} ms` });
   // The page is the one this workspace's service serves, on its leased port.
   expect(port).toBe(workspace!.ports[0]);
-  await expect(run(page)).toContainText(`localhost:${port}`);
+  await expect(run(page).getByRole('textbox', { name: 'Address' })).toHaveValue(
+    `localhost:${port}`,
+  );
   expect(await previewVisible(app)).toBe(true);
 
   // A terminal opens in the worktree, not in the project's checkout.
@@ -138,7 +140,7 @@ test('a folder becomes a running workspace through the window, and stops, archiv
 
   // Stopping ends every process of the service; stopping again is harmless.
   await run(page).getByRole('button', { name: 'Stop service' }).click();
-  await expect(run(page)).toContainText('Not running');
+  await expect(run(page).getByRole('button', { name: 'Start service' })).toBeVisible();
   await expect.poll(() => processesMentioning(mode)).toEqual([]);
   await expect.poll(() => previewVisible(app)).toBe(false);
   expect(
@@ -181,7 +183,7 @@ test('a recipe changed on disk runs only after it is approved again', async () =
   await waitForPage(page, 'Changing');
   await showPreviewTab(page);
   await run(page).getByRole('button', { name: 'Stop service' }).click();
-  await expect(run(page)).toContainText('Not running');
+  await expect(run(page).getByRole('button', { name: 'Start service' })).toBeVisible();
 
   await writeFile(
     join(repo.root, '.disnodo/environment.json'),
