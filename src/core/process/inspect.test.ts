@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { afterEach, describe, expect, it } from 'vitest';
-import { launchArguments, processStat } from './inspect';
+import { launchArguments, liveGroupMembers, processStat } from './inspect';
 
 const children: ReturnType<typeof spawn>[] = [];
 afterEach(() => {
@@ -42,5 +42,20 @@ describe.each([
     await new Promise((resolve) => child?.once('exit', resolve));
     expect(launchArguments(pid, useProcfs)).toBe('exited');
     expect(processStat(pid, useProcfs)).toBeUndefined();
+  });
+});
+
+describe('liveGroupMembers', () => {
+  it('counts a group while it runs and none once it is gone', async () => {
+    const pid = sleeper();
+    expect(liveGroupMembers(pid)).toBeGreaterThanOrEqual(1);
+    const child = children.at(-1);
+    process.kill(-pid, 'SIGKILL');
+    await new Promise((resolve) => child?.once('exit', resolve));
+    // The orphaned sleep is reaped by init a moment later.
+    for (let i = 0; i < 40 && liveGroupMembers(pid) !== 0; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    expect(liveGroupMembers(pid)).toBe(0);
   });
 });

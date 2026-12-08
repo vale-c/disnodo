@@ -62,7 +62,7 @@ describe('an agent session whose launch cannot be read for a while', () => {
       workspaceId: 'test-workspace' as WorkspaceId,
       cwd: tmpdir(),
       size: { cols: 80, rows: 24 },
-      command: { file: '/bin/sh', args: ['-i', '-c', `${script}; exec /bin/sh`] },
+      command: { file: '/bin/sh', args: ['-i', '-c', `${script}; exec /bin/sh`, 'disnodo-agent'] },
       agent: 'claude',
     });
 
