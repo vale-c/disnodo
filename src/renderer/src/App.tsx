@@ -56,7 +56,8 @@ import {
 } from './workspace/actions';
 import { placeOf, type Landing } from './workspace/attending';
 import { docketRows } from './workspace/docket';
-import { NewWorkspace, startInBackground, type Task } from './workspace/NewWorkspace';
+import { siblingAttempts } from './workspace/attempts';
+import { NewWorkspace, startInBackground, type Attempt, type Task } from './workspace/NewWorkspace';
 import { PastSessionNote } from './workspace/PastSessionNote';
 import { noTrail, previousOf, trailTo } from './workspace/previous';
 import { resolveSelection, type Selection } from './workspace/selection';
@@ -430,8 +431,13 @@ export function App() {
     latestSelectWorkspace.current = selectWorkspace;
   });
 
-  const created = async (made: WorkspaceInfo, waited: boolean, task: Task | undefined) => {
-    await refresh();
+  const created = async (
+    made: WorkspaceInfo,
+    waited: boolean,
+    task: Task | undefined,
+    attempt: Attempt | undefined,
+  ) => {
+    const { workspaces: current } = await refresh();
     const now = onScreen.current;
     const shown = waited && now?.kind === 'new' && now.projectId === made.projectId;
     if (shown) selectWorkspace(made.id);
@@ -441,17 +447,32 @@ export function App() {
       focusTerminal();
       return;
     }
+    // Attempts at one task say so once, when the last has started, and open at the first.
+    if (attempt && attempt.index < attempt.names.length - 1) return;
+    const first = attempt
+      ? current.find(
+          (candidate) =>
+            candidate.projectId === made.projectId && candidate.name === attempt.names[0],
+        )
+      : made;
+    const showing = onScreen.current;
+    const firstShown = showing?.kind === 'workspace' && showing.id === first?.id;
     setNotice({
       tone: 'done',
-      text: `Started ${made.name} in the background.`,
-      action: {
-        id: 'open',
-        title: 'Open',
-        run: () => {
-          // Run renders later, when the workspace on screen is another one than now.
-          latestSelectWorkspace.current(made.id);
-        },
-      },
+      text: attempt
+        ? `Started ${attempt.names.length} attempts at the task${firstShown ? '' : ' in the background'}.`
+        : `Started ${made.name} in the background.`,
+      ...(first &&
+        !firstShown && {
+          action: {
+            id: 'open',
+            title: 'Open',
+            run: () => {
+              // Run renders later, when the workspace on screen is another one than now.
+              latestSelectWorkspace.current(first.id);
+            },
+          },
+        }),
     });
   };
 
@@ -622,6 +643,40 @@ export function App() {
           });
         }
         break;
+      case 'keep': {
+        // Archive keeps every file and branch, so nothing is asked and the notice is the way back.
+        const archived: WorkspaceInfo[] = [];
+        for (const other of siblingAttempts(target, workspaces)) {
+          if (!(await attempt(api.workspaces.archive(other.id)))) break;
+          archived.push(other);
+        }
+        if (archived.length === 0) break;
+        const now = onScreen.current;
+        if (now?.kind === 'workspace' && archived.some((other) => other.id === now.id)) {
+          latestSelectWorkspace.current(id);
+        }
+        const many = archived.length > 1;
+        setNotice({
+          tone: 'done',
+          text: `Kept ${name}. Archived ${many ? `the other ${archived.length} attempts` : archived[0]?.name}, with every file.`,
+          action: {
+            id: 'restore',
+            title: many ? 'Restore them' : workspaceActionTitles.restore,
+            run: () => {
+              void (async () => {
+                for (const other of archived) {
+                  const restored = await api.workspaces.restore(other.id);
+                  if (!restored.ok) {
+                    setNotice({ tone: 'failure', text: restored.error });
+                    return;
+                  }
+                }
+              })();
+            },
+          },
+        });
+        break;
+      }
       case 'restore':
         await attempt(api.workspaces.restore(id));
         break;
@@ -1079,7 +1134,9 @@ export function App() {
                 project={project}
                 agents={agents}
                 defaultAgent={defaultAgent?.id}
-                onCreated={(made, waited, task) => void created(made, waited, task)}
+                onCreated={(made, waited, task, attempt) =>
+                  void created(made, waited, task, attempt)
+                }
                 onAbandonedFailure={creationFailed}
                 onBackground={hasOtherWork ? leaveForm : undefined}
                 backgroundRequest={backgroundRequest}
