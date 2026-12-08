@@ -112,6 +112,7 @@ test('a server started by hand previews from the address bar, with history, and 
     await address.press('Enter');
     await expect(address).toHaveValue(`localhost:${port}`);
     await expect.poll(() => previewVisible(app)).toBe(true);
+    await waitForPreview(page);
     await expect
       .poll(() => evaluateInPreview(app, `document.querySelector('#path')?.textContent`))
       .toBe('/');
