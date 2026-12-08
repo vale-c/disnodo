@@ -31,6 +31,11 @@ interface SettingsDialogProps {
 
 const themeNames: Record<Theme, string> = { system: 'System', light: 'Light', dark: 'Dark' };
 
+/** A development build's version already ends with its commit. */
+const buildName = __DISNODO_BUILD__.version.endsWith(__DISNODO_BUILD__.commit)
+  ? __DISNODO_BUILD__.version
+  : `${__DISNODO_BUILD__.version} (${__DISNODO_BUILD__.commit})`;
+
 /** The choices the user makes once: appearance, agents, notifications and the editor. */
 export function SettingsDialog(props: SettingsDialogProps) {
   const { settings, agents, editors } = props;
@@ -160,6 +165,11 @@ export function SettingsDialog(props: SettingsDialogProps) {
                     ))}
                   </select>
                 )}
+              </Row>
+            </Section>
+            <Section title="About">
+              <Row label="Version" hint="Include it when you report a problem.">
+                <span className={styles.version}>{buildName}</span>
               </Row>
             </Section>
           </div>
