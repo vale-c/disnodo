@@ -59,12 +59,13 @@ Agent status comes from the Program Status Protocol (OSC 7501), which the CLIs w
 
 Delegation is a command, not a protocol. An agent runs `disnodo` (`src/main/cli.ts`), which sends one JSON request over a Unix socket to `src/main/delegation.ts`. The socket lives in the user data directory with mode 600.
 
-- Each terminal that Disnodo starts gets a random token in `DISNODO_SESSION`. The socket accepts only those tokens, and a token reaches only the workspaces that its own terminal created.
+- Each terminal that Disnodo starts gets a random token in `DISNODO_SESSION`. The socket accepts only those tokens, and a token reaches only the work that its own terminal's session delegated.
 - The operations reuse the workspace manager and the terminal host. They create a workspace and start an agent in it, read a delegate's status and screen, and type into it.
 - Delegates are ordinary workspaces, so the sidebar and attention show them without special cases.
 - Typing goes only to the agent that Disnodo launched. It never goes to the shell left after the agent exits, or into a prompt that waits on the developer.
 - A delegate counts as finished only on the agent's word: a turn it reported ending since its last instruction, work seen since then, a prompt for the developer, or its exit. Silence never counts, and `wait` refuses an agent that does not report.
-- Tokens live in memory and lapse when the app quits. There is no hierarchy, queue or workflow engine.
+- Tokens live in memory and lapse when the app quits. Which session delegated what is kept in the `delegations` table, keyed by the delegating session's record, and goes with either workspace. After a restart only that session, resumed by the exact id it started under, inherits its work. A shell, a fresh session or a resume that cannot be tied to that record gets nothing. A delegate whose agent ended with the earlier run reads as `past`, takes nothing typed and is never reported finished.
+- There is no hierarchy, queue or workflow engine.
 - Delegation is off on Windows, whose sockets are named pipes.
 
 A delegate's folder-trust prompt needs the developer, in the delegate's terminal. Delegation with real agents has been run through the end-to-end harness, not yet in the packaged app.

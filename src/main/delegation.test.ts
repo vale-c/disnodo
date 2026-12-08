@@ -6,11 +6,14 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { DelegateStatus, DelegationRequest, DelegationResponse } from '@shared/delegation';
 import { delegationEnv } from '@shared/delegation';
+import type { TerminalSessionId } from '@shared/terminal';
 import type { ProjectId, WorkspaceId, WorkspaceInfo } from '@shared/workspace';
 import { agentLaunch } from '../core/agents/agents';
+import { openDatabase } from '../core/storage/database';
 import { TerminalHost } from '../core/terminal/terminal-host';
 import type { WorkspaceManager } from '../core/workspace/manager';
 import { Delegation } from './delegation';
+import { KeptDelegations } from './delegation-store';
 
 const fixtureAgent = `${process.execPath} ${join(process.cwd(), 'e2e/fixtures/status-agent.mjs')}`;
 const cleanups: (() => Promise<unknown>)[] = [];
@@ -33,15 +36,28 @@ async function delegation(command: string) {
   cleanups.push(() => rm(dir, { recursive: true, force: true }));
   const host = new TerminalHost({ baseEnv: { ...process.env, PS1: '$ ' }, platform: 'linux' });
   cleanups.push(() => host.shutdown({ graceMs: 200 }));
-  const workspace = (name: string): WorkspaceInfo =>
-    ({
+  const db = openDatabase(':memory:');
+  cleanups.push(() => {
+    db.close();
+    return Promise.resolve();
+  });
+  db.prepare("INSERT INTO projects (id, root, name, created_at) VALUES ('project', ?, 'p', 0)").run(
+    dir,
+  );
+  const workspace = (name: string): WorkspaceInfo => {
+    db.prepare(
+      `INSERT INTO workspaces (id, project_id, name, branch, path, base_commit, created_at)
+       VALUES (?, 'project', ?, ?, ?, 'x', 0)`,
+    ).run(name, name, name, join(dir, name));
+    return {
       id: name as WorkspaceId,
       projectId: 'project' as ProjectId,
       name,
       branch: name,
       path: dir,
       archived: false,
-    }) as unknown as WorkspaceInfo;
+    } as unknown as WorkspaceInfo;
+  };
   const workspaces = [workspace('caller')];
   const manager = {
     workspaces: () => Promise.resolve(workspaces),
@@ -57,6 +73,7 @@ async function delegation(command: string) {
     cliPath: join(dir, 'cli.js'),
     host,
     manager,
+    store: new KeptDelegations(db),
     defaultAgent: () => 'claude',
     launch: (request) =>
       Promise.resolve({
@@ -72,7 +89,10 @@ async function delegation(command: string) {
     service.dispose();
     return Promise.resolve();
   });
-  const token = service.envFor('caller' as WorkspaceId, undefined)[delegationEnv.token]!;
+  const token = service.envFor(
+    { workspaceId: 'caller' as WorkspaceId, sessionId: 'caller-session' as TerminalSessionId },
+    undefined,
+  )[delegationEnv.token]!;
   const ask = (request: DelegationRequest) =>
     new Promise<DelegationResponse>((resolve, reject) => {
       const socket = connect(service.socketPath);
