@@ -1,8 +1,14 @@
 import { useEffect, useState } from 'react';
 import type { SettingsChange } from '../../../preload/api';
 import type { Settings } from '@shared/settings';
+import { currentAppearance, setAppearance } from '../theme';
 
-const initial: Settings = { theme: 'system', agent: null, agentArgs: {} };
+const initial: Settings = {
+  theme: 'system',
+  agent: null,
+  agentArgs: {},
+  appearance: currentAppearance(),
+};
 
 /** The runtime's settings, and a way to change them that answers with an error or nothing. */
 export function useSettings(): {
@@ -13,7 +19,9 @@ export function useSettings(): {
   useEffect(() => {
     let current = true;
     void window.disnodo.settings.get().then((read) => {
-      if (current) setSettings(read);
+      if (!current) return;
+      setSettings(read);
+      setAppearance(read.appearance);
     });
     return () => {
       current = false;
@@ -23,6 +31,7 @@ export function useSettings(): {
     const result = await window.disnodo.settings.set(update);
     if (!result.ok) return result.error;
     setSettings(result.value);
+    setAppearance(result.value.appearance);
     return undefined;
   });
   return { settings, change };

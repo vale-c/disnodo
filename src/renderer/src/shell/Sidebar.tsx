@@ -101,7 +101,7 @@ export function Sidebar(props: SidebarProps) {
   const order = slotOrder(projects, workspaces);
 
   return (
-    <aside className={styles.sidebar}>
+    <aside className={`${styles.sidebar} panel-card`}>
       <header className={styles.header}>
         <h2 className={styles.headerTitle}>Projects</h2>
         <IconButton label="Add project" onClick={onAddProject}>

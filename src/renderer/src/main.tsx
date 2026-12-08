@@ -1,4 +1,5 @@
 import { StrictMode } from 'react';
+import './theme';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
 import './styles/global.css';

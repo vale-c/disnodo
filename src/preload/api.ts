@@ -3,6 +3,7 @@ import type { EditorChoice, EditorId } from '../shared/editor';
 import type { CommandId, Platform } from '../shared/keymap';
 import type { PreviewBounds, PreviewState } from '../shared/preview';
 import type { Settings, Theme } from '../shared/settings';
+import type { Appearance } from '../shared/themes';
 import type {
   TerminalEvent,
   TerminalSessionId,
@@ -138,6 +139,8 @@ export interface SettingsChange {
   readonly theme?: Theme;
   readonly agent?: AgentId;
   readonly agentArgs?: { readonly id: AgentId; readonly text: string };
+  /** The appearance fields to change; the others keep their values. */
+  readonly appearance?: Partial<Appearance>;
 }
 
 /** The narrow API the preload script exposes to the renderer as `window.disnodo`. */

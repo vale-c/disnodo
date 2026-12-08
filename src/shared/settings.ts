@@ -1,4 +1,5 @@
 import type { AgentId } from './agents';
+import type { Appearance } from './themes';
 
 export const themes = ['system', 'light', 'dark'] as const;
 export type Theme = (typeof themes)[number];
@@ -10,6 +11,8 @@ export interface Settings {
   readonly agent: AgentId | null;
   /** Arguments added after each agent's command, as the user typed them; absent when none. */
   readonly agentArgs: Readonly<Partial<Record<AgentId, string>>>;
+  /** Theme family, accent, fonts and layout choices. */
+  readonly appearance: Appearance;
 }
 
 /** Characters a shell would read as more than words; arguments may not hold them. */
