@@ -58,6 +58,18 @@ const migrations: readonly string[] = [
      key TEXT PRIMARY KEY,
      value TEXT NOT NULL
    );`,
+  // Work an agent session handed to another: the delegating session's record, and the
+  // delegate's workspace and session. The tokens that prove a terminal holds a session are
+  // never stored.
+  `CREATE TABLE delegations (
+     workspace_id TEXT PRIMARY KEY REFERENCES workspaces (id) ON DELETE CASCADE,
+     parent_session TEXT NOT NULL,
+     parent_workspace_id TEXT NOT NULL REFERENCES workspaces (id) ON DELETE CASCADE,
+     delegate_session TEXT NOT NULL,
+     asked_at INTEGER NOT NULL,
+     created_at INTEGER NOT NULL
+   );
+   CREATE INDEX delegations_parent ON delegations (parent_session);`,
 ];
 
 /** The schema this version writes. */

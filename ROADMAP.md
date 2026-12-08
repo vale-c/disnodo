@@ -11,7 +11,6 @@ Disnodo keeps each agent's own interactive program as the session and ties revie
 1. **Daily use.** Run the owner's week in Disnodo and keep a friction log. Each entry names the task, what got in the way and what the owner did instead. The log decides what comes next, not this list.
 2. **Visual feedback from the running app.** Point at an element in Preview and tell the agent what is wrong with it. The agent gets the element, its context and the developer's words in one action, through the same path as review comments. This is the shortest path from a problem noticed in the running app to the agent, so it must be excellent.
 3. **Delegation.**
-	- `disnodo list` remembers delegates across a restart. Each delegate stays owned by the session that started it, and a resumed session reaches its delegates only when the provider's resume identifies that exact session.
 	- Send one prompt to several agents, each in its own workspace. Compare them in Changes, keep one and archive the rest.
 	- Send a failing check's log or a pull request review comment to the agent in one action, through the existing review path.
 4. **Session resumption for more providers.** Claude Code and Codex resume after a quit. Add the provider's own resume for other agents that have one, and a handoff (item 6) for those that do not.

@@ -2,8 +2,8 @@ import type { AgentId } from './agents';
 
 /**
  * What an agent asks of Disnodo through the `disnodo` command in its terminal. Each request
- * carries the token of the terminal it came from, and reaches only the work that terminal
- * delegated: never the developer's other sessions.
+ * carries the token of the terminal it came from, and reaches only the work that terminal's
+ * session delegated: never the developer's other sessions.
  */
 export type DelegationRequest =
   | {
@@ -25,11 +25,15 @@ export interface DelegateStatus {
   readonly branch: string;
   readonly path: string;
   readonly agent: string;
-  /** working, waiting (on the developer), ready (a result or error to read), idle or ended. */
-  readonly state: 'working' | 'waiting' | 'ready' | 'idle' | 'ended';
+  /**
+   * working, waiting (on the developer), ready (a result or error to read), idle, ended, or
+   * past: its agent ended with an earlier run of the app and is not running until resumed.
+   */
+  readonly state: 'working' | 'waiting' | 'ready' | 'idle' | 'ended' | 'past';
   /**
    * Whether the agent is done with what it was last given: it ended, it waits on the developer,
-   * or it reported finishing a turn or was seen working since. Never inferred from silence.
+   * or it reported finishing a turn or was seen working since. Never inferred from silence,
+   * and never true of a past session, whose work was cut off.
    */
   readonly finished: boolean;
   /**
