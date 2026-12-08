@@ -7,7 +7,7 @@ import { createAgentShim } from './agent-shim';
 import { capture, useColorScheme } from './capture';
 import { listSessions, rowOf } from './sidebar-helpers';
 import { killSessions, typeInTerminal, waitForTerminal } from './terminal-helpers';
-import { launchWorkspace } from './workspace';
+import { choose, launchWorkspace } from './workspace';
 
 const newTaskChord = process.platform === 'darwin' ? 'Meta+N' : 'Control+Shift+N';
 
@@ -48,9 +48,9 @@ test('one prompt starts several agents, and keeping one archives the others', as
     await page.keyboard.press(newTaskChord);
     await expect(page.getByRole('textbox', { name: 'Task' })).toBeFocused();
     await page.keyboard.type('Fix the login form');
-    await page.getByRole('combobox', { name: 'Agent', exact: true }).selectOption('claude');
+    await choose(page, 'Agent', 'Claude Code');
     await page.getByRole('button', { name: 'Add an agent' }).click();
-    await page.getByRole('combobox', { name: 'Agent 2' }).selectOption('codex');
+    await choose(page, 'Agent 2', 'Codex');
     // The second agent's choice gives the keyboard back to the task, so Enter starts.
     await expect(page.getByRole('textbox', { name: 'Task' })).toBeFocused();
     const form = page.getByRole('form', { name: 'New task' });

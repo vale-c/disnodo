@@ -198,6 +198,13 @@ export interface SettingsChange {
   readonly theme?: Theme;
   readonly agent?: AgentId;
   readonly agentArgs?: { readonly id: AgentId; readonly text: string };
+  /** Changes one agent's launch choices; a model or effort of null returns to its own default. */
+  readonly agentLaunch?: {
+    readonly id: AgentId;
+    readonly model?: string | null;
+    readonly effort?: string | null;
+    readonly access?: 'full' | 'ask';
+  };
   /** The appearance fields to change; the others keep their values. */
   readonly appearance?: Partial<Appearance>;
   /** The notification choices to change; the others keep their values. */

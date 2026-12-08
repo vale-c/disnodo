@@ -178,3 +178,10 @@ export async function launchWorkspace(
     throw error;
   }
 }
+
+/** Picks `option` in the list named `name`, by pointer, as a person does. */
+export async function choose(page: Page, name: string, option: string): Promise<void> {
+  await page.getByRole('combobox', { name, exact: true }).click();
+  await page.getByRole('option', { name: option, exact: true }).click();
+  await expect(page.getByRole('listbox')).toBeHidden();
+}

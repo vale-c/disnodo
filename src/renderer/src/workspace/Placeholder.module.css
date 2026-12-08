@@ -212,16 +212,9 @@
   outline: 1px solid var(--focus-ring);
 }
 
-.more {
-  height: 28px;
-  padding: 0 var(--space-2);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
-  background: transparent;
-  color: var(--text-secondary);
-  font: inherit;
-}
-
-.more:focus-visible {
-  outline: 1px solid var(--focus-ring);
+.moreIcon {
+  width: 14px;
+  height: 14px;
+  margin-right: -2px;
+  color: var(--text-tertiary);
 }
