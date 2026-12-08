@@ -9,7 +9,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { exitedCleanly } from '@shared/attention';
 import { originOf } from '@shared/origin';
 import type { CommandResult } from '@shared/ipc';
-import type { PreviewState } from '@shared/preview';
+import type { PreviewState, ViewportFrame } from '@shared/preview';
 import type {
   ChangedFile,
   ChangeSummary,
@@ -29,6 +29,7 @@ import { AddressBar, displayUrl } from './AddressBar';
 import { OutputView } from './OutputView';
 import { PreviewSurface, type Overlay } from './PreviewSurface';
 import { RecipeForm } from './RecipeForm';
+import { useViewport, ViewportMenu } from './ViewportMenu';
 import styles from './RunPane.module.css';
 
 export type RunView = 'page' | 'output';
@@ -85,6 +86,9 @@ export function RunPane(props: RunPaneProps) {
   const [pending, setPending] = useState<EnvironmentState['phase']>();
   const [error, setError] = useState<string>();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [viewportMenuOpen, setViewportMenuOpen] = useState(false);
+  const [viewport, setViewport] = useViewport(workspace?.id);
+  const [frame, setFrame] = useState<ViewportFrame>();
   /** The file read in Files; kept while other tabs are shown. */
   const [openFile, setOpenFile] = useState<string>();
   /** A file Changes scrolls to once, asked for from Files. */
@@ -118,7 +122,8 @@ export function RunPane(props: RunPaneProps) {
     }
     return byPath;
   }, [changes]);
-  const overlay: Overlay = props.overlay === 'none' && menuOpen ? 'partial' : props.overlay;
+  const overlay: Overlay =
+    props.overlay === 'none' && (menuOpen || viewportMenuOpen) ? 'partial' : props.overlay;
 
   const act = async (command: () => Promise<CommandResult<unknown>>) => {
     setPending(environment.phase);
@@ -270,6 +275,14 @@ export function RunPane(props: RunPaneProps) {
               props.onEditRecipe(false);
             }}
           />
+          {showsPage && (
+            <ViewportMenu
+              viewport={viewport}
+              frame={frame}
+              onChange={setViewport}
+              onOpenChange={setViewportMenuOpen}
+            />
+          )}
           {browsing && !editingRecipe && (
             <IconButton
               label={view === 'page' ? 'Show logs' : 'Show page'}
@@ -354,7 +367,12 @@ export function RunPane(props: RunPaneProps) {
       )}
       {tab === 'preview' &&
         (showsPage ? (
-          <PreviewSurface state={preview} overlay={overlay} />
+          <PreviewSurface
+            state={preview}
+            overlay={overlay}
+            viewport={viewport}
+            onFrame={setFrame}
+          />
         ) : (
           <div className={styles.body}>
             {!project ? null : workspace && !usable ? (

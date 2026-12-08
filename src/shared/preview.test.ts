@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { localAddress } from './preview';
+import { frameViewport, localAddress } from './preview';
 
 it('reads a typed address as a local URL, and refuses anything that is not local', () => {
   expect(localAddress('5173')).toBe('http://localhost:5173/');
@@ -19,4 +19,25 @@ it('reads a typed address as a local URL, and refuses anything that is not local
   ]) {
     expect(localAddress(refused)).toBeUndefined();
   }
+});
+
+it('centres a narrow viewport and scales a wide one down to fit', () => {
+  const area = { x: 100, y: 40, width: 600, height: 800 };
+  expect(frameViewport(area, 'fit')).toEqual({
+    bounds: { ...area, zoom: 1 },
+    width: 600,
+    height: 800,
+  });
+  expect(frameViewport(area, 'mobile')).toEqual({
+    bounds: { x: 205, y: 40, width: 390, height: 800, zoom: 1 },
+    width: 390,
+    height: 800,
+  });
+  expect(frameViewport(area, 'desktop')).toEqual({
+    bounds: { ...area, zoom: 600 / 1280 },
+    width: 1280,
+    height: 1707,
+  });
+  // Past Chromium's smallest zoom the page lays out narrower than asked, and says so.
+  expect(frameViewport({ ...area, width: 200 }, 'desktop').width).toBe(800);
 });

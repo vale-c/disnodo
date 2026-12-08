@@ -1,14 +1,20 @@
 import type { WebContents } from 'electron';
 import { z } from 'zod';
 import { channels } from '@shared/ipc';
-import { isPreviewableUrl } from '@shared/preview';
+import { isPreviewableUrl, minimumZoom } from '@shared/preview';
 import { attempt, type IpcRouter } from './ipc';
 import type { WorkspaceId } from '@shared/workspace';
 import type { PreviewController } from './preview';
 
 const coordinate = z.number();
 const bounds = z
-  .object({ x: coordinate, y: coordinate, width: coordinate.min(0), height: coordinate.min(0) })
+  .object({
+    x: coordinate,
+    y: coordinate,
+    width: coordinate.min(0),
+    height: coordinate.min(0),
+    zoom: z.number().min(minimumZoom).max(1),
+  })
   .nullable();
 const none = z.undefined();
 const workspaceId = z

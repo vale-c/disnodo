@@ -104,7 +104,10 @@ export class PreviewController {
     this.#bounds = bounds;
     if (bounds) this.#ensureView();
     if (!this.#view) return;
-    if (bounds) this.#view.setBounds(roundBounds(bounds));
+    if (bounds) {
+      this.#view.setBounds(roundBounds(bounds));
+      this.#applyZoom();
+    }
     this.#view.setVisible(bounds !== null);
   }
 
@@ -229,6 +232,10 @@ export class PreviewController {
     };
     contents.on('did-navigate', (_event, url) => {
       navigated(url);
+      this.#applyZoom();
+    });
+    contents.on('dom-ready', () => {
+      this.#applyZoom();
     });
     contents.on('did-navigate-in-page', (_event, url, isMainFrame) => {
       if (isMainFrame) navigated(url);
@@ -245,6 +252,15 @@ export class PreviewController {
     view.setBounds(roundBounds(this.#bounds));
     this.#view = view;
     void contents.loadURL(target.url);
+  }
+
+  /** Chromium keeps zoom per origin, so it is set again whenever the page changes. */
+  #applyZoom(): void {
+    const contents = this.#view?.webContents;
+    const zoom = this.#bounds?.zoom ?? 1;
+    if (contents && !contents.isDestroyed() && Math.abs(contents.getZoomFactor() - zoom) > 0.001) {
+      contents.setZoomFactor(zoom);
+    }
   }
 
   #destroyView(): void {
