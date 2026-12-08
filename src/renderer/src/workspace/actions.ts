@@ -1,5 +1,6 @@
 import { editorIds, editorNames, type EditorChoice, type EditorId } from '@shared/editor';
 import { isForgettable, type ProjectInfo, type WorkspaceInfo } from '@shared/workspace';
+import { siblingAttempts } from './attempts';
 
 /**
  * What the user can do to a workspace, with the words every surface uses for it: the row's
@@ -17,6 +18,7 @@ export const workspaceActionTitles = {
   'open-page': 'Open page in browser',
   'copy-path': 'Copy path',
   'copy-branch': 'Copy branch name',
+  keep: 'Keep this attempt',
   archive: 'Archive workspace',
   restore: 'Restore workspace',
   forget: 'Forget workspace',
@@ -91,6 +93,8 @@ export function workspaceActions(
     // An archived workspace keeps its folder, and its path is how to reach it from outside.
     'copy-path': hasFolder,
     'copy-branch': true,
+    // The other attempts at its task are archived, so they keep every file.
+    keep: !workspace.archived && siblingAttempts(workspace, listed).length > 0,
     archive: usable,
     restore: workspace.archived,
     forget: !workspace.archived && isForgettable(workspace.checkout),
