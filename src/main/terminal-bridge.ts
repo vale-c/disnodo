@@ -29,6 +29,8 @@ const schemas = {
     prompt: z.string().min(1).max(32_000).optional(),
     // A session from an earlier run whose agent picks up where it left off.
     resume: sessionId.optional(),
+    // An agent to install, by the command Disnodo keeps for it: never text from the window.
+    install: z.enum(agentIds).optional(),
   }),
   session: sessionRequest,
   // A program's title can be long, and the user may keep most of it; the session cuts the name.
@@ -59,6 +61,8 @@ export type TerminalLauncher = (request: {
   readonly size: TerminalSize;
   readonly agent?: AgentId | undefined;
   readonly prompt?: string | undefined;
+  /** Installs this agent with its own install command, in place of a shell or an agent. */
+  readonly install?: AgentId | undefined;
   /**
    * Picks up the agent's earlier session by its own id. `session` is the exact past record
    * being resumed, whose place the new session takes.
@@ -124,6 +128,8 @@ export function registerTerminalBridge(
   const resuming = new Set<string>();
   router.handle(channels.terminalCreate, schemas.create, ({ resume, ...request }) =>
     attempt(async () => {
+      if (request.install !== undefined && (request.agent !== undefined || resume !== undefined))
+        throw new Error('An install runs on its own.');
       if (resume === undefined) return host.create(await launch(request));
       const past = host.list().find(({ id }) => id === resume);
       if (

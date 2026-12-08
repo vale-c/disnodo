@@ -144,7 +144,7 @@ function readStored<T>(storage: Storage, key: string, fallback: T): T {
 export function App() {
   const api = window.disnodo;
   const { catalog, refresh } = useWorkspaces();
-  const agents = useAgents();
+  const { agents, refresh: refreshAgents } = useAgents();
   const { settings, change: changeSettings } = useSettings();
   const [settingsOpen, setSettingsOpen] = useState(false);
   /** The agent New agent session starts: the chosen one while it is found, else the first. */
@@ -381,6 +381,22 @@ export function App() {
       return next;
     });
     return info.id;
+  };
+
+  /** Installs an agent in a terminal of the workspace on screen, where the developer watches. */
+  const installAgent = async (agent: AgentId) => {
+    if (!usable) return;
+    const info = await attempt(
+      api.terminal.create({ workspaceId: workspace.id, size: initialSize, install: agent }),
+    );
+    if (!info) return;
+    setActiveSessions((now) => {
+      const next = { ...now, [workspace.id]: info.id };
+      sessionStorage.setItem(activeSessionsKey, JSON.stringify(next));
+      return next;
+    });
+    setSettingsOpen(false);
+    focusTerminal();
   };
 
   const newSession = async (agent?: AgentId) => {
@@ -1409,6 +1425,8 @@ export function App() {
         settings={settings}
         onChange={changeSettings}
         agents={agents}
+        onInstall={usable ? (agent) => void installAgent(agent) : undefined}
+        onAgentsChanged={refreshAgents}
         editors={editors}
         onChooseEditor={(editor) => void chooseEditor(editor)}
       />

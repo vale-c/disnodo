@@ -21,6 +21,8 @@ export interface AgentProvider {
   readonly resume?: SessionResume;
   /** Words that let the agent act without asking first, as its own CLI spells them. */
   readonly fullAccess?: readonly string[];
+  /** The vendor's own install command, run in a terminal the developer watches. */
+  readonly install?: string;
   /** Words that pick the model, and the models offered when the CLI does not list its own. */
   readonly model?: {
     readonly words: (model: string) => readonly string[];
@@ -112,6 +114,7 @@ export const agentProviders = [
       words: (level) => ['--effort', level],
       levels: ['low', 'medium', 'high', 'xhigh', 'max'],
     },
+    install: 'curl -fsSL https://claude.ai/install.sh | bash',
   },
   {
     id: 'codex',
@@ -128,6 +131,7 @@ export const agentProviders = [
       words: (level) => ['-c', `model_reasoning_effort=${level}`],
       levels: ['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'],
     },
+    install: 'curl -fsSL https://chatgpt.com/codex/install.sh | sh',
   },
   {
     id: 'gemini',
@@ -136,6 +140,7 @@ export const agentProviders = [
     prompt: flag('-i'),
     integration: 'basic',
     fullAccess: ['--yolo'],
+    install: 'npm install -g @google/gemini-cli',
   },
   {
     id: 'grok',
@@ -153,6 +158,7 @@ export const agentProviders = [
     prompt: positional,
     integration: 'basic',
     fullAccess: ['--force'],
+    install: 'curl -fsS https://cursor.com/install | bash',
   },
   {
     id: 'opencode',
@@ -161,6 +167,7 @@ export const agentProviders = [
     prompt: flag('--prompt'),
     integration: 'basic',
     fullAccess: ['--auto'],
+    install: 'curl -fsSL https://opencode.ai/install | bash',
   },
   {
     id: 'qwen',
@@ -169,6 +176,7 @@ export const agentProviders = [
     prompt: flag('-i'),
     integration: 'basic',
     fullAccess: ['--yolo'],
+    install: 'npm install -g @qwen-code/qwen-code',
   },
   {
     id: 'copilot',
@@ -177,8 +185,16 @@ export const agentProviders = [
     prompt: flag('-i'),
     integration: 'basic',
     fullAccess: ['--allow-all'],
+    install: 'curl -fsSL https://gh.io/copilot-install | bash',
   },
-  { id: 'droid', name: 'Droid', commands: ['droid'], prompt: positional, integration: 'basic' },
+  {
+    id: 'droid',
+    name: 'Droid',
+    commands: ['droid'],
+    prompt: positional,
+    integration: 'basic',
+    install: 'curl -fsSL https://app.factory.ai/cli | sh',
+  },
   {
     id: 'kiro',
     name: 'Kiro',
@@ -187,9 +203,24 @@ export const agentProviders = [
     prompt: positional,
     integration: 'basic',
     fullAccess: ['--trust-all-tools'],
+    install: 'curl -fsSL https://cli.kiro.dev/install | bash',
   },
-  { id: 'amp', name: 'Amp', commands: ['amp'], prompt: none, integration: 'basic' },
-  { id: 'aider', name: 'Aider', commands: ['aider'], prompt: none, integration: 'basic' },
+  {
+    id: 'amp',
+    name: 'Amp',
+    commands: ['amp'],
+    prompt: none,
+    integration: 'basic',
+    install: 'curl -fsSL https://ampcode.com/install.sh | bash',
+  },
+  {
+    id: 'aider',
+    name: 'Aider',
+    commands: ['aider'],
+    prompt: none,
+    integration: 'basic',
+    install: 'curl -LsSf https://aider.chat/install.sh | sh',
+  },
   {
     id: 'crush',
     name: 'Crush',
@@ -197,6 +228,7 @@ export const agentProviders = [
     prompt: none,
     integration: 'basic',
     fullAccess: ['--yolo'],
+    install: 'npm install -g @charmland/crush',
   },
 ] as const satisfies readonly AgentProvider[];
 

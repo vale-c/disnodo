@@ -117,6 +117,8 @@ export interface CreateTerminalRequest {
   readonly prompt?: string | undefined;
   /** A past session to resume in the agent's own way; it replaces that session. */
   readonly resume?: TerminalSessionId | undefined;
+  /** Runs this agent's own install command instead, which Disnodo keeps; never with `agent`. */
+  readonly install?: AgentId | undefined;
 }
 
 /** Payloads the runtime sends to the renderer, by channel. */

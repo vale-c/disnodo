@@ -154,7 +154,8 @@ export interface WorkspaceApi {
   output(id: WorkspaceId, since: number): Promise<OutputSlice>;
   agents(): Promise<AgentInfo[]>;
   /** Every known agent, installed or not, with its version and what Disnodo supports for it. */
-  diagnoseAgents(): Promise<ProviderReport>;
+  /** `again` reads the login shell's PATH afresh, for an agent installed since. */
+  diagnoseAgents(again?: boolean): Promise<ProviderReport>;
   /** The editors found on the login shell's PATH, and the one chosen among them. */
   editors(): Promise<EditorChoice>;
   chooseEditor(editor: EditorId): Promise<CommandResult>;

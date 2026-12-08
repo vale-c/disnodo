@@ -46,11 +46,14 @@ test('settings lists the agents, their versions and what is missing, and picks t
 
     await expect(item('Kiro')).toHaveCount(0);
     await window.getByRole('button', { name: /Show \d+ not installed/ }).click();
-    await expect(item('Kiro')).toContainText('Not found');
-    await expect(item('Kiro')).toContainText("kiro-cli is not on your login shell's PATH.");
+    // One Disnodo can install shows its command; one it can't says what is missing.
+    await expect(item('Kiro').getByRole('button', { name: 'Install' })).toBeVisible();
+    await expect(item('Kiro')).toContainText('curl -fsSL https://cli.kiro.dev/install | bash');
+    await expect(item('Grok Build')).toContainText('Not found');
+    await expect(item('Grok Build')).toContainText("grok is not on your login shell's PATH.");
     await expect(
       window.getByText(
-        'Install it, or add its folder to PATH in your shell profile, then restart Disnodo.',
+        'Install it, or add its folder to PATH in your shell profile, then choose Check again.',
       ),
     ).toBeVisible();
   } finally {
