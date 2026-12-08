@@ -98,14 +98,21 @@ export function actionsJob(
   }
 }
 
+/** `host/owner/name` of a pull request's address. */
+export function pullRequestRepo(url: string): string | null {
+  const match = /^https:\/\/([^/]+)\/([^/]+)\/([^/]+)\/pull\/\d+/.exec(url);
+  return match ? `${match[1] ?? ''}/${match[2] ?? ''}/${match[3] ?? ''}` : null;
+}
+
 /**
  * The workspace branch's pull request's failed checks. A GitHub Actions job brings the end of
  * the log of its failed steps; any other check brings only its name, conclusion and link.
  */
 export async function pullRequestFailures(options: Options): Promise<PullRequestFailures> {
   const pr = JSON.parse(
-    await gh(['pr', 'view', '--json', 'number,statusCheckRollup'], options),
-  ) as { number: number; statusCheckRollup: RawCheck[] | null };
+    await gh(['pr', 'view', '--json', 'number,url,statusCheckRollup'], options),
+  ) as { number: number; url: string; statusCheckRollup: RawCheck[] | null };
+  const own = pullRequestRepo(pr.url);
   const checks = (pr.statusCheckRollup ?? [])
     .filter((check) => failed.has(check.conclusion ?? check.state ?? ''))
     .slice(0, checksLimit);
@@ -113,7 +120,11 @@ export async function pullRequestFailures(options: Options): Promise<PullRequest
   const results = await Promise.all(
     checks.map(async (check): Promise<FailedCheck> => {
       const url = check.detailsUrl ?? check.targetUrl ?? null;
-      const actions = actionsJob(url);
+      // Any app can post a check, and its link can name another repository the user can read;
+      // only the pull request's own repository's logs are read.
+      const job = actionsJob(url);
+      const actions =
+        job && own !== null && job.repo.toLowerCase() === own.toLowerCase() ? job : null;
       let log: string | null = null;
       if (actions) {
         const args = ['run', 'view', '--repo', actions.repo, '--job', actions.job, '--log-failed'];

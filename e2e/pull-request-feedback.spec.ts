@@ -75,7 +75,7 @@ esac`;
 
 test('a failed check and a review comment reach the agent from the pull request’s state words', async () => {
   test.setTimeout(60_000);
-  const shim = await createAgentShim({ gh });
+  const shim = await createAgentShim(undefined, { gh });
   await writeFile(join(shim.bin, 'pr.json'), JSON.stringify(pullRequest));
   await writeFile(join(shim.bin, 'threads.json'), JSON.stringify(threads));
   await writeFile(join(shim.bin, 'log.txt'), log);

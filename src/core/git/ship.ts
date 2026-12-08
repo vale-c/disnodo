@@ -93,6 +93,7 @@ function reviewOf(pr: RawPullRequest): PullRequestInfo['review'] {
   if (decided) return decided;
   const states = (pr.latestReviews ?? []).map((review) => review.state);
   if (states.includes('CHANGES_REQUESTED')) return 'changes requested';
+  if (states.includes('APPROVED')) return 'approved';
   if (states.includes('COMMENTED')) return 'commented';
   return null;
 }
