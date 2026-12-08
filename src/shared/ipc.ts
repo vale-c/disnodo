@@ -1,5 +1,5 @@
 import type { CommandId } from './keymap';
-import type { TerminalEvent, TerminalSize } from './terminal';
+import type { TerminalEvent, TerminalSessionId, TerminalSize } from './terminal';
 import type { WorkspaceId } from './workspace';
 import type { AgentId } from './agents';
 
@@ -100,6 +100,8 @@ export interface CreateTerminalRequest {
   readonly agent?: AgentId | undefined;
   /** The task the agent starts on, passed as its first prompt. Only with `agent`. */
   readonly prompt?: string | undefined;
+  /** A past session to resume in the agent's own way; it replaces that session. */
+  readonly resume?: TerminalSessionId | undefined;
 }
 
 /** Payloads the runtime sends to the renderer, by channel. */

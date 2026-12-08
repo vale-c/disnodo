@@ -67,4 +67,21 @@ describe('agents', () => {
     // A prompt that looks like an option is still the prompt.
     expect(line('codex', shell, { prompt: '--help' })).toBe(`codex ' --help'${reopen}`);
   });
+
+  it('starts Claude Code under a chosen id and resumes each agent its own way', () => {
+    const id = '0b6a3c2e-6f4b-4a57-9d6e-1f2a3b4c5d6e';
+    const extra = ['--model', 'x'];
+    expect(line('claude', shell, { extra, prompt: 'go', sessionId: id })).toBe(
+      `claude '--session-id' '${id}' '--model' 'x' 'go'${reopen}`,
+    );
+    // Resuming takes no prompt.
+    expect(line('claude', shell, { extra, prompt: 'go', sessionId: id, resume: true })).toBe(
+      `claude '--resume' '${id}' '--model' 'x'${reopen}`,
+    );
+    expect(line('codex', shell, { extra, resume: true })).toBe(
+      `codex 'resume' '--last' '--model' 'x'${reopen}`,
+    );
+    // An agent without its own resume ignores the id.
+    expect(line('gemini', shell, { sessionId: id })).toBe(`gemini${reopen}`);
+  });
 });

@@ -39,10 +39,20 @@ export function agentLaunch(
     readonly command?: string | undefined;
     readonly extra?: readonly string[];
     readonly prompt?: string | undefined;
+    /** The agent's own session id: the one it starts under, or the one to resume. */
+    readonly sessionId?: string | undefined;
+    /** Picks up the agent's earlier session instead of starting one; takes no prompt. */
+    readonly resume?: boolean;
   } = {},
 ): AgentLaunch {
   const provider = agentProvider(id);
-  const { prompt } = options;
+  const { sessionId, resume = false } = options;
+  const prompt = resume ? undefined : options.prompt;
+  const session = resume
+    ? (provider.resume?.words(sessionId) ?? [])
+    : sessionId === undefined
+      ? []
+      : (provider.resume?.assign?.(sessionId) ?? []);
   // A prompt that starts with a dash would be read as an option.
   const word = prompt?.startsWith('-') ? ` ${prompt}` : prompt;
   const promptWords =
@@ -54,7 +64,9 @@ export function agentLaunch(
   const reopen = [shell.file, ...shell.args].map(shellQuote).join(' ');
   const line = [
     options.command ?? provider.commands[0],
-    ...[...(provider.leadingArgs ?? []), ...(options.extra ?? []), ...promptWords].map(shellQuote),
+    ...[...(provider.leadingArgs ?? []), ...session, ...(options.extra ?? []), ...promptWords].map(
+      shellQuote,
+    ),
   ].join(' ');
   return {
     command: {

@@ -39,6 +39,7 @@ export interface LaunchSpec {
   /** The title until the program sets one; defaults to the program's file name. */
   readonly name?: string | undefined;
   readonly agent?: AgentId | undefined;
+  readonly resumeId?: string | undefined;
   /** Pasted and submitted once the program has drawn and then gone quiet. */
   readonly paste?: string | undefined;
 }
@@ -190,6 +191,7 @@ export class TerminalSession {
       status: { kind: 'running', pid: this.#pty.pid },
       createdAt: Date.now(),
       ...(spec.agent !== undefined && { agent: spec.agent }),
+      ...(spec.resumeId !== undefined && { resumeId: spec.resumeId }),
       programs: [],
     };
     if (spec.agent !== undefined) this.#watchLaunch();
