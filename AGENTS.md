@@ -30,4 +30,4 @@ Validate features by using them in the running application, launched through the
 
 ## Delivery
 
-Use strict TypeScript, idiomatic React and Node, and the repository's scripts and package manager. Commit coherent slices, open one PR per slice, keep CI green and merge when it passes. Never discard work, expose secrets, bypass security controls, force-push, rewrite published history or publish releases without explicit authorization. Do not run real authenticated agents in automated tests without consent.
+Use strict TypeScript, idiomatic React and Node, and the repository's scripts and package manager. Commit coherent slices, open one PR per slice, keep CI green and merge when it passes. Merge only a PR whose checks ran on the current master: if master has moved since, update the branch with `gh pr update-branch <number>` and wait for CI again, because master runs only the fast checks after a merge. Never discard work, expose secrets, bypass security controls, force-push, rewrite published history or publish releases without explicit authorization. Do not run real authenticated agents in automated tests without consent.
