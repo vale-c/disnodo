@@ -390,6 +390,9 @@ export function RunPane(props: RunPaneProps) {
             overlay={overlay}
             viewport={viewport}
             onFrame={setFrame}
+            onShowOutput={() => {
+              props.onViewChange('output');
+            }}
           />
         ) : (
           <div className={styles.body}>

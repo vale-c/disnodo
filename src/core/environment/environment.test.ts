@@ -357,6 +357,29 @@ describe('workspace environments', { timeout: 30_000 }, () => {
     expect(environment.state).toMatchObject({ phase: 'running', page: { port: high } });
   });
 
+  it('finds the app, not a helper that answered first, when the app ignores PORT', async () => {
+    const context = await setUp({ ...fixtureRecipe, run: `"${process.execPath}" astro.mjs` });
+    const { environment, workspaceRoot } = await environmentFor(context, 'workspace-a');
+    const [helper, app] = [await findFreePort(), await findFreePort()];
+    // As astro dev with @astrojs/netlify does: a Blobs server answers an empty 403 at
+    // once, and the app listens on its own port later and renders its first page slowly.
+    await writeFile(
+      join(workspaceRoot, 'astro.mjs'),
+      `import { createServer } from 'node:http';
+       createServer((q, s) => { s.statusCode = 403; s.end(); }).listen(${helper}, '0.0.0.0');
+       let first = true;
+       setTimeout(() => createServer((q, s) => {
+         const wait = first ? 2_000 : 0;
+         first = false;
+         setTimeout(() => { s.setHeader('content-type', 'text/html'); s.end('<h1>app</h1>'); }, wait);
+       }).listen(${app}, '::1'), 1_000);`,
+    );
+    await environment.start(await approved(context));
+    await expect
+      .poll(() => environment.state, { timeout: 15_000 })
+      .toMatchObject({ phase: 'running', page: { port: app } });
+  });
+
   it('forgets a port the service no longer holds once it exits on its own', async () => {
     const context = await setUp({ ...fixtureRecipe, run: `"${process.execPath}" brief.mjs` });
     const { environment, workspaceRoot } = await environmentFor(context, 'workspace-a');

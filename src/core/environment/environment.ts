@@ -1,10 +1,5 @@
 import { setTimeout as delay } from 'node:timers/promises';
-import {
-  outputLimit,
-  type EnvironmentState,
-  type OutputSlice,
-  type ServicePage,
-} from '@shared/workspace';
+import { outputLimit, type EnvironmentState, type OutputSlice } from '@shared/workspace';
 import { OwnedProcess, type ProcessExit } from '../process/owned-process';
 import { copyApprovedFiles, type CopyReport } from './files';
 import type { PortLease } from './leases';
@@ -50,8 +45,10 @@ export type StopResult =
    */
   | { readonly kind: 'ports-still-bound'; readonly ports: readonly number[] };
 
-/** How long a page probe waits for an HTTP answer. */
-const probeTimeoutMs = 1_000;
+/** How long a page probe waits for an HTTP answer; a first render can take seconds. */
+const probeTimeoutMs = 5_000;
+/** How long a port that answered without a page waits before it is asked again. */
+const notPageRetryMs = 10_000;
 /** How long a page on another port stands in while the service may still open PORT. */
 const portWaitMs = 60_000;
 
@@ -59,7 +56,7 @@ const portWaitMs = 60_000;
  * One workspace's development environment: explicit, retryable setup and an
  * idempotently started and stopped service, confined to the workspace's
  * leased ports. Its page is the listener the service's own process group
- * holds that answers HTTP, PORT first, so a page never belongs to another
+ * holds that serves a page, PORT first, so a page never belongs to another
  * process.
  */
 export class WorkspaceEnvironment {
@@ -263,9 +260,10 @@ export class WorkspaceEnvironment {
   }
 
   /**
-   * Polls the service's own listeners until PORT answers HTTP or the service
-   * ends. Until then, another listener that answers stands in as the page,
-   * for at most `portWaitMs`: a service that ignores PORT never opens it.
+   * Polls the service's own listeners until PORT serves a page or the service
+   * ends. Until then, the best answer found stands in, for at most
+   * `portWaitMs`: a service that ignores PORT never opens it. A stand-in is
+   * replaced only by a better answer, never by a helper that turns up later.
    * Servers usually print as they start listening, so output cuts a wait short.
    */
   async #findPage(service: OwnedProcess): Promise<void> {
@@ -273,6 +271,10 @@ export class WorkspaceEnvironment {
     let wait = 150;
     let printed = new AbortController();
     let giveUpAt = Infinity;
+    let shownRank = Infinity;
+    // When ports last answered without a page. They are asked again only now and
+    // then: each probe is a line in their log, and a page may follow once they boot.
+    const notPages = new Map<number, number>();
     const stopWatching = service.onOutput(() => {
       printed.abort();
     });
@@ -284,16 +286,29 @@ export class WorkspaceEnvironment {
         for (const listener of listeners) {
           if (!leased.includes(listener.port)) this.#seenPorts.add(listener.port);
         }
-        const shown = this.#state.phase === 'running' ? this.#state.page : null;
-        // Once a page shows, only PORT, where the service was asked to listen, replaces it.
-        const candidates = shown
-          ? listeners.filter((listener) => listener.port === leased[0])
-          : preferred(listeners, leased);
-        const page = await firstPage(candidates);
+        // Only listeners that could outrank the page shown are asked, all at once:
+        // a socket that never answers, or a slow first render, delays no other.
+        const candidates = listeners.filter(
+          (listener) =>
+            Date.now() - (notPages.get(listener.port) ?? -Infinity) >= notPageRetryMs &&
+            (rank(listener.port, true, leased) ?? Infinity) < shownRank,
+        );
+        const answers = await Promise.all(candidates.map(probe));
+        for (const answer of answers) {
+          if (answer && !answer.page) notPages.set(answer.listener.port, Date.now());
+        }
+        const best = bestAnswer(answers, leased);
         const state = this.#state;
-        if (page && this.#isCurrent(service) && state.phase === 'running') {
-          this.#setState({ ...state, page });
-          if (page.port === leased[0]) return;
+        if (
+          best &&
+          best.rank < shownRank &&
+          this.#isCurrent(service) &&
+          state.phase === 'running'
+        ) {
+          const { port } = best.answer.listener;
+          this.#setState({ ...state, page: { url: `http://localhost:${port}/`, port } });
+          shownRank = best.rank;
+          if (shownRank === 0) return;
           giveUpAt = Math.min(giveUpAt, Date.now() + portWaitMs);
         }
         // Half of each wait always passes, so a service that prints all the
@@ -381,31 +396,67 @@ export class WorkspaceEnvironment {
   }
 }
 
-/** PORT first, then the rest of the lease, then any other port the service holds. */
-function preferred(listeners: readonly Listener[], leased: readonly number[]): Listener[] {
-  const rank = (port: number) => {
-    const index = leased.indexOf(port);
-    return index === -1 ? leased.length + port : index;
-  };
-  return [...listeners].sort((a, b) => rank(a.port) - rank(b.port));
+/** An HTTP answer from one of the service's listeners. */
+interface Answer {
+  readonly listener: Listener;
+  /**
+   * Whether it is a page to show: HTML, including a framework's error page,
+   * or any answer below 400. An empty 403 from a storage emulator is not.
+   */
+  readonly page: boolean;
 }
 
-async function firstPage(listeners: readonly Listener[]): Promise<ServicePage | null> {
-  for (const { host, port } of listeners) {
-    const address = host.includes(':') ? `[${host}]` : host;
-    try {
-      const response = await fetch(`http://${address}:${port}/`, {
-        redirect: 'manual',
-        signal: AbortSignal.timeout(probeTimeoutMs),
-      });
-      await response.body?.cancel();
-      // Any HTTP answer, even an error page, is a page to show.
-      return { url: `http://localhost:${port}/`, port };
-    } catch {
-      // Not HTTP, or not answering yet.
+/** Added to the rank of an answer that is not a page, past any page's. */
+const notPage = 1_000;
+
+/**
+ * Where an answer ranks as the service's page, lowest best: pages first, then
+ * PORT, the rest of the lease in order, and any other port. Ports outside the
+ * lease tie. An answer that is not a page counts only on the lease, where the
+ * service was asked to listen; elsewhere it belongs to a helper such as a
+ * debugger, a socket server or an emulator. Undefined when it cannot be the page.
+ */
+function rank(port: number, page: boolean, leased: readonly number[]): number | undefined {
+  const index = leased.indexOf(port);
+  if (!page && index === -1) return undefined;
+  return (page ? 0 : notPage) + (index === -1 ? leased.length : index);
+}
+
+/** The answer that ranks best, the lowest port among equals. */
+function bestAnswer(
+  answers: readonly (Answer | null)[],
+  leased: readonly number[],
+): { readonly answer: Answer; readonly rank: number } | null {
+  let best: { answer: Answer; rank: number } | null = null;
+  for (const answer of answers) {
+    if (!answer) continue;
+    const ranked = rank(answer.listener.port, answer.page, leased);
+    if (ranked === undefined) continue;
+    if (
+      !best ||
+      ranked < best.rank ||
+      (ranked === best.rank && answer.listener.port < best.answer.listener.port)
+    ) {
+      best = { answer, rank: ranked };
     }
   }
-  return null;
+  return best;
+}
+
+async function probe(listener: Listener): Promise<Answer | null> {
+  const address = listener.host.includes(':') ? `[${listener.host}]` : listener.host;
+  try {
+    const response = await fetch(`http://${address}:${listener.port}/`, {
+      redirect: 'manual',
+      signal: AbortSignal.timeout(probeTimeoutMs),
+    });
+    await response.body?.cancel();
+    const html = response.headers.get('content-type')?.includes('text/html') ?? false;
+    return { listener, page: html || response.status < 400 };
+  } catch {
+    // Not HTTP, or not answering yet.
+    return null;
+  }
 }
 
 function describeExit(exit: ProcessExit): string {
