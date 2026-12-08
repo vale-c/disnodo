@@ -11,7 +11,11 @@ interface ShipOptions {
 }
 
 /** Runs GitHub's CLI without prompts; rejects with its own message when it fails. */
-function gh(args: readonly string[], { cwd, env }: ShipOptions, timeoutMs = 30_000) {
+function gh(
+  args: readonly string[],
+  { cwd, env }: Pick<ShipOptions, 'cwd' | 'env'>,
+  timeoutMs = 30_000,
+) {
   return new Promise<string>((resolve, reject) => {
     execFile(
       'gh',
@@ -67,27 +71,19 @@ const reviews: Record<string, PullRequestInfo['review']> = {
   REVIEW_REQUIRED: 'review required',
 };
 
-async function pullRequest(options: ShipOptions): Promise<PullRequestInfo | null> {
-  let raw: string;
-  try {
-    raw = await gh(
-      ['pr', 'view', '--json', 'number,url,state,isDraft,statusCheckRollup,reviewDecision'],
-      options,
-    );
-  } catch (error) {
-    if (error instanceof Error && /no (open )?pull requests? found/i.test(error.message)) {
-      return null;
-    }
-    throw error;
-  }
-  const pr = JSON.parse(raw) as {
-    number: number;
-    url: string;
-    state: string;
-    isDraft: boolean;
-    statusCheckRollup: RawCheck[] | null;
-    reviewDecision: string | null;
-  };
+const prFields = 'number,url,state,isDraft,statusCheckRollup,reviewDecision';
+
+interface RawPullRequest {
+  readonly number: number;
+  readonly url: string;
+  readonly state: string;
+  readonly isDraft: boolean;
+  readonly statusCheckRollup: RawCheck[] | null;
+  readonly reviewDecision: string | null;
+  readonly headRefName?: string;
+}
+
+function pullRequestInfo(pr: RawPullRequest): PullRequestInfo {
   return {
     number: pr.number,
     url: pr.url,
@@ -96,6 +92,40 @@ async function pullRequest(options: ShipOptions): Promise<PullRequestInfo | null
     checks: checksOf(pr.statusCheckRollup ?? []),
     review: reviews[pr.reviewDecision ?? ''] ?? null,
   };
+}
+
+async function pullRequest(options: ShipOptions): Promise<PullRequestInfo | null> {
+  let raw: string;
+  try {
+    raw = await gh(['pr', 'view', '--json', prFields], options);
+  } catch (error) {
+    if (error instanceof Error && /no (open )?pull requests? found/i.test(error.message)) {
+      return null;
+    }
+    throw error;
+  }
+  return pullRequestInfo(JSON.parse(raw) as RawPullRequest);
+}
+
+/**
+ * The newest pull request of each branch in a repository, open or not, in one call.
+ * Rejects when `gh` cannot reach GitHub.
+ */
+export async function pullRequestsByBranch(
+  options: Pick<ShipOptions, 'cwd' | 'env'>,
+): Promise<Map<string, PullRequestInfo>> {
+  const raw = await gh(
+    ['pr', 'list', '--state', 'all', '--limit', '100', '--json', `${prFields},headRefName`],
+    options,
+  );
+  const byBranch = new Map<string, PullRequestInfo>();
+  // gh lists the newest first, so the first one seen for a branch is its latest.
+  for (const pr of JSON.parse(raw) as RawPullRequest[]) {
+    if (pr.headRefName && !byBranch.has(pr.headRefName)) {
+      byBranch.set(pr.headRefName, pullRequestInfo(pr));
+    }
+  }
+  return byBranch;
 }
 
 /** Where the workspace's branch stands on its way to a merged pull request. */

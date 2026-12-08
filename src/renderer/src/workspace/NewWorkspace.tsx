@@ -9,10 +9,11 @@ import {
   type RecipeStatus,
   type WorkspaceInfo,
 } from '@shared/workspace';
-import { type AgentId, type AgentInfo } from '@shared/agents';
+import { isAgentId, type AgentId, type AgentInfo } from '@shared/agents';
+import { Bot, ChevronDown, GitBranch, X } from 'lucide-react';
 import { CommandPalette, type PaletteWords } from '../shell/CommandPalette';
 import { Button } from '../ui/Button';
-import styles from './Placeholder.module.css';
+import styles from './NewWorkspace.module.css';
 
 /** An agent to start in the new workspace, on the task the form describes. */
 export interface Task {
@@ -78,7 +79,6 @@ export function NewWorkspace({
   const prompt = agent ? text.trim() : '';
   const name = agent ? (existing ? nameFor(existing) : taskName(prompt)) : text.trim();
   const slug = workspaceSlug(name);
-  const placeholder = '…';
   const chosenAgent = agents.find((option) => option.id === agent);
   // Said here in the runtime's words, before anything is asked of it.
   const refusal = existing?.holder
@@ -135,111 +135,124 @@ export function NewWorkspace({
         }
       }}
     >
-      <h1 className={styles.title}>New task in {project.name}</h1>
-      <textarea
-        ref={nameField}
-        className={styles.nameInput}
-        aria-label={chosenAgent ? 'Task' : 'Workspace name'}
-        placeholder={chosenAgent ? `What should ${chosenAgent.name} do?` : 'Name the workspace'}
-        value={text}
-        rows={1}
-        maxLength={agent ? 32_000 : workspaceNameLimit}
-        spellCheck={agent !== null}
-        autoComplete="off"
-        // The form exists to take this text, so it takes focus when it opens.
-        autoFocus
-        onChange={(event) => {
-          setText(agent ? event.target.value : event.target.value.replace(/\s*\n\s*/g, ' '));
-          setError(undefined);
-        }}
-        onKeyDown={(event) => {
-          // Enter starts; Shift+Enter writes a new line into a task.
-          if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
-          if (event.shiftKey && agent) return;
-          event.preventDefault();
-          event.currentTarget.form?.requestSubmit();
-        }}
-      />
-      {agents.length > 0 && (
-        <div className={styles.agents} role="radiogroup" aria-label="Agent">
-          {[...agents, undefined].map((option) => {
-            const id = option?.id ?? null;
-            return (
-              <label key={id ?? 'none'} className={styles.agent}>
-                <input
-                  type="radio"
-                  name="agent"
-                  checked={agent === id}
-                  onChange={() => {
-                    setAgent(id);
-                    nameField.current?.focus();
-                  }}
-                />
-                {option?.name ?? 'No agent'}
-              </label>
-            );
-          })}
+      <h1 className={styles.title}>
+        New task <span className={styles.in}>in {project.name}</span>
+      </h1>
+      <div className={styles.composer}>
+        <textarea
+          ref={nameField}
+          className={styles.input}
+          aria-label={chosenAgent ? 'Task' : 'Workspace name'}
+          placeholder={chosenAgent ? `What should ${chosenAgent.name} do?` : 'Name the workspace'}
+          value={text}
+          rows={agent ? 3 : 1}
+          maxLength={agent ? 32_000 : workspaceNameLimit}
+          spellCheck={agent !== null}
+          autoComplete="off"
+          // The form exists to take this text, so it takes focus when it opens.
+          autoFocus
+          onChange={(event) => {
+            setText(agent ? event.target.value : event.target.value.replace(/\s*\n\s*/g, ' '));
+            setError(undefined);
+          }}
+          onKeyDown={(event) => {
+            // Enter starts; Shift+Enter writes a new line into a task.
+            if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
+            if (event.shiftKey && agent) return;
+            event.preventDefault();
+            event.currentTarget.form?.requestSubmit();
+          }}
+        />
+        <div className={styles.bar}>
+          {agents.length > 0 && (
+            <label className={styles.chip}>
+              <Bot aria-hidden />
+              <select
+                aria-label="Agent"
+                value={agent ?? ''}
+                onChange={(event) => {
+                  const id = event.target.value;
+                  setAgent(isAgentId(id) ? id : null);
+                  nameField.current?.focus();
+                }}
+              >
+                {agents.map((option) => (
+                  <option key={option.id} value={option.id}>
+                    {option.name}
+                  </option>
+                ))}
+                <option value="">No agent</option>
+              </select>
+              <ChevronDown aria-hidden />
+            </label>
+          )}
+          {existing ? (
+            <button
+              type="button"
+              className={styles.chip}
+              disabled={pending}
+              title="Start a new branch instead"
+              onClick={() => {
+                setExisting(undefined);
+                setError(undefined);
+                if (namedForBranch) setText('');
+              }}
+            >
+              <GitBranch aria-hidden />
+              <span className={styles.chipMono}>{existing.name}</span>
+              <X aria-hidden />
+            </button>
+          ) : (
+            <button
+              type="button"
+              className={styles.chip}
+              disabled={pending}
+              title="Use an existing branch"
+              onClick={() => void chooseBranch()}
+            >
+              <GitBranch aria-hidden />
+              New branch from {project.base || 'HEAD'}
+              <ChevronDown aria-hidden />
+            </button>
+          )}
+          <span className={styles.spacer} />
+          {onCancel && (
+            <Button variant="quiet" shortcut="Esc" onClick={onCancel}>
+              Cancel
+            </Button>
+          )}
+          <Button
+            type="submit"
+            variant="primary"
+            shortcut="Enter"
+            disabled={!slug || pending || refusal !== undefined}
+          >
+            {agent ? 'Start task' : 'Create workspace'}
+          </Button>
         </div>
-      )}
-      <dl className={styles.plan}>
-        {agent && (
-          <>
-            <dt>Name</dt>
-            <dd>{name || placeholder}</dd>
-          </>
+      </div>
+      <div className={styles.facts}>
+        {slug && (
+          <span className={styles.where}>
+            {existing ? (
+              <>
+                <span className={styles.mono}>{existing.name}</span> as it is, at {existing.commit}
+              </>
+            ) : (
+              <>
+                <span className={styles.mono}>{slug}</span> from {project.base || 'HEAD'}
+              </>
+            )}
+            <span className={styles.dot}> in </span>
+            <span className={styles.mono}>
+              {project.workspacesDisplayRoot}/{slug}
+            </span>
+          </span>
         )}
-        <dt>Branch</dt>
-        {existing ? (
-          <dd>
-            <span className={styles.mono}>{existing.name}</span>
-            <span className={styles.from}> as it is, at {existing.commit}</span>
-          </dd>
-        ) : (
-          <dd>
-            <span className={styles.mono}>{slug || placeholder}</span>
-            <span className={styles.from}> from {project.base || 'HEAD'}</span>
-          </dd>
-        )}
-        <dt>Folder</dt>
-        <dd className={styles.mono}>
-          {project.workspacesDisplayRoot}/{slug || placeholder}
-        </dd>
-        <dt>Then</dt>
-        <dd>
+        <span>
           {plan(project.recipe)}
           {chosenAgent && ` ${chosenAgent.name} starts on the task.`}
-        </dd>
-      </dl>
-      <div className={styles.actions}>
-        <Button
-          type="submit"
-          variant="primary"
-          shortcut="Enter"
-          disabled={!slug || pending || refusal !== undefined}
-        >
-          {agent ? 'Start task' : 'Create workspace'}
-        </Button>
-        {existing ? (
-          <Button
-            disabled={pending}
-            onClick={() => {
-              setExisting(undefined);
-              setError(undefined);
-              if (namedForBranch) setText('');
-            }}
-          >
-            Start a new branch
-          </Button>
-        ) : (
-          <Button disabled={pending} onClick={() => void chooseBranch()}>
-            Use an existing branch…
-          </Button>
-        )}
-        {onCancel && (
-          <Button variant="quiet" shortcut="Esc" onClick={onCancel}>
-            Cancel
-          </Button>
-        )}
+        </span>
       </div>
       {(refusal ?? error) && (
         <p className={styles.error} role="alert">

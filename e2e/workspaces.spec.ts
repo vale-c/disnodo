@@ -94,7 +94,7 @@ test('a folder becomes a running workspace through the window, and stops, archiv
   // Naming says what creating will make, before anything is made. Agents found on this
   // machine's PATH would make the form a task's, so it is set to start none.
   if ((await page.evaluate(() => window.disnodo.workspaces.agents())).length > 0) {
-    await page.getByRole('radio', { name: 'No agent' }).check();
+    await page.getByRole('combobox', { name: 'Agent' }).selectOption({ label: 'No agent' });
   }
   const name = page.getByRole('textbox', { name: 'Workspace name' });
   await expect(name).toBeFocused();

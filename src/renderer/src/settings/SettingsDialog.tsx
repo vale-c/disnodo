@@ -107,14 +107,14 @@ export function SettingsDialog(props: SettingsDialogProps) {
                   />
                 )}
               </Row>
-              {agents.map(({ id }) => (
+              {agents.length > 0 && defaultAgent && (
                 <AgentArgs
-                  key={id}
-                  id={id}
-                  value={settings.agentArgs[id] ?? ''}
-                  onSave={(text) => props.onChange({ agentArgs: { id, text } })}
+                  agents={agents}
+                  first={defaultAgent}
+                  saved={settings.agentArgs}
+                  onSave={(id, text) => props.onChange({ agentArgs: { id, text } })}
                 />
-              ))}
+              )}
             </Section>
             <Section title="Editor">
               <Row
@@ -350,37 +350,79 @@ function Segmented<Value extends string>(props: {
 
 /** Extra arguments, saved when the field loses focus or Enter is pressed. */
 function AgentArgs(props: {
+  agents: readonly AgentInfo[];
+  first: AgentId;
+  saved: Readonly<Partial<Record<AgentId, string>>>;
+  onSave: (id: AgentId, text: string) => Promise<string | undefined>;
+}) {
+  const [id, setId] = useState(props.first);
+  const [error, setError] = useState<string>();
+  return (
+    <Row label="Arguments" hint={error ?? 'Added after the command.'}>
+      <div className={styles.fontPair}>
+        <select
+          className={`${styles.select} ${styles.argsAgent}`}
+          aria-label="Arguments for"
+          value={id}
+          onChange={(event) => {
+            const next = event.target.value;
+            if (isAgentId(next)) setId(next);
+            setError(undefined);
+          }}
+        >
+          {props.agents.map((agent) => (
+            <option key={agent.id} value={agent.id}>
+              {agent.name}
+              {props.saved[agent.id] ? ' •' : ''}
+            </option>
+          ))}
+        </select>
+        {/* Keyed by agent, so an unsaved draft never carries over to another. */}
+        <ArgsField
+          key={id}
+          id={id}
+          value={props.saved[id] ?? ''}
+          onSave={async (agent, text) => {
+            const failure = await props.onSave(agent, text);
+            setError(failure);
+            return failure;
+          }}
+        />
+      </div>
+    </Row>
+  );
+}
+
+function ArgsField(props: {
   id: AgentId;
   value: string;
-  onSave: (text: string) => Promise<string | undefined>;
+  onSave: (id: AgentId, text: string) => Promise<string | undefined>;
 }) {
   const [draft, setDraft] = useState<string>();
-  const [error, setError] = useState<string>();
+  const [invalid, setInvalid] = useState(false);
   const text = draft ?? props.value;
   const save = async () => {
     if (draft === undefined || draft === props.value) return;
-    const failure = await props.onSave(draft);
-    setError(failure);
+    const failure = await props.onSave(props.id, draft);
+    setInvalid(failure !== undefined);
     if (!failure) setDraft(undefined);
   };
   return (
-    <Row label={`${agentName(props.id)} arguments`} hint={error ?? 'Added after the command.'}>
-      <input
-        className={styles.input}
-        aria-label={`${agentName(props.id)} arguments`}
-        aria-invalid={error ? true : undefined}
-        spellCheck={false}
-        placeholder="--model opus"
-        value={text}
-        onChange={(event) => {
-          setDraft(event.target.value);
-          setError(undefined);
-        }}
-        onBlur={() => void save()}
-        onKeyDown={(event) => {
-          if (event.key === 'Enter') void save();
-        }}
-      />
-    </Row>
+    <input
+      className={`${styles.input} ${styles.argsInput}`}
+      aria-label={`${agentName(props.id)} arguments`}
+      aria-invalid={invalid || undefined}
+      spellCheck={false}
+      placeholder="None"
+      value={text}
+      onChange={(event) => {
+        setDraft(event.target.value);
+        setInvalid(false);
+      }}
+      onBlur={() => void save()}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter') void save();
+      }}
+    />
   );
 }

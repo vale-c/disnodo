@@ -95,6 +95,7 @@ const api: DisnodoApi = {
     ship: (id, message) => ipcRenderer.invoke(channels.workspaceShip, { id, message }),
     discardFile: (id, path) => ipcRenderer.invoke(channels.workspaceDiscardFile, { id, path }),
     changeSummaries: () => ipcRenderer.invoke(channels.workspaceChangeSummaries),
+    pullRequests: () => ipcRenderer.invoke(channels.workspacePullRequests),
     removal: (id) => ipcRenderer.invoke(channels.workspaceRemoval, { id }),
     delete: (id, discard) => ipcRenderer.invoke(channels.workspaceDelete, { id, discard }),
     rename: (id, name) => ipcRenderer.invoke(channels.workspaceRename, { id, name }),

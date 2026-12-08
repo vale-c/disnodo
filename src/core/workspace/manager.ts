@@ -23,6 +23,7 @@ import {
   type WorkspaceChanges,
   type WorkspaceInfo,
   type ShipState,
+  type PullRequestInfo,
 } from '@shared/workspace';
 import {
   WorkspaceEnvironment,
@@ -46,7 +47,7 @@ import {
 } from '../environment/recipe';
 import { suggestRecipe } from '../environment/suggest';
 import { changeSummary, discardFile, workspaceChanges } from '../git/changes';
-import { ship, shipState } from '../git/ship';
+import { pullRequestsByBranch, ship, shipState } from '../git/ship';
 import {
   addWorktree,
   AlreadyExists,
@@ -738,6 +739,37 @@ export class WorkspaceManager {
       }),
     );
     return summaries;
+  }
+
+  /**
+   * The newest pull request of each active workspace's branch, read with one `gh` call per
+   * project. A project `gh` cannot reach shows none.
+   */
+  async pullRequests(): Promise<Partial<Record<WorkspaceId, PullRequestInfo>>> {
+    const found: Partial<Record<WorkspaceId, PullRequestInfo>> = {};
+    const byProject = new Map<ProjectId, { id: WorkspaceId; branch: string }[]>();
+    for (const record of this.#catalog.workspaces()) {
+      const checkout = this.#checkouts.get(record.id);
+      if (record.archivedAt !== null || checkout?.kind !== 'ready' || !checkout.branch) continue;
+      const list = byProject.get(record.projectId) ?? [];
+      list.push({ id: record.id, branch: checkout.branch });
+      byProject.set(record.projectId, list);
+    }
+    const env = await this.#gitEnv();
+    await Promise.all(
+      [...byProject].map(async ([projectId, workspaces]) => {
+        try {
+          const prs = await pullRequestsByBranch({ cwd: this.#project(projectId).root, env });
+          for (const { id, branch } of workspaces) {
+            const pr = prs.get(branch);
+            if (pr) found[id] = pr;
+          }
+        } catch {
+          // No gh, no GitHub remote or no network: the rows show no pull request.
+        }
+      }),
+    );
+    return found;
   }
 
   async #changeOptions(id: WorkspaceId) {

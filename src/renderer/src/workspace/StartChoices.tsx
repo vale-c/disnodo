@@ -1,5 +1,8 @@
 import { useId } from 'react';
-import type { AgentId, AgentInfo } from '@shared/agents';
+import { isAgentId, type AgentId, type AgentInfo } from '@shared/agents';
+
+/** Agents offered as buttons; the rest wait in a list, so the choice stays one glance. */
+const shownAgents = 3;
 import { shortcutLabel } from '../platform';
 import { Button } from '../ui/Button';
 import styles from './Placeholder.module.css';
@@ -35,7 +38,7 @@ export function StartChoices({ agents, onStart, label }: StartChoicesProps) {
         >
           Terminal
         </Button>
-        {agents.map((agent) => (
+        {agents.slice(0, shownAgents).map((agent) => (
           <Button
             key={agent.id}
             onClick={() => {
@@ -45,6 +48,26 @@ export function StartChoices({ agents, onStart, label }: StartChoicesProps) {
             {agent.name}
           </Button>
         ))}
+        {agents.length > shownAgents && (
+          <select
+            className={styles.more}
+            aria-label="Other agent"
+            value=""
+            onChange={(event) => {
+              const id = event.target.value;
+              if (isAgentId(id)) onStart(id);
+            }}
+          >
+            <option value="" disabled>
+              {agents.length - shownAgents} more…
+            </option>
+            {agents.slice(shownAgents).map((agent) => (
+              <option key={agent.id} value={agent.id}>
+                {agent.name}
+              </option>
+            ))}
+          </select>
+        )}
       </div>
       {agents.length === 0 && (
         <p className={styles.hint}>Agents appear here when your login shell can find them.</p>
