@@ -4,7 +4,8 @@ import type { CreateTerminalOptions, TerminalHost } from '../core/terminal/termi
 import type { TerminalAttachment, TerminalSink } from '../core/terminal/terminal-session';
 import { channels } from '@shared/ipc';
 import type { TerminalEvent, TerminalSessionId, TerminalSize } from '@shared/terminal';
-import type { AgentId, WorkspaceId } from '@shared/workspace';
+import type { WorkspaceId } from '@shared/workspace';
+import { agentIds, type AgentId } from '@shared/agents';
 import { confirmEnding } from './confirmation';
 import { attempt, type IpcRouter } from './ipc';
 
@@ -18,7 +19,7 @@ const schemas = {
   create: z.object({
     workspaceId: z.uuid().transform((id) => id as WorkspaceId),
     size,
-    agent: z.enum(['claude', 'codex']).optional(),
+    agent: z.enum(agentIds).optional(),
     prompt: z.string().min(1).max(32_000).optional(),
   }),
   session: sessionRequest,

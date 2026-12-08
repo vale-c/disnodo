@@ -1,6 +1,7 @@
 import type { CommandId } from './keymap';
 import type { TerminalEvent, TerminalSize } from './terminal';
-import type { AgentId, WorkspaceId } from './workspace';
+import type { WorkspaceId } from './workspace';
+import type { AgentId } from './agents';
 
 /** Every IPC channel between the renderer and the desktop runtime. */
 export const channels = {

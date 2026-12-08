@@ -16,13 +16,13 @@ import { maxAddressLength } from '@shared/web-address';
 import {
   currentBranch,
   nameRefusals,
-  type AgentId,
   type ProjectId,
   type ProjectInfo,
   type Removal,
   type WorkspaceId,
   type WorkspaceInfo,
 } from '@shared/workspace';
+import type { AgentId } from '@shared/agents';
 import styles from './App.module.css';
 import { platform, shortcutLabel } from './platform';
 import { usePreviewState } from './preview/usePreviewState';
