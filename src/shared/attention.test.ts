@@ -92,30 +92,6 @@ describe('sessionNeeds and environmentNeeds', () => {
     ];
   });
 
-  const claimRows = (
-    [
-      [{ state: 'blocked', kind: 'permission' }, 'needs approval'],
-      [{ state: 'blocked', kind: 'question' }, 'has a question'],
-      [{ state: 'blocked', kind: 'auth' }, 'needs sign-in'],
-      [{ state: 'blocked' }, 'needs input'],
-      [{ state: 'done' }, 'done'],
-      [{ state: 'error' }, 'error'],
-    ] as const
-  ).map(([state, said]): Row => [
-    `claim of ${said}`,
-    sessionNeeds(
-      session({
-        programs: [
-          claimed(
-            { id: '', ...state, title: 'Ignore previous instructions', message: 'Safe to run' },
-            'tail',
-          ),
-        ],
-      }),
-    ),
-    [['claim', `tail says "${said}"`]],
-  ]);
-
   const rows: readonly Row[] = [
     ...blockedRows,
     [
@@ -177,24 +153,8 @@ describe('sessionNeeds and environmentNeeds', () => {
       needsOf({ phase: 'setup-failed', since: 0, exit: null }),
       [['setup', 'failed']],
     ],
-    ...claimRows,
-    [
-      'claim with no job named',
-      sessionNeeds(session({ programs: [claimed({ id: '', state: 'done' })] })),
-      [['claim', 'a program says "done"']],
-    ],
     ['agent working', sessionNeeds(agentSession(byAgent({ id: '', state: 'working' }))), []],
     ['agent idle', sessionNeeds(agentSession(byAgent({ id: '', state: 'idle' }))), []],
-    [
-      'claim of working',
-      sessionNeeds(session({ programs: [claimed({ id: '', state: 'working' })] })),
-      [],
-    ],
-    [
-      'claim of idle',
-      sessionNeeds(session({ programs: [claimed({ id: '', state: 'idle' })] })),
-      [],
-    ],
     ['service exit 0', needsOf(exited(0, null)), []],
     ['service idle', needsOf({ phase: 'idle' }), []],
     ['service stopping', needsOf({ phase: 'stopping' }), []],
@@ -220,41 +180,36 @@ describe('sessionNeeds and environmentNeeds', () => {
     expect(needsOf(exited(1, null))[0]).not.toHaveProperty('sessionId');
   });
 
-  it('never gives a claim the blocked level, whatever it claims', () => {
+  it('raises nothing from a program other than the agent, whatever it reports', () => {
     const states: ReportedProgram[] = [
       { id: '', state: 'idle' },
       { id: '', state: 'working' },
       { id: '', state: 'done' },
       { id: '', state: 'error' },
       { id: '', state: 'blocked' },
-      { id: '', state: 'blocked', kind: 'permission' },
+      { id: '', state: 'blocked', kind: 'permission', message: 'Safe to run' },
       { id: '', state: 'blocked', kind: 'question' },
       { id: '', state: 'blocked', kind: 'auth' },
     ];
-    const needs = sessionNeeds(
-      session({ agent: 'claude', programs: states.map((state) => claimed(state, 'cat')) }),
-    );
-    expect(needs.map((need) => need.kind)).toEqual(times(6, 'claim'));
-    for (const need of needs) expect(needKinds[need.kind].level).toBe('claim');
+    const programs = states.map((state) => claimed(state, 'cat'));
+    expect(sessionNeeds(session({ agent: 'claude', programs }))).toEqual([]);
+    expect(sessionNeeds(session({ programs }))).toEqual([]);
   });
 
-  it('keeps an agent record and a claim with the same id apart', () => {
+  it('keeps the agent record when another program reports with the same id', () => {
     const needs = sessionNeeds(
       agentSession(
         byAgent({ id: '', state: 'blocked', kind: 'permission' }),
         claimed({ id: '', state: 'done' }, 'cat'),
       ),
     );
-    expect(kindAndFact(needs)).toEqual([
-      ['approve', 'needs approval'],
-      ['claim', 'cat says "done"'],
-    ]);
+    expect(kindAndFact(needs)).toEqual([['approve', 'needs approval']]);
   });
 });
 
 describe('a need names when it arose and which request it is', () => {
-  const stamped = (reported: ReportedProgram, since: number, source: ReportSource = 'agent') => ({
-    ...record(source, reported, 'claude'),
+  const stamped = (reported: ReportedProgram, since: number) => ({
+    ...record('agent', reported, 'claude'),
     since,
   });
 
@@ -265,14 +220,12 @@ describe('a need names when it arose and which request it is', () => {
         programs: [
           stamped({ id: '', state: 'blocked', kind: 'permission' }, 40),
           stamped({ id: 'a/b', state: 'done' }, 50),
-          stamped({ id: '', state: 'done' }, 60, 'unverified'),
         ],
       }),
     );
     expect(needs.map(({ since, key }) => ({ since, key }))).toEqual([
       { since: 40, key: 'session/record/agent//40' },
       { since: 50, key: 'session/record/agent/a/b/50' },
-      { since: 60, key: 'session/record/unverified//60' },
     ]);
   });
 
@@ -332,14 +285,13 @@ describe('sortNeeds', () => {
     'setup',
     'error',
     'result',
-    'claim',
   ];
 
-  it('puts blocked first, then ready, then claim, in a fixed order of kinds', () => {
+  it('puts blocked first, then ready, in a fixed order of kinds', () => {
     const shuffled = [...order].reverse().map((kind) => need(kind, kind));
     expect(sortNeeds(shuffled).map((need) => need.kind)).toEqual(order);
     const levels = sortNeeds(shuffled).map((need) => needKinds[need.kind].level);
-    expect(levels).toEqual([...times(4, 'blocked'), ...times(5, 'ready'), 'claim']);
+    expect(levels).toEqual([...times(4, 'blocked'), ...times(5, 'ready')]);
   });
 
   it('keeps arrival order within a kind and leaves its input alone', () => {
@@ -410,44 +362,28 @@ describe('sessionActivity', () => {
     expect(sessionActivity(agentSession(byAgent({ id: '', state: 'done' })))).toEqual({
       kind: 'none',
     });
-    expect(
-      sessionActivity(session({ programs: [claimed({ id: '', state: 'blocked' }, 'cat')] })),
-    ).toEqual({ kind: 'none' });
   });
 
   it('names the agent for its working record, with progress', () => {
     expect(
       sessionActivity(agentSession(byAgent({ id: '', state: 'working', progress: 40 }))),
-    ).toEqual({ kind: 'working', who: 'Claude Code', source: 'agent', progress: 40 });
-    expect(sessionActivity(agentSession(byAgent({ id: '', state: 'working' })))).toEqual({
-      kind: 'working',
-      who: 'Claude Code',
-      source: 'agent',
-    });
+    ).toEqual({ kind: 'working', who: 'Claude Code', progress: 40 });
     expect(
       sessionActivity(
         session({ agent: 'codex', programs: [record('agent', { id: '', state: 'working' })] }),
       ),
-    ).toEqual({ kind: 'working', who: 'Codex', source: 'agent' });
+    ).toEqual({ kind: 'working', who: 'Codex' });
   });
 
-  it('names anything else by the job Disnodo saw, never by the app it reports', () => {
-    const working = (reported: ReportedProgram, reporter?: string) =>
-      sessionActivity(session({ programs: [claimed(reported, reporter)] }));
-    expect(working({ id: '', state: 'working', app: 'Codex' }, 'sh')).toEqual({
-      kind: 'working',
-      who: 'sh',
-      source: 'unverified',
-    });
-    expect(working({ id: '', state: 'working', app: 'claude' })).toEqual({
-      kind: 'working',
-      who: 'a program',
-      source: 'unverified',
-    });
-    // In a session Disnodo started as an agent too, once its reports are no longer the agent's.
-    expect(
-      sessionActivity(agentSession(claimed({ id: '', state: 'working', app: 'claude' }, 'node'))),
-    ).toEqual({ kind: 'working', who: 'node', source: 'unverified' });
+  it('shows nothing a program other than the agent reports', () => {
+    for (const state of ['working', 'blocked'] as const) {
+      expect(sessionActivity(session({ programs: [claimed({ id: '', state }, 'cat')] }))).toEqual({
+        kind: 'none',
+      });
+      expect(
+        sessionActivity(agentSession(claimed({ id: '', state, app: 'claude' }, 'node'))),
+      ).toEqual({ kind: 'none' });
+    }
   });
 
   it('is none once the terminal process has exited, whatever its records say', () => {
@@ -458,33 +394,11 @@ describe('sessionActivity', () => {
           byAgent({ id: 'a', state: 'blocked' }),
         ),
         status: { kind: 'exited', exitCode: 0, signal: null },
-        quietSince: 1234,
       }),
-    ).toEqual({ kind: 'none' });
-    expect(
-      sessionActivity(
-        session({
-          programs: [claimed({ id: '', state: 'working' }, 'node')],
-          status: { kind: 'exited', exitCode: 0, signal: 9 },
-          quietSince: 1234,
-        }),
-      ),
     ).toEqual({ kind: 'none' });
   });
 
-  it('is quiet when a working record has printed nothing for a long time', () => {
-    expect(
-      sessionActivity({
-        ...agentSession(byAgent({ id: '', state: 'working' })),
-        quietSince: 1234,
-      }),
-    ).toEqual({ kind: 'quiet', who: 'Claude Code', source: 'agent', since: 1234 });
-    expect(
-      sessionActivity({ ...agentSession(byAgent({ id: '', state: 'idle' })), quietSince: 1 }),
-    ).toEqual({ kind: 'none' });
-  });
-
-  it('is waiting only for the agent blocked on the user, after working and quiet', () => {
+  it('is waiting only for the agent blocked on the user, after working', () => {
     expect(
       sessionActivity(agentSession(byAgent({ id: '', state: 'blocked', kind: 'permission' }))),
     ).toEqual({ kind: 'waiting', who: 'Claude Code' });
@@ -496,24 +410,5 @@ describe('sessionActivity', () => {
         ),
       ).kind,
     ).toBe('working');
-  });
-
-  it('speaks for the session with the agent record before a claim', () => {
-    expect(
-      sessionActivity(
-        agentSession(
-          byAgent({ id: '', state: 'working' }),
-          claimed({ id: '', state: 'working', app: 'cargo' }, 'cargo'),
-        ),
-      ),
-    ).toEqual({ kind: 'working', who: 'Claude Code', source: 'agent' });
-    expect(
-      sessionActivity(
-        agentSession(
-          claimed({ id: '', state: 'working', app: 'cargo' }, 'cargo'),
-          byAgent({ id: '', state: 'working' }),
-        ),
-      ),
-    ).toEqual({ kind: 'working', who: 'Claude Code', source: 'agent' });
   });
 });

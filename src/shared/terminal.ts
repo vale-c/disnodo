@@ -73,11 +73,6 @@ export interface TerminalSessionInfo {
   readonly endedDuring?: 'working' | 'blocked';
   /** When `endedDuring` was seen, in epoch ms. */
   readonly endedAt?: number;
-  /**
-   * When output stopped, once a working program has been silent past the host's
-   * quiet threshold.
-   */
-  readonly quietSince?: number;
   /** What programs in the terminal last reported about themselves, least recent first. */
   readonly programs: readonly ProgramRecord[];
 }

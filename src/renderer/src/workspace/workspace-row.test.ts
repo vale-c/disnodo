@@ -52,7 +52,6 @@ const claimed = (reported: ReportedProgram): ProgramRecord => ({
 });
 const agent = (...programs: ProgramRecord[]) => session({ agent: 'claude', programs });
 
-const quietSince = new Date(2026, 11, 7, 14, 32).getTime();
 const serving: EnvironmentState = { phase: 'running', since: 0, page };
 
 function summary(row: WorkspaceRow) {
@@ -89,7 +88,7 @@ describe('workspaceRow', () => {
     expect(summary(row)).toMatchObject({ needs: ['input', 'server', 'result'] });
   });
 
-  it('keeps four needs at once in the order of kinds, across sessions', () => {
+  it('keeps needs in the order of kinds across sessions, and none from another program', () => {
     const first = agent(
       claimed({ id: '', state: 'done' }),
       byAgent({ id: 'a', state: 'done', message: 'shipped' }),
@@ -107,7 +106,6 @@ describe('workspaceRow', () => {
       'answer',
       'setup',
       'result',
-      'claim',
     ]);
   });
 
@@ -147,30 +145,13 @@ describe('workspaceRow', () => {
     expect(summary(progress)).toMatchObject({ activity: 'working 40%' });
   });
 
-  it('marks work as what a program said, and silence as what Disnodo saw', () => {
+  it('marks the agent at work as what it said, and anything else as what Disnodo saw', () => {
     const source = (...sessions: TerminalSessionInfo[]) => {
       const row = workspaceRow(workspace(), sessions);
       return row.kind === 'usable' && row.activity.source;
     };
     expect(source(agent(byAgent({ id: '', state: 'working' })))).toBe('reported');
-    expect(source(session({ programs: [claimed({ id: '', state: 'working' })] }))).toBe('reported');
-    expect(source({ ...agent(byAgent({ id: '', state: 'working' })), quietSince })).toBe(
-      'observed',
-    );
-  });
-
-  it('shows a program that went quiet before one that works', () => {
-    const quiet = session({
-      id: 'q' as TerminalSessionId,
-      agent: 'claude',
-      programs: [byAgent({ id: '', state: 'working' })],
-      quietSince,
-    });
-    const row = workspaceRow(workspace(), [agent(byAgent({ id: '', state: 'working' })), quiet]);
-    expect(summary(row)).toMatchObject({
-      lead: 'quiet: Claude Code quiet',
-      activity: 'no output since 14:32',
-    });
+    expect(source(session({ programs: [claimed({ id: '', state: 'working' })] }))).toBe('observed');
   });
 
   it('shows an agent that waits, with its request', () => {
@@ -185,15 +166,12 @@ describe('workspaceRow', () => {
     });
   });
 
-  it('quotes a program that is not the agent, so no name it takes reads as the agent at work', () => {
+  it('shows nothing a program that is not the agent reports, whatever name it takes', () => {
     const posing = session({
       programs: [{ ...claimed({ id: '', state: 'working', app: 'Codex' }), reporter: 'Codex' }],
     });
     expect(summary(workspaceRow(workspace(), [posing]))).toMatchObject({
-      lead: 'active: Codex says "working"',
-    });
-    expect(summary(workspaceRow(workspace(), [{ ...posing, quietSince }]))).toMatchObject({
-      lead: 'quiet: Codex says "working", quiet',
+      lead: 'idle: not running',
     });
     const real = session({ agent: 'codex', programs: [byAgent({ id: '', state: 'working' })] });
     expect(summary(workspaceRow(workspace(), [real]))).toMatchObject({
@@ -254,18 +232,23 @@ describe('topNeed', () => {
 });
 
 describe('needMarks', () => {
-  const needs = [need('a', 'approve'), need('b', 'result'), need('c', 'claim'), need('d', 'error')];
+  const needs = [
+    need('a', 'approve'),
+    need('b', 'result'),
+    need('c', 'stopped'),
+    need('d', 'error'),
+  ];
 
   it('draws one glyph per need and names each by its word', () => {
     expect(needMarks(needs.slice(0, 3), 3)).toEqual({
-      glyphs: ['attention', 'need-ready', 'need-claim'],
-      label: 'approve, result, claim',
+      glyphs: ['attention', 'need-ready', 'need-ready'],
+      label: 'approve, result, stopped',
     });
   });
 
   it('draws only the first few, and says how many more there are', () => {
     const marks = needMarks(needs, 3);
     expect(marks.glyphs).toHaveLength(3);
-    expect(marks.label).toBe('approve, result, claim and 1 more');
+    expect(marks.label).toBe('approve, result, stopped and 1 more');
   });
 });
