@@ -68,6 +68,16 @@ export function viteCommand({ mode = 'development', root = '.' } = {}): string {
   ].join(' ');
 }
 
+/** Runs `source` with `node -e` on Electron's own Node. */
+export function nodeCommand(source: string): string {
+  return [
+    'ELECTRON_RUN_AS_NODE=1',
+    quote(electronPath as unknown as string),
+    '-e',
+    quote(source),
+  ].join(' ');
+}
+
 /** Adds `folder` as a project the way the user does, answering the folder dialog. */
 export async function addProject(launched: LaunchedApp, folder: string): Promise<ProjectInfo> {
   await launched.app.evaluate(({ dialog }, path) => {

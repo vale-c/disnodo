@@ -18,6 +18,8 @@ interface PreviewSurfaceProps {
   readonly viewport: Viewport;
   /** Reports where the page is laid out, whenever the surface or the viewport changes. */
   readonly onFrame: (frame: ViewportFrame | undefined) => void;
+  /** Shows the service's logs, where a server usually prints its address. */
+  readonly onShowOutput: () => void;
 }
 
 export type Overlay = 'none' | 'partial';
@@ -27,7 +29,13 @@ export type Overlay = 'none' | 'partial';
  * over this element; the surface keeps it aligned and swaps in a still image
  * whenever an overlay needs the space.
  */
-export function PreviewSurface({ state, overlay, viewport, onFrame }: PreviewSurfaceProps) {
+export function PreviewSurface({
+  state,
+  overlay,
+  viewport,
+  onFrame,
+  onShowOutput,
+}: PreviewSurfaceProps) {
   const surfaceRef = useRef<HTMLDivElement>(null);
   const [snapshot, setSnapshot] = useState<string | null>(null);
   const [frame, setFrame] = useState<ViewportFrame>();
@@ -122,6 +130,7 @@ export function PreviewSurface({ state, overlay, viewport, onFrame }: PreviewSur
           <p className={styles.detail}>{state.error}</p>
           <div className={styles.actions}>
             <Button onClick={() => void api.reload()}>Try again</Button>
+            <Button onClick={onShowOutput}>Show logs</Button>
           </div>
         </div>
       )}
