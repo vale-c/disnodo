@@ -322,7 +322,13 @@ if (!app.requestSingleInstanceLock()) {
       terminals: host,
       terminalBridge,
       environment: () => environment,
-      rereadEnvironment: () => (environment = readEnvironment()),
+      rereadEnvironment: () => {
+        // A shell that fails or times out yields the bare desktop environment; the PATH read
+        // before is a better guess than that, so it stays.
+        const previous = environment;
+        environment = readEnvironment().then((env) => (env === process.env ? previous : env));
+        return environment;
+      },
       preferences,
     });
     registerPreviewBridge(
