@@ -7,8 +7,8 @@ import styles from './DeleteWorkspace.module.css';
 interface DeleteWorkspaceProps {
   /** The workspace to delete and what deleting it would remove; null when nothing is asked. */
   readonly target: { readonly workspace: WorkspaceInfo; readonly removal: Removal } | null;
-  /** `discard` is the exact list of changes the user agreed to lose, null when there are none. */
-  readonly onDelete: (workspace: WorkspaceInfo, discard: readonly string[] | null) => Promise<void>;
+  /** `discard` fingerprints the changes the user agreed to lose, null when there are none. */
+  readonly onDelete: (workspace: WorkspaceInfo, discard: string | null) => Promise<void>;
   readonly onClose: () => void;
 }
 
@@ -25,7 +25,7 @@ export function DeleteWorkspace({ target, onDelete, onClose }: DeleteWorkspacePr
     if (!workspace || locked) return;
     setBusy(true);
     try {
-      await onDelete(workspace, changes.length > 0 ? changes : null);
+      await onDelete(workspace, changes.length > 0 ? (removal?.fingerprint ?? null) : null);
     } finally {
       setBusy(false);
     }

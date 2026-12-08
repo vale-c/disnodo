@@ -113,10 +113,13 @@ export class TerminalHost {
     this.#emitChange();
   }
 
-  /** Hangs up the session if it is still running, forgets it, and drops what it left. */
-  close(id: TerminalSessionId): void {
+  /**
+   * Hangs up the session if it is still running, forgets it, and drops what it left. Resolves
+   * once its process has exited, which a program that ignores the hangup may never do.
+   */
+  close(id: TerminalSessionId): Promise<void> {
     const session = this.#sessions.get(id);
-    if (!session && !this.#past.has(id)) return;
+    if (!session && !this.#past.has(id)) return Promise.resolve();
     this.#sessions.delete(id);
     this.#past.delete(id);
     session?.dispose();
@@ -125,6 +128,7 @@ export class TerminalHost {
       store.delete(id);
     });
     this.#emitChange();
+    return session?.ended ?? Promise.resolve();
   }
 
   /** Coarse invalidation: something about the session list changed. */

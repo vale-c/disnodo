@@ -15,19 +15,36 @@ import {
 
 const help = `disnodo: hand work to other agents, each in a workspace of its own.
 
-  disnodo new <name> [--agent <id>] <task…>   Create a workspace and start an agent on the task.
+  disnodo new <name> [--agent <id>] [--from <ref>] <task…>
+                                              Create a workspace and start an agent on the task.
+                                              It branches from the project's main checkout, or
+                                              from <ref> as this checkout names it (HEAD for this
+                                              branch's commits; uncommitted work stays here).
                                               Use - as the task to read it from standard input.
   disnodo list                                What this terminal delegated, and how each is doing.
   disnodo show <name> [--lines <n>]           One delegate's state and the end of its screen.
   disnodo send <name> <text…>                 Type a follow-up into that agent and press Enter.
-  disnodo wait <name> [--timeout <seconds>]   Wait until that agent stops working.
+                                              Refused once it has ended, or while it waits on
+                                              the developer.
+  disnodo wait <name> [--timeout <seconds>]   Wait until that agent is done with its task or
+                                              the last thing sent: it reported the end of its
+                                              turn, it waits on the developer, or it ended.
+                                              Exits 124 if the timeout (default 1800) comes
+                                              first, and 3 for an agent that does not report.
 
   Add --json to any command for machine-readable output.
   States: working, waiting (on the developer, who answers it in Disnodo), ready (a result
   or an error to read), idle, ended. Each delegate shows in Disnodo's sidebar like any work.
   Agents: ${agentIds.join(', ')}.`;
 
+/** How long wait gives an agent that is not native to report anything. */
+const unreportedGraceMs = 20_000;
+
 class Usage extends Error {}
+/** The agent cannot say when it is done. */
+class Unknowable extends Error {}
+/** The agent was not done in time. */
+class TimedOut extends Error {}
 
 interface Parsed {
   readonly words: string[];
@@ -40,7 +57,7 @@ function parse(args: readonly string[]): Parsed {
   for (let index = 0; index < args.length; index++) {
     const arg = args[index] ?? '';
     if (arg === '--json') options.set('json', true);
-    else if (arg === '--agent' || arg === '--lines' || arg === '--timeout') {
+    else if (arg === '--agent' || arg === '--from' || arg === '--lines' || arg === '--timeout') {
       const value = args[++index];
       if (value === undefined) throw new Usage(`${arg} needs a value.`);
       options.set(arg.slice(2), value);
@@ -117,11 +134,13 @@ async function main(args: readonly string[]): Promise<void> {
       if (agent !== undefined && !agentIds.some((id) => id === agent)) {
         throw new Usage(`Unknown agent ${String(agent)}. Agents: ${agentIds.join(', ')}.`);
       }
+      const from = options.get('from');
       const status = (await ask({
         op: 'new',
         name,
         task: task.trim(),
         ...(typeof agent === 'string' && { agent: agent as AgentId }),
+        ...(typeof from === 'string' && { from }),
       })) as DelegateStatus;
       print(status, json, () => `Started ${describe(status)}`);
       return;
@@ -149,17 +168,28 @@ async function main(args: readonly string[]): Promise<void> {
       return;
     }
     case 'wait': {
-      const timeout = Number(options.get('timeout') ?? 1800) * 1000;
+      const seconds = Number(options.get('timeout') ?? 1800);
+      if (!(seconds > 0)) throw new Usage('--timeout needs a number of seconds.');
       const started = Date.now();
+      const deadline = started + seconds * 1000;
       for (;;) {
         const status = (await ask({ op: 'show', target: target(), lines: 1 })) as DelegateStatus;
-        // A moment to start: a new agent has not reported anything yet.
-        const settling = Date.now() - started < 5_000 && status.state === 'idle';
-        if ((status.state !== 'working' && !settling) || Date.now() - started > timeout) {
+        if (status.finished) {
           print(status, json, () => describe(status));
           return;
         }
-        await new Promise((resolve) => setTimeout(resolve, 3_000));
+        // An agent that is not native gets a moment to show that it reports.
+        if (!status.reports && Date.now() - started > unreportedGraceMs) {
+          print(status, json, () => describe(status));
+          throw new Unknowable(
+            `${status.agent} does not report its activity, so wait cannot tell when it finishes. Follow it with disnodo show.`,
+          );
+        }
+        if (Date.now() >= deadline) {
+          print(status, json, () => describe(status));
+          throw new TimedOut(`${status.name} was still ${status.state} after ${seconds} s.`);
+        }
+        await new Promise((resolve) => setTimeout(resolve, 2_000));
       }
     }
     default:
@@ -169,5 +199,12 @@ async function main(args: readonly string[]): Promise<void> {
 
 main(process.argv.slice(2)).catch((error: unknown) => {
   process.stderr.write(`disnodo: ${error instanceof Error ? error.message : String(error)}\n`);
-  process.exitCode = error instanceof Usage ? 2 : 1;
+  process.exitCode =
+    error instanceof Usage
+      ? 2
+      : error instanceof Unknowable
+        ? 3
+        : error instanceof TimedOut
+          ? 124
+          : 1;
 });
