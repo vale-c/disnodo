@@ -1,14 +1,5 @@
 import { Menu } from '@base-ui/react/menu';
-import {
-  Columns2,
-  Ellipsis,
-  PanelRightClose,
-  Play,
-  RotateCw,
-  Rows2,
-  ScrollText,
-  Square,
-} from 'lucide-react';
+import { Columns2, Ellipsis, PanelRightClose, Play, Rows2, ScrollText, Square } from 'lucide-react';
 import { ChangesView, LineCounts, type DiffStyle } from '../changes/ChangesView';
 import { useReview } from '../changes/review';
 import { ShipBar } from '../changes/ShipBar';
@@ -33,6 +24,7 @@ import { IconButton } from '../ui/IconButton';
 import menuStyles from '../ui/RowMenu.module.css';
 import { useWorkspaceOutput } from '../workspace/useWorkspaceOutput';
 import { serviceState } from '../workspace/workspace-row';
+import { AddressBar, displayUrl } from './AddressBar';
 import { OutputView } from './OutputView';
 import { PreviewSurface, type Overlay } from './PreviewSurface';
 import { RecipeForm } from './RecipeForm';
@@ -67,6 +59,9 @@ interface RunPaneProps {
   /** An overlay covers the pane; the native view must step aside for it. */
   readonly overlay: Overlay;
   readonly onCollapse: () => void;
+  /** The developer asked to type an address; the address field takes the keyboard. */
+  readonly focusAddress: boolean;
+  readonly onAddressFocused: () => void;
   /** Gives review comments to the workspace's agent; false when no agent can take them. */
   readonly onSendReview: (text: string) => boolean;
   /** Archive or delete the workspace, offered once its pull request merged. */
@@ -104,9 +99,15 @@ export function RunPane(props: RunPaneProps) {
   const page = environment.phase === 'running' ? environment.page : null;
   const reviewing =
     project !== undefined && !running && (editingRecipe || recipe?.kind !== 'approved');
+  // A recipe that changed since its approval, or cannot be read, asks for a look. One that was
+  // never approved waits until the developer sets it up.
+  const recipeNeedsAttention =
+    recipe?.kind === 'invalid' || (recipe?.kind === 'unapproved' && recipe.changed);
   // Without a usable checkout there is nothing to inspect, only what the service would do.
   const tab: PanelTab = usable ? props.tab : 'preview';
-  const showsPage = Boolean(page) && view === 'page' && !reviewing && tab === 'preview';
+  // Any page the preview loads shows: the service's, or a server the developer started.
+  const browsing = Boolean(usable && preview?.target);
+  const showsPage = browsing && view === 'page' && !editingRecipe && tab === 'preview';
   const changes = useChanges(usable && tab !== 'preview' ? workspace.id : undefined);
   const review = useReview(workspace?.id);
   const changed = useMemo(() => {
@@ -133,11 +134,13 @@ export function RunPane(props: RunPaneProps) {
   const fileCount =
     changes.kind === 'ready' ? changes.changes.fileCount : props.changeSummary?.fileCount;
   // The preview's tab carries the service's state, so it reads from any tab.
-  const previewGlyph: GlyphState | undefined = reviewing
+  const previewGlyph: GlyphState | undefined = recipeNeedsAttention
     ? 'attention'
-    : environment.phase === 'idle' || (environment.phase === 'exited' && status.glyph === 'idle')
+    : reviewing
       ? undefined
-      : serviceState(environment).glyph;
+      : environment.phase === 'idle' || (environment.phase === 'exited' && status.glyph === 'idle')
+        ? undefined
+        : serviceState(environment).glyph;
 
   const more = [
     ...(page
@@ -160,6 +163,17 @@ export function RunPane(props: RunPaneProps) {
       : []),
     ...(approved?.setup && !running
       ? [{ id: 'setup', title: workspace?.prepared ? 'Run setup again' : 'Run setup', run: setup }]
+      : []),
+    ...(recipe && recipe.kind !== 'approved' && showsPage
+      ? [
+          {
+            id: 'review',
+            title: 'Review recipe',
+            run: () => {
+              props.onEditRecipe(true);
+            },
+          },
+        ]
       : []),
     ...(recipe?.kind === 'approved' && !running && !editingRecipe
       ? [
@@ -244,15 +258,17 @@ export function RunPane(props: RunPaneProps) {
 
       {usable && tab === 'preview' && (
         <div className={styles.addressBar}>
-          <Glyph state={status.glyph} label={status.label} />
-          <span
-            className={styles.address}
-            data-mono={status.mono ? '' : undefined}
-            title={status.text}
-          >
-            {status.text}
-          </span>
-          {page && !reviewing && (
+          <AddressBar
+            preview={preview}
+            status={reviewing && !recipeNeedsAttention ? notRunning : status}
+            focusRequested={props.focusAddress}
+            onFocused={props.onAddressFocused}
+            onOpen={() => {
+              props.onViewChange('page');
+              props.onEditRecipe(false);
+            }}
+          />
+          {browsing && !editingRecipe && (
             <IconButton
               label={view === 'page' ? 'Show logs' : 'Show page'}
               aria-pressed={view === 'output'}
@@ -261,15 +277,6 @@ export function RunPane(props: RunPaneProps) {
               }}
             >
               <ScrollText />
-            </IconButton>
-          )}
-          {showsPage && (
-            <IconButton
-              label="Reload preview"
-              shortcut={shortcutLabel('preview.reload')}
-              onClick={() => void window.disnodo.preview.reload()}
-            >
-              <RotateCw />
             </IconButton>
           )}
           {running ? (
@@ -291,7 +298,7 @@ export function RunPane(props: RunPaneProps) {
             <Menu.Root open={menuOpen} onOpenChange={setMenuOpen}>
               <Menu.Trigger
                 render={
-                  <IconButton label="More service actions">
+                  <IconButton label="More preview actions">
                     <Ellipsis />
                   </IconButton>
                 }
@@ -350,13 +357,30 @@ export function RunPane(props: RunPaneProps) {
           <div className={styles.body}>
             {!project ? null : workspace && !usable ? (
               <p className={styles.quiet}>Nothing runs in this workspace.</p>
+            ) : reviewing && workspace && !editingRecipe && !recipeNeedsAttention ? (
+              <div className={styles.status}>
+                <p className={styles.headline}>Nothing to preview yet</p>
+                <p className={styles.detail}>
+                  Enter the address of a server you started above, or set up how {project.name} runs
+                  so each workspace can start its own.
+                </p>
+                <div className={styles.actions}>
+                  <Button
+                    onClick={() => {
+                      props.onEditRecipe(true);
+                    }}
+                  >
+                    Set up how it runs
+                  </Button>
+                </div>
+              </div>
             ) : reviewing ? (
               <RecipeForm
                 key={`${project.id}:${project.recipeRevision ?? ''}:${recipe?.kind ?? ''}`}
                 project={project}
                 workspace={workspace}
                 onCancel={
-                  recipe?.kind === 'approved'
+                  editingRecipe
                     ? () => {
                         props.onEditRecipe(false);
                       }
@@ -414,6 +438,7 @@ export function RunPane(props: RunPaneProps) {
 }
 
 const idle: EnvironmentState = { phase: 'idle' };
+const notRunning = { glyph: 'idle', text: 'Not running', label: 'not running' } as const;
 
 export function isRunning(environment: EnvironmentState): boolean {
   return (
@@ -647,13 +672,6 @@ function toolbarStatus({
     case 'ports-still-bound':
       return { glyph, text: 'Ports still held', label: 'ports held' };
   }
-}
-
-/** "localhost:5173/settings" from a full URL. */
-function displayUrl(url: string): string {
-  const parsed = new URL(url);
-  const path = parsed.pathname === '/' ? '' : parsed.pathname;
-  return `${parsed.host}${path}${parsed.search}`;
 }
 
 /** Whole seconds since `since`, ticking while it is set. */

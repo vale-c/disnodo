@@ -138,6 +138,10 @@ export interface PreviewApi {
   /** A still image of the visible page as a data URL, or null. */
   capture(): Promise<string | null>;
   reload(): Promise<void>;
+  /** Loads a local address in the shown workspace's preview; it holds until another is entered. */
+  open(url: string): Promise<CommandResult>;
+  back(): Promise<void>;
+  forward(): Promise<void>;
   toggleDevTools(): Promise<void>;
   onChanged(listener: () => void): () => void;
 }

@@ -124,15 +124,31 @@ function openMainWindow(
   preview = windowPreview;
 }
 
+/**
+ * The address the developer last entered, by workspace. It holds over the service's page, so a
+ * server started by hand previews too, and a route entered by hand stays when the service moves.
+ */
+const enteredAddresses = new Map<WorkspaceId, string>();
+
 /** The preview follows the shown workspace's page, clearing the moment it goes away. */
 function syncPreview(manager: WorkspaceManager): void {
   const state = shownWorkspace === null ? undefined : manager.environmentState(shownWorkspace);
   const page = state?.phase === 'running' ? state.page : null;
+  const url =
+    (shownWorkspace === null ? undefined : enteredAddresses.get(shownWorkspace)) ?? page?.url;
   previewTarget =
-    shownWorkspace !== null && page
-      ? { url: page.url, partition: `persist:workspace-${shownWorkspace}` }
+    shownWorkspace !== null && url
+      ? { url, partition: `persist:workspace-${shownWorkspace}` }
       : null;
   preview?.setTarget(previewTarget);
+}
+
+/** Loads an address the developer entered for the shown workspace. */
+function openAddress(url: string): void {
+  if (shownWorkspace === null) return;
+  enteredAddresses.set(shownWorkspace, url);
+  previewTarget = { url, partition: `persist:workspace-${shownWorkspace}` };
+  preview?.open(previewTarget);
 }
 
 /** State written by a newer Disnodo, or damaged, is shown and kept, never reset. */
@@ -236,6 +252,9 @@ if (!app.requestSingleInstanceLock()) {
       (workspaceId) => {
         shownWorkspace = workspaceId;
         syncPreview(workspaces);
+      },
+      (url) => {
+        openAddress(url);
       },
     );
     workspaces.onChange(() => {

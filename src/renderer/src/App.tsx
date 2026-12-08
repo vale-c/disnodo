@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
 import { Group, Panel, Separator, useDefaultLayout, usePanelRef } from 'react-resizable-panels';
 import type { PanelImperativeHandle } from 'react-resizable-panels';
 import { editorNames, type EditorId } from '@shared/editor';
@@ -178,6 +178,10 @@ export function App() {
     localStorage.getItem(diffStyleKey) === 'split' ? 'split' : 'unified',
   );
   const [editingRecipe, setEditingRecipe] = useState(false);
+  const [focusAddress, setFocusAddress] = useState(false);
+  const clearFocusAddress = useCallback(() => {
+    setFocusAddress(false);
+  }, []);
   const [notice, setNotice] = useState<Notice>();
   const [focusRequest, setFocusRequest] = useState(0);
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -790,6 +794,11 @@ export function App() {
     ...contextual('Show preview', usable, () => {
       togglePanelTab('preview');
     }),
+    ...contextual('Open an address in the preview', usable, () => {
+      choosePanelTab('preview');
+      requestPanel('preview', 'expand');
+      setFocusAddress(true);
+    }),
     ...contextual(runView === 'page' ? 'Show logs' : 'Show page', usable && page, () => {
       setRunView(runView === 'page' ? 'output' : 'page');
       choosePanelTab('preview');
@@ -1035,6 +1044,8 @@ export function App() {
             tab={panelTab}
             onTabChange={choosePanelTab}
             changeSummary={workspace && changeSummaries[workspace.id]}
+            focusAddress={focusAddress}
+            onAddressFocused={clearFocusAddress}
             diffStyle={diffStyle}
             onDiffStyleChange={(style) => {
               localStorage.setItem(diffStyleKey, style);
