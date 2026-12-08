@@ -61,7 +61,7 @@ These are not scope, each for the reason given:
 - A trash or a retention period for removed worktrees. Archive is the state that can be restored, and retention is new stored machinery.
 - Pinning, sort modes and any list that sorts itself. A row's place is its address.
 - Acting on several rows at once. Nothing suggests a need with a handful of workspaces.
-- An editor in the app. Disnodo is not a general-purpose IDE. The Files view reads a checkout so a change can be understood, and never edits it.
+- A full editor in the app. Disnodo is not a general-purpose IDE. Files edits one file at a time by hand, for the small fix that is quicker to type than to ask an agent for: highlighting, search, undo and an explicit save. Tabs, language servers, completion, extensions and creating, renaming or deleting files stay out. Real editing work belongs in the developer's own editor, which Disnodo opens a workspace in.
 - Layout presets and rearranging panes. One default layout is the current choice.
 
 None of these lists rests on observed use. They come from the code, from what established tools offer and from faults that users of other ADEs reported. Record each friction met in daily use and let that record reorder the polish list. A request in another tool's tracker is a lead, not proof.

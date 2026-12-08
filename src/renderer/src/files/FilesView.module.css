@@ -51,10 +51,6 @@
   min-height: 0;
   overflow: auto;
   padding: var(--space-1) 0 var(--space-5);
-  --diffs-font-family: var(--font-mono);
-  --diffs-header-font-family: var(--font-ui);
-  --diffs-font-size: calc(var(--mono-size) - 1px);
-  --diffs-line-height: calc(var(--mono-size) + 5px);
 }
 
 .list {
@@ -215,6 +211,107 @@
   color: var(--text-secondary);
   font: inherit;
   font-size: var(--text-sm);
+}
+
+/* Unsaved edits: a filled accent dot, the shape editors use, with its name for assistive tech. */
+.unsaved {
+  flex: none;
+  align-self: center;
+  width: 7px;
+  height: 7px;
+  margin-left: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.row > .unsaved {
+  margin-left: auto;
+}
+
+.row > .unsaved + span[data-status]:last-child {
+  margin-left: 0;
+}
+
+.save {
+  flex: none;
+  height: 22px;
+  padding: 0 var(--space-2);
+  border: none;
+  border-radius: var(--radius-sm);
+  background: var(--accent);
+  color: var(--on-accent);
+  font: inherit;
+  font-size: var(--text-sm);
+  font-weight: 550;
+}
+
+.save:disabled {
+  opacity: 0.55;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .save:not(:disabled):hover {
+    background: color-mix(in oklab, var(--accent) 88%, var(--text-primary));
+  }
+}
+
+.readOnly {
+  flex: none;
+  padding: 0 var(--space-2);
+  color: var(--text-tertiary);
+  font-size: var(--text-sm);
+}
+
+.editor {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* A line under the bar that says what happened on disk and offers the two ways on. */
+.notice {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  padding: 6px var(--space-2) 6px var(--space-3);
+  border-bottom: 1px solid var(--border-subtle);
+  background: color-mix(in oklab, var(--state-attention) 10%, var(--surface-base));
+  font-size: var(--text-sm);
+}
+
+.notice[data-tone='danger'] {
+  background: color-mix(in oklab, var(--state-danger) 10%, var(--surface-base));
+}
+
+.noticeText {
+  flex: 1 1 14em;
+  min-width: 0;
+  color: var(--text-primary);
+}
+
+.noticeActions {
+  display: flex;
+  flex: none;
+  gap: var(--space-1);
+  margin-left: auto;
+}
+
+.noticeButton {
+  height: 22px;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface-base);
+  color: var(--text-primary);
+  font: inherit;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .noticeButton:hover {
+    background: var(--surface-hover);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

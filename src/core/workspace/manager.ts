@@ -25,6 +25,7 @@ import {
   type WorkspaceCommits,
   type WorkspaceFiles,
   type FileContent,
+  type FileSave,
   type WorkspaceInfo,
   type PullRequestFailures,
   type PullRequestReview,
@@ -54,7 +55,7 @@ import {
 } from '../environment/recipe';
 import { missingPackageManager, suggestRecipe } from '../environment/suggest';
 import { changeSummary, discardFile, workspaceChanges, workspaceCommits } from '../git/changes';
-import { listFiles, readWorkspaceFile } from '../git/files';
+import { listFiles, readWorkspaceFile, writeWorkspaceFile } from '../git/files';
 import { pullRequestFailures, pullRequestReview } from '../git/feedback';
 import { pullRequestsByBranch, ship, shipState } from '../git/ship';
 import { cloneTarget } from '@shared/clone';
@@ -844,6 +845,11 @@ export class WorkspaceManager {
   /** One file of the checkout, to look at; nothing outside the checkout is read. */
   async readFile(id: WorkspaceId, path: string): Promise<FileContent> {
     return readWorkspaceFile(this.checkoutPath(id), path);
+  }
+
+  /** Saves one file of the checkout, unless it changed on disk since `version` was read. */
+  async writeFile(id: WorkspaceId, path: string, text: string, version: string): Promise<FileSave> {
+    return writeWorkspaceFile(this.checkoutPath(id), path, text, version);
   }
 
   /** Puts one changed file back as it is at the merge-base. Its changes are lost. */
