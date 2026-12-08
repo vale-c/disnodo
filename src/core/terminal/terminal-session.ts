@@ -287,6 +287,17 @@ export class TerminalSession {
     if (this.#info.status.kind === 'running') this.#pty.write(data);
   }
 
+  /** The last `count` lines with text on them, screen and scrollback, as plain text. */
+  screenText(count: number): string {
+    const buffer = this.#mirror.buffer.active;
+    const text = (row: number) => buffer.getLine(row)?.translateToString(true) ?? '';
+    let end = buffer.length;
+    while (end > 0 && text(end - 1).trim() === '') end--;
+    const lines: string[] = [];
+    for (let row = Math.max(0, end - count); row < end; row++) lines.push(text(row));
+    return lines.join('\n');
+  }
+
   /** Sends text as a terminal's paste would; with `submit`, presses Enter after it. */
   paste(text: string, submit: boolean): void {
     // A paste that held the end marker could end the paste early and run the rest as keys.
