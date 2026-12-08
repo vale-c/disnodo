@@ -117,9 +117,16 @@ const anywhere = (page: Page, glyph: string) =>
     `nav svg[data-state="${glyph}"], section[aria-label="Terminal"] svg[data-state="${glyph}"]`,
   );
 
-/** Nothing reads as working or waiting, and every seed is named as it is kept. */
+/**
+ * Nothing reads as working or waiting, every seed keeps its record, and every seed is named as it
+ * is kept. A SIGKILL can lose the window's last stored selection, so the next run may show a
+ * result's own terminal, and a result on screen is seen: its row is checked by its record alone.
+ */
 async function expectKept(page: Page, names: readonly SeedName[], where: string): Promise<void> {
+  const onScreen = await tree(page).locator('[aria-current="true"]').allTextContents();
   for (const name of names) {
+    if (onScreen.some((text) => text.startsWith(name)) && seeds[name].kept.startsWith('result'))
+      continue;
     await expect
       .poll(() => reading(rowOf(page, name), name), { message: `${name}, ${where}` })
       .toBe(seeds[name].kept);
@@ -130,6 +137,11 @@ async function expectKept(page: Page, names: readonly SeedName[], where: string)
   await expect(page.locator('[data-needs="blocked"]'), where).toHaveCount(0);
   const sessions = await listSessions(page);
   expect(sessions.map(({ status }) => status.kind)).toEqual(sessions.map(() => 'past'));
+  const results = names.filter((name) => seeds[name].kept.startsWith('result')).length;
+  expect(
+    sessions.filter(({ programs }) => programs.some(({ state }) => state === 'done')),
+    where,
+  ).toHaveLength(results);
   expect(sessions, where).toHaveLength(names.length);
 }
 
