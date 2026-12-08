@@ -139,3 +139,36 @@ export interface AgentInfo {
   readonly id: AgentId;
   readonly name: string;
 }
+
+/** What a `--version` call told about an installed agent. Unknown is never read as working. */
+export type ProviderVersion =
+  | { readonly kind: 'known'; readonly text: string }
+  | { readonly kind: 'unknown'; readonly reason: string };
+
+/** Whether an agent's command is on the login shell's PATH, as Disnodo launches it. */
+export type ProviderInstall =
+  | {
+      readonly kind: 'found';
+      readonly command: string;
+      readonly path: string;
+      readonly version: ProviderVersion;
+    }
+  | {
+      readonly kind: 'missing';
+      readonly command: string;
+      /** Why it was not found, and what makes it found. */
+      readonly reason: string;
+      readonly fix: string;
+    };
+
+export interface ProviderDiagnosis {
+  readonly id: AgentId;
+  readonly name: string;
+  readonly install: ProviderInstall;
+}
+
+export interface ProviderReport {
+  readonly providers: readonly ProviderDiagnosis[];
+  /** Whether `disnodo` delegation runs on this platform at all. */
+  readonly delegation: boolean;
+}

@@ -17,10 +17,18 @@
 //   sh <command>   run the command in /bin/sh with this agent's environment and print its
 //                  output, as an agent runs a tool
 //   quit           say bye and exit normally
+//
+// Started with only `--version`, it prints a version and exits.
 import { Buffer } from 'node:buffer';
 import { spawnSync } from 'node:child_process';
 import process from 'node:process';
 import { clearTimeout, setTimeout } from 'node:timers';
+
+// Answers `--version` as Claude Code does, and starts no session.
+if (process.argv.length === 3 && process.argv[2] === '--version') {
+  process.stdout.write('2.1.337 (Claude Code)\n');
+  process.exit(0);
+}
 
 const esc = '\x1b';
 const st = `${esc}\\`;
