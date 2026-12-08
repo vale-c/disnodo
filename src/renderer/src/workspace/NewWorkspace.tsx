@@ -17,6 +17,7 @@ import { Button } from '../ui/Button';
 import { Select, type SelectOption } from '../ui/Select';
 import { LaunchSelects, type LaunchChange } from './LaunchChoices';
 import { attemptLimit, attemptNames } from './attempts';
+import { AgentLogo } from '../ui/AgentLogo';
 import styles from './NewWorkspace.module.css';
 
 /** An agent to start in the new workspace, on the task the form describes. */
@@ -204,6 +205,7 @@ export function NewWorkspace({
   const agentOptions: SelectOption<AgentId>[] = agents.map((option) => ({
     value: option.id,
     label: option.name,
+    mark: <AgentLogo agent={option.id} name={option.name} />,
   }));
   const chosenInfo = agents.find((option) => option.id === agent);
 

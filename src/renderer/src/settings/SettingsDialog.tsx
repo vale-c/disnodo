@@ -4,14 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { SettingsChange } from '../../../preload/api';
 import type { EditorChoice, EditorId } from '@shared/editor';
 import type { Settings, Theme } from '@shared/settings';
-import {
-  agentName,
-  agentProvider,
-  defaultLaunch,
-  type AgentId,
-  type AgentInfo,
-  type LaunchChoices,
-} from '@shared/agents';
+import type { AgentInfo } from '@shared/agents';
 import {
   accentNames,
   monoFonts,
@@ -24,8 +17,8 @@ import {
 import { useColorScheme } from '../theme';
 import { IconButton } from '../ui/IconButton';
 import { Select } from '../ui/Select';
-import { LaunchSelects } from '../workspace/LaunchChoices';
-import { ProviderTable } from './ProviderTable';
+import { AgentList } from './AgentList';
+import { Row, Segmented } from './controls';
 import styles from './SettingsDialog.module.css';
 
 interface SettingsDialogProps {
@@ -88,42 +81,15 @@ export function SettingsDialog(props: SettingsDialogProps) {
               />
             </Section>
             <Section title="Agents">
-              <Row
-                label="Default agent"
-                hint={
-                  agents.length === 0
-                    ? 'Agents appear when your login shell can find them.'
-                    : 'New agent session starts it.'
-                }
-              >
-                {agents.length > 3 && defaultAgent && (
-                  <Select
-                    label="Default agent"
-                    value={defaultAgent}
-                    options={agents.map((agent) => ({ value: agent.id, label: agent.name }))}
-                    onChange={(agent) => void props.onChange({ agent })}
-                  />
-                )}
-                {agents.length > 0 && agents.length <= 3 && defaultAgent && (
-                  <Segmented
-                    label="Default agent"
-                    options={agents.map((agent) => ({ value: agent.id, label: agent.name }))}
-                    value={defaultAgent}
-                    onChange={(agent) => void props.onChange({ agent })}
-                  />
-                )}
-              </Row>
-              {agents.length > 0 && defaultAgent && (
-                <AgentSetup
-                  agents={agents}
-                  first={defaultAgent}
-                  launch={settings.agentLaunch}
-                  saved={settings.agentArgs}
-                  onLaunch={(agentLaunch) => void props.onChange({ agentLaunch })}
-                  onSave={(id, text) => props.onChange({ agentArgs: { id, text } })}
-                />
-              )}
-              <ProviderTable />
+              <AgentList
+                agents={agents}
+                defaultAgent={defaultAgent}
+                launch={settings.agentLaunch}
+                saved={settings.agentArgs}
+                onDefault={(agent) => void props.onChange({ agent })}
+                onLaunch={(agentLaunch) => void props.onChange({ agentLaunch })}
+                onSave={(id, text) => props.onChange({ agentArgs: { id, text } })}
+              />
             </Section>
             <Section title="Notifications">
               <Row label="When an agent waits" hint="Only while Disnodo is in the background.">
@@ -370,44 +336,6 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-function Row({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
-  return (
-    <div className={styles.row}>
-      <div className={styles.rowText}>
-        <span className={styles.label}>{label}</span>
-        {hint && <span className={styles.hint}>{hint}</span>}
-      </div>
-      <div className={styles.control}>{children}</div>
-    </div>
-  );
-}
-
-function Segmented<Value extends string>(props: {
-  label: string;
-  options: readonly { value: Value; label: string }[];
-  value: Value;
-  onChange: (value: Value) => void;
-}) {
-  return (
-    <div className={styles.segmented} role="radiogroup" aria-label={props.label}>
-      {props.options.map((option) => (
-        <button
-          key={option.value}
-          type="button"
-          role="radio"
-          aria-checked={props.value === option.value}
-          className={styles.segment}
-          onClick={() => {
-            props.onChange(option.value);
-          }}
-        >
-          {option.label}
-        </button>
-      ))}
-    </div>
-  );
-}
-
 function OnOff(props: { label: string; value: boolean; onChange: (value: boolean) => void }) {
   return (
     <Segmented
@@ -419,124 +347,6 @@ function OnOff(props: { label: string; value: boolean; onChange: (value: boolean
       value={props.value ? 'on' : 'off'}
       onChange={(value) => {
         props.onChange(value === 'on');
-      }}
-    />
-  );
-}
-
-/**
- * How one agent starts: its model, effort and access, and the raw arguments for anything else.
- * One agent is shown at a time, so the section stays short however many are installed.
- */
-function AgentSetup(props: {
-  agents: readonly AgentInfo[];
-  first: AgentId;
-  launch: Readonly<Partial<Record<AgentId, LaunchChoices>>>;
-  saved: Readonly<Partial<Record<AgentId, string>>>;
-  onLaunch: (change: NonNullable<SettingsChange['agentLaunch']>) => void;
-  onSave: (id: AgentId, text: string) => Promise<string | undefined>;
-}) {
-  const [id, setId] = useState(props.first);
-  const [error, setError] = useState<string>();
-  const agent = props.agents.find((each) => each.id === id) ?? props.agents[0];
-  if (!agent) return null;
-  const choices = props.launch[agent.id] ?? defaultLaunch;
-  const provider = agentProvider(agent.id);
-  return (
-    <>
-      <Row label="Settings for" hint="Each agent keeps its own model, effort and access.">
-        <Select
-          label="Agent to configure"
-          value={agent.id}
-          options={props.agents.map((each) => ({ value: each.id, label: each.name }))}
-          onChange={(next) => {
-            setId(next);
-            setError(undefined);
-          }}
-        />
-      </Row>
-      {(provider.model !== undefined || provider.effort !== undefined) && (
-        <Row label="Model and effort" hint="Its own default until you pick one.">
-          <div className={styles.launchPair}>
-            <LaunchSelects
-              agent={agent}
-              choices={choices}
-              variant="field"
-              onChange={props.onLaunch}
-            />
-          </div>
-        </Row>
-      )}
-      <Row
-        label="Access"
-        hint={
-          provider.fullAccess
-            ? choices.access === 'full'
-              ? 'Edits and runs commands without asking.'
-              : 'Asks as its own settings say.'
-            : `${agent.name} has no full access switch; it asks as its own settings say.`
-        }
-      >
-        {provider.fullAccess && (
-          <Segmented
-            label={`${agent.name} access`}
-            options={[
-              { value: 'full', label: 'Full access' },
-              { value: 'ask', label: 'Ask first' },
-            ]}
-            value={choices.access}
-            onChange={(access) => {
-              props.onLaunch({ id: agent.id, access });
-            }}
-          />
-        )}
-      </Row>
-      <Row label="Extra arguments" hint={error ?? 'Anything else, added after the command.'}>
-        {/* Keyed by agent, so an unsaved draft never carries over to another. */}
-        <ArgsField
-          key={agent.id}
-          id={agent.id}
-          value={props.saved[agent.id] ?? ''}
-          onSave={async (each, text) => {
-            const failure = await props.onSave(each, text);
-            setError(failure);
-            return failure;
-          }}
-        />
-      </Row>
-    </>
-  );
-}
-
-function ArgsField(props: {
-  id: AgentId;
-  value: string;
-  onSave: (id: AgentId, text: string) => Promise<string | undefined>;
-}) {
-  const [draft, setDraft] = useState<string>();
-  const [invalid, setInvalid] = useState(false);
-  const text = draft ?? props.value;
-  const save = async () => {
-    if (draft === undefined || draft === props.value) return;
-    const failure = await props.onSave(props.id, draft);
-    setInvalid(failure !== undefined);
-    if (!failure) setDraft(undefined);
-  };
-  return (
-    <input
-      className={`${styles.input} ${styles.argsInput}`}
-      aria-label={`${agentName(props.id)} arguments`}
-      aria-invalid={invalid || undefined}
-      spellCheck={false}
-      placeholder="None"
-      value={text}
-      onChange={(event) => {
-        setDraft(event.target.value);
-        setInvalid(false);
-      }}
-      onBlur={() => void save()}
-      onKeyDown={(event) => {
-        if (event.key === 'Enter') void save();
       }}
     />
   );

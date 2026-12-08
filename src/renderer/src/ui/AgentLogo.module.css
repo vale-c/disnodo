@@ -1,0 +1,17 @@
+.logo {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+
+/* An agent without a published mark: its initial, on a tile the size of a mark. */
+.initial {
+  display: inline-grid;
+  place-items: center;
+  border-radius: 4px;
+  background: var(--surface-selected);
+  color: var(--text-secondary);
+  font-size: 9px;
+  font-weight: 600;
+  line-height: 1;
+}

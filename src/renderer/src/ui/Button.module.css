@@ -17,6 +17,13 @@
     transform var(--duration-fast) var(--ease-out);
 }
 
+/* A leading mark, such as an agent's logo, sits close to its label. */
+.button > span:first-child {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
 .button[data-variant='primary'] {
   border-color: var(--text-primary);
   background: var(--text-primary);

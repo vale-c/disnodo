@@ -12,6 +12,8 @@ export interface SelectOption<Value extends string> {
   readonly short?: string;
   /** A CSS font family to show the label in, for a list of fonts. */
   readonly font?: string;
+  /** A small picture before the label, such as an agent's logo, shown in the list and when chosen. */
+  readonly mark?: ReactNode;
 }
 
 interface SelectProps<Value extends string> {
@@ -69,7 +71,7 @@ export function Select<Value extends string>(props: SelectProps<Value>) {
           returnFocus.current.focus();
         }}
       >
-        {icon}
+        {options.find((option) => option.value === value)?.mark ?? icon}
         <Base.Value className={styles.value} />
         <Base.Icon className={styles.icon}>
           <ChevronsUpDown aria-hidden />
@@ -100,6 +102,7 @@ export function Select<Value extends string>(props: SelectProps<Value>) {
             <Base.List className={styles.list}>
               {options.map((option) => (
                 <Base.Item key={option.value} value={option.value} className={styles.item}>
+                  {option.mark}
                   <Base.ItemText
                     className={styles.itemText}
                     style={option.font ? { fontFamily: option.font } : undefined}
