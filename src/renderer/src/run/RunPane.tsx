@@ -36,6 +36,8 @@ import { useWorkspaceOutput } from '../workspace/useWorkspaceOutput';
 import { serviceState } from '../workspace/workspace-row';
 import { AddressBar, displayUrl } from './AddressBar';
 import { InspectBar, InspectProblem } from './InspectBar';
+import type { MissingTool } from '@shared/missing-tool';
+import { MissingToolNote, missingFor } from './MissingToolNote';
 import { OutputView } from './OutputView';
 import { PageErrors } from './PageErrors';
 import { PreviewSurface, type Overlay } from './PreviewSurface';
@@ -524,6 +526,7 @@ export function RunPane(props: RunPaneProps) {
             ) : (
               <>
                 <EnvironmentDetail
+                  project={project}
                   workspace={workspace}
                   environment={environment}
                   recipe={approved}
@@ -563,6 +566,7 @@ export function isRunning(environment: EnvironmentState): boolean {
 }
 
 interface EnvironmentDetailProps {
+  readonly project: ProjectInfo | undefined;
   readonly workspace: WorkspaceInfo;
   readonly environment: EnvironmentState;
   readonly recipe: RecipeDraft | undefined;
@@ -576,6 +580,7 @@ interface EnvironmentDetailProps {
 
 /** What the environment is doing, in a sentence, and the action that moves it on. */
 function EnvironmentDetail({
+  project,
   workspace,
   environment,
   recipe,
@@ -599,11 +604,13 @@ function EnvironmentDetail({
   );
 
   switch (environment.phase) {
-    case 'idle':
+    case 'idle': {
       if (!recipe) return null;
+      const missing = missingFor(project?.missingPackageManager, recipe);
       return (
         <div className={styles.status}>
           <RecipeSummary recipe={recipe} />
+          {missing && <MissingToolNote tool={missing} />}
           <p className={styles.detail}>
             {!recipe.run
               ? 'The recipe has no run command, so nothing serves a page.'
@@ -624,17 +631,22 @@ function EnvironmentDetail({
           </div>
         </div>
       );
+    }
     case 'setting-up':
     case 'stopping':
       return null;
     case 'setup-failed':
       return (
         <div className={styles.status}>
-          <p className={styles.detail}>
-            {environment.exit
-              ? `Setup exited with ${describeExit(environment.exit)}.`
-              : 'Setup could not copy the recipe’s files.'}
-          </p>
+          {environment.missing ? (
+            <MissingToolNote tool={explained(environment.missing, project)} />
+          ) : (
+            <p className={styles.detail}>
+              {environment.exit
+                ? `Setup exited with ${describeExit(environment.exit)}.`
+                : 'Setup could not copy the recipe’s files.'}
+            </p>
+          )}
           <div className={styles.actions}>
             {startButton('Retry')}
             {edit}
@@ -652,11 +664,15 @@ function EnvironmentDetail({
     case 'exited':
       return (
         <div className={styles.status}>
-          <p className={styles.detail}>
-            {exitedCleanly(environment.exit)
-              ? 'The service exited.'
-              : `The service exited with ${describeExit(environment.exit)}.`}
-          </p>
+          {environment.missing ? (
+            <MissingToolNote tool={explained(environment.missing, project)} />
+          ) : (
+            <p className={styles.detail}>
+              {exitedCleanly(environment.exit)
+                ? 'The service exited.'
+                : `The service exited with ${describeExit(environment.exit)}.`}
+            </p>
+          )}
           <div className={styles.actions}>
             {startButton('Start again')}
             {edit}
@@ -687,6 +703,12 @@ function EnvironmentDetail({
         </div>
       );
   }
+}
+
+/** The project's own account of a missing package manager says why it is wanted. */
+function explained(missing: MissingTool, project: ProjectInfo | undefined): MissingTool {
+  const known = project?.missingPackageManager;
+  return known?.command === missing.command ? known : missing;
 }
 
 function RecipeSummary({ recipe }: { readonly recipe: RecipeDraft }) {

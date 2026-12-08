@@ -27,6 +27,7 @@ const project = (run: string): ProjectInfo => ({
   workspacesDisplayRoot: '~/w/shop',
   recipe: { kind: 'approved', recipe: { setup: '', run, files: [] }, fingerprint: 'f' },
   recipeRevision: null,
+  missingPackageManager: null,
 });
 
 describe('workspaceActions', () => {
