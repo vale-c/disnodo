@@ -2,8 +2,8 @@ import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { agentLaunch, availableAgents } from './agents';
 import { canResume } from '@shared/agents';
+import { agentLaunch, availableAgents } from './agents';
 
 let root: string;
 afterEach(async () => {
@@ -79,14 +79,19 @@ describe('agents', () => {
     expect(line('claude', shell, { extra, prompt: 'go', sessionId: id, resume: true })).toBe(
       `claude '--resume' '${id}' '--model' 'x'${reopen}`,
     );
-    expect(line('codex', shell, { extra, resume: true })).toBe(
-      `codex 'resume' '--last' '--model' 'x'${reopen}`,
+    // Codex takes no id to start under, and resumes by the one it chose.
+    expect(line('codex', shell, { extra, prompt: 'go' })).toBe(`codex '--model' 'x' 'go'${reopen}`);
+    expect(line('codex', shell, { extra, sessionId: id, resume: true })).toBe(
+      `codex 'resume' '${id}' '--model' 'x'${reopen}`,
     );
-    // Claude Code never falls back to the folder's latest conversation.
+    // No agent falls back to the folder's latest session.
     expect(() => line('claude', shell, { resume: true })).toThrow(/only by a session id/);
+    expect(() => line('codex', shell, { resume: true })).toThrow(/only by a session id/);
     expect(canResume({ agent: 'claude' })).toBe(false);
     expect(canResume({ agent: 'claude', resumeId: id })).toBe(true);
-    expect(canResume({ agent: 'codex' })).toBe(true);
+    expect(canResume({ agent: 'codex' })).toBe(false);
+    expect(canResume({ agent: 'codex', resumeId: id })).toBe(true);
+    expect(canResume({ agent: 'gemini', resumeId: id })).toBe(false);
     // An agent without its own resume ignores the id.
     expect(line('gemini', shell, { sessionId: id })).toBe(`gemini${reopen}`);
   });

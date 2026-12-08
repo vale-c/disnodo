@@ -49,11 +49,10 @@ export type TerminalLauncher = (request: {
   readonly agent?: AgentId | undefined;
   readonly prompt?: string | undefined;
   /**
-   * Picks up the agent's earlier session, by its own id where it has one. `session` is the
-   * exact past record being resumed, whose place the new session takes.
+   * Picks up the agent's earlier session by its own id. `session` is the exact past record
+   * being resumed, whose place the new session takes.
    */
-  readonly resume?:
-    { readonly session: TerminalSessionId; readonly id: string | undefined } | undefined;
+  readonly resume?: { readonly session: TerminalSessionId; readonly id: string } | undefined;
 }) => Promise<CreateTerminalOptions>;
 
 export interface TerminalBridge {

@@ -29,6 +29,11 @@ export interface CreateTerminalOptions {
   readonly agent?: AgentId;
   /** The agent's own session id, which resuming it after a quit asks for. */
   readonly resumeId?: string | undefined;
+  /**
+   * For an agent that picks its own id: finds it once the session has begun, among sessions
+   * started `since`, other than those already `claimed`. Undefined until exactly one matches.
+   */
+  readonly findResumeId?: ResumeIdFinder | undefined;
   /** Text pasted and submitted once the program is ready for input. */
   readonly paste?: string | undefined;
   /** Replaces the host's base environment, e.g. with the login shell's. */
@@ -36,6 +41,11 @@ export interface CreateTerminalOptions {
   /** Set last, over the variables Disnodo keeps from its children, such as its own. */
   readonly env?: Readonly<Record<string, string>>;
 }
+
+export type ResumeIdFinder = (query: {
+  readonly since: number;
+  readonly claimed: ReadonlySet<string>;
+}) => string | undefined;
 
 export interface TerminalHostOptions {
   /** Environment inherited by sessions, before terminal defaults are applied. */
@@ -48,12 +58,19 @@ export interface TerminalHostOptions {
   readonly keptSessions?: KeptSessionStore;
 }
 
+const identifyIntervalMs = 2_000;
+
 /** Owns every terminal session for the lifetime of the runtime. */
 export class TerminalHost {
   readonly #sessions = new Map<TerminalSessionId, TerminalSession>();
   readonly #past = new Map<TerminalSessionId, PastSessionInfo>();
   /** What the store holds for each live session, as `remainsSignature` reads it. */
   readonly #storedSignatures = new Map<TerminalSessionId, string>();
+  /** Sessions whose agent's own id is still to be found, and when it was last looked for. */
+  readonly #unidentified = new Map<
+    TerminalSessionId,
+    { readonly find: ResumeIdFinder; triedAt: number }
+  >();
   readonly #listeners = new Set<() => void>();
   readonly #options: TerminalHostOptions;
 
@@ -83,11 +100,15 @@ export class TerminalHost {
       },
       options.size,
       () => {
+        this.#identify(id);
         this.#keep(id);
         this.#emitChange();
       },
     );
     this.#sessions.set(id, session);
+    if (options.resumeId === undefined && options.findResumeId) {
+      this.#unidentified.set(id, { find: options.findResumeId, triedAt: 0 });
+    }
     this.#emitChange();
     return session.info;
   }
@@ -128,6 +149,7 @@ export class TerminalHost {
     if (!session && !this.#past.has(id)) return Promise.resolve();
     this.#sessions.delete(id);
     this.#past.delete(id);
+    this.#unidentified.delete(id);
     session?.dispose();
     this.#storedSignatures.delete(id);
     this.#write((store) => {
@@ -151,13 +173,40 @@ export class TerminalHost {
   async shutdown({ graceMs = 2_000 }: { graceMs?: number } = {}): Promise<void> {
     // A change is announced late, and a title changes without a write, so
     // each session's remains are stored once more before hanging up.
-    for (const id of this.#sessions.keys()) this.#keep(id, { evenIfUnchanged: true });
+    for (const id of this.#sessions.keys()) {
+      this.#identify(id, { now: true });
+      this.#keep(id, { evenIfUnchanged: true });
+    }
     const sessions = [...this.#sessions.values()];
     // Forgotten before they end: an agent that clears its records when it is
     // hung up must not empty what was stored.
     this.#sessions.clear();
     this.#listeners.clear();
     await Promise.all(sessions.map((session) => session.end(graceMs)));
+  }
+
+  /**
+   * Looks for the agent's own session id, at most every few seconds unless `now`, and keeps the
+   * first one found for good: a session that appears later cannot take its place.
+   */
+  #identify(id: TerminalSessionId, { now = false } = {}): void {
+    const pending = this.#unidentified.get(id);
+    const session = this.#sessions.get(id);
+    if (!pending || !session) return;
+    if (!now && Date.now() - pending.triedAt < identifyIntervalMs) return;
+    pending.triedAt = Date.now();
+    const claimed = new Set(
+      this.list().flatMap((other) => (other.id === id ? [] : (other.resumeId ?? []))),
+    );
+    let found: string | undefined;
+    try {
+      found = pending.find({ since: session.info.createdAt, claimed });
+    } catch (error) {
+      console.error('[sessions] looking for an agent session id failed', error);
+    }
+    if (found === undefined) return;
+    session.setResumeId(found);
+    this.#unidentified.delete(id);
   }
 
   /**
