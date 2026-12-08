@@ -4,7 +4,7 @@ This page explains how Disnodo turns a repository into workspaces that run, how 
 
 ## Projects, recipes and approval
 
-A project is a Git repository's main worktree. Adding any folder inside a repository, a linked worktree included, adds that main worktree, and adding it again selects the existing project. Bare repositories and repositories without a commit are refused, because there is nothing to branch a workspace from.
+A project is a Git repository's main worktree. Adding any folder inside a repository, a linked worktree included, adds that main worktree, and adding it again selects the existing project. Bare repositories and repositories without a commit are refused, because there is nothing to branch a workspace from. A Git URL or a GitHub `owner/repo` is cloned first, and a new repository is created first, each into a folder the developer chooses and that must not exist yet.
 
 A project's recipe lives in `.disnodo/environment.json` in the main checkout. It has three parts: a setup command, a run command, and untracked files to copy into each new workspace, such as `.env.local`. Without a recipe, Disnodo suggests one from the project's manifests: install with the project's package manager, run its `dev` or `start` script, and copy the ignored `.env` files at its root.
 
@@ -30,6 +30,8 @@ Disnodo leaves out ports that its own runtime listens on. Chromium opens listene
 
 The probe backs off from 150 ms to 1 s between looks. Output cuts the second half of each wait short, because servers print as they start listening. On a Vite fixture that answers 170 ms after it starts, the page is found a median of 266 ms after the click.
 
+An address typed into Preview's field replaces the service's page for that workspace, and holds when the service restarts. It may be any loopback address, so a server started by hand previews without a recipe.
+
 These alternatives were rejected:
 
 - Probing the leased port only. It shows another program's page when the service ignores `PORT` and something else holds the port.
@@ -41,6 +43,7 @@ These alternatives were rejected:
 | --- | --- | --- | --- |
 | Stop | Ends the service's process group: `SIGTERM`, then `SIGKILL` after 5 seconds. Repeating it is harmless. | Kept | Kept |
 | Archive | Asks before it ends terminal jobs, cancels setup and stops the service. Refuses while processes the service left behind still hold its ports. A start, setup or terminal that arrives meanwhile is refused. | Kept | Kept, with the service's output. Restore makes it active again and starts nothing. |
+| Delete | Stopped, as for Archive. | The folder is removed and the branch stays. Uncommitted work is refused unless the developer discards exactly what the question named. A locked worktree is refused. | Removed |
 | Forget | Allowed only when the folder is gone or its creation was interrupted. | The branch and any files left in the folder stay. | Removed |
 | Quit | Stopped, after Disnodo asks about running terminal jobs. | Kept | Kept |
 | Runtime crash | Ended by each supervisor once the runtime's lifeline pipe closes. | Kept | Kept |
