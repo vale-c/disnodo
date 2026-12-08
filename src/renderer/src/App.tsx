@@ -104,6 +104,7 @@ const commandTitles: Record<Exclude<AppCommandId, 'palette.toggle'>, string> = {
   'preview.toggle': 'Toggle side panel',
   'preview.reload': 'Reload preview',
   'preview.devtools': 'Preview developer tools',
+  'preview.inspect': 'Inspect an element in the preview',
   'changes.toggle': 'Show changes',
   'settings.open': 'Settings',
   'agent.new': 'New agent session',
@@ -180,6 +181,8 @@ export function App() {
   );
   const [editingRecipe, setEditingRecipe] = useState(false);
   const [focusAddress, setFocusAddress] = useState(false);
+  /** Counts requests to start inspecting the preview; the panel acts once it shows the page. */
+  const [inspectRequest, setInspectRequest] = useState(0);
   const clearFocusAddress = useCallback(() => {
     setFocusAddress(false);
   }, []);
@@ -740,6 +743,18 @@ export function App() {
       case 'preview.devtools':
         void api.preview.toggleDevTools();
         break;
+      case 'preview.inspect':
+        if (preview && preview.inspect.kind !== 'off') {
+          void api.preview.inspect(false);
+          break;
+        }
+        if (!usable || !preview?.target) break;
+        choosePanelTab('preview');
+        requestPanel('preview', 'expand');
+        setRunView('page');
+        setEditingRecipe(false);
+        setInspectRequest((request) => request + 1);
+        break;
       case 'settings.open':
         setSettingsOpen(true);
         break;
@@ -778,6 +793,15 @@ export function App() {
         platform,
       );
       if (!command) return;
+      // A terminal's selection is copied with the same chord outside macOS.
+      if (
+        command === 'preview.inspect' &&
+        platform !== 'darwin' &&
+        event.target instanceof Element &&
+        event.target.closest('[data-selection]')
+      ) {
+        return;
+      }
       event.preventDefault();
       event.stopPropagation();
       onCommand(command);
@@ -815,6 +839,8 @@ export function App() {
       case 'preview.reload':
       case 'preview.devtools':
         return Boolean(page);
+      case 'preview.inspect':
+        return Boolean(usable && preview?.target);
       default:
         return true;
     }
@@ -1127,6 +1153,7 @@ export function App() {
             changeSummary={workspace && changeSummaries[workspace.id]}
             focusAddress={focusAddress}
             onAddressFocused={clearFocusAddress}
+            inspectRequest={inspectRequest}
             diffStyle={diffStyle}
             onDiffStyleChange={(style) => {
               localStorage.setItem(diffStyleKey, style);

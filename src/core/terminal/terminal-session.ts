@@ -321,8 +321,10 @@ export class TerminalSession {
 
   /** Sends text as a terminal's paste would; with `submit`, presses Enter after it. */
   paste(text: string, submit: boolean): void {
-    // A paste that held the end marker could end the paste early and run the rest as keys.
-    const plain = text.replaceAll('\x1b[201~', '');
+    // Text only: an escape could end the paste early and run the rest as keys, and other
+    // control characters are keys too. Tabs and line breaks stay text inside the paste.
+    // eslint-disable-next-line no-control-regex
+    const plain = text.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\x80-\x9f]/g, '');
     // Unbracketed, a newline would submit early; a carriage return is what Enter sends.
     this.write(
       this.#mirror.modes.bracketedPasteMode

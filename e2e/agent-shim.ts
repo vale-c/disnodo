@@ -5,8 +5,8 @@ import { testShellEnv } from './terminal-helpers';
 
 export const statusAgentCommand = `'${process.execPath}' '${join(process.cwd(), 'e2e/fixtures/status-agent.mjs')}'`;
 
-/** Makes `claude` resolve to the status fixture through the login shell's PATH, as the app finds the real one. */
-export async function createAgentShim(): Promise<{
+/** Makes `claude` resolve to `command`, by default the status fixture, through the login shell's PATH, as the app finds the real one. */
+export async function createAgentShim(command = statusAgentCommand): Promise<{
   readonly env: Record<string, string>;
   remove(): Promise<void>;
 }> {
@@ -16,7 +16,7 @@ export async function createAgentShim(): Promise<{
       await writeFile(join(bin, file), `#!/bin/sh\n${body}\n`);
       await chmod(join(bin, file), 0o755);
     };
-    await script('claude', `exec ${statusAgentCommand}`);
+    await script('claude', `exec ${command}`);
     await script(
       'login-shell',
       `PATH='${bin}':"$PATH"; export PATH\nexec '${testShellEnv.SHELL}' "$@"`,

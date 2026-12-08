@@ -79,6 +79,7 @@ describe('keymap', () => {
       'preview.toggle': true,
       'preview.reload': true,
       'preview.devtools': true,
+      'preview.inspect': true,
       'changes.toggle': true,
       'settings.open': true,
       'agent.new': true,

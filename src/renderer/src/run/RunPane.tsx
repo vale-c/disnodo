@@ -1,11 +1,20 @@
 import { Menu } from '@base-ui/react/menu';
-import { Columns2, Ellipsis, PanelRightClose, Play, Rows2, ScrollText, Square } from 'lucide-react';
+import {
+  Columns2,
+  Ellipsis,
+  PanelRightClose,
+  Play,
+  Rows2,
+  ScrollText,
+  Square,
+  SquareMousePointer,
+} from 'lucide-react';
 import { ChangesView, LineCounts, type DiffStyle } from '../changes/ChangesView';
 import { useReview } from '../changes/review';
 import { ShipBar } from '../changes/ShipBar';
 import { useChanges } from '../changes/useChanges';
 import { FilesView } from '../files/FilesView';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { exitedCleanly } from '@shared/attention';
 import { originOf } from '@shared/origin';
 import type { CommandResult } from '@shared/ipc';
@@ -26,6 +35,7 @@ import menuStyles from '../ui/RowMenu.module.css';
 import { useWorkspaceOutput } from '../workspace/useWorkspaceOutput';
 import { serviceState } from '../workspace/workspace-row';
 import { AddressBar, displayUrl } from './AddressBar';
+import { InspectBar, InspectProblem } from './InspectBar';
 import { OutputView } from './OutputView';
 import { PageErrors } from './PageErrors';
 import { PreviewSurface, type Overlay } from './PreviewSurface';
@@ -65,6 +75,8 @@ interface RunPaneProps {
   /** The developer asked to type an address; the address field takes the keyboard. */
   readonly focusAddress: boolean;
   readonly onAddressFocused: () => void;
+  /** Counts requests to inspect the page; each new one starts inspecting once the page shows. */
+  readonly inspectRequest: number;
   /**
    * Gives text to the workspace's agent, such as review comments or the page's errors; false when
    * no agent can take it. `subject` names it in the notice.
@@ -128,6 +140,32 @@ export function RunPane(props: RunPaneProps) {
     return byPath;
   }, [changes]);
   const pageErrors = showsPage ? (preview?.errors ?? []) : [];
+  const inspect = showsPage ? (preview?.inspect ?? off) : off;
+  const inspectable = showsPage && !preview?.error;
+  const previewApi = window.disnodo.preview;
+  const [inspectError, setInspectError] = useState<string>();
+  const startInspecting = async () => {
+    const result = await previewApi.inspect(true);
+    setInspectError(result.ok ? undefined : result.error);
+  };
+  // A request made from elsewhere is acted on once the page shows here.
+  const handledInspect = useRef(props.inspectRequest);
+  useEffect(() => {
+    if (props.inspectRequest === handledInspect.current || !inspectable) return;
+    handledInspect.current = props.inspectRequest;
+    void startInspecting();
+  });
+  // Inspecting ends with the page leaving the pane, or the pane itself.
+  const inspecting = (preview?.inspect.kind ?? 'off') !== 'off';
+  useEffect(() => {
+    if (inspecting && !showsPage) void previewApi.inspect(false);
+  }, [inspecting, showsPage, previewApi]);
+  useEffect(
+    () => () => {
+      void previewApi.inspect(false);
+    },
+    [previewApi],
+  );
   // The error list closes itself when a new load clears it, without saying so.
   const overlay: Overlay =
     props.overlay === 'none' &&
@@ -293,6 +331,19 @@ export function RunPane(props: RunPaneProps) {
               onOpenChange={setViewportMenuOpen}
             />
           )}
+          {inspectable && (
+            <IconButton
+              label={inspect.kind === 'off' ? 'Inspect an element' : 'Stop inspecting'}
+              shortcut={shortcutLabel('preview.inspect')}
+              aria-pressed={inspect.kind !== 'off'}
+              onClick={() => {
+                if (inspect.kind === 'off') void startInspecting();
+                else void previewApi.inspect(false);
+              }}
+            >
+              <SquareMousePointer />
+            </IconButton>
+          )}
           {pageErrors.length > 0 && (
             <PageErrors
               url={preview?.url ?? preview?.target ?? ''}
@@ -385,12 +436,29 @@ export function RunPane(props: RunPaneProps) {
       )}
       {tab === 'preview' &&
         (showsPage ? (
-          <PreviewSurface
-            state={preview}
-            overlay={overlay}
-            viewport={viewport}
-            onFrame={setFrame}
-          />
+          <>
+            <PreviewSurface
+              state={preview}
+              overlay={overlay}
+              viewport={viewport}
+              onFrame={setFrame}
+            />
+            {inspect.kind === 'off' && inspectError && (
+              <InspectProblem
+                message={inspectError}
+                onDismiss={() => {
+                  setInspectError(undefined);
+                }}
+              />
+            )}
+            {inspect.kind !== 'off' && (
+              <InspectBar
+                state={inspect}
+                viewport={viewport}
+                onSend={(text) => props.onSendToAgent(text, 'the element')}
+              />
+            )}
+          </>
         ) : (
           <div className={styles.body}>
             {!project ? null : workspace && !usable ? (
@@ -476,6 +544,7 @@ export function RunPane(props: RunPaneProps) {
 }
 
 const idle: EnvironmentState = { phase: 'idle' };
+const off = { kind: 'off' } as const;
 const notRunning = { glyph: 'idle', text: 'Not running', label: 'not running' } as const;
 
 export function isRunning(environment: EnvironmentState): boolean {
