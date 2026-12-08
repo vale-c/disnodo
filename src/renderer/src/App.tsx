@@ -890,7 +890,12 @@ export function App() {
       onClose={() => {
         setAddingProject(false);
       }}
-      onAdded={(project) => void added(project)}
+      onAdded={(project) => {
+        // Closed now, not on the dialog's close event: the first project swaps the welcome
+        // screen for the app, and a picker mounted there must not open again.
+        setAddingProject(false);
+        void added(project);
+      }}
     />
   );
 
