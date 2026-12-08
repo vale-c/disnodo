@@ -141,6 +141,7 @@ function paint(): void {
     })
     .catch(() => undefined);
   set('mono-size', `${appearance.monoSize}px`);
+  set('ui-size', `${appearance.uiSize}px`);
   root.dataset.density = appearance.density;
   root.style.colorScheme = scheme();
 

@@ -47,8 +47,8 @@
   background: transparent;
   color: var(--text-primary);
   font: inherit;
-  font-size: 15px;
-  line-height: 22px;
+  font-size: var(--text-lg);
+  line-height: var(--leading-loose);
   user-select: text;
 }
 
