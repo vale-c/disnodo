@@ -13,8 +13,12 @@
 //                  and the agent goes back to working
 //   after <ms> <command>  run the command once <ms> have passed, as an agent finishes a turn
 //                  while the developer looks elsewhere
+//   args           print the arguments it was started with, such as a session to resume
+//   sh <command>   run the command in /bin/sh with this agent's environment and print its
+//                  output, as an agent runs a tool
 //   quit           say bye and exit normally
 import { Buffer } from 'node:buffer';
+import { spawnSync } from 'node:child_process';
 import process from 'node:process';
 import { clearTimeout, setTimeout } from 'node:timers';
 
@@ -72,6 +76,18 @@ function run(command) {
   if (verb === 'quit') {
     process.stdout.write('bye\r\n');
     process.exit(0);
+  }
+  if (verb === 'args') {
+    process.stdout.write(`args ${process.argv.slice(2).join(' ')}\r\n> `);
+    return;
+  }
+  if (verb === 'sh') {
+    const ran = spawnSync('/bin/sh', ['-c', rest.join(' ')], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    process.stdout.write(`${(ran.stdout + ran.stderr).replaceAll('\n', '\r\n')}> `);
+    return;
   }
   if (verb === 'after') {
     const [ms, ...next] = rest;
