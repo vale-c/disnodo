@@ -6,10 +6,11 @@ import {
   evaluateInPreview,
   previewVisible,
   processesMentioning,
+  showPreviewTab,
   waitForPreview,
 } from './preview-helpers';
 import { testShellEnv } from './terminal-helpers';
-import { launchWorkspace, viteCommand } from './workspace';
+import { launchWorkspace, nodeCommand, viteCommand } from './workspace';
 
 /** A workspace whose approved recipe serves the preview fixture with Vite. */
 const launchPreview = (mode = 'development') =>
@@ -60,6 +61,28 @@ test('the preview shows the running page with no privileges', async () => {
   }
 });
 
+test('an empty error page says what answered instead of showing white', async () => {
+  // Answers on PORT as a storage emulator does: 403 and nothing else.
+  const server = `require('http').createServer((q, s) => { s.statusCode = 403; s.end(); }).listen(process.env.PORT, '127.0.0.1')`;
+  const launched = await launchWorkspace(testShellEnv, {
+    repo: { recipe: { run: nodeCommand(server) } },
+    approve: true,
+  });
+  try {
+    await showPreviewTab(launched.window);
+    const alert = launched.window
+      .getByRole('region', { name: 'Workspace panel' })
+      .getByRole('alert');
+    await expect(alert).toContainText(/answered 403 Forbidden with an empty page/, {
+      timeout: 30_000,
+    });
+    await alert.getByRole('button', { name: 'Show logs' }).click();
+    await expect(launched.window.getByRole('button', { name: 'Show page' })).toBeVisible();
+  } finally {
+    await launched.close();
+  }
+});
+
 test('the preview server stops when the app quits or dies', async () => {
   for (const ending of ['quit', 'kill'] as const) {
     const mode = `e2e-${ending}-${process.pid}`;
@@ -83,9 +106,15 @@ test('closing the window with the preview open quits cleanly', async () => {
     const child = launched.app.process();
     const exited = once(child, 'exit');
     // Deferred, so the evaluation returns before the app starts exiting.
-    await launched.app.evaluate(({ BrowserWindow }) => {
+    // On macOS an app stays open with no windows, as the platform expects; Quit ends it there.
+    await launched.app.evaluate(({ app, BrowserWindow }) => {
       setImmediate(() => {
         BrowserWindow.getAllWindows()[0]?.close();
+        if (process.platform === 'darwin') {
+          setImmediate(() => {
+            app.quit();
+          });
+        }
       });
     });
     expect(await exited).toEqual([0, null]);

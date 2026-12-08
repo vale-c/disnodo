@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -104,7 +104,8 @@ test('a folder becomes a running workspace through the window, and stops, archiv
   await name.fill('Fix login');
   const form = page.getByRole('form', { name: 'New task' });
   const [project] = await projects(page);
-  expect(project?.displayRoot).toBe(repo.root);
+  // macOS's temporary folder is a symlink; the app shows the real path.
+  expect(project?.displayRoot).toBe(realpathSync(repo.root));
   await expect(form).toContainText('fix-login from main');
   await expect(form).toContainText(`${launched.userDataDir}/workspaces/${project!.name}/fix-login`);
   await expect(form).toContainText('Nothing runs until you approve the recipe.');

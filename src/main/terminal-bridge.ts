@@ -5,7 +5,7 @@ import type { TerminalAttachment, TerminalSink } from '../core/terminal/terminal
 import { channels } from '@shared/ipc';
 import type { TerminalEvent, TerminalSessionId, TerminalSize } from '@shared/terminal';
 import type { WorkspaceId } from '@shared/workspace';
-import { agentIds, agentProvider, type AgentId } from '@shared/agents';
+import { agentIds, canResume, type AgentId } from '@shared/agents';
 import { confirmEnding } from './confirmation';
 import { attempt, type IpcRouter } from './ipc';
 
@@ -48,8 +48,12 @@ export type TerminalLauncher = (request: {
   readonly size: TerminalSize;
   readonly agent?: AgentId | undefined;
   readonly prompt?: string | undefined;
-  /** Picks up the agent's earlier session, by its own id where it has one. */
-  readonly resume?: { readonly id: string | undefined } | undefined;
+  /**
+   * Picks up the agent's earlier session, by its own id where it has one. `session` is the
+   * exact past record being resumed, whose place the new session takes.
+   */
+  readonly resume?:
+    { readonly session: TerminalSessionId; readonly id: string | undefined } | undefined;
 }) => Promise<CreateTerminalOptions>;
 
 export interface TerminalBridge {
@@ -106,23 +110,37 @@ export function registerTerminalBridge(
     return host.close(id);
   };
 
+  /** Past sessions being resumed now: a second press must not start the agent twice. */
+  const resuming = new Set<string>();
   router.handle(channels.terminalCreate, schemas.create, ({ resume, ...request }) =>
     attempt(async () => {
       if (resume === undefined) return host.create(await launch(request));
       const past = host.list().find(({ id }) => id === resume);
       if (
+        resuming.has(resume) ||
         past?.status.kind !== 'past' ||
         past.agent === undefined ||
         past.workspaceId !== request.workspaceId ||
-        agentProvider(past.agent).resume === undefined
+        !canResume(past)
       ) {
         throw new Error('That session cannot be resumed.');
       }
-      const info = host.create(
-        await launch({ ...request, agent: past.agent, resume: { id: past.resumeId } }),
-      );
+      resuming.add(resume);
+      let info;
+      try {
+        info = host.create(
+          await launch({
+            ...request,
+            agent: past.agent,
+            resume: { session: past.id, id: past.resumeId },
+          }),
+        );
+      } catch (error) {
+        resuming.delete(resume);
+        throw error;
+      }
       // The resumed session takes the earlier one's place.
-      void close(past.id);
+      void Promise.resolve(close(past.id)).finally(() => resuming.delete(resume));
       return info;
     }),
   );

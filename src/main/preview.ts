@@ -18,6 +18,13 @@ const platform: Platform =
 
 const securedPartitions = new Set<string>();
 
+/** A world id of our own, apart from the page's (0) and Electron's. */
+const emptyCheckWorld = 1_001;
+const emptyDocument = `(() => {
+  const body = document.body;
+  return !body || (body.innerText.trim() === '' && !body.querySelector('img, svg, canvas, video, iframe'));
+})()`;
+
 /**
  * Preview pages get nothing: no permissions, no downloads. Applied once per
  * partition, before any page loads in it.
@@ -58,6 +65,8 @@ export class PreviewController {
   #inspector: PreviewInspector | undefined;
   #target: PreviewTarget | null = null;
   #bounds: PreviewBounds | null = null;
+  /** The main frame's HTTP status from its last navigation. */
+  #status: { readonly code: number; readonly text: string } | undefined;
   #state: PreviewState = {
     target: null,
     url: null,
@@ -231,6 +240,7 @@ export class PreviewController {
         this.#window.webContents.focus();
     });
     this.#inspector = inspector;
+    this.#status = undefined;
     // Frames inside the page may go anywhere a direct load could; only the page itself is pinned.
     const pinToTarget = (event: Electron.Event<{ url: string; isMainFrame: boolean }>) => {
       const current = this.#state.target;
@@ -286,6 +296,7 @@ export class PreviewController {
         canGoBack: contents.navigationHistory.canGoBack(),
         canGoForward: contents.navigationHistory.canGoForward(),
       });
+      void this.#reportEmptyErrorPage(contents);
     });
     contents.on('page-title-updated', (_event, title) => {
       this.#update({ title });
@@ -297,7 +308,8 @@ export class PreviewController {
         canGoForward: contents.navigationHistory.canGoForward(),
       });
     };
-    contents.on('did-navigate', (_event, url) => {
+    contents.on('did-navigate', (_event, url, code, statusText) => {
+      this.#status = { code, text: statusText };
       // A new document, or the same one reloaded: what the old one logged no longer applies,
       // and what was picked in it is gone.
       inspector.stop();
@@ -349,6 +361,29 @@ export class PreviewController {
     if (contents && !contents.isDestroyed() && Math.abs(contents.getZoomFactor() - zoom) > 0.001) {
       contents.setZoomFactor(zoom);
     }
+  }
+
+  /**
+   * An HTTP error with nothing in it renders as a white page, and no load
+   * fails, so the status is reported as the error instead. A server that is
+   * not the app, such as a storage emulator, answers like that.
+   */
+  async #reportEmptyErrorPage(contents: Electron.WebContents): Promise<void> {
+    const answered = this.#status;
+    if (!answered || answered.code < 400) return;
+    // An isolated world, so the page's own scripts cannot change the answer.
+    const empty: unknown = await contents
+      .executeJavaScriptInIsolatedWorld(emptyCheckWorld, [{ code: emptyDocument }])
+      .catch(() => false);
+    // A load that started meanwhile, a reload included, decides for itself.
+    const current =
+      this.#view?.webContents === contents && this.#status === answered && !contents.isLoading();
+    if (empty !== true || !current) return;
+    const host = new URL(contents.getURL()).host;
+    const reply = [String(answered.code), answered.text].filter(Boolean).join(' ');
+    this.#update({
+      error: `${host} answered ${reply} with an empty page. It may not be your app: the logs show where your app listens.`,
+    });
   }
 
   #recordError(message: string, source: string | null): void {

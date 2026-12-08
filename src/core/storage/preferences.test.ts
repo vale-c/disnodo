@@ -30,12 +30,13 @@ describe('Preferences', () => {
   it('gives a state file from before preferences a place for them, and keeps what it held', async () => {
     folder = await mkdtemp(join(tmpdir(), 'disnodo-preferences-'));
     const file = join(folder, 'state.db');
-    // Schema 4 as its release wrote it, reached by undoing the one step since.
+    // Schema 4 as its release wrote it, reached by undoing the steps since.
     let db = openDatabase(file);
     db.exec(`
       INSERT INTO projects VALUES ('p1', '/repo', 'repo', 1);
       INSERT INTO workspaces (id, project_id, name, branch, path, base_commit, created_at, position)
         VALUES ('w1', 'p1', 'one', 'one', '/repo/one', 'abc', 2, 0);
+      DROP TABLE delegations;
       DROP TABLE preferences;
       PRAGMA user_version = 4;
     `);

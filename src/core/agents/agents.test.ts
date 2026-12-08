@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { agentLaunch, availableAgents } from './agents';
+import { canResume } from '@shared/agents';
 
 let root: string;
 afterEach(async () => {
@@ -35,13 +36,13 @@ describe('agents', () => {
   const shell = { file: '/bin/zsh', args: ['-l'] };
   const reopen = `; exec '/bin/zsh' '-l'`;
   const line = (...args: Parameters<typeof agentLaunch>) =>
-    agentLaunch(...args).command.args.at(-1);
+    agentLaunch(...args).command.args.at(-2);
 
   it('starts the agent in an interactive shell that becomes a shell again when it exits', () => {
     expect(agentLaunch('claude', shell)).toEqual({
       command: {
         file: '/bin/zsh',
-        args: ['-l', '-i', '-c', `claude${reopen}`],
+        args: ['-l', '-i', '-c', `claude${reopen}`, 'disnodo-agent'],
         name: 'Claude Code',
       },
       paste: undefined,
@@ -61,7 +62,7 @@ describe('agents', () => {
     );
     // An agent that takes no prompt starts without it and gets it pasted.
     expect(agentLaunch('aider', shell, { extra, prompt })).toMatchObject({
-      command: { args: ['-l', '-i', '-c', `aider '--model' 'x'${reopen}`] },
+      command: { args: ['-l', '-i', '-c', `aider '--model' 'x'${reopen}`, 'disnodo-agent'] },
       paste: prompt,
     });
     // A prompt that looks like an option is still the prompt.
@@ -81,6 +82,11 @@ describe('agents', () => {
     expect(line('codex', shell, { extra, resume: true })).toBe(
       `codex 'resume' '--last' '--model' 'x'${reopen}`,
     );
+    // Claude Code never falls back to the folder's latest conversation.
+    expect(() => line('claude', shell, { resume: true })).toThrow(/only by a session id/);
+    expect(canResume({ agent: 'claude' })).toBe(false);
+    expect(canResume({ agent: 'claude', resumeId: id })).toBe(true);
+    expect(canResume({ agent: 'codex' })).toBe(true);
     // An agent without its own resume ignores the id.
     expect(line('gemini', shell, { sessionId: id })).toBe(`gemini${reopen}`);
   });

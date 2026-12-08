@@ -13,6 +13,8 @@ import {
 import { TerminalSession } from './terminal-session';
 
 export interface CreateTerminalOptions {
+  /** Chosen by the caller when something must know the session before it starts. */
+  readonly id?: TerminalSessionId | undefined;
   readonly workspaceId: WorkspaceId;
   readonly cwd: string;
   readonly size: TerminalSize;
@@ -62,7 +64,8 @@ export class TerminalHost {
 
   create(options: CreateTerminalOptions): TerminalSessionInfo {
     if (!isDirectory(options.cwd)) throw new Error(`Not a directory: ${options.cwd}`);
-    const id = randomUUID() as TerminalSessionId;
+    const id = options.id ?? (randomUUID() as TerminalSessionId);
+    if (this.#sessions.has(id) || this.#past.has(id)) throw new Error(`Session ${id} exists`);
     const command: NonNullable<CreateTerminalOptions['command']> =
       options.command ?? defaultShell(this.#options.baseEnv, this.#options.platform);
     const session = new TerminalSession(

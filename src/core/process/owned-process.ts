@@ -2,6 +2,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
 import type { Readable } from 'node:stream';
 import { setTimeout as delay } from 'node:timers/promises';
+import { liveGroupMembers } from './inspect';
 
 /**
  * Supervisor run by /bin/sh as the leader of a new process group. It starts
@@ -150,7 +151,12 @@ export class OwnedProcess {
       process.kill(-this.#group, signal);
       return true;
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error;
+      const code = (error as NodeJS.ErrnoException).code;
+      // macOS answers EPERM, not ESRCH, for a group left with only zombies. Any member still
+      // alive keeps the error: the group is the user's own, so it cannot be signalled for a
+      // reason Disnodo should not hear about.
+      if (code !== 'ESRCH' && !(code === 'EPERM' && liveGroupMembers(this.#group) === 0))
+        throw error;
       this.#groupGone = true;
       return false;
     }

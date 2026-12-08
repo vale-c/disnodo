@@ -442,6 +442,9 @@ export function RunPane(props: RunPaneProps) {
               overlay={overlay}
               viewport={viewport}
               onFrame={setFrame}
+              onShowOutput={() => {
+                props.onViewChange('output');
+              }}
             />
             {inspect.kind === 'off' && inspectError && (
               <InspectProblem

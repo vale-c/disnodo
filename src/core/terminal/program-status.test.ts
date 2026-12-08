@@ -312,7 +312,7 @@ describe('withoutSource', () => {
 });
 
 describe('decideSource', () => {
-  const launchArgs = ['-i', '-c', 'claude; exec /bin/sh'];
+  const launchArgs = ['-i', '-c', 'claude; exec /bin/sh', 'disnodo-agent'];
   const spawned = ['/bin/sh', ...launchArgs];
   const decide = (patch: Partial<Parameters<typeof decideSource>[0]>) =>
     decideSource({ agent: true, launchArgs, read: spawned, ended: false, ...patch });
@@ -333,6 +333,9 @@ describe('decideSource', () => {
     expect(decide({ read: [] })).toBe('unverified');
     expect(decide({ read: [...spawned, 'extra'] })).toBe('unverified');
     expect(decide({ read: ['/bin/sh', '-i', '-c', 'cat crafted'] })).toBe('unverified');
+    expect(decide({ read: ['/bin/sh', '-i', '-c', 'cat crafted', 'disnodo-agent'] })).toBe(
+      'unverified',
+    );
     expect(decide({ read: 'exited' })).toBe('unverified');
   });
 
@@ -346,16 +349,31 @@ describe('decideSource', () => {
 
   it('credits no one in a session without an agent', () => {
     expect(decide({ agent: false })).toBe('unverified');
-    expect(decide({ agent: false, read: 'unavailable' })).toBe('unverified');
+    expect(decide({ agent: false, read: { command: spawned.join(' ') } })).toBe('unverified');
   });
 
-  it('credits the agent where the platform cannot say otherwise', () => {
-    expect(decide({ read: 'unavailable' })).toBe('agent');
+  it('compares the plain last word where only ps can read the arguments', () => {
+    // ps escapes what it prints: a multi-line, non-ASCII prompt never reads back as it was.
+    expect(
+      decide({
+        read: { command: '/bin/zsh -i -c claude \\n caf\\M-C ; exec /bin/zsh disnodo-agent' },
+      }),
+    ).toBe('agent');
+    expect(decide({ read: { command: '/bin/zsh' } })).toBe('unverified');
+    expect(decide({ read: { command: '-zsh' } })).toBe('unverified');
+    expect(decide({ read: { command: '/bin/sh xdisnodo-agent' } })).toBe('unverified');
+    expect(decide({ read: { command: '/bin/sh disnodo-agent extra' } })).toBe('unverified');
+    expect(
+      decide({
+        launchArgs: ['-c', 'claude\nfix it'],
+        read: { command: '/bin/sh -c claude fix it' },
+      }),
+    ).toBe('unverified');
   });
 
   it('never goes back to the agent once it has ended', () => {
     expect(decide({ ended: true })).toBe('unverified');
-    expect(decide({ ended: true, read: 'unavailable' })).toBe('unverified');
+    expect(decide({ ended: true, read: { command: spawned.join(' ') } })).toBe('unverified');
   });
 });
 

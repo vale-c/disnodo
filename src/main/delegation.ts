@@ -15,6 +15,7 @@ import type { TerminalSessionId } from '@shared/terminal';
 import type { WorkspaceId, WorkspaceInfo } from '@shared/workspace';
 import type { TerminalHost } from '../core/terminal/terminal-host';
 import type { WorkspaceManager } from '../core/workspace/manager';
+import type { DelegationLink, DelegationStore } from './delegation-store';
 import type { TerminalLauncher } from './terminal-bridge';
 
 /** A request is one line of JSON; nothing an agent sends needs more. */
@@ -53,12 +54,32 @@ const request = z.object({
 });
 
 interface Delegate {
+  /** The session that delegated it, which changes only when that exact session is resumed. */
+  parentSession: TerminalSessionId;
+  readonly parentWorkspaceId: WorkspaceId;
   readonly workspaceId: WorkspaceId;
-  readonly sessionId: TerminalSessionId;
+  /** The delegate's session, which changes when the developer resumes it. */
+  sessionId: TerminalSessionId;
   /** When the agent was last given something to do: its task, or what was sent after. */
   askedAt: number;
   /** Whether the agent has been seen working since then. */
   worked: boolean;
+  /**
+   * Kept from an earlier run and not yet followed into a session of this one. If its record
+   * goes, the developer closed it or resumed it in a way delegation cannot follow.
+   */
+  fromEarlierRun: boolean;
+}
+
+/** The terminal that holds a token. */
+export interface Caller {
+  readonly workspaceId: WorkspaceId;
+  readonly sessionId: TerminalSessionId;
+  /**
+   * The past session this one resumes, exactly: its delegated work becomes this session's once
+   * this session is running. Absent for anything that is not that same agent session.
+   */
+  succeeds?: TerminalSessionId | undefined;
 }
 
 export interface DelegationOptions {
@@ -68,6 +89,8 @@ export interface DelegationOptions {
   readonly cliPath: string;
   readonly host: TerminalHost;
   readonly manager: WorkspaceManager;
+  /** Keeps which session delegated what across runs; never a token. */
+  readonly store: DelegationStore;
   readonly launch: TerminalLauncher;
   readonly defaultAgent: () => AgentId;
 }
@@ -76,14 +99,15 @@ export interface DelegationOptions {
  * Lets an agent in a Disnodo terminal hand work to another agent: a new workspace in its own
  * project, an agent started there on a task, and that agent's state, screen and input after.
  * The `disnodo` command talks to this over a socket only the user can open. Each terminal gets
- * its own token, and a token reaches only the work its terminal delegated.
+ * its own token, and a token reaches only the work its terminal's session delegated. After a
+ * restart, that work is reached again only from the same agent session, resumed.
  */
 export class Delegation {
   readonly #options: DelegationOptions;
-  /** Token → the workspace of the terminal that holds it. */
-  readonly #callers = new Map<string, WorkspaceId>();
-  /** Token → what that terminal delegated, oldest first. */
-  readonly #delegates = new Map<string, Delegate[]>();
+  /** Token → the terminal that holds it. Tokens live only as long as the app. */
+  readonly #callers = new Map<string, Caller>();
+  /** Everything delegated, oldest first. */
+  #delegates: Delegate[] = [];
   #server: Server | undefined;
   #unsubscribe: (() => void) | undefined;
 
@@ -99,10 +123,10 @@ export class Delegation {
     return join(this.#options.dir, 'bin');
   }
 
-  /** Variables for a new terminal in `workspaceId`: its token, the socket, and the command. */
-  envFor(workspaceId: WorkspaceId, path: string | undefined): Record<string, string> {
+  /** Variables for a new terminal: its token, the socket, and the command. */
+  envFor(caller: Caller, path: string | undefined): Record<string, string> {
     const token = randomBytes(24).toString('hex');
-    this.#callers.set(token, workspaceId);
+    this.#callers.set(token, { ...caller });
     return {
       [delegationEnv.socket]: this.socketPath,
       [delegationEnv.token]: token,
@@ -111,6 +135,7 @@ export class Delegation {
   }
 
   async start(): Promise<void> {
+    this.#load();
     await mkdir(this.binDir, { recursive: true, mode: 0o700 });
     const quote = (text: string) => `'${text.replaceAll("'", `'\\''`)}'`;
     await writeFile(
@@ -136,16 +161,76 @@ export class Delegation {
     // Work is seen as it happens: a turn can start and end between two looks.
     const { host } = this.#options;
     this.#unsubscribe = host.onChange(() => {
+      void this.#settleSuccessions();
       const working = new Set(
         host
           .list()
           .filter((session) => sessionActivity(session).kind === 'working')
           .map(({ id }) => id),
       );
-      for (const delegate of [...this.#delegates.values()].flat()) {
+      for (const delegate of this.#delegates) {
         if (working.has(delegate.sessionId)) delegate.worked = true;
       }
     });
+  }
+
+  /**
+   * The work kept from earlier runs. Only a past session can be resumed into its delegating
+   * place, so work of any other session is dropped.
+   */
+  #load(): void {
+    const { host, store } = this.#options;
+    const past = new Set(
+      host
+        .list()
+        .filter(({ status }) => status.kind === 'past')
+        .map(({ id }) => id),
+    );
+    let links: DelegationLink[] = [];
+    try {
+      links = store.all();
+      for (const parent of new Set(links.map(({ parentSession }) => parentSession))) {
+        if (!past.has(parent)) store.forget(parent);
+      }
+    } catch (error) {
+      console.error('[delegation] the delegated work of earlier runs cannot be read', error);
+    }
+    this.#delegates = links
+      .filter(({ parentSession }) => past.has(parentSession))
+      .map(({ delegateSession, ...link }) => ({
+        ...link,
+        sessionId: delegateSession,
+        worked: false,
+        fromEarlierRun: true,
+      }));
+  }
+
+  /**
+   * A resumed session takes the place of the one it resumes once it runs: as the session that
+   * delegated, and as a delegate. A launch that never started a session passes nothing on.
+   */
+  async #settleSuccessions(): Promise<void> {
+    const { host, store } = this.#options;
+    for (const caller of this.#callers.values()) {
+      const past = caller.succeeds;
+      const session = past === undefined ? undefined : host.get(caller.sessionId);
+      // A resume that failed leaves its terminal a shell, which must not take the work over.
+      if (past === undefined || !session || !(await session.agentRunning())) continue;
+      if (caller.succeeds !== past) continue;
+      caller.succeeds = undefined;
+      for (const delegate of this.#delegates) {
+        if (delegate.parentSession === past) delegate.parentSession = caller.sessionId;
+        if (delegate.sessionId === past) {
+          delegate.sessionId = caller.sessionId;
+          delegate.fromEarlierRun = false;
+        }
+      }
+      try {
+        store.succeed(past, caller.sessionId);
+      } catch (error) {
+        console.error('[delegation] keeping a resumed session’s delegated work failed', error);
+      }
+    }
   }
 
   dispose(): void {
@@ -180,18 +265,23 @@ export class Delegation {
       const { token } = parsed.data;
       const caller = this.#callers.get(token);
       if (!caller) return { ok: false, error: 'This terminal was not started by this Disnodo.' };
-      return { ok: true, value: await this.#handle(token, caller, parsed.data.request) };
+      await this.#settleSuccessions();
+      return { ok: true, value: await this.#handle(caller.sessionId, caller, parsed.data.request) };
     } catch (error) {
       return { ok: false, error: error instanceof Error ? error.message : String(error) };
     }
   }
 
-  async #handle(token: string, caller: WorkspaceId, request: DelegationRequest): Promise<unknown> {
-    const { manager, host, launch } = this.#options;
+  async #handle(
+    owner: TerminalSessionId,
+    caller: Caller,
+    request: DelegationRequest,
+  ): Promise<unknown> {
+    const { manager, host, launch, store } = this.#options;
     switch (request.op) {
       case 'new': {
         const workspaces = await manager.workspaces();
-        const from = workspaces.find((workspace) => workspace.id === caller);
+        const from = workspaces.find((workspace) => workspace.id === caller.workspaceId);
         if (!from || from.archived)
           throw new Error('The workspace this terminal belongs to is gone.');
         const workspace = await manager.createWorkspace(
@@ -210,20 +300,26 @@ export class Delegation {
           }),
         );
         const delegate: Delegate = {
+          parentSession: owner,
+          parentWorkspaceId: caller.workspaceId,
           workspaceId: workspace.id,
           sessionId: session.id,
           askedAt: Date.now(),
           worked: false,
+          fromEarlierRun: false,
         };
-        const delegates = this.#delegates.get(token) ?? [];
-        delegates.push(delegate);
-        this.#delegates.set(token, delegates);
+        this.#delegates.push(delegate);
+        try {
+          store.add({ ...delegate, delegateSession: delegate.sessionId });
+        } catch (error) {
+          console.error('[delegation] keeping delegated work failed', error);
+        }
         return this.#status(delegate, workspace);
       }
       case 'list': {
         const workspaces = await manager.workspaces();
         return Promise.all(
-          (this.#delegates.get(token) ?? []).map((delegate) =>
+          this.#of(owner).map((delegate) =>
             this.#status(
               delegate,
               workspaces.find(({ id }) => id === delegate.workspaceId),
@@ -232,14 +328,19 @@ export class Delegation {
         );
       }
       case 'show': {
-        const { delegate, workspace } = await this.#find(token, request.target);
+        const { delegate, workspace } = await this.#find(owner, request.target);
         const status = await this.#status(delegate, workspace);
         const screen = host.get(delegate.sessionId)?.screenText(request.lines ?? defaultLines);
         return { ...status, screen: screen ?? '' };
       }
       case 'send': {
-        const { delegate } = await this.#find(token, request.target);
+        const { delegate } = await this.#find(owner, request.target);
         const session = host.get(delegate.sessionId);
+        if (!session && host.list().some(({ id }) => id === delegate.sessionId)) {
+          throw new Error(
+            'That agent’s session ended with an earlier run of Disnodo, so nothing can be sent to it until the developer resumes it in Disnodo.',
+          );
+        }
         // Once the agent exits its terminal is a shell, which would run the text as a command.
         if (!session || !(await session.agentRunning())) {
           throw new Error('That agent has ended, so nothing can be sent to it.');
@@ -255,20 +356,30 @@ export class Delegation {
         }
         delegate.askedAt = Date.now();
         delegate.worked = false;
+        try {
+          store.asked(delegate.workspaceId, delegate.askedAt);
+        } catch (error) {
+          console.error('[delegation] keeping when a delegate was asked failed', error);
+        }
         session.paste(request.text, true);
         return { sent: true };
       }
     }
   }
 
-  /** A delegate of `token`'s terminal, by workspace name, branch or id. */
+  /** What `owner` delegated, oldest first. */
+  #of(owner: TerminalSessionId): Delegate[] {
+    return this.#delegates.filter(({ parentSession }) => parentSession === owner);
+  }
+
+  /** A delegate of `owner`, by workspace name, branch or id. */
   async #find(
-    token: string,
+    owner: TerminalSessionId,
     target: string,
   ): Promise<{ delegate: Delegate; workspace: WorkspaceInfo | undefined }> {
     const workspaces = await this.#options.manager.workspaces();
     const wanted = target.trim().toLowerCase();
-    for (const delegate of this.#delegates.get(token) ?? []) {
+    for (const delegate of this.#of(owner)) {
       const workspace = workspaces.find(({ id }) => id === delegate.workspaceId);
       const names = [delegate.workspaceId, workspace?.name, workspace?.branch];
       if (names.some((name) => name?.toLowerCase() === wanted)) return { delegate, workspace };
@@ -300,6 +411,24 @@ export class Delegation {
         deletions: changes.deletions,
       },
     };
+    if (session?.status.kind === 'past') {
+      return {
+        ...base,
+        state: 'past',
+        finished: false,
+        detail:
+          'Its agent ended with an earlier run of Disnodo. The developer can resume it in Disnodo.',
+      };
+    }
+    if (!session && delegate.fromEarlierRun) {
+      return {
+        ...base,
+        state: 'past',
+        finished: false,
+        detail:
+          'Its agent ended with an earlier run of Disnodo, and the developer closed it or resumed it outside delegation.',
+      };
+    }
     if (!session || !running) {
       return {
         ...base,

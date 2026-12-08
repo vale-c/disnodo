@@ -12,6 +12,7 @@ import { Catalog } from '../workspace/catalog';
 import { KeptSessions, type KeptSessionStore, type PastSessionInfo } from './kept-sessions';
 import { TerminalHost, terminalEnvironment } from './terminal-host';
 import type { TerminalSession, TerminalSink } from './terminal-session';
+import { pasteText } from './terminal-session';
 
 const aTimestamp = expect.any(Number) as number;
 
@@ -106,6 +107,31 @@ describe('TerminalHost', () => {
     expect(host.list()[0]?.size).toEqual({ cols: 132, rows: 41 });
   });
 
+  it('keeps pasted text inside the paste, whatever it holds', async () => {
+    const host = createHost();
+    // Nested, the end marker survives a single removal: ESC [ 2 0 ESC [ 2 0 1 ~ 1 ~.
+    const hostile = 'a\x1b[20\x1b[201~1~b\r\x15c\x03\nd';
+    const delivered = '\x1b[200~' + pasteText(hostile) + '\x1b[201~';
+    const info = host.create({
+      workspaceId,
+      cwd: tmpdir(),
+      size: { cols: 80, rows: 24 },
+      command: sh(
+        `stty raw -echo; printf '\\033[?2004h'; head -c ${Buffer.byteLength(delivered)} | od -An -tx1`,
+      ),
+    });
+    const session = host.get(info.id)!;
+    const sink = new Recorder();
+    session.attach(sink);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    session.paste(hostile, false);
+    await until(() => sink.exitStatus !== undefined);
+    const bytes = ((sink.snapshot ?? '') + sink.output).replace(/\s+/g, ' ');
+    expect(bytes).toContain(Buffer.from(delivered).toString('hex').replace(/(..)/g, '$1 ').trim());
+    // ESC only opens and closes the paste; no carriage return or other control key gets through.
+    expect(pasteText(hostile)).toBe('a[20[201~1~b\nc\nd');
+  });
+
   it('passes binary input through byte for byte', async () => {
     const host = createHost();
     const info = host.create({
@@ -121,7 +147,8 @@ describe('TerminalHost', () => {
     // A legacy mouse report byte above 0x7f; as text it would be sent as UTF-8 (c2 85).
     session.write(Buffer.from([0x41, 0x85, 0x42]));
     await until(() => sink.exitStatus !== undefined);
-    expect((sink.snapshot ?? '') + sink.output).toContain('41 85 42');
+    // od spaces its columns differently on Linux and macOS.
+    expect(((sink.snapshot ?? '') + sink.output).replace(/\s+/g, ' ')).toContain('41 85 42');
   });
 
   it('replays the screen to a new attachment and stops feeding a detached one', async () => {
@@ -545,7 +572,7 @@ describe('program status', () => {
       workspaceId,
       cwd: tmpdir(),
       size,
-      command: { file: '/bin/sh', args: ['-i', '-c', `${script}; exec /bin/sh`] },
+      command: { file: '/bin/sh', args: ['-i', '-c', `${script}; exec /bin/sh`, 'disnodo-agent'] },
       agent: 'claude',
     });
 
@@ -609,7 +636,12 @@ describe('program status', () => {
       size,
       command: {
         file: join(process.cwd(), 'e2e/fixtures/test-shell.sh'),
-        args: ['-i', '-c', `sh -c 'printf "${report('state=done')}"; sleep 0.5'; exec /bin/sh`],
+        args: [
+          '-i',
+          '-c',
+          `sh -c 'printf "${report('state=done')}"; sleep 0.5'; exec /bin/sh`,
+          'disnodo-agent',
+        ],
       },
       agent: 'claude',
     });
@@ -682,7 +714,12 @@ describe('program status', () => {
       // Not `exec`ed into: the launch process stays until it exits itself.
       command: {
         file: '/bin/sh',
-        args: ['-i', '-c', `sh -c 'printf "${report('state=working')}"; sleep 0.3'; true`],
+        args: [
+          '-i',
+          '-c',
+          `sh -c 'printf "${report('state=working')}"; sleep 0.3'; true`,
+          'disnodo-agent',
+        ],
       },
       agent: 'claude',
     });
@@ -760,7 +797,8 @@ describe('program status', () => {
     host.create({ workspaceId, cwd: tmpdir(), size, command: sh(`printf '${burst}'; sleep 5`) });
     await until(() => host.list()[0]?.programs[0]?.state === 'idle');
     await new Promise((resolve) => setTimeout(resolve, 200));
-    expect(changes).toBeLessThanOrEqual(3);
+    // A macOS PTY hands the burst over in more reads than Linux does; 400 reports still make a handful.
+    expect(changes).toBeLessThanOrEqual(5);
   });
 });
 
@@ -780,7 +818,11 @@ describe('kept sessions', () => {
     folders.push(folder);
     const file = join(folder, 'agent.sh');
     await writeFile(file, script);
-    return { command: { file: '/bin/sh', args: [file] }, agent: 'gemini' as const };
+    // The marker, as agentLaunch adds it, is what macOS's ps comparison recognises.
+    return {
+      command: { file: '/bin/sh', args: [file, 'disnodo-agent'] },
+      agent: 'gemini' as const,
+    };
   };
 
   function openStore(): KeptSessions {

@@ -1,6 +1,6 @@
 # Workspaces
 
-This page explains how Disnodo turns a repository into workspaces that run, how it finds the right page to preview, and what survives each interruption. It records the M1 decisions and the alternatives they replaced.
+This page explains how Disnodo turns a repository into workspaces that run, how it finds the right page to preview and what survives each interruption.
 
 ## Projects, recipes and approval
 
@@ -18,19 +18,19 @@ A name whose branch or folder is taken is refused with "Give the workspace anoth
 
 A workspace can also start on a local branch that exists. "Use an existing branch…" in the form lists the project's local branches, the ones no folder has first. The workspace takes the branch as it is: no branch is made, and the folder comes from the workspace's name. Git allows a branch one folder at a time, so a branch that a folder has checked out is refused, with the folder and its workspace named. A folder deleted by hand still counts for Git until `git worktree prune` runs, and the refusal says so. Disnodo prunes nothing itself.
 
-Only a local branch is matched, by its exact name. A tag, a remote's branch and a revision such as `main@{1}` are refused, because Git would make a branch or detach the checkout for those. A second name for a branch, which is a symbolic ref under `refs/heads`, is refused too, because Git would check the branch itself out in a second folder. A creation that fails keeps the branch: what a failed creation may delete is what it made, and here it made no branch. `ROADMAP.md` at commit `5325ca5` lists the limits, under "Unverified or limited".
+Only a local branch is matched, by its exact name. A tag, a remote's branch and a revision such as `main@{1}` are refused, because Git would make a branch or detach the checkout for those. To start on a branch that only a remote has, make it local first, for example with `git branch <name> origin/<name>` in a terminal of the project. A second name for a branch, which is a symbolic ref under `refs/heads`, is refused too, because Git would check the branch itself out in a second folder. The list offers the 500 local branches with the latest commits, and the form has no field to type another name. A creation that fails keeps the branch, because a failed creation deletes only what it made, and here it made no branch.
 
 ## Finding the page
 
 The service gets `PORT`, the first port of its lease, and `DISNODO_PORT_BASE` and `DISNODO_PORT_COUNT` for the rest. The preview shows a listener that answers HTTP among the TCP ports that the service's own process group holds, `PORT` first, then the rest of the lease. So a page never belongs to another program, and a service that ignores `PORT`, such as Vite's default `vite` command, still gets the right preview.
 
-Until `PORT` answers, another listener that answers stands in, and Disnodo keeps looking for `PORT` for a minute. A service that opens an API port before its web server, as `concurrently` setups often do, so ends on the web server.
+Until `PORT` answers, another listener that answers stands in, and Disnodo keeps looking for `PORT` for a minute. So a service that opens an API port before its web server, as `concurrently` setups often do, still ends on the web server.
 
 Disnodo leaves out ports that its own runtime listens on. Chromium opens listeners without close-on-exec, so every child of the runtime inherits them, and a service would otherwise be credited with a port it never opened.
 
-The probe backs off from 150 ms to 1 s between looks. Output cuts the second half of each wait short, because servers print as they start listening. On a Vite fixture that answers 170 ms after it starts, the page is found a median of 266 ms after the click.
+The probe backs off from 150 ms to 1 s between looks. New output cuts the second half of each wait short, because servers print as they start listening. On a Vite fixture that answers 170 ms after it starts, the page is found a median of 266 ms after the click.
 
-An address typed into Preview's field replaces the service's page for that workspace, and holds when the service restarts. It may be any loopback address, so a server started by hand previews without a recipe.
+An address typed into Preview's field replaces the service's page for that workspace and holds when the service restarts. It may be any loopback address, so a server started by hand previews without a recipe.
 
 These alternatives were rejected:
 
@@ -53,9 +53,11 @@ End-to-end tests cover every row: `e2e/workspaces.spec.ts`, and `e2e/preview.spe
 
 ## Limits
 
-- Owned processes and listener attribution need POSIX. Listener attribution reads procfs on Linux and asks `lsof` on macOS, which is untested.
-- Services and setup inherit the runtime's file descriptors that lack close-on-exec, such as Chromium's listeners. Disnodo no longer credits them to a service, but it does not close them, because a POSIX shell cannot portably close descriptors above 9.
+- Owned processes and listener attribution need POSIX. Listener attribution reads procfs on Linux and asks `lsof` on macOS.
+- Services and setup inherit the runtime's file descriptors that lack close-on-exec, such as Chromium's listeners. Disnodo does not credit them to a service, but it does not close them either, because a POSIX shell cannot portably close descriptors above 9.
 - A service killed by a signal reports exit code 128 plus the signal's number, as shells do, such as 137 for `SIGKILL`.
 - A project whose folder is deleted or moved stays in the sidebar and says its folder is gone, until it is forgotten or the folder is moved back.
 - Workspaces live in a folder named after the project, so two projects whose folders share a name share it, and a workspace name one of them uses is refused for the other.
+- A creation that a Git hook fails after the hook wrote files keeps the folder, with the branch checked out in it, because those files may be someone's work. The error says that the folder was kept. Run `git worktree remove <folder>` in the project to clear it.
+- A refusal for a folder that is gone names `git worktree prune`, which drops every worktree of the project whose folder is gone and not locked, not only the one named.
 - Repository scripts run with the user's permissions. Worktrees and browser partitions isolate files and cookies, not processes.

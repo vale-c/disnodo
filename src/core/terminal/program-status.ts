@@ -1,4 +1,5 @@
 import type { BlockedKind, ProgramRecord, ReportedProgram, ReportSource } from '@shared/terminal';
+import type { LaunchRead } from '../process/inspect';
 
 /**
  * The Program Status Protocol (OSC 7501, revision 0.4): programs report
@@ -160,14 +161,12 @@ export function withoutSource(
   return remaining.length === records.length ? records : remaining;
 }
 
-/** `unreadable`: the read failed while the process may still be there, so it says nothing. */
-export type LaunchRead = 'exited' | 'unavailable' | 'unreadable' | readonly string[];
-
 /**
  * Credits a report to the agent while the spawned process still ends with its
  * launch arguments. A wrapper script runs as `interpreter script <arguments>`,
- * so only the end is compared. Without procfs every report counts as the
- * agent's.
+ * so only the end is compared. Where only `ps` can read the arguments, it
+ * prints them joined and escaped, so only the launch's last word, a plain
+ * marker, is compared. A read that cannot decide credits no one.
  */
 export function decideSource(session: {
   readonly agent: boolean;
@@ -177,9 +176,14 @@ export function decideSource(session: {
 }): ReportSource {
   if (!session.agent || session.ended) return 'unverified';
   const { read, launchArgs } = session;
-  if (read === 'unavailable') return 'agent';
-  if (read === 'exited' || read === 'unreadable') return 'unverified';
-  if (launchArgs.length === 0 || read.length < launchArgs.length) return 'unverified';
+  if (read === 'exited' || read === 'unreadable' || launchArgs.length === 0) return 'unverified';
+  if ('command' in read) {
+    // ps prints arguments joined and escaped, so only a plain last word can be compared.
+    const last = launchArgs.at(-1) ?? '';
+    if (!/^[\w.-]+$/.test(last)) return 'unverified';
+    return read.command.endsWith(` ${last}`) ? 'agent' : 'unverified';
+  }
+  if (read.length < launchArgs.length) return 'unverified';
   const tail = read.slice(read.length - launchArgs.length);
   return tail.every((arg, i) => arg === launchArgs[i]) ? 'agent' : 'unverified';
 }

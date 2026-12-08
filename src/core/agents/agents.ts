@@ -20,6 +20,13 @@ export async function availableAgents(env: NodeJS.ProcessEnv): Promise<AgentInfo
   return found.filter((agent) => agent !== null);
 }
 
+/**
+ * The launch shell's last argument, which it takes as $0. `ps` mangles prompts it prints
+ * (newlines, tabs, non-ASCII), so where there is no procfs this plain word is what tells the
+ * launch shell from the shell it later becomes.
+ */
+export const launchMarker = 'disnodo-agent';
+
 export interface AgentLaunch {
   readonly command: { readonly file: string; readonly args: string[]; readonly name: string };
   /** A prompt the agent cannot take on its command line, to paste once it is ready. */
@@ -71,7 +78,7 @@ export function agentLaunch(
   return {
     command: {
       file: shell.file,
-      args: [...shell.args, '-i', '-c', `${line}; exec ${reopen}`],
+      args: [...shell.args, '-i', '-c', `${line}; exec ${reopen}`, launchMarker],
       name: provider.name,
     },
     paste: prompt && provider.prompt.kind === 'none' ? prompt : undefined,

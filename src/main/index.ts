@@ -9,10 +9,12 @@ import { loginShellEnvironment } from '../core/process/shell-environment';
 import { openDatabase } from '../core/storage/database';
 import { Preferences } from '../core/storage/preferences';
 import { KeptSessions } from '../core/terminal/kept-sessions';
+import { KeptDelegations } from './delegation-store';
 import { defaultShell, TerminalHost } from '../core/terminal/terminal-host';
 import { WorkspaceManager } from '../core/workspace/manager';
 import { originOf } from '@shared/origin';
 import type { WorkspaceId } from '@shared/workspace';
+import type { TerminalSessionId } from '@shared/terminal';
 import { forwardCommand, registerAppBridge } from './app-bridge';
 import { appOrigin, registerAppProtocol, registerAppScheme } from './app-protocol';
 import { IpcRouter } from './ipc';
@@ -236,12 +238,24 @@ if (!app.requestSingleInstanceLock()) {
             : agentProvider(agent).resume?.assign
               ? randomUUID()
               : undefined;
+      const id = randomUUID() as TerminalSessionId;
+      // A resume inherits the past session's delegated work only when it is that exact session:
+      // the agent started under an id Disnodo chose and resumes by it. Otherwise it gets nothing.
+      const succeeds =
+        resume?.id !== undefined &&
+        agent !== undefined &&
+        agentProvider(agent).resume?.assign !== undefined
+          ? resume.session
+          : undefined;
       return {
+        id,
         workspaceId,
         cwd,
         size,
         baseEnv,
-        ...(delegation && { env: delegation.envFor(workspaceId, baseEnv['PATH']) }),
+        ...(delegation && {
+          env: delegation.envFor({ workspaceId, sessionId: id, succeeds }, baseEnv['PATH']),
+        }),
         ...(agent === undefined
           ? {}
           : {
@@ -266,6 +280,7 @@ if (!app.requestSingleInstanceLock()) {
             cliPath: join(import.meta.dirname, 'cli.js'),
             host,
             manager: workspaces,
+            store: new KeptDelegations(db),
             launch: (request) => launch(request),
             defaultAgent: () => {
               const chosen = preferences.get('agent');

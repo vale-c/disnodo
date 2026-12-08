@@ -30,22 +30,29 @@ export interface PreviewError {
 /** The page's errors kept at most: the oldest give way to new ones. */
 export const previewErrorLimit = 50;
 const messageLimit = 2_000;
+const sourceLimit = 500;
 
 /** `errors` with one more occurrence of `error`: a repeat is counted, not listed again. */
 export function recordError(
   errors: readonly PreviewError[],
   error: { readonly message: string; readonly source: string | null },
 ): readonly PreviewError[] {
-  const message =
-    error.message.length > messageLimit
-      ? `${error.message.slice(0, messageLimit)}…`
-      : error.message;
-  const index = errors.findIndex(
-    (each) => each.message === message && each.source === error.source,
-  );
+  const message = clip(plainText(error.message), messageLimit);
+  const source = error.source === null ? null : clip(plainText(error.source), sourceLimit);
+  const index = errors.findIndex((each) => each.message === message && each.source === source);
   const repeated = errors[index];
   if (repeated) return errors.with(index, { ...repeated, count: repeated.count + 1 });
-  return [...errors, { message, source: error.source, count: 1 }].slice(-previewErrorLimit);
+  return [...errors, { message, source, count: 1 }].slice(-previewErrorLimit);
+}
+
+/** A page controls this text; it reaches the screen and the agent without control characters. */
+function plainText(text: string): string {
+  // eslint-disable-next-line no-control-regex
+  return text.replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, '');
+}
+
+function clip(text: string, limit: number): string {
+  return text.length > limit ? `${text.slice(0, limit)}…` : text;
 }
 
 /** The errors as a message to the workspace's agent: what page, what failed, where, how often. */

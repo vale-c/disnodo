@@ -16,7 +16,7 @@ export async function createAgentShim(command = statusAgentCommand): Promise<{
       await writeFile(join(bin, file), `#!/bin/sh\n${body}\n`);
       await chmod(join(bin, file), 0o755);
     };
-    await script('claude', `exec ${command}`);
+    await script('claude', `exec ${command} "$@"`);
     await script(
       'login-shell',
       `PATH='${bin}':"$PATH"; export PATH\nexec '${testShellEnv.SHELL}' "$@"`,

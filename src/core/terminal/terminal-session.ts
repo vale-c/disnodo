@@ -1,4 +1,3 @@
-import { existsSync, readFileSync } from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
 import { SerializeAddon } from '@xterm/addon-serialize';
 import { Terminal as HeadlessTerminal } from '@xterm/headless';
@@ -18,6 +17,7 @@ import {
 import { enableUnicode11 } from '@shared/unicode-widths';
 import type { WorkspaceId } from '@shared/workspace';
 import type { AgentId } from '@shared/agents';
+import { launchArguments, processStat } from '../process/inspect';
 import {
   applyProgramReport,
   decideSource,
@@ -27,7 +27,6 @@ import {
   ProgramStatusProbes,
   unfinishedAgentState,
   withoutSource,
-  type LaunchRead,
 } from './program-status';
 
 export interface LaunchSpec {
@@ -231,7 +230,18 @@ export class TerminalSession {
    * program runs in it, e.g. "vim" inside a shell. Closing would end it.
    */
   get foregroundJob(): string | undefined {
-    return this.#foreground()?.name;
+    const job = this.#foreground();
+    // While the agent Disnodo launched still runs, it is the session's own program, whatever
+    // process group the shell gave it (macOS's bash 3.2 gives its -c command a job of its own).
+    // A job the agent starts in a group of its own is still named, where the group can be read.
+    if (
+      this.#info.agent !== undefined &&
+      !this.#launchEnded &&
+      (job?.group === undefined || processStat(job.group)?.ppid === this.#pty.pid)
+    ) {
+      return undefined;
+    }
+    return job?.name;
   }
 
   #foreground(): ForegroundJob | undefined {
@@ -239,7 +249,7 @@ export class TerminalSession {
     const name = this.#pty.process;
     if (!name) return undefined;
     const group = foregroundGroup(this.#pty.pid);
-    // Without procfs, compare names: argv[0] on Linux ("/bin/zsh", "-zsh"), the executable on macOS.
+    // When the group cannot be read, compare names: argv[0] on Linux ("/bin/zsh", "-zsh"), the executable on macOS.
     if (group === undefined) {
       const ownProgram = [this.#file, this.#program, `-${this.#program}`].includes(name);
       return ownProgram ? undefined : { name: basename(name) };
@@ -257,7 +267,6 @@ export class TerminalSession {
    * arguments.
    */
   #watchLaunch(): void {
-    if (!existsSync('/proc/self')) return;
     this.#launchWatch = setInterval(() => {
       this.#reportSource();
     }, launchCheckMs);
@@ -265,8 +274,8 @@ export class TerminalSession {
 
   /**
    * Whether the agent Disnodo launched here still runs: false once its launch shell has replaced
-   * itself with a plain shell, read afresh. Without procfs this cannot be seen, and an agent
-   * session counts as running while its process does.
+   * itself with a plain shell, read afresh. When the arguments cannot be read, it is not
+   * running: typing must never reach a shell on a guess.
    */
   async agentRunning(): Promise<boolean> {
     // Not before the first launch check: until its exec, the process shows its parent's arguments.
@@ -291,7 +300,7 @@ export class TerminalSession {
   /** Who a report arriving now comes from. Closes the latch when the launch is seen gone. */
   #reportSource(): ReportSource {
     if (this.#info.agent === undefined || this.#launchEnded) return 'unverified';
-    const read = readLaunchArguments(this.#pty.pid);
+    const read = launchArguments(this.#pty.pid);
     const source = decideSource({
       agent: true,
       launchArgs: this.#launchArgs,
@@ -321,10 +330,7 @@ export class TerminalSession {
 
   /** Sends text as a terminal's paste would; with `submit`, presses Enter after it. */
   paste(text: string, submit: boolean): void {
-    // Text only: an escape could end the paste early and run the rest as keys, and other
-    // control characters are keys too. Tabs and line breaks stay text inside the paste.
-    // eslint-disable-next-line no-control-regex
-    const plain = text.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\x80-\x9f]/g, '');
+    const plain = pasteText(text);
     // Unbracketed, a newline would submit early; a carriage return is what Enter sends.
     this.write(
       this.#mirror.modes.bracketedPasteMode
@@ -695,59 +701,39 @@ class PrivateModes {
   }
 }
 
-/** Reads `/proc/<pid>/cmdline`. */
-function readLaunchArguments(pid: number): LaunchRead {
-  try {
-    const text = readFileSync(`/proc/${pid}/cmdline`, 'utf8');
-    // Arguments end with NUL; a zombie has none.
-    return text === '' ? [] : (text.endsWith('\0') ? text.slice(0, -1) : text).split('\0');
-  } catch (error) {
-    if (!existsSync('/proc/self')) return 'unavailable';
-    // Only a missing process has exited. Too many open files, say, would end the agent's credit for nothing.
-    const code = error instanceof Error && 'code' in error ? error.code : undefined;
-    return code === 'ENOENT' || code === 'ESRCH' ? 'exited' : 'unreadable';
-  }
-}
-
-/**
- * The foreground process group of the terminal `pid` controls (Linux procfs),
- * or undefined where procfs is unavailable.
- */
+/** The foreground process group of the terminal `pid` controls, if it can be read. */
 function foregroundGroup(pid: number): number | undefined {
-  const tpgid = Number(procStat(pid)?.[5]);
-  return Number.isInteger(tpgid) && tpgid > 0 ? tpgid : undefined;
+  const tpgid = processStat(pid)?.tpgid;
+  return tpgid !== undefined && Number.isInteger(tpgid) && tpgid > 0 ? tpgid : undefined;
 }
 
 /**
  * The process groups of `leader`'s ancestors, nearest first, stopping below
- * `top`. Undefined where procfs or the leader is missing.
+ * `top`. Undefined when the leader cannot be read.
  */
 function processGroupsAbove(leader: number, top: number): number[] | undefined {
-  let stat = procStat(leader);
+  let stat = processStat(leader);
   if (stat === undefined) return undefined;
   const groups: number[] = [];
   // Bounded in case of a cycle through reused PIDs.
   for (let depth = 0; depth < 64; depth++) {
-    const parent = Number(stat[1]);
-    if (parent === top || parent <= 1) break;
-    stat = procStat(parent);
+    if (stat.ppid === top || stat.ppid <= 1) break;
+    stat = processStat(stat.ppid);
     if (stat === undefined) break;
-    groups.push(Number(stat[2]));
+    groups.push(stat.pgrp);
   }
   return groups;
 }
 
 /**
- * The fields of /proc/<pid>/stat after the parenthesized command: state ppid
- * pgrp session tty_nr tpgid ... Undefined where the process or procfs is missing.
+ * Text as a paste may carry it: line breaks as newlines, and no control character but tab
+ * and newline. Pasted text can come from a page, a file name or another agent. Without ESC
+ * it cannot close a bracketed paste early, and without the rest it cannot press keys the
+ * developer never saw, such as Enter or Ctrl-U.
  */
-function procStat(pid: number): string[] | undefined {
-  try {
-    const stat = readFileSync(`/proc/${pid}/stat`, 'utf8');
-    return stat.slice(stat.lastIndexOf(')') + 2).split(' ');
-  } catch {
-    return undefined;
-  }
+export function pasteText(text: string): string {
+  // eslint-disable-next-line no-control-regex
+  return text.replace(/\r\n?/g, '\n').replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, '');
 }
 
 async function settlesWithin(promise: Promise<void>, timeoutMs: number): Promise<boolean> {
