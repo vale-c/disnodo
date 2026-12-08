@@ -17,6 +17,7 @@ import type {
   ProjectInfo,
   RecipeDraft,
   Removal,
+  ShipState,
   WorkspaceChanges,
   WorkspaceId,
   WorkspaceInfo,
@@ -83,6 +84,10 @@ export interface WorkspaceApi {
   removal(id: WorkspaceId): Promise<CommandResult<Removal>>;
   /** The workspace's work against its project's base branch: commits and uncommitted changes. */
   changes(id: WorkspaceId): Promise<CommandResult<WorkspaceChanges>>;
+  /** Where the branch stands: uncommitted work, unpushed commits, its pull request. */
+  shipState(id: WorkspaceId): Promise<CommandResult<ShipState>>;
+  /** Commits everything with `message`, pushes, and opens a pull request if there is none. */
+  ship(id: WorkspaceId, message: string | null): Promise<CommandResult<ShipState>>;
   /** Puts one changed file back as it is on the base branch; its changes are lost. */
   discardFile(id: WorkspaceId, path: string): Promise<CommandResult>;
   changeSummaries(): Promise<Partial<Record<WorkspaceId, ChangeSummary>>>;
