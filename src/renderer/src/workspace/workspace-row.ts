@@ -126,25 +126,16 @@ function named(
   return `${activity.who} ${activity.source === 'agent' ? agent : other}`;
 }
 
-export function deferredLast(needs: readonly Need[], deferred: ReadonlySet<string>): Need[] {
-  return [
-    ...needs.filter((need) => !deferred.has(need.key)),
-    ...needs.filter((need) => deferred.has(need.key)),
-  ];
-}
-
 export interface TopNeed {
-  readonly level: NeedLevel | 'later';
+  readonly level: NeedLevel;
   readonly word: string;
   readonly fact: string;
   readonly source: 'observed' | 'reported';
 }
 
-export function topNeed(need: Need, deferred: boolean): TopNeed {
+export function topNeed(need: Need): TopNeed {
   const { level, source, word } = needKinds[need.kind];
-  return deferred
-    ? { level: 'later', word: `later ${word}`, fact: need.fact, source }
-    : { level, word, fact: need.fact, source };
+  return { level, word, fact: need.fact, source };
 }
 
 export interface NeedMarks {
@@ -152,20 +143,12 @@ export interface NeedMarks {
   readonly label: string;
 }
 
-export function needMarks(
-  needs: readonly Need[],
-  deferred: ReadonlySet<string>,
-  max: number,
-): NeedMarks {
+export function needMarks(needs: readonly Need[], max: number): NeedMarks {
   const marked = needs.slice(0, max);
-  const words = marked
-    .map((need) => `${deferred.has(need.key) ? 'later ' : ''}${needKinds[need.kind].word}`)
-    .join(', ');
+  const words = marked.map((need) => needKinds[need.kind].word).join(', ');
   const more = needs.length - marked.length;
   return {
-    glyphs: marked.map((need) =>
-      deferred.has(need.key) ? 'later' : needGlyphs[needKinds[need.kind].level],
-    ),
+    glyphs: marked.map((need) => needGlyphs[needKinds[need.kind].level]),
     label: more > 0 ? `${words} and ${more} more` : words,
   };
 }

@@ -14,12 +14,14 @@ interface TerminalPaneProps {
   /** Every session, so each keeps its screen while another workspace is shown. */
   readonly sessions: readonly TerminalSessionInfo[];
   readonly activeId: TerminalSessionId | undefined;
+  /** The keys of the needs the developer has seen; the header's line leaves them out. */
+  readonly seen: ReadonlySet<string>;
   /** A session of another place, laid over the peek frame with the keyboard in it. */
   readonly peekId: TerminalSessionId | undefined;
   /** The workspace the pane works in, named in its header. */
   readonly context: string | undefined;
   readonly focusRequest: number;
-  readonly docket: Pick<Docket, 'blocked' | 'ready' | 'later'>;
+  readonly docket: Pick<Docket, 'blocked' | 'ready'>;
   readonly back: { readonly name: string } | undefined;
   readonly onNext: () => void;
   readonly onBack: () => void;
@@ -43,6 +45,7 @@ export function TerminalPane({
   context,
   focusRequest,
   docket,
+  seen,
   back,
   onNext,
   onBack,
@@ -56,7 +59,7 @@ export function TerminalPane({
   children,
 }: TerminalPaneProps) {
   const active = sessions.find((session) => session.id === activeId);
-  const activeLine = active && sessionLine(active);
+  const activeLine = active && sessionLine(active, seen);
   const parts = docketParts(docket);
   const press = (action: () => void) => () => {
     action();

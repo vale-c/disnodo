@@ -29,8 +29,7 @@
 .glyph[data-state='idle'],
 .glyph[data-state='unknown'],
 .glyph[data-state='quiet'],
-.glyph[data-state='need-claim'],
-.glyph[data-state='later'] {
+.glyph[data-state='need-claim'] {
   color: var(--text-tertiary);
 }
 

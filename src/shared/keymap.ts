@@ -19,7 +19,6 @@ export type AppCommandId =
   | 'terminal.focus'
   | 'request.next'
   | 'request.back'
-  | 'request.later'
   | 'request.peek'
   | 'sidebar.toggle'
   | 'preview.toggle'
@@ -73,7 +72,6 @@ const appBindings: Readonly<Record<AppCommandId, Binding>> = {
   'terminal.focus': both({ code: 'Backquote', ctrl: true }),
   'request.next': { mac: { code: 'KeyJ', meta: true }, other: ctrlShift('KeyJ') },
   'request.back': { mac: { code: 'KeyJ', meta: true, shift: true }, other: ctrlShift('KeyH') },
-  'request.later': { mac: { code: 'KeyL', meta: true }, other: ctrlShift('KeyL') },
   'request.peek': { mac: { code: 'KeyK', meta: true, shift: true }, other: ctrlShift('KeyK') },
   'sidebar.toggle': { mac: { code: 'KeyB', meta: true }, other: ctrlShift('KeyB') },
   'preview.toggle': { mac: { code: 'Backslash', meta: true }, other: ctrlShift('Backslash') },
