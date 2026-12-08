@@ -24,6 +24,7 @@ import { registerTerminalBridge, type TerminalLauncher } from './terminal-bridge
 import { Delegation } from './delegation';
 import { rememberPlace, savedPlace } from './window-place';
 import { registerWorkspaceBridge } from './workspace-bridge';
+import icon from '../../build/icon.png?asset';
 
 // The dev server URL is only honoured for unpackaged builds so an inherited
 // environment variable can never point a shipped app at foreign content.
@@ -71,6 +72,8 @@ function openMainWindow(
     minHeight: 480,
     show: false,
     title: 'Disnodo',
+    // macOS and Windows take the icon from the packaged app; Linux takes it from the window.
+    ...(process.platform === 'linux' ? { icon } : {}),
     autoHideMenuBar: true,
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#16171a' : '#f2f3f6',
     webPreferences: {
