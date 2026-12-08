@@ -1,9 +1,9 @@
-import { File } from '@pierre/diffs/react';
-import { ChevronLeft, ChevronRight, Search } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { ChevronRight, Search } from 'lucide-react';
+import { lazy, Suspense, useMemo, useState } from 'react';
 import type { ChangedFile, WorkspaceId } from '@shared/workspace';
 import { StatusMark } from '../changes/ChangesView';
-import { usePalette } from '../theme';
+import { useDraftPaths } from './drafts';
+import { folderOf, nameOf, ReaderBar } from './ReaderBar';
 import { useFileContent, useFiles } from './useFiles';
 import styles from './FilesView.module.css';
 
@@ -21,7 +21,7 @@ interface FilesViewProps {
   readonly onShowChange: (path: string) => void;
 }
 
-/** The workspace's files: a tree to find one, then the file to read. Nothing here edits. */
+/** The workspace's files: a tree to find one, then the file to read and, when needed, edit. */
 export function FilesView(props: FilesViewProps) {
   return props.open ? <FileReader {...props} path={props.open} /> : <FileTree {...props} />;
 }
@@ -50,11 +50,10 @@ function treeOf(paths: readonly string[]): Folder {
 }
 
 const byName = (a: string, b: string) => a.localeCompare(b, undefined, { sensitivity: 'base' });
-const nameOf = (path: string) => path.slice(path.lastIndexOf('/') + 1);
-const folderOf = (path: string) => path.slice(0, path.lastIndexOf('/') + 1);
 
 function FileTree({ workspaceId, changed, onOpen }: FilesViewProps) {
   const files = useFiles(workspaceId);
+  const drafted = useDraftPaths(workspaceId);
   const [query, setQuery] = useState('');
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
   const paths = files.kind === 'ready' ? files.value.paths : undefined;
@@ -108,6 +107,14 @@ function FileTree({ workspaceId, changed, onOpen }: FilesViewProps) {
             {nameOf(path)}
           </span>
           {showFolder && <span className={styles.folderHint}>{folderOf(path)}</span>}
+          {drafted.has(path) && (
+            <span
+              className={styles.unsaved}
+              role="img"
+              aria-label="Unsaved changes"
+              title="Unsaved changes"
+            />
+          )}
           {status && <StatusMark status={status} />}
         </button>
       </li>
@@ -198,6 +205,8 @@ function FileTree({ workspaceId, changed, onOpen }: FilesViewProps) {
 
 const rowIndent = (depth: number) => `calc(var(--space-2) + ${depth * 12}px)`;
 
+const FileEditor = lazy(() => import('./FileEditor'));
+
 function FileReader({
   workspaceId,
   path,
@@ -206,50 +215,33 @@ function FileReader({
   onShowChange,
 }: FilesViewProps & { readonly path: string }) {
   const content = useFileContent(workspaceId, path);
-  const { palette } = usePalette();
   const status = changed.get(path);
-  const file = useMemo(
-    () =>
-      content.kind === 'ready' && content.value.kind === 'text'
-        ? { name: path, contents: content.value.text }
-        : undefined,
-    [content, path],
+  const back = () => {
+    onOpen(undefined);
+  };
+  const bar = (
+    <ReaderBar path={path} status={status} autoFocus onBack={back} onShowChange={onShowChange} />
   );
+  if (content.kind === 'ready' && content.value.kind === 'text') {
+    return (
+      <div className={styles.files}>
+        <Suspense fallback={bar}>
+          <FileEditor
+            key={path}
+            workspaceId={workspaceId}
+            path={path}
+            content={content.value}
+            status={status}
+            onBack={back}
+            onShowChange={onShowChange}
+          />
+        </Suspense>
+      </div>
+    );
+  }
   return (
     <div className={styles.files}>
-      <div className={styles.readerBar}>
-        <button
-          type="button"
-          className={styles.back}
-          aria-label="Back to files"
-          title="Back to files (Esc)"
-          autoFocus
-          onClick={() => {
-            onOpen(undefined);
-          }}
-          onKeyDown={(event) => {
-            if (event.key === 'Escape') onOpen(undefined);
-          }}
-        >
-          <ChevronLeft />
-        </button>
-        <span className={styles.path} title={path}>
-          <span className={styles.pathFolder}>{folderOf(path)}</span>
-          <span className={styles.pathName}>{nameOf(path)}</span>
-        </span>
-        {status && (
-          <button
-            type="button"
-            className={styles.showChange}
-            onClick={() => {
-              onShowChange(path);
-            }}
-          >
-            <StatusMark status={status} />
-            View change
-          </button>
-        )}
-      </div>
+      {bar}
       <div className={styles.scroller}>
         {content.kind === 'failed' ? (
           <p className={styles.quiet} role="alert">
@@ -261,14 +253,7 @@ function FileReader({
           <p className={styles.quiet}>
             Too large to show here ({Math.round(content.value.size / 1024)} KB).
           </p>
-        ) : (
-          file && (
-            <File
-              file={file}
-              options={{ theme: palette.syntax, disableFileHeader: true, overflow: 'scroll' }}
-            />
-          )
-        )}
+        ) : null}
       </div>
     </div>
   );

@@ -33,6 +33,7 @@ import type {
   WorkspaceCommits,
   WorkspaceFiles,
   FileContent,
+  FileSave,
   WorkspaceId,
   WorkspaceInfo,
 } from '../shared/workspace';
@@ -132,6 +133,15 @@ export interface WorkspaceApi {
   files(id: WorkspaceId): Promise<CommandResult<WorkspaceFiles>>;
   /** One file of the checkout, read to be shown; nothing outside it can be read. */
   readFile(id: WorkspaceId, path: string): Promise<CommandResult<FileContent>>;
+  /** Saves a file of the checkout, refused if it changed on disk since `version` was read. */
+  writeFile(
+    id: WorkspaceId,
+    path: string,
+    text: string,
+    version: string,
+  ): Promise<CommandResult<FileSave>>;
+  /** Names the files with unsaved edits, so quitting asks before losing them. */
+  reportUnsaved(paths: readonly string[]): void;
   /** Puts one changed file back as it is on the base branch; its changes are lost. */
   discardFile(id: WorkspaceId, path: string): Promise<CommandResult>;
   changeSummaries(): Promise<Partial<Record<WorkspaceId, ChangeSummary>>>;

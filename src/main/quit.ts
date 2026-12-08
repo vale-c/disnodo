@@ -4,6 +4,8 @@ import { confirmEnding } from './confirmation';
 interface QuitFlowOptions {
   /** Jobs running in terminals that quitting would end. */
   readonly runningJobs: () => readonly string[];
+  /** Files edited in the window and not saved, which quitting would lose. */
+  readonly unsavedFiles: () => readonly string[];
   /** Stops everything the runtime owns; the app exits only after it settles. */
   readonly shutdown: () => Promise<unknown>;
   /** The window a confirmation is modal to. */
@@ -13,7 +15,7 @@ interface QuitFlowOptions {
 type QuitState = 'idle' | 'confirming' | 'stopping' | 'done';
 
 /**
- * Every quit asks first when it would end running jobs, then waits for owned
+ * Every quit asks first when it would end running jobs or lose unsaved edits, then waits for owned
  * processes and terminals to stop. Outside macOS, closing the window quits,
  * so it takes the same path. Returns the guard to install on each window.
  */
@@ -23,8 +25,12 @@ export function installQuitFlow(options: QuitFlowOptions): (window: BrowserWindo
   const confirmThenShutDown = async () => {
     try {
       const jobs = options.runningJobs();
+      const unsaved = options.unsavedFiles();
       const contents = options.window()?.webContents;
-      if (jobs.length > 0 && !(await confirmEnding(contents, { kind: 'quit', jobs }))) {
+      if (
+        (jobs.length > 0 || unsaved.length > 0) &&
+        !(await confirmEnding(contents, { kind: 'quit', jobs, unsaved }))
+      ) {
         state = 'idle';
         return;
       }

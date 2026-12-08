@@ -34,6 +34,13 @@ const schemas = {
   ship: z.object({ id: workspaceId, message: z.string().max(20_000).nullable() }),
   // A path inside the checkout; the manager refuses one that leaves it.
   file: z.object({ id: workspaceId, path: z.string().min(1).max(4_096) }),
+  // The core refuses more than it saves; this only bounds the message.
+  writeFile: z.object({
+    id: workspaceId,
+    path: z.string().min(1).max(4_096),
+    text: z.string().max(4 * 1024 * 1024),
+    version: z.string().regex(/^[0-9a-f]{64}$/),
+  }),
   delete: z.object({
     id: workspaceId,
     // The fingerprint of the changes the user saw and chose to lose; null for none.
@@ -256,6 +263,9 @@ export function registerWorkspaceBridge(router: IpcRouter, options: WorkspaceBri
   );
   router.handle(channels.workspaceReadFile, schemas.file, ({ id, path }) =>
     attempt(() => manager.readFile(id, path)),
+  );
+  router.handle(channels.workspaceWriteFile, schemas.writeFile, ({ id, path, text, version }) =>
+    attempt(() => manager.writeFile(id, path, text, version)),
   );
   router.handle(channels.workspaceChanges, schemas.workspace, ({ id }) =>
     attempt(() => manager.changes(id)),

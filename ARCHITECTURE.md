@@ -80,7 +80,7 @@ IPC validates the sender and the payload, exposes only scoped operations and run
 
 - One function in the main process hands an address to the system, and only an `http` or `https` address, whatever the window sent.
 - The window names an editor from a fixed list, never a file or a command. The launcher is found on the login shell's PATH and run without a shell.
-- The window reads a workspace's files only through a path that stays inside the checkout once every symlink is resolved.
+- The window reads and saves a workspace's files only through a path that stays inside the checkout once every symlink is resolved. A save names the version it was edited from, a digest of the file's bytes, and main writes only while the file still holds that version, so a write the developer has not seen is never overwritten. The new bytes replace the file whole, with its mode kept. A file that is not UTF-8, mixes line endings or is read-only on disk opens read-only. One race is accepted: a write that lands between main's last check and the replacement is lost, a window of microseconds.
 - Shipping commits and pushes the workspace's branch with plain `git push` and opens pull requests through `gh`. It never forces.
 
 Repository scripts still run with the user's permissions. Neither worktrees nor browser partitions sandbox them.

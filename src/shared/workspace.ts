@@ -269,11 +269,22 @@ export interface WorkspaceFiles {
   readonly truncated: boolean;
 }
 
-/** One file of a workspace, read to be looked at. */
+/** One file of a workspace, read to be looked at and, when it can be, edited. */
 export type FileContent =
-  | { readonly kind: 'text'; readonly text: string }
+  | {
+      readonly kind: 'text';
+      readonly text: string;
+      /** A digest of the file's bytes: a save names it, and is refused if the file moved on. */
+      readonly version: string;
+      /** Why the file cannot be edited here, or null when it can. */
+      readonly readOnly: string | null;
+    }
   | { readonly kind: 'binary' }
   | { readonly kind: 'too-large'; readonly size: number };
+
+/** What saving a file did: saved it, or refused because it changed on disk since it was read. */
+export type FileSave =
+  { readonly kind: 'saved'; readonly version: string } | { readonly kind: 'conflict' };
 
 /** A workspace branch's pull request on GitHub, as `gh` reports it. */
 export interface PullRequestInfo {
