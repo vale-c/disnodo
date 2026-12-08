@@ -5,6 +5,7 @@ import { WorkspaceError } from '../core/workspace/errors';
 import { channels } from '@shared/ipc';
 import { parseAgentArgs, themes, type Settings, type Theme } from '@shared/settings';
 import { agentIds, isAgentId, type AgentId } from '@shared/agents';
+import { parseAppearance } from '@shared/themes';
 import { attempt, type IpcRouter } from './ipc';
 
 const change = z
@@ -12,6 +13,8 @@ const change = z
     theme: z.enum(themes),
     agent: z.enum(agentIds),
     agentArgs: z.object({ id: z.enum(agentIds), text: z.string().max(4_096) }),
+    // Checked value by value as it is read, so a bad field falls back rather than refusing all.
+    appearance: z.record(z.string().max(40), z.unknown()),
   })
   .partial();
 
@@ -23,6 +26,7 @@ export function readSettings(preferences: Preferences): Settings {
     theme: themes.includes(theme as Theme) ? (theme as Theme) : 'system',
     // An agent this version does not know, e.g. one a newer version stored, reads as none.
     agent: isAgentId(agent) ? agent : null,
+    appearance: readAppearance(preferences),
     agentArgs: Object.fromEntries(
       agentIds.flatMap((id) => {
         const text = preferences.get(`agent-args:${id}`);
@@ -30,6 +34,14 @@ export function readSettings(preferences: Preferences): Settings {
       }),
     ),
   };
+}
+
+function readAppearance(preferences: Preferences) {
+  try {
+    return parseAppearance(JSON.parse(preferences.get('appearance') ?? 'null'));
+  } catch {
+    return parseAppearance(null);
+  }
 }
 
 /** The words added to an agent's command, or none when what is stored no longer parses. */
@@ -53,6 +65,10 @@ export function registerSettingsBridge(router: IpcRouter, preferences: Preferenc
         preferences.set(`agent-args:${update.agentArgs.id}`, update.agentArgs.text.trim());
       }
       if (update.agent) preferences.set('agent', update.agent);
+      if (update.appearance) {
+        const next = parseAppearance({ ...readAppearance(preferences), ...update.appearance });
+        preferences.set('appearance', JSON.stringify(next));
+      }
       if (update.theme) {
         preferences.set('theme', update.theme);
         nativeTheme.themeSource = update.theme;

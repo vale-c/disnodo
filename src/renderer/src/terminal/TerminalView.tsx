@@ -7,7 +7,7 @@ import { flowAckBatch, type TerminalExit, type TerminalSessionId } from '@shared
 import { enableUnicode11 } from '@shared/unicode-widths';
 import { webAddress } from '@shared/web-address';
 import { platform } from '../platform';
-import { useColorScheme } from '../theme';
+import { currentAppearance, usePalette } from '../theme';
 import { peekMark } from '../workspace/usePeek';
 import styles from './TerminalView.module.css';
 
@@ -46,8 +46,9 @@ interface HoveredLink {
   readonly low: boolean;
 }
 
-const fontFamily =
-  '"JetBrains Mono", "JetBrainsMono Nerd Font", "SF Mono", Menlo, "Cascadia Mono", Consolas, "DejaVu Sans Mono", monospace';
+/** The terminal's font: the chosen monospace family, then the usual fallbacks. */
+const monoFamily = () =>
+  `${getComputedStyle(document.documentElement).getPropertyValue('--font-mono').trim()}, "JetBrainsMono Nerd Font", "SF Mono", Menlo, "Cascadia Mono", Consolas, "DejaVu Sans Mono", monospace`;
 
 /** Reads the terminal palette from the active CSS tokens. */
 function readTheme(): ITheme {
@@ -109,7 +110,8 @@ export function TerminalView(props: TerminalViewProps) {
       low: event.clientY > (top + bottom) / 2,
     });
   });
-  const colorScheme = useColorScheme();
+  const { appearance, version: paintVersion } = usePalette();
+  const refit = useRef<(() => boolean) | null>(null);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -127,8 +129,8 @@ export function TerminalView(props: TerminalViewProps) {
       },
     };
     const terminal = new Terminal({
-      fontFamily,
-      fontSize: 13,
+      fontFamily: monoFamily(),
+      fontSize: currentAppearance().monoSize,
       lineHeight: 1.25,
       cursorBlink: true,
       cursorStyle: 'bar',
@@ -193,6 +195,7 @@ export function TerminalView(props: TerminalViewProps) {
       fit.fit();
       return true;
     };
+    refit.current = fitToContainer;
     let frame = 0;
     const resizeObserver = new ResizeObserver(() => {
       cancelAnimationFrame(frame);
@@ -215,8 +218,14 @@ export function TerminalView(props: TerminalViewProps) {
   }, [sessionId]);
 
   useEffect(() => {
-    if (terminalRef.current) terminalRef.current.options.theme = readTheme();
-  }, [colorScheme]);
+    const terminal = terminalRef.current;
+    if (!terminal) return;
+    terminal.options.theme = readTheme();
+    terminal.options.fontFamily = monoFamily();
+    terminal.options.fontSize = appearance.monoSize;
+    // A new font or size changes the cell, so the same box holds other columns and rows.
+    refit.current?.();
+  }, [paintVersion, appearance.monoSize]);
 
   // With a peek open two terminals are on screen, and only the one with the keyboard shows a
   // caret. Alone on screen, a terminal that lost the keyboard keeps its outline. This runs

@@ -31,6 +31,9 @@
   --radius-sm: 4px;
   --radius-md: 6px;
   --radius-lg: 10px;
+  --radius-panel: 12px;
+  /* The canvas shows between floating panels. */
+  --gutter: 6px;
 
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --duration-fast: 120ms;
@@ -118,4 +121,16 @@
     --terminal-bright-cyan: #90e1e6;
     --terminal-bright-white: #f4f5f7;
   }
+}
+
+/* Compact trades breathing room for rows: tighter spacing, gutters and lines. */
+:root[data-density='compact'] {
+  --text-md: 12px;
+  --leading-normal: 18px;
+  --leading-tight: 14px;
+  --space-1: 3px;
+  --space-2: 6px;
+  --space-3: 10px;
+  --gutter: 4px;
+  --radius-panel: 10px;
 }

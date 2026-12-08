@@ -4,7 +4,17 @@ import { useState, type ReactNode } from 'react';
 import type { SettingsChange } from '../../../preload/api';
 import type { EditorChoice, EditorId } from '@shared/editor';
 import type { Settings, Theme } from '@shared/settings';
-import { agentName, type AgentId, type AgentInfo } from '@shared/agents';
+import { agentName, isAgentId, type AgentId, type AgentInfo } from '@shared/agents';
+import {
+  accentNames,
+  monoFonts,
+  monoSizeRange,
+  themeFamilies,
+  uiFonts,
+  type AccentName,
+  type Appearance,
+} from '@shared/themes';
+import { useColorScheme } from '../theme';
 import { IconButton } from '../ui/IconButton';
 import styles from './SettingsDialog.module.css';
 
@@ -57,6 +67,10 @@ export function SettingsDialog(props: SettingsDialogProps) {
                   onChange={(theme) => void props.onChange({ theme })}
                 />
               </Row>
+              <AppearanceRows
+                appearance={settings.appearance}
+                onChange={(appearance) => void props.onChange({ appearance })}
+              />
             </Section>
             <Section title="Agents">
               <Row
@@ -67,7 +81,24 @@ export function SettingsDialog(props: SettingsDialogProps) {
                     : 'New agent session starts it.'
                 }
               >
-                {agents.length > 0 && defaultAgent && (
+                {agents.length > 3 && defaultAgent && (
+                  <select
+                    className={styles.select}
+                    aria-label="Default agent"
+                    value={defaultAgent}
+                    onChange={(event) => {
+                      const agent = event.target.value;
+                      if (isAgentId(agent)) void props.onChange({ agent });
+                    }}
+                  >
+                    {agents.map((agent) => (
+                      <option key={agent.id} value={agent.id}>
+                        {agent.name}
+                      </option>
+                    ))}
+                  </select>
+                )}
+                {agents.length > 0 && agents.length <= 3 && defaultAgent && (
                   <Segmented
                     label="Default agent"
                     options={agents.map((agent) => ({ value: agent.id, label: agent.name }))}
@@ -117,6 +148,156 @@ export function SettingsDialog(props: SettingsDialogProps) {
         </Dialog.Popup>
       </Dialog.Portal>
     </Dialog.Root>
+  );
+}
+
+/** Theme family, accent, density and fonts: each change paints the window at once. */
+function AppearanceRows({
+  appearance,
+  onChange,
+}: {
+  appearance: Appearance;
+  onChange: (change: Partial<Appearance>) => void;
+}) {
+  const scheme = useColorScheme();
+  const palette = themeFamilies.find((family) => family.id === appearance.family)?.[scheme];
+  return (
+    <>
+      <div className={styles.themes} role="radiogroup" aria-label="Colour theme">
+        {themeFamilies.map((family) => {
+          const colours = family[scheme];
+          return (
+            <button
+              key={family.id}
+              type="button"
+              role="radio"
+              aria-checked={appearance.family === family.id}
+              className={styles.themeCard}
+              style={{ background: colours.bg, color: colours.fg }}
+              onClick={() => {
+                onChange({ family: family.id });
+              }}
+            >
+              <span className={styles.themeName}>{family.name}</span>
+              <span className={styles.themeSwatches} aria-hidden>
+                {[colours.accent, colours.red, colours.yellow, colours.green, colours.blue].map(
+                  (colour) => (
+                    <span key={colour} style={{ background: colour }} />
+                  ),
+                )}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+      <Row label="Accent" hint="Controls, focus and the caret. Code keeps its colours.">
+        <div className={styles.accents} role="radiogroup" aria-label="Accent">
+          {accentNames.map((name: AccentName) => (
+            <button
+              key={name}
+              type="button"
+              role="radio"
+              aria-checked={appearance.accent === name}
+              aria-label={name === 'theme' ? 'Theme accent' : name}
+              title={name === 'theme' ? 'Theme accent' : name}
+              className={styles.accent}
+              style={{ background: palette?.[name === 'theme' ? 'accent' : name] }}
+              onClick={() => {
+                onChange({ accent: name });
+              }}
+            />
+          ))}
+        </div>
+      </Row>
+      <Row label="Density">
+        <Segmented
+          label="Density"
+          options={[
+            { value: 'compact', label: 'Compact' },
+            { value: 'cozy', label: 'Cozy' },
+          ]}
+          value={appearance.density}
+          onChange={(density) => {
+            onChange({ density });
+          }}
+        />
+      </Row>
+      <Row label="Interface font">
+        <FontField
+          label="Interface font"
+          value={appearance.uiFont}
+          suggestions={uiFonts}
+          onChange={(uiFont) => {
+            onChange({ uiFont });
+          }}
+        />
+      </Row>
+      <Row label="Code font" hint="The terminal and diffs.">
+        <div className={styles.fontPair}>
+          <FontField
+            label="Code font"
+            value={appearance.monoFont}
+            suggestions={monoFonts}
+            onChange={(monoFont) => {
+              onChange({ monoFont });
+            }}
+          />
+          <input
+            className={styles.size}
+            type="number"
+            aria-label="Code font size"
+            min={monoSizeRange.min}
+            max={monoSizeRange.max}
+            value={appearance.monoSize}
+            onChange={(event) => {
+              const size = Number(event.target.value);
+              if (size >= monoSizeRange.min && size <= monoSizeRange.max) {
+                onChange({ monoSize: size });
+              }
+            }}
+          />
+        </div>
+      </Row>
+    </>
+  );
+}
+
+/** A font family: one of the suggestions or any installed family, typed. */
+function FontField(props: {
+  label: string;
+  value: string;
+  suggestions: readonly string[];
+  onChange: (font: string) => void;
+}) {
+  const [draft, setDraft] = useState<string>();
+  const listId = `${props.label.replaceAll(' ', '-')}-fonts`;
+  const commit = () => {
+    const font = draft?.trim();
+    if (font && font !== props.value) props.onChange(font);
+    setDraft(undefined);
+  };
+  return (
+    <>
+      <input
+        className={styles.input}
+        aria-label={props.label}
+        list={listId}
+        spellCheck={false}
+        value={draft ?? props.value}
+        onChange={(event) => {
+          setDraft(event.target.value);
+        }}
+        onBlur={commit}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter') commit();
+        }}
+      />
+      <datalist id={listId}>
+        {props.suggestions.map((font) => (
+          <option key={font} value={font} />
+        ))}
+      </datalist>
+    </>
   );
 }
 

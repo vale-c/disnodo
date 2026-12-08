@@ -1,4 +1,5 @@
 import { parsePatchFiles, type DiffLineAnnotation, type FileDiffMetadata } from '@pierre/diffs';
+import { usePalette } from '../theme';
 import { FileDiff } from '@pierre/diffs/react';
 import { ChevronRight } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
@@ -76,6 +77,7 @@ function Changes({
   /** The file whose discard is being asked about, and Git's refusal if it came. */
   const [discarding, setDiscarding] = useState<{ path: string; error?: string }>();
   const [draft, setDraft] = useState<Draft>();
+  const { palette } = usePalette();
   const diffs = useMemo(() => {
     const byName = new Map<string, FileDiffMetadata>();
     for (const parsed of parsePatchFiles(changes.patch)) {
@@ -290,7 +292,7 @@ function Changes({
                       });
                     },
                     diffStyle,
-                    themeType: 'system',
+                    theme: palette.syntax,
                     disableFileHeader: true,
                     overflow: 'wrap',
                     lineDiffType: 'word',
