@@ -53,8 +53,8 @@
   padding: var(--space-1) 0 var(--space-5);
   --diffs-font-family: var(--font-mono);
   --diffs-header-font-family: var(--font-ui);
-  --diffs-font-size: var(--text-sm);
-  --diffs-line-height: 18px;
+  --diffs-font-size: calc(var(--mono-size) - 1px);
+  --diffs-line-height: calc(var(--mono-size) + 5px);
 }
 
 .list {
