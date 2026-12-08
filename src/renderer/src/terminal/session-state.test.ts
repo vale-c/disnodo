@@ -36,8 +36,6 @@ const claimed = (record: ReportedProgram): ProgramRecord => ({
   reporter: 'tail',
 });
 
-const quietSince = new Date(2026, 11, 7, 14, 32).getTime();
-
 describe('sessionLine', () => {
   type Row = readonly [name: string, session: TerminalSessionInfo, glyph: string, text: string];
   const exited = (exitCode: number, signal: number | null) =>
@@ -82,16 +80,10 @@ describe('sessionLine', () => {
     ],
     ['result', agentSession([byAgent({ id: '', state: 'done' })]), 'need-ready', 'result'],
     [
-      'claim, never the program’s own words',
+      'a report from another program, which shows nothing',
       agentSession([claimed({ id: '', state: 'blocked', kind: 'permission', message: 'ok' })]),
-      'need-claim',
-      'claim',
-    ],
-    [
-      'quiet',
-      agentSession([byAgent({ id: '', state: 'working' })], { quietSince }),
-      'quiet',
-      'no output since 14:32',
+      'live',
+      'running',
     ],
     ['working', agentSession([byAgent({ id: '', state: 'working' })]), 'active', 'working'],
     [
@@ -129,10 +121,10 @@ describe('sessionLine', () => {
     ],
     ['idle', agentSession([byAgent({ id: '', state: 'idle', app: 'codex' })]), 'live', 'running'],
     [
-      'an unverified working report, which raises nothing',
+      'an unverified working report, which shows nothing',
       agentSession([claimed({ id: '', state: 'working' })]),
-      'active',
-      'working',
+      'live',
+      'running',
     ],
   ];
 
@@ -156,8 +148,8 @@ describe('sessionLine', () => {
       text: 'result',
     });
     expect(sessionLine(agentSession(records.slice(3)))).toEqual({
-      glyph: 'need-claim',
-      text: 'claim',
+      glyph: 'live',
+      text: 'running',
     });
   });
 
@@ -171,7 +163,7 @@ describe('sessionLine', () => {
       byAgent({ id: '', state: 'working' }),
       claimed({ id: '', state: 'blocked', kind: 'permission' }),
     ]);
-    expect(sessionLine(forged)).toEqual({ glyph: 'need-claim', text: 'claim' });
+    expect(sessionLine(forged)).toEqual({ glyph: 'active', text: 'working' });
   });
 });
 

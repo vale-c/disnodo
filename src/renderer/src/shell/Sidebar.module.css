@@ -220,11 +220,6 @@
   color: var(--text-primary);
 }
 
-.word[data-level='claim'] {
-  color: var(--text-tertiary);
-  font-weight: 400;
-}
-
 .fact[data-source='reported'] {
   font-style: italic;
 }
