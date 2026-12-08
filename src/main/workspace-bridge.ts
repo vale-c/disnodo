@@ -244,6 +244,9 @@ export function registerWorkspaceBridge(router: IpcRouter, options: WorkspaceBri
   router.handle(channels.workspaceChanges, schemas.workspace, ({ id }) =>
     attempt(() => manager.changes(id)),
   );
+  router.handle(channels.workspaceCommits, schemas.workspace, ({ id }) =>
+    attempt(() => manager.commits(id)),
+  );
   router.handle(channels.workspaceChangeSummaries, schemas.none, () => manager.changeSummaries());
   router.handle(channels.workspacePullRequests, schemas.none, () => manager.pullRequests());
   router.handle(channels.workspaceRename, schemas.rename, ({ id, name }) =>

@@ -236,6 +236,16 @@ export interface WorkspaceChanges extends ChangeSummary {
   readonly truncated: boolean;
 }
 
+/** The commits a workspace's branch has made since it left its base branch, newest first. */
+export interface WorkspaceCommits {
+  /** The branch compared with. */
+  readonly base: string;
+  /** At most the newest few. */
+  readonly commits: readonly { readonly hash: string; readonly subject: string }[];
+  /** How many there are in all. */
+  readonly total: number;
+}
+
 /** The workspace's files, Git's ignored ones aside, as paths relative to its checkout. */
 export interface WorkspaceFiles {
   readonly paths: readonly string[];

@@ -11,7 +11,7 @@ import {
   type AppCommandId,
   type CommandId,
 } from '@shared/keymap';
-import type { TerminalSessionId } from '@shared/terminal';
+import type { TerminalSessionId, TerminalSessionInfo } from '@shared/terminal';
 import { maxAddressLength } from '@shared/web-address';
 import {
   currentBranch,
@@ -22,7 +22,7 @@ import {
   type WorkspaceId,
   type WorkspaceInfo,
 } from '@shared/workspace';
-import { canResume, type AgentId } from '@shared/agents';
+import { agentName, canResume, type AgentId } from '@shared/agents';
 import styles from './App.module.css';
 import { platform, shortcutLabel } from './platform';
 import { usePreviewState } from './preview/usePreviewState';
@@ -62,6 +62,7 @@ import { noTrail, previousOf, trailTo } from './workspace/previous';
 import { resolveSelection, type Selection } from './workspace/selection';
 import { slotOf, slotOrder } from './workspace/slots';
 import { DeleteWorkspace } from './workspace/DeleteWorkspace';
+import { HandOff, handOffTitle } from './workspace/HandOff';
 import { useAttending } from './workspace/useAttending';
 import { sessionArrivals, useDesktopNotifications } from './workspace/notify';
 import { useSeen, withoutSeen } from './workspace/seen';
@@ -192,6 +193,8 @@ export function App() {
   const [deleting, setDeleting] = useState<{ workspace: WorkspaceInfo; removal: Removal } | null>(
     null,
   );
+  /** The agent session whose work is being handed to another agent. */
+  const [handingOff, setHandingOff] = useState<TerminalSessionInfo | null>(null);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [previewCollapsed, setPreviewCollapsed] = useState(false);
   const [panelRequest, setPanelRequest] = useState<PanelRequest>();
@@ -636,6 +639,32 @@ export function App() {
     }
   };
 
+  /**
+   * Whether an agent session's work can go to another agent: the session is an agent's, live or
+   * past, its workspace can start one, and an agent is found to take it.
+   */
+  const canHandOff = (target: TerminalSessionInfo): boolean => {
+    const owner = workspaces.find((candidate) => candidate.id === target.workspaceId);
+    return (
+      target.agent !== undefined &&
+      owner !== undefined &&
+      !owner.archived &&
+      owner.checkout.kind === 'ready' &&
+      agents.length > 0
+    );
+  };
+
+  /** Starts the receiving agent on the note, beside the session it came from, which stays. */
+  const handOff = async (from: TerminalSessionInfo, agent: AgentId, note: string) => {
+    setHandingOff(null);
+    const started = await startSession(from.workspaceId, agent, note);
+    // The developer asked for the new agent, so it is what the keyboard goes to.
+    if (started && from.workspaceId !== workspace?.id) {
+      choose({ kind: 'workspace', id: from.workspaceId });
+    }
+    focusTerminal();
+  };
+
   /** What can be done to each object. The rows, their menus and the palette all read this. */
   const rowActions: RowActions = {
     project: (target) => [
@@ -676,6 +705,18 @@ export function App() {
               title: sessionActionTitles.rename,
               run: () => {
                 beginRename({ kind: 'session', id: target.id });
+              },
+            },
+          ]
+        : []),
+      ...(canHandOff(target)
+        ? [
+            {
+              id: 'handoff' as const,
+              title: handOffTitle,
+              run: () => {
+                rowMenus.dismiss();
+                setHandingOff(target);
               },
             },
           ]
@@ -882,7 +923,7 @@ export function App() {
       run: act,
     })),
     ...(activeSession ? rowActions.session(activeSession) : [])
-      .filter(({ id }) => id === 'rename')
+      .filter(({ id }) => id === 'rename' || id === 'handoff')
       .map(({ id, title, run: act }) => ({ id: `terminal.${id}`, title, run: act })),
     ...(project ? rowActions.project(project) : [])
       .filter(({ id }) => id === 'forget')
@@ -961,6 +1002,8 @@ export function App() {
       }}
     />
   );
+
+  const handingOffWorkspace = workspaces.find(({ id }) => id === handingOff?.workspaceId);
 
   if (!catalog) return null;
   if (projects.length === 0) {
@@ -1168,7 +1211,7 @@ export function App() {
             onEditRecipe={setEditingRecipe}
             // A press on the native page reaches no element here, so it could not end a menu.
             overlay={
-              paletteOpen || rowMenus.row || deleting || settingsOpen || addingProject
+              paletteOpen || rowMenus.row || deleting || settingsOpen || addingProject || handingOff
                 ? 'partial'
                 : 'none'
             }
@@ -1196,6 +1239,23 @@ export function App() {
         editors={editors}
         onChooseEditor={(editor) => void chooseEditor(editor)}
       />
+      {handingOff && handingOffWorkspace && (
+        <HandOff
+          key={handingOff.id}
+          workspace={handingOffWorkspace}
+          from={{
+            id: handingOff.agent,
+            name: handingOff.agent ? agentName(handingOff.agent) : handingOff.title,
+          }}
+          agents={agents}
+          pr={pullRequests[handingOffWorkspace.id]}
+          onSend={(agent, note) => void handOff(handingOff, agent, note)}
+          onClose={() => {
+            setHandingOff(null);
+            focusTerminal();
+          }}
+        />
+      )}
       <DeleteWorkspace
         target={deleting}
         onClose={() => {
