@@ -48,6 +48,7 @@ import {
 import { suggestRecipe } from '../environment/suggest';
 import { changeSummary, discardFile, workspaceChanges } from '../git/changes';
 import { pullRequestsByBranch, ship, shipState } from '../git/ship';
+import { cloneTarget } from '../git/clone';
 import {
   addWorktree,
   AlreadyExists,
@@ -160,6 +161,48 @@ export class WorkspaceManager {
   }
 
   /** Adds the repository containing `folder`, or returns it if it is already added. */
+  /**
+   * Clones a repository into a new folder under `parent` and adds it. Refuses a folder that
+   * already exists, so nothing of the user's is written over.
+   */
+  async cloneProject(source: string, parent: string): Promise<ProjectInfo> {
+    const target = cloneTarget(source);
+    if (!target) {
+      throw new WorkspaceError(
+        'That is not a repository URL. Paste an https or ssh URL, or owner/repo for GitHub.',
+      );
+    }
+    const folder = join(parent, target.name);
+    if (!(await isGone(folder))) {
+      throw new WorkspaceError(`${folder} already exists. Add it as a folder, or clone elsewhere.`);
+    }
+    await git(['clone', '--', target.url, folder], {
+      cwd: parent,
+      env: await this.#gitEnv(),
+      timeoutMs: 10 * 60_000,
+    });
+    return this.addProject(folder);
+  }
+
+  /**
+   * Starts a new repository named `name` under `parent`, with one empty commit so workspaces
+   * have something to branch from, and adds it.
+   */
+  async createProject(name: string, parent: string): Promise<ProjectInfo> {
+    const folderName = name.trim();
+    if (!/^[\w][\w.-]*$/.test(folderName) || folderName.length > 100) {
+      throw new WorkspaceError('Use letters, digits, dots, dashes and underscores for the name.');
+    }
+    const folder = join(parent, folderName);
+    if (!(await isGone(folder))) {
+      throw new WorkspaceError(`${folder} already exists. Add it as a folder instead.`);
+    }
+    const env = await this.#gitEnv();
+    await git(['init', '-q', '-b', 'main', '--', folder], { cwd: parent, env });
+    await git(['commit', '-q', '--allow-empty', '-m', 'Initial commit'], { cwd: folder, env });
+    return this.addProject(folder);
+  }
+
   async addProject(folder: string): Promise<ProjectInfo> {
     const { root, name } = await resolveRepository(folder, await this.#gitEnv());
     const project = this.#catalog.addProject({

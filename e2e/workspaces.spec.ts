@@ -89,7 +89,8 @@ test('a folder becomes a running workspace through the window, and stops, archiv
     },
     join(repo.root, 'docs'),
   );
-  await page.getByRole('button', { name: 'Choose folder…' }).click();
+  await page.getByRole('button', { name: 'Add a project…' }).click();
+  await page.getByRole('option', { name: /Local folder/ }).click();
 
   // Naming says what creating will make, before anything is made. Agents found on this
   // machine's PATH would make the form a task's, so it is set to start none.
