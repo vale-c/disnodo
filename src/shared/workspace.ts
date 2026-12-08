@@ -245,3 +245,25 @@ export interface WorkspaceChanges extends ChangeSummary {
   /** The patch leaves out some files because the change set is too large. */
   readonly truncated: boolean;
 }
+
+/** A workspace branch's pull request on GitHub, as `gh` reports it. */
+export interface PullRequestInfo {
+  readonly number: number;
+  readonly url: string;
+  readonly state: 'open' | 'merged' | 'closed';
+  readonly draft: boolean;
+  readonly checks: 'passing' | 'failing' | 'pending' | 'none';
+  readonly review: 'approved' | 'changes requested' | 'review required' | null;
+}
+
+/** Where a workspace's branch stands on its way to a merged pull request. */
+export interface ShipState {
+  readonly branch: string | null;
+  /** Changed paths not yet committed. */
+  readonly uncommitted: number;
+  /** Commits not yet pushed; null when the branch has no upstream. */
+  readonly ahead: number | null;
+  readonly pr: PullRequestInfo | null;
+  readonly github:
+    { readonly kind: 'ready' } | { readonly kind: 'unavailable'; readonly reason: string };
+}

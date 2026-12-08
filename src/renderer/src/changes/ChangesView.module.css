@@ -314,3 +314,74 @@
   gap: var(--space-2);
   margin-top: var(--space-2);
 }
+
+/* Commit, push and the pull request, above the changes they ship. */
+.ship {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.commitInput {
+  flex: 1;
+  min-width: 12ch;
+  height: 26px;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface-raised);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--text-sm);
+}
+
+.commitInput:focus-visible {
+  outline: 1px solid var(--focus-ring);
+}
+
+.pr {
+  display: flex;
+  gap: var(--space-2);
+  align-items: baseline;
+  padding: 2px var(--space-2);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--text-sm);
+}
+
+.pr:hover {
+  background: var(--surface-hover);
+}
+
+.prNumber {
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+}
+
+.pr [data-checks='failing'] {
+  color: var(--state-danger);
+}
+
+.pr [data-checks='passing'] {
+  color: var(--state-success, var(--text-secondary));
+}
+
+.shipNote {
+  color: var(--text-tertiary);
+  font-size: var(--text-sm);
+}
+
+.shipError {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--state-danger);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}

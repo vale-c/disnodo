@@ -22,6 +22,7 @@ import {
   type WorkspaceId,
   type WorkspaceChanges,
   type WorkspaceInfo,
+  type ShipState,
 } from '@shared/workspace';
 import {
   WorkspaceEnvironment,
@@ -45,6 +46,7 @@ import {
 } from '../environment/recipe';
 import { suggestRecipe } from '../environment/suggest';
 import { changeSummary, discardFile, workspaceChanges } from '../git/changes';
+import { ship, shipState } from '../git/ship';
 import {
   addWorktree,
   AlreadyExists,
@@ -701,6 +703,16 @@ export class WorkspaceManager {
   /** The workspace's work against the project's base branch, with a patch to render. */
   async changes(id: WorkspaceId): Promise<WorkspaceChanges> {
     return workspaceChanges(await this.#changeOptions(id));
+  }
+
+  async shipState(id: WorkspaceId): Promise<ShipState> {
+    const { cwd, env, base } = await this.#changeOptions(id);
+    return shipState({ cwd, env, base });
+  }
+
+  async ship(id: WorkspaceId, message: string | null): Promise<ShipState> {
+    const { cwd, env, base } = await this.#changeOptions(id);
+    return ship({ cwd, env, base }, message);
   }
 
   /** Puts one changed file back as it is at the merge-base. Its changes are lost. */
