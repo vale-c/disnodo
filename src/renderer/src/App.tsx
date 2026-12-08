@@ -31,7 +31,6 @@ import { useChangeSummaries, usePullRequests } from './changes/useChanges';
 import { isRunning, RunPane, type RunTab, type RunView } from './run/RunPane';
 import { CommandPalette, type PaletteCommand } from './shell/CommandPalette';
 import { Sidebar, type RowActions } from './shell/Sidebar';
-import { PeekFrame } from './shell/PeekFrame';
 import { TerminalPane } from './shell/TerminalPane';
 import { useRename, type RenameTarget } from './shell/useRename';
 import { useRowMenu } from './shell/useRowMenu';
@@ -65,7 +64,6 @@ import { slotOf, slotOrder } from './workspace/slots';
 import { DeleteWorkspace } from './workspace/DeleteWorkspace';
 import { useAttending } from './workspace/useAttending';
 import { useSeen, withoutSeen } from './workspace/seen';
-import { usePeek } from './workspace/usePeek';
 import { useAgents, useEditors, useWorkspaces } from './workspace/useWorkspaces';
 import { workspaceRow } from './workspace/workspace-row';
 import { WorkspaceNext, WorkspaceStart } from './workspace/WorkspaceStart';
@@ -99,9 +97,6 @@ const commandTitles: Record<Exclude<AppCommandId, 'palette.toggle'>, string> = {
   'terminal.previous': 'Previous terminal',
   'terminal.focus': 'Focus terminal',
   'request.next': 'Next request',
-  // Not shown: `commandTitle` builds this one.
-  'request.back': 'Back',
-  'request.peek': 'Peek at the next request',
   'sidebar.toggle': 'Toggle sidebar',
   'preview.toggle': 'Toggle run pane',
   'preview.reload': 'Reload preview',
@@ -300,20 +295,10 @@ export function App() {
   const rows = new Map([...reportedRows].map(([id, row]) => [id, withoutSeen(row, seen)] as const));
   const attending = useAttending({
     rows: docketRows(order, rows),
-    projects,
     selection,
     activeId,
-    sessions: allSessions,
     land,
   });
-
-  const peek = usePeek({
-    line: attending.docket.line,
-    sessions: allSessions,
-    selection,
-    activeId,
-  });
-  const peeked = peek.session;
 
   /** Runs a command, showing its failure if it has one. */
   const attempt = async <T,>(command: Promise<CommandResult<T>>): Promise<T | undefined> => {
@@ -631,28 +616,12 @@ export function App() {
     // A command leaves no menu open over what it changes, and no name half edited.
     rowMenus.dismiss();
     renaming.end('done');
-    if (peeked) {
-      // The keyboard is in the peek, so a command about this terminal or this request means the peek.
-      switch (command) {
-        case 'terminal.close':
-        case 'terminal.focus':
-          peek.close(true);
-          return;
-        case 'palette.toggle':
-          peek.close(true);
-          break;
-        default:
-          break;
-      }
-    }
     if (isSlotCommand(command)) {
       const slot = slotOfCommand(command);
       const target = slot && order[slot - 1];
       if (!target) return;
       setPaletteOpen(false);
-      // The key for the workspace behind a peek goes home to it.
-      if (peeked && target.id === workspace?.id) peek.close(true);
-      else visitWorkspace(target.id);
+      visitWorkspace(target.id);
       return;
     }
     if (command !== 'palette.toggle') setPaletteOpen(false);
@@ -664,7 +633,7 @@ export function App() {
         newWorkspace();
         break;
       case 'workspace.previous':
-        // Lands as Back does, and leaving for it makes this workspace the previous one.
+        // Leaving for it makes this workspace the previous one, so the key goes back and forth.
         if (previous) land({ selection: { kind: 'workspace', id: previous.id } });
         break;
       case 'terminal.new':
@@ -684,12 +653,6 @@ export function App() {
         break;
       case 'request.next':
         attending.next();
-        break;
-      case 'request.back':
-        attending.goBack();
-        break;
-      case 'request.peek':
-        peek.advance();
         break;
       case 'sidebar.toggle':
         requestPanel('sidebar', 'toggle');
@@ -718,22 +681,10 @@ export function App() {
   };
 
   const onCommand = useEffectEvent(run);
-  /** Escape closes a peek and reaches no program. True when it did. */
-  const onEscape = useEffectEvent((): boolean => {
-    if (!peeked) return false;
-    peek.close(true);
-    return true;
-  });
 
   useEffect(() => {
     // Capture phase: application chords win over the focused terminal.
     const onKeyDown = (event: KeyboardEvent) => {
-      const bare = !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey;
-      if (event.code === 'Escape' && bare && onEscape()) {
-        event.preventDefault();
-        event.stopPropagation();
-        return;
-      }
       const command = commandForKey(
         {
           code: event.code,
@@ -775,10 +726,6 @@ export function App() {
         return workspaceSessions.length > 0;
       case 'request.next':
         return attending.docket.line.length > 0;
-      case 'request.back':
-        return attending.back !== undefined;
-      case 'request.peek':
-        return peek.available;
       case 'preview.reload':
       case 'preview.devtools':
         return Boolean(page);
@@ -793,7 +740,6 @@ export function App() {
   const running = workspace !== undefined && isRunning(workspace.environment);
 
   const commandTitle = (command: PaletteCommandId): string => {
-    if (command === 'request.back') return `Back to ${attending.back?.name ?? ''}`;
     return commandTitles[command];
   };
 
@@ -868,13 +814,6 @@ export function App() {
     />
   );
 
-  const peekFrame = peeked && (
-    <PeekFrame
-      workspace={workspaces.find(({ id }) => id === peeked.workspaceId)?.name ?? ''}
-      session={peeked}
-    />
-  );
-
   const addDialog = (
     <AddProject
       open={addingProject}
@@ -905,8 +844,6 @@ export function App() {
 
   return (
     <div className={styles.app}>
-      {/* Before the panels: the terminal laid over it must come later in the tree to anchor to it. */}
-      {peekFrame}
       <Group
         id="main"
         className={styles.group}
@@ -959,14 +896,11 @@ export function App() {
           <TerminalPane
             sessions={allSessions}
             activeId={activeId}
-            peekId={peeked?.id}
             context={workspace?.name ?? project?.name}
             focusRequest={focusRequest}
             docket={attending.docket}
             seen={seen}
-            back={attending.back}
             onNext={attending.next}
-            onBack={attending.goBack}
             onFocusTerminal={focusTerminal}
             onOpenLink={(address) => void openLink(address)}
             sidebarCollapsed={sidebarCollapsed}
@@ -1057,7 +991,6 @@ export function App() {
         <Separator className={styles.separator} />
         <Panel
           id="preview-panel"
-          className={styles.runPanel}
           style={panelStyle}
           panelRef={previewRef}
           defaultSize="42%"
@@ -1085,11 +1018,9 @@ export function App() {
             onEditRecipe={setEditingRecipe}
             // A press on the native page reaches no element here, so it could not end a menu.
             overlay={
-              peeked
-                ? 'full'
-                : paletteOpen || rowMenus.row || deleting || settingsOpen || addingProject
-                  ? 'partial'
-                  : 'none'
+              paletteOpen || rowMenus.row || deleting || settingsOpen || addingProject
+                ? 'partial'
+                : 'none'
             }
             onSendReview={sendReview}
             onFinish={(action) => {

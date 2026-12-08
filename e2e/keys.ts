@@ -10,9 +10,6 @@ export interface AppChord {
   readonly virtualKey: number;
 }
 
-/** Ctrl+Shift+K, or ⇧⌘K on macOS. */
-export const peekKey: AppChord = { code: 'KeyK', key: 'K', virtualKey: 75 };
-
 /**
  * Keys with no wait between them: a number is that slot's chord, an `AppChord`
  * is pressed with Ctrl+Shift (⇧⌘ on macOS), 'Enter' and 'Escape' are those

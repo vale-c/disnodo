@@ -6,7 +6,7 @@ What we are building next, in order. Git history holds what was built and how it
 
 - **M0, foundation.** Secure Electron shell, real PTY terminals that survive renderer reloads, isolated preview, environment and agent lifecycles.
 - **M1, runnable workspace.** Import a repository, approve a recipe, create a worktree with leased ports and copied files, run setup, start terminals, agents and the service, see the right preview, stop and archive safely.
-- **M2, parallel work and attention.** Status in every row, fixed slots (`Alt 1`–`9`), attention that survives a relaunch, Next and Back, Peek.
+- **M2, parallel work and attention.** Status in every row, fixed slots (`Alt 1`–`9`), attention that survives a relaunch, Next. Back, Peek and Later shipped and were removed on 2026-12-08: with Full access agents, seen-on-view and Previous workspace cover them.
 - **Usability pass.** Row actions, rename and reorder, outside tools, previous workspace, start from an existing branch.
 - **M3, review loop** (2026-12-08). Start, review, send back and ship without leaving Disnodo:
   - Delete a workspace safely.
