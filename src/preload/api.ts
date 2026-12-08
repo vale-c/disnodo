@@ -96,11 +96,15 @@ export interface WorkspaceApi {
   /** Approves the recipe on disk if it still has `fingerprint`. */
   approveRecipe(projectId: ProjectId, fingerprint: string): Promise<CommandResult>;
   list(): Promise<WorkspaceInfo[]>;
-  /** With `branch`, the workspace takes that local branch as it is. Without, a new one is made. */
+  /**
+   * With `branch`, the workspace takes that local branch as it is. Without, a new one is made, and
+   * `numbered` takes the first free of `name`, `name 2`… for a name the developer did not type.
+   */
   create(
     projectId: ProjectId,
     name: string,
     branch?: string,
+    numbered?: boolean,
   ): Promise<CommandResult<WorkspaceInfo>>;
   /** The project's local branches, the one committed to last first. */
   branches(id: ProjectId): Promise<CommandResult<BranchInfo[]>>;

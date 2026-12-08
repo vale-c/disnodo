@@ -69,6 +69,7 @@ import { HandOff, handOffTitle } from './workspace/HandOff';
 import { useAttending } from './workspace/useAttending';
 import { sessionArrivals, useDesktopNotifications } from './workspace/notify';
 import { useSeen, withoutSeen } from './workspace/seen';
+import { useTaskTitles } from './workspace/useTaskTitles';
 import { useAgents, useEditors, useWorkspaces } from './workspace/useWorkspaces';
 import { workspaceRow } from './workspace/workspace-row';
 import { WorkspaceNext, WorkspaceStart } from './workspace/WorkspaceStart';
@@ -222,6 +223,7 @@ export function App() {
       .join(),
   );
   const allSessions = sessions ?? [];
+  const nameFromAgent = useTaskTitles(workspaces, allSessions);
   const order = slotOrder(projects, workspaces);
   const selection = resolveSelection(chosen, projects, workspaces);
   const workspace =
@@ -372,13 +374,13 @@ export function App() {
     const info = await attempt(
       api.terminal.create({ workspaceId, size: initialSize, agent, prompt, resume }),
     );
-    if (!info) return false;
+    if (!info) return undefined;
     setActiveSessions((now) => {
       const next = { ...now, [workspaceId]: info.id };
       sessionStorage.setItem(activeSessionsKey, JSON.stringify(next));
       return next;
     });
-    return true;
+    return info.id;
   };
 
   const newSession = async (agent?: AgentId) => {
@@ -487,7 +489,11 @@ export function App() {
     const shown = waited && now?.kind === 'new' && now.projectId === made.projectId;
     if (shown) selectWorkspace(made.id);
     // The task was asked for, so its agent starts even if the form was left meanwhile.
-    if (!task || !(await startSession(made.id, task.agent, task.prompt))) return;
+    if (!task) return;
+    const started = await startSession(made.id, task.agent, task.prompt);
+    if (!started) return;
+    // Attempts keep the task's name, which is what groups them.
+    if (!attempt) nameFromAgent(made, started, task.prompt);
     if (shown) {
       focusTerminal();
       return;
