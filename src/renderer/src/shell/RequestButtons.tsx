@@ -1,4 +1,3 @@
-import { CornerUpLeft } from 'lucide-react';
 import { useEffectEvent, useLayoutEffect, useRef } from 'react';
 import type { DocketPart } from '../workspace/docket';
 import { needGlyphs } from '../terminal/session-state';
@@ -51,29 +50,6 @@ export function DocketButton({
           <span className={styles.count}>{count}</span> <span className={styles.word}>{word}</span>
         </span>
       ))}
-    </button>
-  );
-}
-
-export function BackButton({
-  name,
-  shortcut,
-  onPress,
-  onHandOffFocus,
-}: RequestButtonProps & { readonly name: string }) {
-  const ref = useHandOffFocus(onHandOffFocus);
-  const label = `Back to ${name}`;
-  return (
-    <button
-      ref={ref}
-      type="button"
-      className={styles.back}
-      aria-label={label}
-      title={titled(label, shortcut)}
-      onClick={onPress}
-    >
-      <CornerUpLeft />
-      <span className={styles.backName}>{name}</span>
     </button>
   );
 }

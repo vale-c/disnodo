@@ -63,8 +63,3 @@
   flex: 1;
   min-width: 0;
 }
-
-/* The peek frame covers this panel, and more when the panel is narrow or collapsed. */
-.runPanel {
-  anchor-name: --run-pane;
-}
