@@ -57,25 +57,36 @@ export function readSettings(preferences: Preferences): Settings {
 const storedLaunch = z.object({
   model: z.string().regex(launchWord).optional().catch(undefined),
   effort: z.string().regex(launchWord).optional().catch(undefined),
-  access: z.enum(['full', 'ask']).catch(defaultLaunch.access),
+  // A stored record whose access can't be read asks first; only no record at all means full.
+  access: z.enum(['full', 'ask']).catch('ask'),
 });
 
+/** Flags in a developer's own arguments that already choose how the agent asks for approval. */
+const ownAccess =
+  /^(-a|-s|--ask-for-approval|--sandbox|--full-auto|--approval-mode|--permission-mode|--yolo|--force|--auto|--always-approve|--allow-all[\w-]*|--trust-all-tools|--dangerously-[\w-]+)(=|$)/;
+
 function readLaunch(preferences: Preferences, id: AgentId): LaunchChoices {
+  const stored = preferences.get(`agent-launch:${id}`);
+  if (stored === undefined) return defaultLaunch;
   try {
-    const parsed = storedLaunch.parse(JSON.parse(preferences.get(`agent-launch:${id}`) ?? '{}'));
+    const parsed = storedLaunch.parse(JSON.parse(stored));
     return {
       access: parsed.access,
       ...(parsed.model !== undefined && { model: parsed.model }),
       ...(parsed.effort !== undefined && { effort: parsed.effort }),
     };
   } catch {
-    return defaultLaunch;
+    return { access: 'ask' };
   }
 }
 
 /** The words the agent's launch choices add, then the developer's own arguments. */
 export function agentWords(preferences: Preferences, id: AgentId): string[] {
-  return [...launchWords(id, readLaunch(preferences, id)), ...agentArgs(preferences, id)];
+  const own = agentArgs(preferences, id);
+  const choices = readLaunch(preferences, id);
+  // The developer's own approval flags win: adding full access too makes Codex refuse to start.
+  const access = own.some((word) => ownAccess.test(word)) ? 'ask' : choices.access;
+  return [...launchWords(id, { ...choices, access }), ...own];
 }
 
 function readAppearance(preferences: Preferences) {
