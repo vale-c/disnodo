@@ -12,6 +12,7 @@ import { Catalog } from '../workspace/catalog';
 import { KeptSessions, type KeptSessionStore, type PastSessionInfo } from './kept-sessions';
 import { TerminalHost, terminalEnvironment } from './terminal-host';
 import type { TerminalSession, TerminalSink } from './terminal-session';
+import { pasteText } from './terminal-session';
 
 const aTimestamp = expect.any(Number) as number;
 
@@ -104,6 +105,31 @@ describe('TerminalHost', () => {
     session.write('stty size\r');
     await until(() => sink.output.includes('41 132'));
     expect(host.list()[0]?.size).toEqual({ cols: 132, rows: 41 });
+  });
+
+  it('keeps pasted text inside the paste, whatever it holds', async () => {
+    const host = createHost();
+    // Nested, the end marker survives a single removal: ESC [ 2 0 ESC [ 2 0 1 ~ 1 ~.
+    const hostile = 'a\x1b[20\x1b[201~1~b\r\x15c\x03\nd';
+    const delivered = '\x1b[200~' + pasteText(hostile) + '\x1b[201~';
+    const info = host.create({
+      workspaceId,
+      cwd: tmpdir(),
+      size: { cols: 80, rows: 24 },
+      command: sh(
+        `stty raw -echo; printf '\\033[?2004h'; head -c ${Buffer.byteLength(delivered)} | od -An -tx1`,
+      ),
+    });
+    const session = host.get(info.id)!;
+    const sink = new Recorder();
+    session.attach(sink);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    session.paste(hostile, false);
+    await until(() => sink.exitStatus !== undefined);
+    const bytes = ((sink.snapshot ?? '') + sink.output).replace(/\s+/g, ' ');
+    expect(bytes).toContain(Buffer.from(delivered).toString('hex').replace(/(..)/g, '$1 ').trim());
+    // ESC only opens and closes the paste; no carriage return or other control key gets through.
+    expect(pasteText(hostile)).toBe('a[20[201~1~b\nc\nd');
   });
 
   it('passes binary input through byte for byte', async () => {
