@@ -52,7 +52,9 @@ interface SidebarProps {
 export interface RowActions {
   readonly project: (project: ProjectInfo) => readonly RowAction<'new-workspace' | 'forget'>[];
   readonly workspace: (workspace: WorkspaceInfo) => readonly RowAction<WorkspaceAction>[];
-  readonly session: (session: TerminalSessionInfo) => readonly RowAction<'rename' | 'close'>[];
+  readonly session: (
+    session: TerminalSessionInfo,
+  ) => readonly RowAction<'rename' | 'handoff' | 'close'>[];
 }
 
 /** The name being edited in its row, and what the field there reports. */

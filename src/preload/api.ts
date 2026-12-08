@@ -27,6 +27,7 @@ import type {
   ShipState,
   PullRequestInfo,
   WorkspaceChanges,
+  WorkspaceCommits,
   WorkspaceFiles,
   FileContent,
   WorkspaceId,
@@ -98,6 +99,8 @@ export interface WorkspaceApi {
   removal(id: WorkspaceId): Promise<CommandResult<Removal>>;
   /** The workspace's work against its project's base branch: commits and uncommitted changes. */
   changes(id: WorkspaceId): Promise<CommandResult<WorkspaceChanges>>;
+  /** The commits the branch has made since it left its project's base branch. */
+  commits(id: WorkspaceId): Promise<CommandResult<WorkspaceCommits>>;
   /** Where the branch stands: uncommitted work, unpushed commits, its pull request. */
   shipState(id: WorkspaceId): Promise<CommandResult<ShipState>>;
   /** Commits everything with `message`, pushes, and opens a pull request if there is none. */
