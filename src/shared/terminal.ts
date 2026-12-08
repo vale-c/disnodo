@@ -1,6 +1,7 @@
 /** Terminal session shapes shared by the core, the desktop layer and the renderer. */
 
-import type { AgentId, WorkspaceId } from './workspace';
+import type { WorkspaceId } from './workspace';
+import type { AgentId } from './agents';
 
 export type TerminalSessionId = string & { readonly __brand: 'TerminalSessionId' };
 

@@ -1,7 +1,7 @@
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { BrowserWindow, app, dialog, nativeTheme } from 'electron';
-import { agentLaunch } from '../core/agents/agents';
+import { agentCommand, agentLaunch } from '../core/agents/agents';
 import { agentArgs, applyTheme, registerSettingsBridge } from './settings-bridge';
 import { loginShellEnvironment } from '../core/process/shell-environment';
 import { openDatabase } from '../core/storage/database';
@@ -213,11 +213,11 @@ if (!app.requestSingleInstanceLock()) {
         ...(agent === undefined
           ? {}
           : {
-              command: agentLaunch(agent, shell, [
-                ...agentArgs(preferences, agent),
-                // A prompt that starts with a dash would be read as an option.
-                ...(prompt ? [prompt.startsWith('-') ? ` ${prompt}` : prompt] : []),
-              ]),
+              ...agentLaunch(agent, shell, {
+                command: (await agentCommand(baseEnv, agent)) ?? undefined,
+                extra: agentArgs(preferences, agent),
+                prompt,
+              }),
               agent,
             }),
       };
