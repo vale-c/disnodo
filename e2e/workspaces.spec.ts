@@ -91,8 +91,7 @@ test('a folder becomes a running workspace through the window, and stops, archiv
     },
     join(repo.root, 'docs'),
   );
-  await page.getByRole('button', { name: 'Add a project…' }).click();
-  await page.getByRole('option', { name: /Local folder/ }).click();
+  await page.getByRole('button', { name: /^Open a folder/ }).click();
 
   // Naming says what creating will make, before anything is made. Agents found on this
   // machine's PATH would make the form a task's, so it is set to start none.
@@ -109,9 +108,11 @@ test('a folder becomes a running workspace through the window, and stops, archiv
   expect(project?.displayRoot).toBe(realpathSync(repo.root));
   await expect(form).toContainText('fix-login from main');
   await expect(form).toContainText(`${launched.userDataDir}/workspaces/${project!.name}/fix-login`);
-  await expect(form).toContainText('Nothing runs until you approve the recipe.');
+  await expect(form).not.toContainText('Starts the service.');
 
-  // The recipe is reviewed where it will run, and nothing runs before approval.
+  // The recipe waits behind a quiet offer; it is reviewed where it will run, and nothing
+  // runs before approval.
+  await run(page).getByRole('button', { name: 'Set up how it runs' }).click();
   await expect(run(page)).toContainText('Nothing runs until you approve it.');
   await run(page).getByRole('button', { name: 'Approve', exact: true }).click();
   await expect(form).toContainText('Starts the service.');
@@ -334,10 +335,10 @@ test('a package manager missing from the login shell’s PATH is named, with the
   await app.evaluate(({ dialog }, path) => {
     dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [path] });
   }, repo.root);
-  await page.getByRole('button', { name: 'Add a project…' }).click();
-  await page.getByRole('option', { name: /Local folder/ }).click();
+  await page.getByRole('button', { name: /^Open a folder/ }).click();
 
   // The suggested recipe says what is missing and why, and approving stays open.
+  await run(page).getByRole('button', { name: 'Set up how it runs' }).click();
   const note = run(page).getByRole('note', { name: 'pnpm not found' });
   await expect(note).toContainText('The project has pnpm-lock.yaml.');
   await expect(note).toContainText('Install pnpm.');

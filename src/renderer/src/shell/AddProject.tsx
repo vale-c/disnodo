@@ -89,13 +89,15 @@ interface AddProjectProps {
   readonly onClose: () => void;
   /** Called with the project once it is added; not called when a choice was cancelled. */
   readonly onAdded: (project: ProjectInfo) => void;
+  /** Opens straight at this source's step, chosen elsewhere. */
+  readonly start?: 'clone' | 'new' | undefined;
 }
 
 /**
  * Where a project comes from: a folder, a clone or nothing yet. Keyboard first, like
  * the palette: arrows choose, Enter takes, Backspace on an empty field goes back.
  */
-export function AddProject({ open, onClose, onAdded }: AddProjectProps) {
+export function AddProject({ open, onClose, onAdded, start }: AddProjectProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const [step, setStep] = useState<Source>();
@@ -114,7 +116,7 @@ export function AddProject({ open, onClose, onAdded }: AddProjectProps) {
     const dialog = dialogRef.current;
     if (!dialog) return;
     if (open && !dialog.open) {
-      setStep(undefined);
+      setStep(sources.find((source) => source.id === start));
       setText('');
       setSelected(0);
       setError(undefined);
@@ -122,7 +124,7 @@ export function AddProject({ open, onClose, onAdded }: AddProjectProps) {
     } else if (!open && dialog.open) {
       dialog.close();
     }
-  }, [open]);
+  }, [open, start]);
 
   useEffect(() => {
     inputRef.current?.focus();
