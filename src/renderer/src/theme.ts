@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import {
   defaultAppearance,
+  fontFamilyFor,
   paletteFor,
   parseAppearance,
   type Appearance,
@@ -123,8 +124,22 @@ function paint(): void {
   set('terminal-bright-black', palette.faint);
   set('terminal-bright-white', dark ? palette.fg : palette.dim);
 
-  set('font-ui', `'${appearance.uiFont}', 'Inter Variable', system-ui, sans-serif`);
-  set('font-mono', `'${appearance.monoFont}', 'JetBrains Mono', ui-monospace, monospace`);
+  const ui = fontFamilyFor(appearance.uiFont);
+  const mono = fontFamilyFor(appearance.monoFont);
+  set('font-ui', `${ui}, 'Inter Variable', system-ui, sans-serif`);
+  set('font-mono', `${mono}, 'JetBrains Mono Variable', ui-monospace, monospace`);
+  // A face loads on first use, after the terminal has measured its cells with a fallback. Once
+  // both are in, everything that measures text is told the fonts changed, and measures again.
+  void Promise.all([
+    document.fonts.load(`13px ${ui}`),
+    document.fonts.load(`13px ${mono}`),
+    document.fonts.load(`bold 13px ${mono}`),
+  ])
+    .then(() => {
+      version++;
+      for (const listener of listeners) listener();
+    })
+    .catch(() => undefined);
   set('mono-size', `${appearance.monoSize}px`);
   root.dataset.density = appearance.density;
   root.style.colorScheme = scheme();

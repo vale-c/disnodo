@@ -1,4 +1,12 @@
 @import '@fontsource-variable/inter/opsz.css';
+/* Every font Settings offers ships with the app; each loads only when it is chosen. */
+@import '@fontsource-variable/geist/wght.css';
+@import '@fontsource-variable/ibm-plex-sans/wght.css';
+@import '@fontsource-variable/jetbrains-mono/wght.css';
+@import '@fontsource-variable/geist-mono/wght.css';
+@import '@fontsource-variable/fira-code/wght.css';
+@import '@fontsource/ibm-plex-mono/400.css';
+@import '@fontsource/ibm-plex-mono/600.css';
 @import './tokens.css';
 
 *,

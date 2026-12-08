@@ -85,7 +85,7 @@
 }
 
 .label {
-  font-weight: 500;
+  font-weight: 550;
 }
 
 .hint {
@@ -118,7 +118,7 @@
   color: var(--text-secondary);
   font: inherit;
   font-size: var(--text-sm);
-  font-weight: 500;
+  font-weight: 550;
 }
 
 .segment[aria-checked='true'] {
@@ -298,7 +298,7 @@
   border-top: none;
   color: var(--text-tertiary);
   font-size: var(--text-xs);
-  font-weight: 500;
+  font-weight: 550;
 }
 
 .providers th:first-child {
@@ -316,7 +316,7 @@
 
 .providerName {
   display: block;
-  font-weight: 500;
+  font-weight: 550;
 }
 
 .providers tr[data-installed='false'] .providerName,
