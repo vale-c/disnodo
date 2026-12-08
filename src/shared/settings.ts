@@ -1,4 +1,4 @@
-import type { AgentId } from './workspace';
+import type { AgentId } from './agents';
 
 export const themes = ['system', 'light', 'dark'] as const;
 export type Theme = (typeof themes)[number];
@@ -8,8 +8,8 @@ export interface Settings {
   readonly theme: Theme;
   /** The agent "New agent session" starts; null until one is chosen, then the first found. */
   readonly agent: AgentId | null;
-  /** Arguments added after each agent's command, as the user typed them. */
-  readonly agentArgs: Readonly<Record<AgentId, string>>;
+  /** Arguments added after each agent's command, as the user typed them; absent when none. */
+  readonly agentArgs: Readonly<Partial<Record<AgentId, string>>>;
 }
 
 /** Characters a shell would read as more than words; arguments may not hold them. */

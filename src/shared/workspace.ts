@@ -175,18 +175,6 @@ export interface OutputSlice {
   readonly text: string;
 }
 
-export type AgentId = 'claude' | 'codex';
-
-export const agentNames: Readonly<Record<AgentId, string>> = {
-  claude: 'Claude Code',
-  codex: 'Codex',
-};
-
-export interface AgentInfo {
-  readonly id: AgentId;
-  readonly name: string;
-}
-
 /** Characters kept in a workspace's branch and folder name. */
 const slugLimit = 60;
 

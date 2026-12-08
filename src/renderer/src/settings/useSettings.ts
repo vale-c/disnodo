@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import type { SettingsChange } from '../../../preload/api';
 import type { Settings } from '@shared/settings';
 
-const initial: Settings = { theme: 'system', agent: null, agentArgs: { claude: '', codex: '' } };
+const initial: Settings = { theme: 'system', agent: null, agentArgs: {} };
 
 /** The runtime's settings, and a way to change them that answers with an error or nothing. */
 export function useSettings(): {

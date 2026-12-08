@@ -1,38 +1,67 @@
-import { agentNames, type AgentId, type AgentInfo } from '@shared/workspace';
+import { agentProvider, agentProviders, type AgentId, type AgentInfo } from '@shared/agents';
 import { findOnPath } from '../process/path';
 import { shellQuote } from '../process/shell';
 
-/** Agent CLIs Disnodo can start. Each brings its own sign-in and permission model. */
-const agentCommands: Readonly<Record<AgentId, string>> = {
-  claude: 'claude',
-  codex: 'codex',
-};
-
-/** The agents whose command is an executable on `env`'s PATH, in a stable order. */
-export async function availableAgents(env: NodeJS.ProcessEnv): Promise<AgentInfo[]> {
-  const found: AgentInfo[] = [];
-  for (const [id, command] of Object.entries(agentCommands) as [AgentId, string][]) {
-    if (await findOnPath(env, command)) found.push({ id, name: agentNames[id] });
+/** The first of the agent's commands that is an executable on `env`'s PATH, if any. */
+export async function agentCommand(env: NodeJS.ProcessEnv, id: AgentId): Promise<string | null> {
+  for (const command of agentProvider(id).commands) {
+    if (await findOnPath(env, command)) return command;
   }
-  return found;
+  return null;
+}
+
+/** The agents with a command on `env`'s PATH, in the registry's order. */
+export async function availableAgents(env: NodeJS.ProcessEnv): Promise<AgentInfo[]> {
+  const found = await Promise.all(
+    agentProviders.map(async ({ id, name }) =>
+      (await agentCommand(env, id)) ? { id, name } : null,
+    ),
+  );
+  return found.filter((agent) => agent !== null);
+}
+
+export interface AgentLaunch {
+  readonly command: { readonly file: string; readonly args: string[]; readonly name: string };
+  /** A prompt the agent cannot take on its command line, to paste once it is ready. */
+  readonly paste: string | undefined;
 }
 
 /**
- * Runs the agent through the user's interactive shell, so it sees the same
- * aliases, functions and PATH as in their own terminal and gets a job of its
- * own in the foreground. When the agent exits, the terminal becomes a shell
- * in the same directory.
+ * Runs `command`, the agent's executable, through the user's interactive
+ * shell, so it sees the same aliases, functions and PATH as in their own
+ * terminal and gets a job of its own in the foreground. When the agent exits,
+ * the terminal becomes a shell in the same directory.
  */
 export function agentLaunch(
   id: AgentId,
   shell: { readonly file: string; readonly args: readonly string[] },
-  extra: readonly string[] = [],
-): { file: string; args: string[]; name: string } {
+  options: {
+    readonly command?: string | undefined;
+    readonly extra?: readonly string[];
+    readonly prompt?: string | undefined;
+  } = {},
+): AgentLaunch {
+  const provider = agentProvider(id);
+  const { prompt } = options;
+  // A prompt that starts with a dash would be read as an option.
+  const word = prompt?.startsWith('-') ? ` ${prompt}` : prompt;
+  const promptWords =
+    !word || provider.prompt.kind === 'none'
+      ? []
+      : provider.prompt.kind === 'flag'
+        ? [provider.prompt.flag, word]
+        : [word];
   const reopen = [shell.file, ...shell.args].map(shellQuote).join(' ');
-  const command = [agentCommands[id], ...extra.map(shellQuote)].join(' ');
+  const line = [
+    options.command ?? provider.commands[0],
+    ...[...(provider.leadingArgs ?? []), ...(options.extra ?? []), ...promptWords].map(shellQuote),
+  ].join(' ');
   return {
-    file: shell.file,
-    args: [...shell.args, '-i', '-c', `${command}; exec ${reopen}`],
-    name: agentNames[id],
+    command: {
+      file: shell.file,
+      args: [...shell.args, '-i', '-c', `${line}; exec ${reopen}`],
+      name: provider.name,
+    },
+    paste: prompt && provider.prompt.kind === 'none' ? prompt : undefined,
   };
 }

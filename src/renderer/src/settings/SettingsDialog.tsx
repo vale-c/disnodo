@@ -4,7 +4,7 @@ import { useState, type ReactNode } from 'react';
 import type { SettingsChange } from '../../../preload/api';
 import type { EditorChoice, EditorId } from '@shared/editor';
 import type { Settings, Theme } from '@shared/settings';
-import { agentNames, type AgentId, type AgentInfo } from '@shared/workspace';
+import { agentName, type AgentId, type AgentInfo } from '@shared/agents';
 import { IconButton } from '../ui/IconButton';
 import styles from './SettingsDialog.module.css';
 
@@ -63,7 +63,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
                 label="Default agent"
                 hint={
                   agents.length === 0
-                    ? 'Claude Code and Codex appear when your login shell can find them.'
+                    ? 'Agents appear when your login shell can find them.'
                     : 'New agent session starts it.'
                 }
               >
@@ -76,11 +76,11 @@ export function SettingsDialog(props: SettingsDialogProps) {
                   />
                 )}
               </Row>
-              {(['claude', 'codex'] as const).map((id) => (
+              {agents.map(({ id }) => (
                 <AgentArgs
                   key={id}
                   id={id}
-                  value={settings.agentArgs[id]}
+                  value={settings.agentArgs[id] ?? ''}
                   onSave={(text) => props.onChange({ agentArgs: { id, text } })}
                 />
               ))}
@@ -183,10 +183,10 @@ function AgentArgs(props: {
     if (!failure) setDraft(undefined);
   };
   return (
-    <Row label={`${agentNames[props.id]} arguments`} hint={error ?? 'Added after the command.'}>
+    <Row label={`${agentName(props.id)} arguments`} hint={error ?? 'Added after the command.'}>
       <input
         className={styles.input}
-        aria-label={`${agentNames[props.id]} arguments`}
+        aria-label={`${agentName(props.id)} arguments`}
         aria-invalid={error ? true : undefined}
         spellCheck={false}
         placeholder="--model opus"

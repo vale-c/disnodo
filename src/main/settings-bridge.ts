@@ -4,10 +4,8 @@ import type { Preferences } from '../core/storage/preferences';
 import { WorkspaceError } from '../core/workspace/errors';
 import { channels } from '@shared/ipc';
 import { parseAgentArgs, themes, type Settings, type Theme } from '@shared/settings';
-import type { AgentId } from '@shared/workspace';
+import { agentIds, isAgentId, type AgentId } from '@shared/agents';
 import { attempt, type IpcRouter } from './ipc';
-
-const agentIds = ['claude', 'codex'] as const satisfies readonly AgentId[];
 
 const change = z
   .object({
@@ -23,11 +21,14 @@ export function readSettings(preferences: Preferences): Settings {
   const agent = preferences.get('agent');
   return {
     theme: themes.includes(theme as Theme) ? (theme as Theme) : 'system',
-    agent: agentIds.find((id) => id === agent) ?? null,
-    agentArgs: {
-      claude: preferences.get('agent-args:claude') ?? '',
-      codex: preferences.get('agent-args:codex') ?? '',
-    },
+    // An agent this version does not know, e.g. one a newer version stored, reads as none.
+    agent: isAgentId(agent) ? agent : null,
+    agentArgs: Object.fromEntries(
+      agentIds.flatMap((id) => {
+        const text = preferences.get(`agent-args:${id}`);
+        return text ? [[id, text]] : [];
+      }),
+    ),
   };
 }
 

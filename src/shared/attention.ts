@@ -10,7 +10,8 @@ import type {
   TerminalSessionId,
   TerminalSessionInfo,
 } from './terminal';
-import { agentNames, type EnvironmentState, type ProcessExit, type WorkspaceId } from './workspace';
+import type { EnvironmentState, ProcessExit, WorkspaceId } from './workspace';
+import { agentName } from './agents';
 
 export type NeedLevel = 'blocked' | 'ready' | 'claim';
 
@@ -239,6 +240,6 @@ function firstText(...texts: readonly (string | undefined)[]): string | undefine
 
 /** The agent by the name Disnodo gave it; anything else by the job Disnodo saw, never by the name it reports. */
 function whoReported(session: TerminalSessionInfo, record: ProgramRecord): string {
-  if (record.source === 'agent' && session.agent !== undefined) return agentNames[session.agent];
+  if (record.source === 'agent' && session.agent !== undefined) return agentName(session.agent);
   return record.reporter ?? 'a program';
 }
