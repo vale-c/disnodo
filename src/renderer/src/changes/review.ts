@@ -107,6 +107,9 @@ export function formatReview(comments: readonly ReviewComment[]): string {
   return `Please address these review comments on your changes:\n\n${items.join('\n')}`;
 }
 
+/** Characters of a pull request's review sent to the agent. */
+export const reviewBudget = 30_000;
+
 /**
  * A pull request's unresolved review, in the shape of `formatReview`: each thread under its
  * file and line, each comment under its author, then the reviews that request changes.
@@ -123,7 +126,11 @@ export function formatPullRequestReview(review: PullRequestReview): string {
   const requests = review.requests.map((each) =>
     item(`Changes requested by ${each.author}`, each.body),
   );
-  return `Please address these review comments on pull request #${review.number}:\n\n${[...threads, ...requests].join('\n')}`;
+  const message = `Please address these review comments on pull request #${review.number}:\n\n${[...threads, ...requests].join('\n')}`;
+  // A long review, often a bot's, stays well under what a paste may carry.
+  return message.length > reviewBudget
+    ? `${message.slice(0, reviewBudget)}\n\n(The review is longer; read the rest on the pull request.)`
+    : message;
 }
 
 /** A pull request's failed checks as one message: each check, its link and its log's end. */
