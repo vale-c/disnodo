@@ -55,7 +55,7 @@ import {
   workspaceActionTitles,
   type WorkspaceAction,
 } from './workspace/actions';
-import type { Landing } from './workspace/attending';
+import { placeOf, type Landing } from './workspace/attending';
 import { docketRows } from './workspace/docket';
 import { NewWorkspace, type Task } from './workspace/NewWorkspace';
 import { PastSessionNote } from './workspace/PastSessionNote';
@@ -64,6 +64,7 @@ import { resolveSelection, type Selection } from './workspace/selection';
 import { slotOf, slotOrder } from './workspace/slots';
 import { DeleteWorkspace } from './workspace/DeleteWorkspace';
 import { useAttending } from './workspace/useAttending';
+import { useSeen, withoutSeen } from './workspace/seen';
 import { usePeek } from './workspace/usePeek';
 import { useAgents, useEditors, useWorkspaces } from './workspace/useWorkspaces';
 import { workspaceRow } from './workspace/workspace-row';
@@ -100,8 +101,6 @@ const commandTitles: Record<Exclude<AppCommandId, 'palette.toggle'>, string> = {
   'request.next': 'Next request',
   // Not shown: `commandTitle` builds this one.
   'request.back': 'Back',
-  // Not shown: `commandTitle` builds this one.
-  'request.later': 'Put off this request',
   'request.peek': 'Peek at the next request',
   'sidebar.toggle': 'Toggle sidebar',
   'preview.toggle': 'Toggle run pane',
@@ -288,7 +287,7 @@ export function App() {
     }
   };
 
-  const rows = new Map(
+  const reportedRows = new Map(
     workspaces.map((candidate) => [
       candidate.id,
       workspaceRow(
@@ -297,6 +296,8 @@ export function App() {
       ),
     ]),
   );
+  const seen = useSeen(reportedRows, placeOf(selection, activeId));
+  const rows = new Map([...reportedRows].map(([id, row]) => [id, withoutSeen(row, seen)] as const));
   const attending = useAttending({
     rows: docketRows(order, rows),
     projects,
@@ -637,10 +638,6 @@ export function App() {
         case 'terminal.focus':
           peek.close(true);
           return;
-        case 'request.later':
-          attending.later({ workspaceId: peeked.workspaceId, sessionId: peeked.id });
-          peek.close(true);
-          return;
         case 'palette.toggle':
           peek.close(true);
           break;
@@ -690,9 +687,6 @@ export function App() {
         break;
       case 'request.back':
         attending.goBack();
-        break;
-      case 'request.later':
-        attending.later();
         break;
       case 'request.peek':
         peek.advance();
@@ -783,8 +777,6 @@ export function App() {
         return attending.docket.line.length > 0;
       case 'request.back':
         return attending.back !== undefined;
-      case 'request.later':
-        return attending.laterTitle !== undefined;
       case 'request.peek':
         return peek.available;
       case 'preview.reload':
@@ -802,7 +794,6 @@ export function App() {
 
   const commandTitle = (command: PaletteCommandId): string => {
     if (command === 'request.back') return `Back to ${attending.back?.name ?? ''}`;
-    if (command === 'request.later') return attending.laterTitle ?? commandTitles[command];
     return commandTitles[command];
   };
 
@@ -942,7 +933,7 @@ export function App() {
             rows={rows}
             changes={changeSummaries}
             pullRequests={pullRequests}
-            deferred={attending.deferred}
+            seen={seen}
             selection={selection}
             activeSessionId={activeId}
             onSelectWorkspace={selectWorkspace}
@@ -972,6 +963,7 @@ export function App() {
             context={workspace?.name ?? project?.name}
             focusRequest={focusRequest}
             docket={attending.docket}
+            seen={seen}
             back={attending.back}
             onNext={attending.next}
             onBack={attending.goBack}

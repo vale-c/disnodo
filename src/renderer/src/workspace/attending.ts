@@ -57,18 +57,3 @@ export function sameSelection(selection: Selection, other: Selection | undefined
     ? other.kind === 'workspace' && other.id === selection.id
     : other.kind === 'new' && other.projectId === selection.projectId;
 }
-
-export const deferredKey = 'disnodo:deferred';
-
-export function parseDeferred(stored: string | null): ReadonlySet<string> {
-  if (stored === null) return new Set();
-  let value: unknown;
-  try {
-    value = JSON.parse(stored);
-  } catch {
-    return new Set();
-  }
-  if (!Array.isArray(value)) return new Set();
-  const keys: unknown[] = value;
-  return keys.every((key): key is string => typeof key === 'string') ? new Set(keys) : new Set();
-}

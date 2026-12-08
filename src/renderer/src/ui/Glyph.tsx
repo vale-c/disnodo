@@ -15,8 +15,7 @@ export type GlyphState =
   | 'paused'
   | 'quiet'
   | 'need-ready'
-  | 'need-claim'
-  | 'later';
+  | 'need-claim';
 
 interface GlyphProps {
   readonly state: GlyphState;
@@ -79,9 +78,5 @@ const shapes: Record<GlyphState, React.ReactNode> = {
   // A path length of 12 with dashes of 2 and 1 puts one gap on each side.
   'need-claim': (
     <rect className={styles.outline} {...diamond} pathLength={12} strokeDasharray="2 1" />
-  ),
-  // An hourglass. The two bars of `paused` already say that an agent waits.
-  later: (
-    <path className={styles.outline} d="M3.5 2.75h5L6 6l2.5 3.25h-5L6 6Z" strokeLinejoin="round" />
   ),
 };

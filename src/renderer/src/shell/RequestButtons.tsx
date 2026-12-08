@@ -47,7 +47,7 @@ export function DocketButton({
     >
       {parts.map(({ level, count, word }) => (
         <span key={level} className={styles.part} data-part={level}>
-          <Glyph state={level === 'later' ? 'later' : needGlyphs[level]} />
+          <Glyph state={needGlyphs[level]} />
           <span className={styles.count}>{count}</span> <span className={styles.word}>{word}</span>
         </span>
       ))}

@@ -7,7 +7,7 @@ import type {
   TerminalSessionInfo,
 } from '@shared/terminal';
 import type { EnvironmentState, ProjectId, WorkspaceId, WorkspaceInfo } from '@shared/workspace';
-import { deferredLast, needMarks, topNeed, workspaceRow, type WorkspaceRow } from './workspace-row';
+import { needMarks, topNeed, workspaceRow, type WorkspaceRow } from './workspace-row';
 
 const exit = (code: number | null, signal: string | null = null) => ({ code, signal });
 const page = { url: 'http://localhost:1/', port: 1 };
@@ -238,63 +238,17 @@ describe('workspaceRow', () => {
 });
 
 const need = (key: string, kind: NeedKind, fact = key): Need => ({ kind, fact, since: 0, key });
-const later = (...keys: string[]) => new Set(keys);
-
-describe('deferredLast', () => {
-  const needs = [
-    need('a', 'approve'),
-    need('b', 'answer'),
-    need('c', 'result'),
-    need('d', 'error'),
-  ];
-
-  it('puts the needs that are put off after the others, each group in the order it had', () => {
-    expect(deferredLast(needs, later('a', 'c')).map(({ key }) => key)).toEqual([
-      'b',
-      'd',
-      'a',
-      'c',
-    ]);
-  });
-
-  it('keeps the order when nothing is put off, and when everything is', () => {
-    const keys = needs.map(({ key }) => key);
-    expect(deferredLast(needs, later()).map(({ key }) => key)).toEqual(keys);
-    expect(deferredLast(needs, later(...keys)).map(({ key }) => key)).toEqual(keys);
-  });
-
-  it('ignores a key that matches no need, and does not change its input', () => {
-    const copy = [...needs];
-    expect(deferredLast(needs, later('ghost')).map(({ key }) => key)).toEqual(['a', 'b', 'c', 'd']);
-    expect(needs).toEqual(copy);
-  });
-});
-
 describe('topNeed', () => {
   it('names a need by its own level, word and fact', () => {
-    expect(topNeed(need('a', 'approve', 'rm -rf build'), false)).toEqual({
+    expect(topNeed(need('a', 'approve', 'rm -rf build'))).toEqual({
       level: 'blocked',
       word: 'approve',
       fact: 'rm -rf build',
       source: 'reported',
     });
-    expect(topNeed(need('s', 'server', 'exit 3'), false)).toMatchObject({
+    expect(topNeed(need('s', 'server', 'exit 3'))).toMatchObject({
       level: 'ready',
       source: 'observed',
-    });
-  });
-
-  it('reads a need that is put off as later before its own word, and keeps its fact', () => {
-    expect(topNeed(need('a', 'approve', 'rm -rf build'), true)).toEqual({
-      level: 'later',
-      word: 'later approve',
-      fact: 'rm -rf build',
-      source: 'reported',
-    });
-    expect(topNeed(need('c', 'claim', 'done'), true)).toMatchObject({
-      level: 'later',
-      word: 'later claim',
-      fact: 'done',
     });
   });
 });
@@ -303,24 +257,14 @@ describe('needMarks', () => {
   const needs = [need('a', 'approve'), need('b', 'result'), need('c', 'claim'), need('d', 'error')];
 
   it('draws one glyph per need and names each by its word', () => {
-    expect(needMarks(needs.slice(0, 3), later(), 3)).toEqual({
+    expect(needMarks(needs.slice(0, 3), 3)).toEqual({
       glyphs: ['attention', 'need-ready', 'need-claim'],
       label: 'approve, result, claim',
     });
   });
 
-  it('draws a need that is put off with the later glyph, and says later before its word', () => {
-    expect(needMarks([needs[1]!, needs[0]!], later('a'), 3)).toEqual({
-      glyphs: ['need-ready', 'later'],
-      label: 'result, later approve',
-    });
-    expect(needMarks([needs[0]!, needs[1]!], later('a', 'b'), 3).label).toBe(
-      'later approve, later result',
-    );
-  });
-
   it('draws only the first few, and says how many more there are', () => {
-    const marks = needMarks(needs, later(), 3);
+    const marks = needMarks(needs, 3);
     expect(marks.glyphs).toHaveLength(3);
     expect(marks.label).toBe('approve, result, claim and 1 more');
   });

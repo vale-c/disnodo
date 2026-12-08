@@ -1,14 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { TerminalSessionId } from '@shared/terminal';
 import type { ProjectId, WorkspaceId } from '@shared/workspace';
-import {
-  homeReleased,
-  landingOf,
-  parseDeferred,
-  placeOf,
-  type Home,
-  type Surroundings,
-} from './attending';
+import { homeReleased, landingOf, placeOf, type Home, type Surroundings } from './attending';
 import type { Request } from './docket';
 import type { Selection } from './selection';
 
@@ -23,7 +16,6 @@ const request = (workspaceId: string, sessionId?: string): Request => ({
   since: 1,
   key: 'k',
   workspaceId: ws(workspaceId),
-  deferred: false,
   ...(sessionId !== undefined && { sessionId: sid(sessionId) }),
 });
 
@@ -102,28 +94,5 @@ describe('homeReleased', () => {
       true,
     );
     expect(homeReleased(home(draft('p')), now({ projectIds: new Set() }))).toBe(true);
-  });
-});
-
-describe('parseDeferred', () => {
-  it('reads the keys of an array of strings', () => {
-    expect([...parseDeferred('["a/1","b/2"]')]).toEqual(['a/1', 'b/2']);
-    expect(parseDeferred('[]').size).toBe(0);
-  });
-
-  it('reads anything else as nothing deferred', () => {
-    for (const stored of [
-      null,
-      '',
-      'not json',
-      '{"a":1}',
-      '"a"',
-      'null',
-      '7',
-      '["a",1]',
-      '[["a"]]',
-      '[null]',
-    ])
-      expect(parseDeferred(stored).size, String(stored)).toBe(0);
   });
 });
