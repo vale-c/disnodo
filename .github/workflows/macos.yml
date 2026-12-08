@@ -1,0 +1,52 @@
+name: macOS validation
+
+# Runs by hand only: macOS minutes cost ten times Linux ones on a private repository. Packages
+# the app for Apple silicon without signing, runs the packaged app, then the end-to-end suite,
+# which covers terminals, agent status, delegation, shortcuts and worktrees.
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: macos-validation
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Validate on macOS arm64
+    runs-on: macos-15
+    timeout-minutes: 40
+    env:
+      # Signing and notarization are a separate step; an unsigned build runs on the runner.
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Unit tests
+        run: pnpm test
+
+      - name: Package and run the packaged app
+        run: pnpm test:package
+
+      - name: End-to-end tests
+        run: pnpm playwright test
+
+      - name: Upload end-to-end results
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-e2e-results
+          path: test-results/
+          retention-days: 7
