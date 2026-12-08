@@ -11,6 +11,7 @@ import type { PreviewBounds, PreviewState, Viewport } from '../shared/preview';
 import type { NotifySettings, Settings, Theme } from '../shared/settings';
 import type { Appearance } from '../shared/themes';
 import type {
+  AgentDelivery,
   TerminalEvent,
   TerminalSessionId,
   TerminalSessionInfo,
@@ -44,8 +45,11 @@ export interface TerminalApi {
   attach(id: TerminalSessionId): Promise<void>;
   detach(id: TerminalSessionId): Promise<void>;
   input(id: TerminalSessionId, data: string): void;
-  /** Types text into the session as one paste; `submit` presses Enter after it. */
-  paste(id: TerminalSessionId, text: string, submit: boolean): void;
+  /**
+   * Types text into the session's agent and submits it, unless main finds the agent ended or
+   * waiting on the developer. The only way the renderer sends an agent text of its own.
+   */
+  sendToAgent(id: TerminalSessionId, text: string): Promise<AgentDelivery>;
   /** Raw bytes as one character each, e.g. legacy mouse reports xterm emits as binary. */
   inputBinary(id: TerminalSessionId, data: string): void;
   resize(id: TerminalSessionId, size: TerminalSize): void;
