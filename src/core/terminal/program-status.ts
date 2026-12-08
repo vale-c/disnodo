@@ -164,9 +164,9 @@ export function withoutSource(
 /**
  * Credits a report to the agent while the spawned process still ends with its
  * launch arguments. A wrapper script runs as `interpreter script <arguments>`,
- * so only the end is compared. Where only `ps` can read the arguments, they
- * come joined by spaces and the joined end is compared. A read that cannot
- * decide credits no one.
+ * so only the end is compared. Where only `ps` can read the arguments, it
+ * prints them joined and escaped, so only the launch's last word, a plain
+ * marker, is compared. A read that cannot decide credits no one.
  */
 export function decideSource(session: {
   readonly agent: boolean;
@@ -178,8 +178,10 @@ export function decideSource(session: {
   const { read, launchArgs } = session;
   if (read === 'exited' || read === 'unreadable' || launchArgs.length === 0) return 'unverified';
   if ('command' in read) {
-    const joined = launchArgs.join(' ');
-    return read.command === joined || read.command.endsWith(` ${joined}`) ? 'agent' : 'unverified';
+    // ps prints arguments joined and escaped, so only a plain last word can be compared.
+    const last = launchArgs.at(-1) ?? '';
+    if (!/^[\w.-]+$/.test(last)) return 'unverified';
+    return read.command.endsWith(` ${last}`) ? 'agent' : 'unverified';
   }
   if (read.length < launchArgs.length) return 'unverified';
   const tail = read.slice(read.length - launchArgs.length);

@@ -36,13 +36,13 @@ describe('agents', () => {
   const shell = { file: '/bin/zsh', args: ['-l'] };
   const reopen = `; exec '/bin/zsh' '-l'`;
   const line = (...args: Parameters<typeof agentLaunch>) =>
-    agentLaunch(...args).command.args.at(-1);
+    agentLaunch(...args).command.args.at(-2);
 
   it('starts the agent in an interactive shell that becomes a shell again when it exits', () => {
     expect(agentLaunch('claude', shell)).toEqual({
       command: {
         file: '/bin/zsh',
-        args: ['-l', '-i', '-c', `claude${reopen}`],
+        args: ['-l', '-i', '-c', `claude${reopen}`, 'disnodo-agent'],
         name: 'Claude Code',
       },
       paste: undefined,
@@ -62,7 +62,7 @@ describe('agents', () => {
     );
     // An agent that takes no prompt starts without it and gets it pasted.
     expect(agentLaunch('aider', shell, { extra, prompt })).toMatchObject({
-      command: { args: ['-l', '-i', '-c', `aider '--model' 'x'${reopen}`] },
+      command: { args: ['-l', '-i', '-c', `aider '--model' 'x'${reopen}`, 'disnodo-agent'] },
       paste: prompt,
     });
     // A prompt that looks like an option is still the prompt.
