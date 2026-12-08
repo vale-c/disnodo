@@ -35,6 +35,9 @@ const api: DisnodoApi = {
     input: (id, data) => {
       ipcRenderer.send(channels.terminalInput, { id, data, binary: false });
     },
+    paste: (id, text, submit) => {
+      ipcRenderer.send(channels.terminalPaste, { id, text, submit });
+    },
     inputBinary: (id, data) => {
       ipcRenderer.send(channels.terminalInput, { id, data, binary: true });
     },
@@ -88,6 +91,7 @@ const api: DisnodoApi = {
     restore: (id) => ipcRenderer.invoke(channels.workspaceRestore, { id }),
     forget: (id) => ipcRenderer.invoke(channels.workspaceForget, { id }),
     changes: (id) => ipcRenderer.invoke(channels.workspaceChanges, { id }),
+    discardFile: (id, path) => ipcRenderer.invoke(channels.workspaceDiscardFile, { id, path }),
     changeSummaries: () => ipcRenderer.invoke(channels.workspaceChangeSummaries),
     removal: (id) => ipcRenderer.invoke(channels.workspaceRemoval, { id }),
     delete: (id, discard) => ipcRenderer.invoke(channels.workspaceDelete, { id, discard }),

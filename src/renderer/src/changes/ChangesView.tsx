@@ -1,7 +1,9 @@
-import { parsePatchFiles, type FileDiffMetadata } from '@pierre/diffs';
+import { parsePatchFiles, type DiffLineAnnotation, type FileDiffMetadata } from '@pierre/diffs';
 import { FileDiff } from '@pierre/diffs/react';
 import { ChevronRight } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
+import { Button } from '../ui/Button';
+import { formatReview, signature, type Review, type ReviewComment, type Side } from './review';
 import type { ChangedFile, WorkspaceChanges } from '@shared/workspace';
 import type { ChangesState } from './useChanges';
 import styles from './ChangesView.module.css';
@@ -11,10 +13,15 @@ export type DiffStyle = 'unified' | 'split';
 interface ChangesViewProps {
   readonly state: ChangesState;
   readonly diffStyle: DiffStyle;
+  readonly review: Review;
+  /** Sends the review to the workspace's agent; false when there is no agent to take it. */
+  readonly onSend: (text: string) => boolean;
+  /** Puts a file back as it is on the base branch; answers Git's error when it could not. */
+  readonly onDiscard: (path: string) => Promise<string | undefined>;
 }
 
 /** The workspace's work against its base branch: a list of files, then each file's diff. */
-export function ChangesView({ state, diffStyle }: ChangesViewProps) {
+export function ChangesView({ state, diffStyle, review, onSend, onDiscard }: ChangesViewProps) {
   if (state.kind === 'loading') return <div className={styles.empty} />;
   if (state.kind === 'failed') {
     return (
@@ -32,10 +39,43 @@ export function ChangesView({ state, diffStyle }: ChangesViewProps) {
       </div>
     );
   }
-  return <Changes changes={changes} diffStyle={diffStyle} />;
+  return (
+    <Changes
+      changes={changes}
+      diffStyle={diffStyle}
+      review={review}
+      onSend={onSend}
+      onDiscard={onDiscard}
+    />
+  );
 }
 
-function Changes({ changes, diffStyle }: { changes: WorkspaceChanges; diffStyle: DiffStyle }) {
+/** Lines a comment is being written on. */
+interface Draft {
+  readonly path: string;
+  readonly side: Side;
+  readonly start: number;
+  readonly end: number;
+}
+
+type Note = { kind: 'comment'; comment: ReviewComment } | { kind: 'draft'; draft: Draft };
+
+function Changes({
+  changes,
+  diffStyle,
+  review,
+  onSend,
+  onDiscard,
+}: {
+  changes: WorkspaceChanges;
+  diffStyle: DiffStyle;
+  review: Review;
+  onSend: (text: string) => boolean;
+  onDiscard: (path: string) => Promise<string | undefined>;
+}) {
+  /** The file whose discard is being asked about, and Git's refusal if it came. */
+  const [discarding, setDiscarding] = useState<{ path: string; error?: string }>();
+  const [draft, setDraft] = useState<Draft>();
   const diffs = useMemo(() => {
     const byName = new Map<string, FileDiffMetadata>();
     for (const parsed of parsePatchFiles(changes.patch)) {
@@ -45,6 +85,30 @@ function Changes({ changes, diffStyle }: { changes: WorkspaceChanges; diffStyle:
   }, [changes.patch]);
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set());
   const sections = useRef(new Map<string, HTMLElement>());
+  const signatures = useMemo(() => {
+    const byPath = new Map<string, string>();
+    for (const [path, diff] of diffs) byPath.set(path, signature(JSON.stringify(diff.hunks)));
+    return byPath;
+  }, [diffs]);
+  const comments = review.comments;
+
+  const send = () => {
+    if (comments.length === 0) return;
+    if (onSend(formatReview(comments))) review.clear();
+  };
+
+  const notesFor = (path: string): DiffLineAnnotation<Note>[] => [
+    ...comments
+      .filter((comment) => comment.path === path)
+      .map((comment) => ({
+        side: comment.side,
+        lineNumber: comment.end,
+        metadata: { kind: 'comment' as const, comment },
+      })),
+    ...(draft?.path === path
+      ? [{ side: draft.side, lineNumber: draft.end, metadata: { kind: 'draft' as const, draft } }]
+      : []),
+  ];
 
   const toggle = (path: string) => {
     setCollapsed((previous) => {
@@ -56,6 +120,19 @@ function Changes({ changes, diffStyle }: { changes: WorkspaceChanges; diffStyle:
 
   return (
     <div className={styles.scroller}>
+      {comments.length > 0 && (
+        <div className={styles.reviewBar} role="region" aria-label="Review">
+          <span className={styles.reviewCount}>
+            {comments.length} {comments.length === 1 ? 'comment' : 'comments'}
+          </span>
+          <Button variant="quiet" onClick={review.clear}>
+            Discard
+          </Button>
+          <Button variant="primary" onClick={send}>
+            Send to agent
+          </Button>
+        </div>
+      )}
       <ul className={styles.files} aria-label="Changed files">
         {changes.files.map((file) => (
           <li key={file.path}>
@@ -68,6 +145,9 @@ function Changes({ changes, diffStyle }: { changes: WorkspaceChanges; diffStyle:
             >
               <StatusMark status={file.status} />
               <FileName file={file} />
+              {review.isReviewed(file.path, signatures.get(file.path) ?? '') && (
+                <span className={styles.reviewedMark}>Reviewed</span>
+              )}
               <Counts file={file} />
             </button>
           </li>
@@ -80,7 +160,10 @@ function Changes({ changes, diffStyle }: { changes: WorkspaceChanges; diffStyle:
       )}
       {changes.files.map((file) => {
         const diff = diffs.get(file.path);
-        const open = !collapsed.has(file.path);
+        const fileSignature = signatures.get(file.path) ?? '';
+        const reviewed = review.isReviewed(file.path, fileSignature);
+        // A reviewed file folds away until it changes again or is opened.
+        const open = reviewed ? collapsed.has(file.path) : !collapsed.has(file.path);
         return (
           <section
             key={file.path}
@@ -103,11 +186,109 @@ function Changes({ changes, diffStyle }: { changes: WorkspaceChanges; diffStyle:
               <FileName file={file} />
               <Counts file={file} />
             </button>
+            <div className={styles.headerActions}>
+              <button
+                type="button"
+                className={styles.discard}
+                onClick={() => {
+                  setDiscarding({ path: file.path });
+                }}
+              >
+                Discard…
+              </button>
+              <label className={styles.reviewed}>
+                <input
+                  type="checkbox"
+                  checked={reviewed}
+                  onChange={(event) => {
+                    review.setReviewed(file.path, fileSignature, event.target.checked);
+                    setCollapsed((previous) => {
+                      const next = new Set(previous);
+                      next.delete(file.path);
+                      return next;
+                    });
+                  }}
+                />
+                Reviewed
+              </label>
+            </div>
+            {discarding?.path === file.path && (
+              <div
+                className={styles.confirm}
+                role="alertdialog"
+                aria-label={`Discard ${file.path}`}
+              >
+                <p>{discardQuestion(file, changes.base)}</p>
+                {discarding.error && (
+                  <p className={styles.confirmError} role="alert">
+                    {discarding.error}
+                  </p>
+                )}
+                <div className={styles.noteActions}>
+                  <Button
+                    variant="quiet"
+                    shortcut="Esc"
+                    autoFocus
+                    onKeyDown={(event) => {
+                      if (event.key === 'Escape') setDiscarding(undefined);
+                    }}
+                    onClick={() => {
+                      setDiscarding(undefined);
+                    }}
+                  >
+                    Cancel
+                  </Button>
+                  <Button
+                    variant="danger"
+                    onClick={() => {
+                      void onDiscard(file.path).then((error) => {
+                        setDiscarding(error ? { path: file.path, error } : undefined);
+                      });
+                    }}
+                  >
+                    Discard changes
+                  </Button>
+                </div>
+              </div>
+            )}
             {open &&
               (diff && diff.hunks.length > 0 ? (
-                <FileDiff
+                <FileDiff<Note>
                   fileDiff={diff}
+                  lineAnnotations={notesFor(file.path)}
+                  renderAnnotation={(annotation) =>
+                    annotation.metadata.kind === 'comment' ? (
+                      <CommentNote comment={annotation.metadata.comment} onRemove={review.remove} />
+                    ) : (
+                      <DraftNote
+                        draft={annotation.metadata.draft}
+                        onCancel={() => {
+                          setDraft(undefined);
+                        }}
+                        onSave={(text, andSend) => {
+                          const made = { ...draftOf(annotation.metadata), text };
+                          setDraft(undefined);
+                          if (andSend) {
+                            if (onSend(formatReview([...comments, { ...made, id: '' }]))) {
+                              review.clear();
+                            } else review.add(made);
+                          } else review.add(made);
+                        }}
+                      />
+                    )
+                  }
                   options={{
+                    enableGutterUtility: true,
+                    enableLineSelection: true,
+                    onGutterUtilityClick: (range) => {
+                      const side = range.side ?? 'additions';
+                      setDraft({
+                        path: file.path,
+                        side,
+                        start: Math.min(range.start, range.end),
+                        end: Math.max(range.start, range.end),
+                      });
+                    },
                     diffStyle,
                     themeType: 'system',
                     disableFileHeader: true,
@@ -127,6 +308,115 @@ function Changes({ changes, diffStyle }: { changes: WorkspaceChanges; diffStyle:
     </div>
   );
 }
+
+function CommentNote({
+  comment,
+  onRemove,
+}: {
+  comment: ReviewComment;
+  onRemove: (id: string) => void;
+}) {
+  return (
+    <div className={styles.commentBox} data-kind="comment">
+      <p className={styles.noteText}>{comment.text}</p>
+      <button
+        type="button"
+        className={styles.noteRemove}
+        aria-label="Delete comment"
+        onClick={() => {
+          onRemove(comment.id);
+        }}
+      >
+        Delete
+      </button>
+    </div>
+  );
+}
+
+function DraftNote({
+  draft,
+  onCancel,
+  onSave,
+}: {
+  draft: Draft;
+  onCancel: () => void;
+  onSave: (text: string, andSend: boolean) => void;
+}) {
+  const [text, setText] = useState('');
+  const lines =
+    draft.start === draft.end ? `line ${draft.start}` : `lines ${draft.start}–${draft.end}`;
+  const save = (andSend: boolean) => {
+    if (text.trim()) onSave(text.trim(), andSend);
+  };
+  return (
+    <div className={styles.commentBox} data-kind="draft">
+      <textarea
+        className={styles.noteInput}
+        aria-label={`Comment on ${lines}`}
+        placeholder={`Comment on ${lines} for the agent`}
+        value={text}
+        autoFocus
+        rows={2}
+        onChange={(event) => {
+          setText(event.target.value);
+        }}
+        onKeyDown={(event) => {
+          if (event.key === 'Escape') {
+            event.preventDefault();
+            onCancel();
+          } else if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
+            event.preventDefault();
+            save(event.shiftKey);
+          }
+        }}
+      />
+      <div className={styles.noteActions}>
+        <Button variant="quiet" shortcut="Esc" onClick={onCancel}>
+          Cancel
+        </Button>
+        <Button
+          disabled={!text.trim()}
+          onClick={() => {
+            save(true);
+          }}
+        >
+          Send now
+        </Button>
+        <Button
+          variant="primary"
+          shortcut="Ctrl+Enter"
+          disabled={!text.trim()}
+          onClick={() => {
+            save(false);
+          }}
+        >
+          Add comment
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/** What discarding a file loses and what it keeps, in a sentence. */
+function discardQuestion(file: ChangedFile, base: string): string {
+  const lines = [
+    file.additions ? `${file.additions} added` : '',
+    file.deletions ? `${file.deletions} removed` : '',
+  ]
+    .filter(Boolean)
+    .join(' and ');
+  const lost = lines ? `${lines} lines are lost` : 'its changes are lost';
+  if (file.status === 'added') return `Delete ${file.path}? It is new in this work, so ${lost}.`;
+  if (file.status === 'renamed') {
+    return `Put ${file.path} back as ${file.oldPath ?? ''} on ${base}? The rename and ${lost}.`;
+  }
+  return `Put ${file.path} back as it is on ${base}? ${lost[0]?.toUpperCase() ?? ''}${lost.slice(1)}, committed or not. Other files keep their changes.`;
+}
+
+const draftOf = (note: Note): Draft => {
+  if (note.kind !== 'draft') throw new Error('Not a draft');
+  return note.draft;
+};
 
 const statusLetters: Record<ChangedFile['status'], string> = {
   added: 'A',

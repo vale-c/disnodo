@@ -30,6 +30,8 @@ export interface TerminalApi {
   attach(id: TerminalSessionId): Promise<void>;
   detach(id: TerminalSessionId): Promise<void>;
   input(id: TerminalSessionId, data: string): void;
+  /** Types text into the session as one paste; `submit` presses Enter after it. */
+  paste(id: TerminalSessionId, text: string, submit: boolean): void;
   /** Raw bytes as one character each, e.g. legacy mouse reports xterm emits as binary. */
   inputBinary(id: TerminalSessionId, data: string): void;
   resize(id: TerminalSessionId, size: TerminalSize): void;
@@ -81,6 +83,8 @@ export interface WorkspaceApi {
   removal(id: WorkspaceId): Promise<CommandResult<Removal>>;
   /** The workspace's work against its project's base branch: commits and uncommitted changes. */
   changes(id: WorkspaceId): Promise<CommandResult<WorkspaceChanges>>;
+  /** Puts one changed file back as it is on the base branch; its changes are lost. */
+  discardFile(id: WorkspaceId, path: string): Promise<CommandResult>;
   changeSummaries(): Promise<Partial<Record<WorkspaceId, ChangeSummary>>>;
   /**
    * Deletes the worktree folder and forgets the workspace; the branch stays. `discard` is the

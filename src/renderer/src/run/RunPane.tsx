@@ -10,6 +10,7 @@ import {
   Square,
 } from 'lucide-react';
 import { ChangesView, LineCounts, type DiffStyle } from '../changes/ChangesView';
+import { useReview } from '../changes/review';
 import { useChanges } from '../changes/useChanges';
 import { useEffect, useState } from 'react';
 import { exitedCleanly } from '@shared/attention';
@@ -47,6 +48,8 @@ interface RunPaneProps {
   /** An overlay covers the pane; the native view must step aside for it. */
   readonly overlay: Overlay;
   readonly onCollapse: () => void;
+  /** Gives review comments to the workspace's agent; false when no agent can take them. */
+  readonly onSendReview: (text: string) => boolean;
 }
 
 /** After this long without a page, say why there is none yet. */
@@ -77,6 +80,7 @@ export function RunPane(props: RunPaneProps) {
   const reviewingChanges = props.tab === 'changes' && Boolean(usable);
   const showsPage = Boolean(page) && view === 'page' && !reviewing && !reviewingChanges;
   const changes = useChanges(reviewingChanges ? workspace?.id : undefined);
+  const review = useReview(workspace?.id);
 
   const act = async (command: () => Promise<CommandResult<unknown>>) => {
     setPending(environment.phase);
@@ -208,7 +212,17 @@ export function RunPane(props: RunPaneProps) {
       </header>
 
       {reviewingChanges ? (
-        <ChangesView state={changes} diffStyle={props.diffStyle} />
+        <ChangesView
+          state={changes}
+          diffStyle={props.diffStyle}
+          review={review}
+          onSend={props.onSendReview}
+          onDiscard={async (path) => {
+            if (!workspace) return 'No workspace';
+            const result = await api.discardFile(workspace.id, path);
+            return result.ok ? undefined : result.error;
+          }}
+        />
       ) : showsPage ? (
         <PreviewSurface state={preview} overlay={overlay} />
       ) : (

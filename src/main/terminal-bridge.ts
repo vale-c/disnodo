@@ -32,6 +32,7 @@ const schemas = {
     binary: z.boolean(),
   }),
   resize: z.object({ id: sessionId, size }),
+  paste: z.object({ id: sessionId, text: z.string().max(200_000), submit: z.boolean() }),
   ack: z.object({ id: sessionId, chars: z.number().int().nonnegative() }),
   none: z.undefined(),
 };
@@ -114,6 +115,9 @@ export function registerTerminalBridge(
   });
   router.on(channels.terminalInput, schemas.input, ({ id, data, binary }) => {
     host.get(id)?.write(binary ? Buffer.from(data, 'latin1') : data);
+  });
+  router.on(channels.terminalPaste, schemas.paste, ({ id, text, submit }) => {
+    host.get(id)?.paste(text, submit);
   });
   router.on(channels.terminalResize, schemas.resize, ({ id, size }) => {
     host.get(id)?.resize(size);

@@ -335,6 +335,29 @@ export function App() {
     if (await startSession(workspace.id, agent)) focusTerminal();
   };
 
+  /**
+   * Types review comments into the workspace's agent and submits them: into the session on
+   * screen when it is a running agent, else into the latest running agent.
+   */
+  const sendReview = (text: string): boolean => {
+    const running = workspaceSessions.filter(
+      (session) => session.agent !== undefined && session.status.kind === 'running',
+    );
+    const target = running.find((session) => session.id === activeId) ?? running.at(-1);
+    if (!target) {
+      setNotice({
+        tone: 'failure',
+        text: 'No agent is running in this workspace. Start one, then send the review.',
+      });
+      return false;
+    }
+    api.terminal.paste(target.id, text, true);
+    selectSession(target.id);
+    focusTerminal();
+    setNotice({ tone: 'done', text: `Sent the review to ${target.title}.` });
+    return true;
+  };
+
   const closeSession = async (id: TerminalSessionId) => {
     if (!(await api.terminal.close(id))) focusTerminal();
   };
@@ -1044,6 +1067,7 @@ export function App() {
                   ? 'partial'
                   : 'none'
             }
+            onSendReview={sendReview}
             onCollapse={() => {
               requestPanel('preview', 'collapse');
             }}
