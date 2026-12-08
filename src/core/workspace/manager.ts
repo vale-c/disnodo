@@ -48,7 +48,7 @@ import {
 import { suggestRecipe } from '../environment/suggest';
 import { changeSummary, discardFile, workspaceChanges } from '../git/changes';
 import { pullRequestsByBranch, ship, shipState } from '../git/ship';
-import { cloneTarget } from '../git/clone';
+import { cloneTarget } from '@shared/clone';
 import {
   addWorktree,
   AlreadyExists,
