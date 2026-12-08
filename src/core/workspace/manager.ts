@@ -30,6 +30,7 @@ import {
   type PullRequestReview,
   type ShipState,
   type PullRequestInfo,
+  workspaceNameLimit,
 } from '@shared/workspace';
 import {
   WorkspaceEnvironment,
@@ -104,6 +105,9 @@ export type Refusal =
  * environment for its service. One environment exists per workspace, so its
  * setup, start and stop are always serialized.
  */
+/** How many numbered names a task's workspace tries before it says which is taken. */
+const numberedLimit = 20;
+
 export class WorkspaceManager {
   readonly #catalog: Catalog;
   readonly #leases: PortLeases;
@@ -434,63 +438,85 @@ export class WorkspaceManager {
     existing?: string,
     /** For a new branch: a commit as `cwd`'s checkout names it, rather than the project's HEAD. */
     base?: { readonly ref: string; readonly cwd: string },
+    /**
+     * Takes the first of `name`, `name 2`, `name 3`… whose name, branch and folder are free. A
+     * task names its workspace from its first words, and two tasks often start alike.
+     */
+    numbered = false,
   ): Promise<WorkspaceInfo> {
     const project = this.#project(projectId);
     const trimmed = name.trim();
-    const slug = workspaceSlug(trimmed);
-    if (!slug) throw new WorkspaceError('A workspace name needs at least one letter or digit.');
+    if (!workspaceSlug(trimmed)) {
+      throw new WorkspaceError('A workspace name needs at least one letter or digit.');
+    }
     if (await isGone(project.root)) throw new WorkspaceError(this.#goneMessage(project));
     const env = await this.#gitEnv();
     const baseCommit =
       existing === undefined
         ? await this.#commit(base?.ref ?? 'HEAD', base?.cwd ?? project.root, env)
         : await this.#freeBranch(project, existing, env);
-    const record: WorkspaceRecord = {
-      id: randomUUID() as WorkspaceId,
-      projectId,
-      name: trimmed,
-      branch: existing ?? slug,
-      path: join(this.#options.workspacesRoot, project.name, slug),
-      baseCommit,
-      createdAt: Date.now(),
-      archivedAt: null,
-      setupFingerprint: null,
-    };
-    // The project may have been forgotten while Git was asked for its commit.
-    this.#project(projectId);
-    if (!this.#catalog.insertWorkspace(record)) {
-      throw new WorkspaceError(this.#takenMessage(project, record, existing !== undefined));
+    const names =
+      numbered && existing === undefined
+        ? Array.from({ length: numberedLimit }, (_, index) =>
+            index === 0 ? trimmed : `${trimmed.slice(0, workspaceNameLimit - 4)} ${index + 1}`,
+          )
+        : [trimmed];
+    const baseSlug = workspaceSlug(trimmed);
+    for (const [index, each] of names.entries()) {
+      const last = index === names.length - 1;
+      // The number stays in the folder and branch, however long the name.
+      const slug =
+        index === 0 ? baseSlug : `${baseSlug.slice(0, 50).replace(/[-.]+$/, '')}-${index + 1}`;
+      const record: WorkspaceRecord = {
+        id: randomUUID() as WorkspaceId,
+        projectId,
+        name: each,
+        branch: existing ?? slug,
+        path: join(this.#options.workspacesRoot, project.name, slug),
+        baseCommit,
+        createdAt: Date.now(),
+        archivedAt: null,
+        setupFingerprint: null,
+      };
+      // The project may have been forgotten while Git was asked for its commit.
+      this.#project(projectId);
+      if (!this.#catalog.insertWorkspace(record)) {
+        if (!last) continue;
+        throw new WorkspaceError(this.#takenMessage(project, record, existing !== undefined));
+      }
+      this.#creating.add(record.id);
+      try {
+        await this.#leases.allocate(record.id);
+        await addWorktree(
+          project.root,
+          record.path,
+          record.branch,
+          existing === undefined ? { base: baseCommit, env } : { existing: true, env },
+        );
+        this.#checkouts.set(record.id, { kind: 'ready', branch: record.branch });
+      } catch (error) {
+        this.#leases.release(record.id);
+        this.#catalog.deleteWorkspace(record.id);
+        if (error instanceof AlreadyExists && !last) continue;
+        const message = error instanceof Error ? error.message : String(error);
+        if (!(error instanceof AlreadyExists)) throw new WorkspaceError(message, { cause: error });
+        // The folder comes from the name. A branch that no folder has can be the workspace's as it is.
+        const wayOut =
+          error.taken === 'free-branch'
+            ? 'Give the workspace another name, or start it on that branch.'
+            : rename;
+        throw new WorkspaceError(`${message}. ${wayOut}`, { cause: error });
+      } finally {
+        this.#creating.delete(record.id);
+      }
+      this.#emitChange();
+      // Preparing and running the new workspace is what the user asked for.
+      void this.start(record.id).catch((error: unknown) => {
+        console.error(`[workspace] ${record.name} did not start`, error);
+      });
+      return this.#workspaceInfo(record, null);
     }
-    this.#creating.add(record.id);
-    try {
-      await this.#leases.allocate(record.id);
-      await addWorktree(
-        project.root,
-        record.path,
-        record.branch,
-        existing === undefined ? { base: baseCommit, env } : { existing: true, env },
-      );
-      this.#checkouts.set(record.id, { kind: 'ready', branch: record.branch });
-    } catch (error) {
-      this.#leases.release(record.id);
-      this.#catalog.deleteWorkspace(record.id);
-      const message = error instanceof Error ? error.message : String(error);
-      if (!(error instanceof AlreadyExists)) throw new WorkspaceError(message, { cause: error });
-      // The folder comes from the name. A branch that no folder has can be the workspace's as it is.
-      const wayOut =
-        error.taken === 'free-branch'
-          ? 'Give the workspace another name, or start it on that branch.'
-          : rename;
-      throw new WorkspaceError(`${message}. ${wayOut}`, { cause: error });
-    } finally {
-      this.#creating.delete(record.id);
-    }
-    this.#emitChange();
-    // Preparing and running the new workspace is what the user asked for.
-    void this.start(record.id).catch((error: unknown) => {
-      console.error(`[workspace] ${record.name} did not start`, error);
-    });
-    return this.#workspaceInfo(record, null);
+    throw new Error('unreachable: the last name either returns or throws');
   }
 
   /**
