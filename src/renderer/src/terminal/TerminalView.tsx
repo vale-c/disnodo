@@ -186,6 +186,12 @@ export function TerminalView(props: TerminalViewProps) {
       }),
     ];
     terminal.attachCustomKeyEventHandler((event) => clipboardShortcut(terminal, event));
+    // Ctrl+Shift+C copies a selection before it inspects the preview (see App).
+    subscriptions.push(
+      terminal.onSelectionChange(() => {
+        container.toggleAttribute('data-selection', terminal.hasSelection());
+      }),
+    );
 
     const fitToContainer = () => {
       if (container.clientWidth === 0 || container.clientHeight === 0) return false;

@@ -1,12 +1,15 @@
 import { WebContentsView, session, type BrowserWindow } from 'electron';
 import { commandForKey, type CommandId, type Platform } from '@shared/keymap';
+import { formatInspectPrompt } from '@shared/inspect';
 import { originOf } from '@shared/origin';
 import {
   isPreviewableUrl,
   recordError,
   type PreviewBounds,
   type PreviewState,
+  type Viewport,
 } from '@shared/preview';
+import { PreviewInspector } from './preview-inspect';
 
 const platform: Platform =
   process.platform === 'darwin' || process.platform === 'linux' || process.platform === 'win32'
@@ -59,6 +62,7 @@ export class PreviewController {
   readonly #onChange: () => void;
   readonly #onCommand: (command: CommandId) => void;
   #view: WebContentsView | undefined;
+  #inspector: PreviewInspector | undefined;
   #target: PreviewTarget | null = null;
   #bounds: PreviewBounds | null = null;
   /** The main frame's HTTP status from its last navigation. */
@@ -72,6 +76,7 @@ export class PreviewController {
     canGoBack: false,
     canGoForward: false,
     errors: [],
+    inspect: { kind: 'off' },
   };
   /** Errors recorded since the renderer was last told; a page logging in a loop is told of in batches. */
   #errorsPending: NodeJS.Timeout | undefined;
@@ -106,6 +111,7 @@ export class PreviewController {
       canGoBack: false,
       canGoForward: false,
       errors: [],
+      inspect: { kind: 'off' },
     });
     if (target === null || target.partition !== current?.partition) {
       this.#destroyView();
@@ -170,7 +176,40 @@ export class PreviewController {
     const contents = this.#view?.webContents;
     if (!contents) return;
     if (contents.isDevToolsOpened()) contents.closeDevTools();
-    else contents.openDevTools({ mode: 'detach' });
+    else {
+      // DevTools brings its own inspector; the two would fight over the page.
+      this.#inspector?.stop();
+      contents.openDevTools({ mode: 'detach' });
+    }
+  }
+
+  /** Starts or ends picking an element in the page to tell the agent about. */
+  async inspect(on: boolean): Promise<void> {
+    const inspector = this.#inspector;
+    if (!on) {
+      inspector?.stop();
+      return;
+    }
+    if (!inspector) throw new Error('No page is shown to inspect.');
+    await inspector.start();
+  }
+
+  /**
+   * The message for the agent about the picked element, with the developer's note; its
+   * screenshot is saved under `checkout`. Inspection ends once it is written.
+   */
+  async inspectPrompt(note: string, viewport: Viewport, checkout: string): Promise<string> {
+    const taken = await this.#inspector?.take(checkout);
+    if (!taken) throw new Error('Pick an element first.');
+    const url = this.#state.url ?? this.#state.target ?? '';
+    return formatInspectPrompt({
+      note,
+      url,
+      viewport,
+      element: taken.details,
+      screenshot: taken.screenshot,
+      errors: this.#state.errors,
+    });
   }
 
   dispose(): void {
@@ -193,6 +232,14 @@ export class PreviewController {
       },
     });
     const contents = view.webContents;
+    const inspector = new PreviewInspector(contents, (inspect) => {
+      if (this.#inspector !== inspector) return;
+      this.#update({ inspect });
+      // The note is typed in the window, beside the page.
+      if (inspect.kind === 'picked' && !this.#window.isDestroyed())
+        this.#window.webContents.focus();
+    });
+    this.#inspector = inspector;
     this.#status = undefined;
     // Frames inside the page may go anywhere a direct load could; only the page itself is pinned.
     const pinToTarget = (event: Electron.Event<{ url: string; isMainFrame: boolean }>) => {
@@ -203,6 +250,11 @@ export class PreviewController {
     // Application shortcuts keep working while the page has focus.
     contents.on('before-input-event', (event, input) => {
       if (input.type !== 'keyDown') return;
+      if (input.code === 'Escape' && inspector.active) {
+        event.preventDefault();
+        inspector.stop();
+        return;
+      }
       // The browser's own keys for history: Alt+arrows, and Cmd+[ and ] on macOS.
       const step =
         (input.alt && input.code === 'ArrowLeft') || (input.meta && input.code === 'BracketLeft')
@@ -258,7 +310,9 @@ export class PreviewController {
     };
     contents.on('did-navigate', (_event, url, code, statusText) => {
       this.#status = { code, text: statusText };
-      // A new document, or the same one reloaded: what the old one logged no longer applies.
+      // A new document, or the same one reloaded: what the old one logged no longer applies,
+      // and what was picked in it is gone.
+      inspector.stop();
       this.#state = { ...this.#state, errors: [] };
       navigated(url);
       this.#applyZoom();
@@ -344,6 +398,8 @@ export class PreviewController {
     const view = this.#view;
     if (!view) return;
     this.#view = undefined;
+    this.#inspector?.stop();
+    this.#inspector = undefined;
     // The window is already destroyed when this runs from its 'closed' event.
     if (!this.#window.isDestroyed()) this.#window.contentView.removeChildView(view);
     if (!view.webContents.isDestroyed()) view.webContents.close();

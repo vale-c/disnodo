@@ -1,3 +1,4 @@
+import type { InspectState } from './inspect';
 import { originOf } from './origin';
 
 export interface PreviewState {
@@ -13,6 +14,8 @@ export interface PreviewState {
   readonly canGoForward: boolean;
   /** What went wrong in the page since it last loaded, oldest first. */
   readonly errors: readonly PreviewError[];
+  /** Picking an element in the page to tell the agent about. */
+  readonly inspect: InspectState;
 }
 
 /** A console error, uncaught exception or failed load in the previewed page. */

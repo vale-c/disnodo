@@ -311,6 +311,10 @@ if (!app.requestSingleInstanceLock()) {
       (url) => {
         openAddress(url);
       },
+      () => {
+        if (shownWorkspace === null) throw new Error('No workspace is shown.');
+        return workspaces.checkoutPath(shownWorkspace);
+      },
     );
     workspaces.onChange(() => {
       syncPreview(workspaces);
