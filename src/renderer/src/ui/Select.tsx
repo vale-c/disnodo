@@ -10,6 +10,8 @@ export interface SelectOption<Value extends string> {
   readonly detail?: string;
   /** What the closed control shows when this option is chosen, where the label is too long. */
   readonly short?: string;
+  /** A CSS font family to show the label in, for a list of fonts. */
+  readonly font?: string;
 }
 
 interface SelectProps<Value extends string> {
@@ -98,7 +100,12 @@ export function Select<Value extends string>(props: SelectProps<Value>) {
             <Base.List className={styles.list}>
               {options.map((option) => (
                 <Base.Item key={option.value} value={option.value} className={styles.item}>
-                  <Base.ItemText className={styles.itemText}>{option.label}</Base.ItemText>
+                  <Base.ItemText
+                    className={styles.itemText}
+                    style={option.font ? { fontFamily: option.font } : undefined}
+                  >
+                    {option.label}
+                  </Base.ItemText>
                   {option.detail && <span className={styles.detail}>{option.detail}</span>}
                   <Base.ItemIndicator className={styles.indicator}>
                     <Check aria-hidden />
