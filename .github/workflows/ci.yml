@@ -1,5 +1,9 @@
 name: CI
 
+# A pull request runs everything: checks, every end-to-end test and the packaged app, on the
+# result of merging it into master. A push to master repeats only the fast part, which catches
+# two pull requests that pass alone and break together. A change to documentation alone runs
+# the format check and nothing else.
 on:
   push:
     branches: [master]
@@ -19,6 +23,23 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
+        with:
+          # Enough history to compare with what came before.
+          fetch-depth: ${{ github.event_name == 'push' && 0 || 2 }}
+
+      - name: Find what changed
+        id: scope
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then base=HEAD^1; else base=$BEFORE; fi
+          if changed=$(git diff --name-only "$base" HEAD) && [ -n "$changed" ] &&
+            ! grep -qvE '\.md$|^docs/|^\.github/readme/|^LICENSE$' <<<"$changed"; then
+            echo "Only documentation changed."
+            echo "app=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "app=true" >> "$GITHUB_OUTPUT"
+          fi
 
       - uses: pnpm/action-setup@v4
 
@@ -30,14 +51,25 @@ jobs:
       - name: Install
         run: pnpm install --frozen-lockfile
 
+      - name: Format check
+        if: steps.scope.outputs.app == 'false'
+        run: pnpm format:check
+
       - name: Type-check, lint, format and unit tests
+        if: steps.scope.outputs.app == 'true'
         run: pnpm check
 
       - name: End-to-end tests
+        if: steps.scope.outputs.app == 'true' && github.event_name == 'pull_request'
         run: pnpm test:e2e
 
+      - name: Smoke tests
+        if: steps.scope.outputs.app == 'true' && github.event_name == 'push'
+        run: pnpm test:smoke
+
       - name: Package and run the packaged app
-        run: pnpm test:package
+        if: steps.scope.outputs.app == 'true'
+        run: pnpm electron-builder --dir && DISNODO_TEST_PACKAGED=1 pnpm playwright test e2e/packaged.spec.ts
 
       - name: Upload end-to-end results
         if: failure()
@@ -45,4 +77,4 @@ jobs:
         with:
           name: e2e-results
           path: test-results/
-          retention-days: 7
+          retention-days: 3

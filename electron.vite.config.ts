@@ -1,8 +1,24 @@
+import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'electron-vite';
 
 const shared = resolve(import.meta.dirname, 'src/shared');
+
+/** Shown in Settings, so a report names the exact build. A release sets the version before it builds. */
+function buildInfo(): { version: string; commit: string } {
+  const { version } = JSON.parse(
+    readFileSync(resolve(import.meta.dirname, 'package.json'), 'utf8'),
+  ) as { version: string };
+  let commit = 'unknown';
+  try {
+    commit = execFileSync('git', ['rev-parse', '--short=7', 'HEAD'], { encoding: 'utf8' }).trim();
+  } catch {
+    // A source archive has no Git history.
+  }
+  return { version, commit };
+}
 
 export default defineConfig({
   main: {
@@ -27,6 +43,7 @@ export default defineConfig({
   renderer: {
     resolve: { alias: { '@shared': shared } },
     plugins: [react()],
+    define: { __DISNODO_BUILD__: JSON.stringify(buildInfo()) },
     // electron-vite leaves output unminified; the renderer parses it on every launch.
     build: { minify: true },
   },
