@@ -18,7 +18,9 @@ asarUnpack:
 # node-pty is a Node-API module, so its prebuilt binary works in Electron unchanged.
 npmRebuild: false
 linux:
-  target: [dir, AppImage]
+  # dir is the unpacked app the smoke test runs; AppImage and tar.gz are what a release ships.
+  target: [dir, AppImage, tar.gz]
+  artifactName: ${productName}-${version}-linux-${arch}.${ext}
   files: ['!node_modules/node-pty/prebuilds/{darwin,win32}-*/**']
   category: Development
   executableName: disnodo
