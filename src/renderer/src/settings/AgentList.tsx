@@ -53,6 +53,8 @@ export function AgentList(props: AgentListProps) {
     try {
       setReport(await window.disnodo.workspaces.diagnoseAgents(true));
       props.onAgentsChanged();
+    } catch {
+      // The list keeps what it showed; the button can be pressed again.
     } finally {
       setChecking(false);
     }

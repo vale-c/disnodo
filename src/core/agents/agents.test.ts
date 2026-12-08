@@ -130,7 +130,7 @@ describe('installLaunch', () => {
     const { args, name } = installLaunch('gemini', shell);
     expect(name).toBe('Install Gemini CLI');
     expect(args.at(-2)).toMatch(
-      /^npm install -g @google\/gemini-cli && printf '.*'; exec '\/bin\/bash'$/s,
+      /^npm install -g @google\/gemini-cli; printf '%s' '.*'; exec '\/bin\/bash'$/s,
     );
     expect(args.at(-1)).toBe('disnodo-install');
   });

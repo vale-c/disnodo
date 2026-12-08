@@ -28,7 +28,7 @@ test('a missing agent installs in a terminal, and Check again finds it', async (
     await item('Gemini CLI').getByRole('button', { name: 'Install' }).click();
 
     await waitForTerminal(window, /npm install -g @google\/gemini-cli/);
-    await waitForTerminal(window, /Gemini CLI is installed/);
+    await waitForTerminal(window, /Finished\. Back in Disnodo/);
 
     await window.getByRole('button', { name: 'Settings' }).click();
     await window.getByRole('button', { name: /Show \d+ not installed/ }).click();
