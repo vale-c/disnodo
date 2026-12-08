@@ -56,7 +56,7 @@ import {
 } from './workspace/actions';
 import type { Landing } from './workspace/attending';
 import { docketRows } from './workspace/docket';
-import { NewWorkspace } from './workspace/NewWorkspace';
+import { NewWorkspace, type Task } from './workspace/NewWorkspace';
 import { PastSessionNote } from './workspace/PastSessionNote';
 import { noTrail, previousOf, trailTo } from './workspace/previous';
 import { resolveSelection, type Selection } from './workspace/selection';
@@ -89,7 +89,7 @@ interface Notice {
 }
 
 const commandTitles: Record<Exclude<AppCommandId, 'palette.toggle'>, string> = {
-  'workspace.new': 'New workspace',
+  'workspace.new': 'New task',
   'workspace.previous': 'Previous workspace',
   'terminal.new': 'New terminal',
   'terminal.close': 'Close terminal',
@@ -316,16 +316,23 @@ export function App() {
     return undefined;
   };
 
+  /** Starts a session in a workspace, which becomes the one it shows. */
+  const startSession = async (workspaceId: WorkspaceId, agent?: AgentId, prompt?: string) => {
+    const info = await attempt(
+      api.terminal.create({ workspaceId, size: initialSize, agent, prompt }),
+    );
+    if (!info) return false;
+    setActiveSessions((now) => {
+      const next = { ...now, [workspaceId]: info.id };
+      sessionStorage.setItem(activeSessionsKey, JSON.stringify(next));
+      return next;
+    });
+    return true;
+  };
+
   const newSession = async (agent?: AgentId) => {
     if (!usable) return;
-    const info = await attempt(
-      api.terminal.create({ workspaceId: workspace.id, size: initialSize, agent }),
-    );
-    if (!info) return;
-    const next = { ...activeSessions, [workspace.id]: info.id };
-    sessionStorage.setItem(activeSessionsKey, JSON.stringify(next));
-    setActiveSessions(next);
-    focusTerminal();
+    if (await startSession(workspace.id, agent)) focusTerminal();
   };
 
   const closeSession = async (id: TerminalSessionId) => {
@@ -357,10 +364,13 @@ export function App() {
     onScreen.current = selection;
   });
 
-  const created = async (made: WorkspaceInfo, waited: boolean) => {
+  const created = async (made: WorkspaceInfo, waited: boolean, task: Task | undefined) => {
     await refresh();
     const now = onScreen.current;
-    if (waited && now?.kind === 'new' && now.projectId === made.projectId) selectWorkspace(made.id);
+    const shown = waited && now?.kind === 'new' && now.projectId === made.projectId;
+    if (shown) selectWorkspace(made.id);
+    // The task was asked for, so its agent starts even if the form was left meanwhile.
+    if (task && (await startSession(made.id, task.agent, task.prompt)) && shown) focusTerminal();
   };
 
   const creationFailed = (name: string, error: string) => {
@@ -947,7 +957,9 @@ export function App() {
               <NewWorkspace
                 key={project.id}
                 project={project}
-                onCreated={(made, waited) => void created(made, waited)}
+                agents={agents}
+                defaultAgent={defaultAgent?.id}
+                onCreated={(made, waited, task) => void created(made, waited, task)}
                 onAbandonedFailure={creationFailed}
                 onCancel={
                   hasOtherWork

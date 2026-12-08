@@ -4,6 +4,8 @@ import {
   workspaceNameLimit,
   workspaceSlug,
   type BranchHolder,
+  type AgentId,
+  type AgentInfo,
   type BranchInfo,
   type ProjectInfo,
   type RecipeStatus,
@@ -13,11 +15,20 @@ import { CommandPalette, type PaletteWords } from '../shell/CommandPalette';
 import { Button } from '../ui/Button';
 import styles from './Placeholder.module.css';
 
+/** An agent to start in the new workspace, on the task the form describes. */
+export interface Task {
+  readonly agent: AgentId;
+  readonly prompt: string;
+}
+
 interface NewWorkspaceProps {
   readonly project: ProjectInfo;
+  /** The agents found, and the one the form offers first. */
+  readonly agents: readonly AgentInfo[];
+  readonly defaultAgent: AgentId | undefined;
   /** Called when the workspace exists, even if this form was left meanwhile. */
   /** `waited` is false when this form was left before the creation finished. */
-  readonly onCreated: (workspace: WorkspaceInfo, waited: boolean) => void;
+  readonly onCreated: (workspace: WorkspaceInfo, waited: boolean, task: Task | undefined) => void;
   readonly onAbandonedFailure: (name: string, error: string) => void;
   /** Absent when there is nothing to go back to. */
   readonly onCancel: (() => void) | undefined;
@@ -34,18 +45,25 @@ const readingWords: PaletteWords = { ...branchWords, empty: 'Reading the branche
 /** Names a workspace, saying what creating it will make and run. */
 export function NewWorkspace({
   project,
+  agents,
+  defaultAgent,
   onCreated,
   onAbandonedFailure,
   onCancel,
 }: NewWorkspaceProps) {
-  const [name, setName] = useState('');
+  /** The task when an agent is chosen, else the workspace's name. */
+  const [text, setText] = useState('');
+  /** The agent that starts on the task; null for a workspace with nothing started in it. */
+  /** Undefined until one is picked here: the default can arrive after the form opens. */
+  const [picked, setAgent] = useState<AgentId | null>();
+  const agent = picked === undefined ? (defaultAgent ?? null) : picked;
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string>();
   /** The list of the project's branches, while one is being chosen. It opens before it is read. */
   const [offered, setOffered] = useState<readonly BranchInfo[] | 'reading'>();
   /** The branch the workspace takes as it is. Without one, a new branch is made. */
   const [existing, setExisting] = useState<BranchInfo>();
-  const nameField = useRef<HTMLInputElement>(null);
+  const nameField = useRef<HTMLTextAreaElement>(null);
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -58,8 +76,11 @@ export function NewWorkspace({
   useEffect(() => {
     nameField.current?.focus();
   }, [existing]);
-  const slug = workspaceSlug(name.trim());
+  const prompt = agent ? text.trim() : '';
+  const name = agent ? (existing ? nameFor(existing) : taskName(prompt)) : text.trim();
+  const slug = workspaceSlug(name);
   const placeholder = '…';
+  const chosenAgent = agents.find((option) => option.id === agent);
   // Said here in the runtime's words, before anything is asked of it.
   const refusal = existing?.holder
     ? branchRefusals.checkedOut(existing.name, existing.holder)
@@ -81,13 +102,13 @@ export function NewWorkspace({
   };
 
   /** Whether the name is the form's own, taken from the branch, and not one that was typed. */
-  const namedForBranch = existing !== undefined && name === nameFor(existing);
+  const namedForBranch = !agent && existing !== undefined && text === nameFor(existing);
 
   const take = (branch: BranchInfo) => {
     setExisting(branch);
     setError(undefined);
-    // A workspace is named for its branch until it is given a name.
-    if (name.trim() === '' || namedForBranch) setName(nameFor(branch));
+    // A workspace is named for its branch until it is given a name. A task names nothing.
+    if (!agent && (text.trim() === '' || namedForBranch)) setText(nameFor(branch));
   };
 
   const submit = async (event: React.SyntheticEvent<HTMLFormElement>) => {
@@ -97,15 +118,16 @@ export function NewWorkspace({
     setError(undefined);
     const result = await window.disnodo.workspaces.create(project.id, name, existing?.name);
     setPending(false);
-    if (result.ok) onCreated(result.value, mounted.current);
+    const task = agent && prompt ? { agent, prompt } : undefined;
+    if (result.ok) onCreated(result.value, mounted.current, task);
     else if (mounted.current) setError(result.error);
-    else onAbandonedFailure(name.trim(), result.error);
+    else onAbandonedFailure(name, result.error);
   };
 
   const form = (
     <form
       className={styles.view}
-      aria-label="New workspace"
+      aria-label="New task"
       onSubmit={(event) => void submit(event)}
       onKeyDown={(event) => {
         if (event.key === 'Escape' && onCancel) {
@@ -114,24 +136,59 @@ export function NewWorkspace({
         }
       }}
     >
-      <h1 className={styles.title}>New workspace in {project.name}</h1>
-      <input
+      <h1 className={styles.title}>New task in {project.name}</h1>
+      <textarea
         ref={nameField}
         className={styles.nameInput}
-        aria-label="Workspace name"
-        placeholder="What are you working on?"
-        value={name}
-        maxLength={workspaceNameLimit}
-        spellCheck={false}
+        aria-label={chosenAgent ? 'Task' : 'Workspace name'}
+        placeholder={chosenAgent ? `What should ${chosenAgent.name} do?` : 'Name the workspace'}
+        value={text}
+        rows={1}
+        maxLength={agent ? 32_000 : workspaceNameLimit}
+        spellCheck={agent !== null}
         autoComplete="off"
-        // The form exists to take this name, so it takes focus when it opens.
+        // The form exists to take this text, so it takes focus when it opens.
         autoFocus
         onChange={(event) => {
-          setName(event.target.value);
+          setText(agent ? event.target.value : event.target.value.replace(/\s*\n\s*/g, ' '));
           setError(undefined);
         }}
+        onKeyDown={(event) => {
+          // Enter starts; Shift+Enter writes a new line into a task.
+          if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
+          if (event.shiftKey && agent) return;
+          event.preventDefault();
+          event.currentTarget.form?.requestSubmit();
+        }}
       />
+      {agents.length > 0 && (
+        <div className={styles.agents} role="radiogroup" aria-label="Agent">
+          {[...agents, undefined].map((option) => {
+            const id = option?.id ?? null;
+            return (
+              <label key={id ?? 'none'} className={styles.agent}>
+                <input
+                  type="radio"
+                  name="agent"
+                  checked={agent === id}
+                  onChange={() => {
+                    setAgent(id);
+                    nameField.current?.focus();
+                  }}
+                />
+                {option?.name ?? 'No agent'}
+              </label>
+            );
+          })}
+        </div>
+      )}
       <dl className={styles.plan}>
+        {agent && (
+          <>
+            <dt>Name</dt>
+            <dd>{name || placeholder}</dd>
+          </>
+        )}
         <dt>Branch</dt>
         {existing ? (
           <dd>
@@ -149,7 +206,10 @@ export function NewWorkspace({
           {project.workspacesDisplayRoot}/{slug || placeholder}
         </dd>
         <dt>Then</dt>
-        <dd>{plan(project.recipe)}</dd>
+        <dd>
+          {plan(project.recipe)}
+          {chosenAgent && ` ${chosenAgent.name} starts on the task.`}
+        </dd>
       </dl>
       <div className={styles.actions}>
         <Button
@@ -158,7 +218,7 @@ export function NewWorkspace({
           shortcut="Enter"
           disabled={!slug || pending || refusal !== undefined}
         >
-          Create workspace
+          {agent ? 'Start task' : 'Create workspace'}
         </Button>
         {existing ? (
           <Button
@@ -166,7 +226,7 @@ export function NewWorkspace({
             onClick={() => {
               setExisting(undefined);
               setError(undefined);
-              if (namedForBranch) setName('');
+              if (namedForBranch) setText('');
             }}
           >
             Start a new branch
@@ -214,6 +274,18 @@ export function NewWorkspace({
       )}
     </>
   );
+}
+
+/** A short name for a workspace, from the first words of its task. */
+export function taskName(prompt: string): string {
+  const line = (prompt.split('\n').find((each) => each.trim() !== '') ?? '').trim();
+  const words = line.replace(/\s+/g, ' ').split(' ');
+  let name = '';
+  for (const word of words) {
+    if (name && (name + ' ' + word).length > 40) break;
+    name = name ? `${name} ${word}` : word;
+  }
+  return name.slice(0, 40).replace(/[\s.,:;!?-]+$/, '');
 }
 
 /** The name a workspace takes from its branch, no longer than a name can be. */

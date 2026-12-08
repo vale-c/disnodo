@@ -84,6 +84,8 @@ export interface CreateTerminalRequest {
   readonly size: TerminalSize;
   /** Starts this agent instead of a plain shell. */
   readonly agent?: AgentId | undefined;
+  /** The task the agent starts on, passed as its first prompt. Only with `agent`. */
+  readonly prompt?: string | undefined;
 }
 
 /** Payloads the runtime sends to the renderer, by channel. */

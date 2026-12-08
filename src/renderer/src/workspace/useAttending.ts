@@ -64,7 +64,7 @@ function readDeferred(): string | null {
   }
 }
 
-const newWorkspaceName = 'New workspace';
+const newWorkspaceName = 'New task';
 
 export function useAttending({
   rows,
