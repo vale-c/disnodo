@@ -2,11 +2,13 @@ import { BrowserWindow, dialog, shell, type WebContents } from 'electron';
 import { z } from 'zod';
 import type { TerminalHost } from '../core/terminal/terminal-host';
 import { availableAgents } from '../core/agents/agents';
+import { diagnoseProviders } from '../core/agents/diagnostics';
 import { availableEditors, chosenEditor, openFolder } from '../core/editors/editors';
 import type { Preferences } from '../core/storage/preferences';
 import { WorkspaceError } from '../core/workspace/errors';
 import type { Refusal, WorkspaceManager } from '../core/workspace/manager';
 import type { SetupResult, StartResult } from '../core/environment/environment';
+import type { ProviderReport } from '@shared/agents';
 import { editorIds, editorNames, type EditorChoice } from '@shared/editor';
 import { channels, type StartOutcome } from '@shared/ipc';
 import { workspaceNameLimit, type ProjectId, type WorkspaceId } from '@shared/workspace';
@@ -320,6 +322,15 @@ export function registerWorkspaceBridge(router: IpcRouter, options: WorkspaceBri
   router.handle(channels.agentList, schemas.none, async () =>
     availableAgents(await options.environment),
   );
+  // Probed on first request, then kept: the PATH is read once, at startup.
+  let diagnosis: Promise<ProviderReport> | undefined;
+  router.handle(channels.agentDiagnose, schemas.none, () => {
+    diagnosis ??= options.environment.then(async (env) => ({
+      providers: await diagnoseProviders(env),
+      delegation: process.platform !== 'win32',
+    }));
+    return diagnosis;
+  });
 
   let invalidation: NodeJS.Timeout | undefined;
   manager.onChange(() => {

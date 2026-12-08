@@ -120,6 +120,7 @@ const api: DisnodoApi = {
       ipcRenderer.invoke(channels.workspaceOpenInEditor, { id, editor }),
     output: (id, since) => ipcRenderer.invoke(channels.workspaceOutput, { id, since }),
     agents: () => ipcRenderer.invoke(channels.agentList),
+    diagnoseAgents: () => ipcRenderer.invoke(channels.agentDiagnose),
     editors: () => ipcRenderer.invoke(channels.editorList),
     chooseEditor: (editor) => ipcRenderer.invoke(channels.editorChoose, { editor }),
     onChanged: (listener) =>

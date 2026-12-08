@@ -35,7 +35,7 @@ import type {
   WorkspaceId,
   WorkspaceInfo,
 } from '../shared/workspace';
-import type { AgentId, AgentInfo } from '../shared/agents';
+import type { AgentId, AgentInfo, ProviderReport } from '../shared/agents';
 
 export interface TerminalApi {
   create(request: CreateTerminalRequest): Promise<CommandResult<TerminalSessionInfo>>;
@@ -136,6 +136,8 @@ export interface WorkspaceApi {
   openInEditor(id: WorkspaceId, editor: EditorId): Promise<CommandResult>;
   output(id: WorkspaceId, since: number): Promise<OutputSlice>;
   agents(): Promise<AgentInfo[]>;
+  /** Every known agent, installed or not, with its version and what Disnodo supports for it. */
+  diagnoseAgents(): Promise<ProviderReport>;
   /** The editors found on the login shell's PATH, and the one chosen among them. */
   editors(): Promise<EditorChoice>;
   chooseEditor(editor: EditorId): Promise<CommandResult>;
