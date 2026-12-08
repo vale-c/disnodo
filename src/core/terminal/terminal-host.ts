@@ -29,6 +29,8 @@ export interface CreateTerminalOptions {
   readonly paste?: string | undefined;
   /** Replaces the host's base environment, e.g. with the login shell's. */
   readonly baseEnv?: NodeJS.ProcessEnv;
+  /** Set last, over the variables Disnodo keeps from its children, such as its own. */
+  readonly env?: Readonly<Record<string, string>>;
 }
 
 export interface TerminalHostOptions {
@@ -70,7 +72,7 @@ export class TerminalHost {
         agent: options.agent,
         paste: options.paste,
         cwd: options.cwd,
-        env: terminalEnvironment(options.baseEnv ?? this.#options.baseEnv),
+        env: { ...terminalEnvironment(options.baseEnv ?? this.#options.baseEnv), ...options.env },
         workspaceId: options.workspaceId,
       },
       options.size,

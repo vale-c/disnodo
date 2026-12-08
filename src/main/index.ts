@@ -2,6 +2,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { BrowserWindow, app, dialog, nativeTheme } from 'electron';
 import { agentCommand, agentLaunch } from '../core/agents/agents';
+import { isAgentId } from '@shared/agents';
 import { agentArgs, applyTheme, registerSettingsBridge } from './settings-bridge';
 import { loginShellEnvironment } from '../core/process/shell-environment';
 import { openDatabase } from '../core/storage/database';
@@ -20,6 +21,7 @@ import { notifyPreviewChanged, registerPreviewBridge } from './preview-bridge';
 import { installQuitFlow } from './quit';
 import { applyAppSessionPolicy, applyGlobalWebContentsPolicy } from './security';
 import { registerTerminalBridge, type TerminalLauncher } from './terminal-bridge';
+import { Delegation } from './delegation';
 import { rememberPlace, savedPlace } from './window-place';
 import { registerWorkspaceBridge } from './workspace-bridge';
 
@@ -226,6 +228,7 @@ if (!app.requestSingleInstanceLock()) {
         cwd,
         size,
         baseEnv,
+        ...(delegation && { env: delegation.envFor(workspaceId, baseEnv['PATH']) }),
         ...(agent === undefined
           ? {}
           : {
@@ -238,6 +241,27 @@ if (!app.requestSingleInstanceLock()) {
             }),
       };
     };
+    // Not on Windows, whose sockets are named pipes; nor when the socket cannot open.
+    const delegation =
+      process.platform === 'win32'
+        ? undefined
+        : new Delegation({
+            dir: app.getPath('userData'),
+            cliPath: join(import.meta.dirname, 'cli.js'),
+            host,
+            manager: workspaces,
+            launch: (request) => launch(request),
+            defaultAgent: () => {
+              const chosen = preferences.get('agent');
+              return chosen !== undefined && isAgentId(chosen) ? chosen : 'claude';
+            },
+          });
+    void delegation?.start().catch((error: unknown) => {
+      console.error('[delegation] the control socket did not open', error);
+    });
+    app.on('will-quit', () => {
+      delegation?.dispose();
+    });
     const terminalBridge = registerTerminalBridge(router, host, launch);
     registerWorkspaceBridge(router, {
       manager: workspaces,
