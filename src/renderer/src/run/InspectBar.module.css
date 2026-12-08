@@ -98,7 +98,7 @@
   background: var(--surface-base);
   color: var(--text-primary);
   font: inherit;
-  line-height: 20px;
+  line-height: var(--leading-normal);
   transition: border-color var(--duration-fast) ease;
 }
 

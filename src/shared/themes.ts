@@ -273,6 +273,8 @@ export interface Appearance {
   readonly accent: AccentName;
   readonly density: Density;
   readonly uiFont: string;
+  /** The interface's body text size, in pixels; every other size and line follows it. */
+  readonly uiSize: number;
   readonly monoFont: string;
   /** The terminal's and the diff's font size, in pixels. */
   readonly monoSize: number;
@@ -283,11 +285,13 @@ export const defaultAppearance: Appearance = {
   accent: 'theme',
   density: 'cozy',
   uiFont: 'Inter Variable',
+  uiSize: 13,
   monoFont: 'JetBrains Mono',
   monoSize: 13,
 };
 
 export const monoSizeRange = { min: 10, max: 20 } as const;
+export const uiSizeRange = { min: 11, max: 16 } as const;
 
 export function themeFamily(id: string): ThemeFamily {
   return themeFamilies.find((family) => family.id === id) ?? themeFamilies[0];
@@ -330,6 +334,15 @@ export function parseAppearance(value: unknown): Appearance {
       defaultAppearance.density,
     ),
     uiFont: pick('uiFont', isFontName, defaultAppearance.uiFont),
+    uiSize: pick(
+      'uiSize',
+      (candidate): candidate is number =>
+        typeof candidate === 'number' &&
+        Number.isInteger(candidate) &&
+        candidate >= uiSizeRange.min &&
+        candidate <= uiSizeRange.max,
+      defaultAppearance.uiSize,
+    ),
     monoFont: pick('monoFont', isFontName, defaultAppearance.monoFont),
     monoSize: pick(
       'monoSize',
