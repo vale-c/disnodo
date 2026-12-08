@@ -50,6 +50,15 @@ export interface TerminalApi {
    * waiting on the developer. The only way the renderer sends an agent text of its own.
    */
   sendToAgent(id: TerminalSessionId, text: string): Promise<AgentDelivery>;
+  /**
+   * Submits a queued follow-up if the session's agent waits for a prompt and has reported since
+   * the turn `after`; the turn it went at, or why it was held.
+   */
+  followUp(
+    id: TerminalSessionId,
+    text: string,
+    after: number | null,
+  ): Promise<CommandResult<number>>;
   /** Raw bytes as one character each, e.g. legacy mouse reports xterm emits as binary. */
   inputBinary(id: TerminalSessionId, data: string): void;
   resize(id: TerminalSessionId, size: TerminalSize): void;

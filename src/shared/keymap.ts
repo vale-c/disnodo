@@ -25,7 +25,8 @@ export type AppCommandId =
   | 'preview.inspect'
   | 'changes.toggle'
   | 'settings.open'
-  | 'agent.new';
+  | 'agent.new'
+  | 'agent.followUp';
 
 export const slotNumbers = [1, 2, 3, 4, 5, 6, 7, 8, 9] as const;
 export type SlotNumber = (typeof slotNumbers)[number];
@@ -79,6 +80,8 @@ const appBindings: Readonly<Record<AppCommandId, Binding>> = {
   'settings.open': { mac: { code: 'Comma', meta: true }, other: { code: 'Comma', ctrl: true } },
   'agent.new': { mac: { code: 'KeyA', meta: true, shift: true }, other: ctrlShift('KeyA') },
   'changes.toggle': { mac: { code: 'KeyG', meta: true, shift: true }, other: ctrlShift('KeyG') },
+  // Enter with the app's modifier: the message goes in where Enter would send it.
+  'agent.followUp': { mac: { code: 'Enter', meta: true }, other: ctrlShift('Enter') },
 };
 
 export function slotCommand(slot: SlotNumber): SlotCommandId {
@@ -138,6 +141,7 @@ const keyLabels: Readonly<Record<string, string>> = {
   Backquote: '`',
   Backslash: '\\',
   Tab: 'Tab',
+  Enter: 'Enter',
 };
 
 function keyName(chord: Chord): string {

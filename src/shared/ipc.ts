@@ -11,6 +11,7 @@ export const channels = {
   terminalDetach: 'terminal:detach',
   terminalInput: 'terminal:input',
   terminalSendToAgent: 'terminal:send-to-agent',
+  terminalFollowUp: 'terminal:follow-up',
   terminalResize: 'terminal:resize',
   terminalAck: 'terminal:ack',
   terminalKill: 'terminal:kill',

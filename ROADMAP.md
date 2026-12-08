@@ -20,8 +20,6 @@ Disnodo keeps each agent's own interactive program as the session and ties revie
 	- A smoke script against the real CLIs, run by hand with consent.
 6. **Lightweight handoff.** Hand a task to another agent, of the same provider or another one, with a short note: the objective, what is done, what is left and the open questions. The developer reads and edits the note before the receiving agent sees it. It travels as a plain prompt, so every provider takes it. Disnodo extracts nothing from the session. `PRODUCT.md` describes the wider idea and its limits.
 7. **Refinement.** Fix what the week trips over first. Known candidates:
-	- Follow-ups typed under the agent's terminal, queued until the agent is idle.
-	- Earlier prompts recalled with the Up key.
 	- Speed budgets for cold start, workspace switch and terminal echo.
 	- VS Code and Ghostty themes imported through the same contrast checks.
 8. **Distribution.** Signed builds for Linux, macOS and Windows on GitHub Releases, with in-app updates. A release needs the owner's go-ahead.

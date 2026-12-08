@@ -32,6 +32,8 @@ interface TerminalPaneProps {
   readonly onShowPreview: () => void;
   /** Shown when no session is active, or the active one has no screen. */
   readonly children: ReactNode;
+  /** Under the terminal, such as the follow-ups for its agent. */
+  readonly footer?: ReactNode;
 }
 
 export function TerminalPane({
@@ -50,6 +52,7 @@ export function TerminalPane({
   onShowSidebar,
   onShowPreview,
   children,
+  footer,
 }: TerminalPaneProps) {
   const active = sessions.find((session) => session.id === activeId);
   const activeLine = active && sessionLine(active, seen);
@@ -118,6 +121,7 @@ export function TerminalPane({
         ))}
         {!(active && hasScreen(active)) && children}
       </div>
+      {footer}
     </section>
   );
 }
