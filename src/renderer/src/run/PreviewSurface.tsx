@@ -1,5 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import type { PreviewState } from '@shared/preview';
+import {
+  frameViewport,
+  type PreviewState,
+  type Viewport,
+  type ViewportFrame,
+} from '@shared/preview';
 import { Button } from '../ui/Button';
 import styles from './RunPane.module.css';
 
@@ -10,6 +15,9 @@ interface PreviewSurfaceProps {
    * overlay a still image stands in for the page.
    */
   readonly overlay: Overlay;
+  readonly viewport: Viewport;
+  /** Reports where the page is laid out, whenever the surface or the viewport changes. */
+  readonly onFrame: (frame: ViewportFrame | undefined) => void;
 }
 
 export type Overlay = 'none' | 'partial';
@@ -19,9 +27,10 @@ export type Overlay = 'none' | 'partial';
  * over this element; the surface keeps it aligned and swaps in a still image
  * whenever an overlay needs the space.
  */
-export function PreviewSurface({ state, overlay }: PreviewSurfaceProps) {
+export function PreviewSurface({ state, overlay, viewport, onFrame }: PreviewSurfaceProps) {
   const surfaceRef = useRef<HTMLDivElement>(null);
   const [snapshot, setSnapshot] = useState<string | null>(null);
+  const [frame, setFrame] = useState<ViewportFrame>();
   const showsPage = Boolean(state?.target) && !state?.error;
   const api = window.disnodo.preview;
 
@@ -30,10 +39,19 @@ export function PreviewSurface({ state, overlay }: PreviewSurfaceProps) {
     if (!surface || !showsPage || overlay !== 'none') return;
     const report = () => {
       const rect = surface.getBoundingClientRect();
-      api.setBounds(
+      const next =
         rect.width >= 1 && rect.height >= 1
-          ? { x: rect.x, y: rect.y, width: rect.width, height: rect.height }
-          : null,
+          ? frameViewport(
+              { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
+              viewport,
+            )
+          : undefined;
+      api.setBounds(next?.bounds ?? null);
+      setFrame(
+        next && {
+          ...next,
+          bounds: { ...next.bounds, x: next.bounds.x - rect.x, y: next.bounds.y - rect.y },
+        },
       );
     };
     const observer = new ResizeObserver(report);
@@ -47,7 +65,7 @@ export function PreviewSurface({ state, overlay }: PreviewSurfaceProps) {
       observer.disconnect();
       cancelAnimationFrame(clearSnapshot);
     };
-  }, [api, showsPage, overlay]);
+  }, [api, showsPage, overlay, viewport]);
 
   useEffect(() => {
     if (overlay !== 'partial' || !showsPage) return;
@@ -73,9 +91,31 @@ export function PreviewSurface({ state, overlay }: PreviewSurfaceProps) {
     [api],
   );
 
+  useEffect(() => {
+    onFrame(frame);
+  }, [frame, onFrame]);
+
+  // A viewport narrower than the pane sits on the canvas, its edges drawn.
+  const framed = frame && frame.bounds.x >= 1 ? frame.bounds : undefined;
+
   return (
-    <div ref={surfaceRef} className={styles.surface} data-testid="preview-surface">
-      {snapshot && <img className={styles.snapshot} src={snapshot} alt="" />}
+    <div
+      ref={surfaceRef}
+      className={styles.surface}
+      data-testid="preview-surface"
+      data-framed={framed ? '' : undefined}
+    >
+      {framed && (
+        <div className={styles.viewportEdge} style={{ left: framed.x, width: framed.width }} />
+      )}
+      {snapshot && (
+        <img
+          className={styles.snapshot}
+          src={snapshot}
+          alt=""
+          style={frame && { left: frame.bounds.x, width: frame.bounds.width, right: 'auto' }}
+        />
+      )}
       {state?.error && (
         <div className={styles.status} role="alert">
           <p className={styles.headline}>The page failed to load</p>

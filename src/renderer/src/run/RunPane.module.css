@@ -375,3 +375,91 @@
     background: var(--surface-selected);
   }
 }
+
+/* Around a viewport narrower than the pane, the canvas shows, so the page's edges read. */
+.surface[data-framed] {
+  background: var(--surface-hover);
+}
+
+.viewportEdge {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  box-shadow: 0 0 0 1px var(--border-strong);
+}
+
+/* The viewport control: an icon, and the width the page gets once one is chosen. */
+.viewport {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+  transition:
+    background-color var(--duration-fast) ease,
+    color var(--duration-fast) ease;
+}
+
+.viewport svg {
+  width: 15px;
+  height: 15px;
+  stroke-width: 1.75;
+}
+
+.viewport[data-active],
+.viewport[data-popup-open] {
+  color: var(--text-primary);
+}
+
+.viewport[data-popup-open] {
+  background: var(--surface-selected);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .viewport:hover {
+    background: var(--surface-hover);
+    color: var(--text-primary);
+  }
+}
+
+.viewportSize {
+  display: inline-flex;
+  gap: 4px;
+  font-family: var(--font-mono);
+}
+
+.viewportScale {
+  color: var(--text-tertiary);
+}
+
+.viewportItem {
+  gap: var(--space-2);
+  padding-left: var(--space-2);
+}
+
+.viewportCheck {
+  display: inline-grid;
+  width: 14px;
+  place-items: center;
+}
+
+.viewportCheck svg {
+  width: 13px;
+  height: 13px;
+}
+
+.viewportWidth {
+  margin-left: auto;
+  padding-left: var(--space-4);
+  color: var(--text-tertiary);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+}
