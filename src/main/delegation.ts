@@ -64,6 +64,11 @@ interface Delegate {
   askedAt: number;
   /** Whether the agent has been seen working since then. */
   worked: boolean;
+  /**
+   * Kept from an earlier run and not yet followed into a session of this one. If its record
+   * goes, the developer closed it or resumed it in a way delegation cannot follow.
+   */
+  fromEarlierRun: boolean;
 }
 
 /** The terminal that holds a token. */
@@ -156,7 +161,7 @@ export class Delegation {
     // Work is seen as it happens: a turn can start and end between two looks.
     const { host } = this.#options;
     this.#unsubscribe = host.onChange(() => {
-      this.#settleSuccessions();
+      void this.#settleSuccessions();
       const working = new Set(
         host
           .list()
@@ -196,6 +201,7 @@ export class Delegation {
         ...link,
         sessionId: delegateSession,
         worked: false,
+        fromEarlierRun: true,
       }));
   }
 
@@ -203,15 +209,21 @@ export class Delegation {
    * A resumed session takes the place of the one it resumes once it runs: as the session that
    * delegated, and as a delegate. A launch that never started a session passes nothing on.
    */
-  #settleSuccessions(): void {
+  async #settleSuccessions(): Promise<void> {
     const { host, store } = this.#options;
     for (const caller of this.#callers.values()) {
       const past = caller.succeeds;
-      if (past === undefined || !host.get(caller.sessionId)) continue;
+      const session = past === undefined ? undefined : host.get(caller.sessionId);
+      // A resume that failed leaves its terminal a shell, which must not take the work over.
+      if (past === undefined || !session || !(await session.agentRunning())) continue;
+      if (caller.succeeds !== past) continue;
       caller.succeeds = undefined;
       for (const delegate of this.#delegates) {
         if (delegate.parentSession === past) delegate.parentSession = caller.sessionId;
-        if (delegate.sessionId === past) delegate.sessionId = caller.sessionId;
+        if (delegate.sessionId === past) {
+          delegate.sessionId = caller.sessionId;
+          delegate.fromEarlierRun = false;
+        }
       }
       try {
         store.succeed(past, caller.sessionId);
@@ -253,7 +265,7 @@ export class Delegation {
       const { token } = parsed.data;
       const caller = this.#callers.get(token);
       if (!caller) return { ok: false, error: 'This terminal was not started by this Disnodo.' };
-      this.#settleSuccessions();
+      await this.#settleSuccessions();
       return { ok: true, value: await this.#handle(caller.sessionId, caller, parsed.data.request) };
     } catch (error) {
       return { ok: false, error: error instanceof Error ? error.message : String(error) };
@@ -294,6 +306,7 @@ export class Delegation {
           sessionId: session.id,
           askedAt: Date.now(),
           worked: false,
+          fromEarlierRun: false,
         };
         this.#delegates.push(delegate);
         try {
@@ -405,6 +418,15 @@ export class Delegation {
         finished: false,
         detail:
           'Its agent ended with an earlier run of Disnodo. The developer can resume it in Disnodo.',
+      };
+    }
+    if (!session && delegate.fromEarlierRun) {
+      return {
+        ...base,
+        state: 'past',
+        finished: false,
+        detail:
+          'Its agent ended with an earlier run of Disnodo, and the developer closed it or resumed it outside delegation.',
       };
     }
     if (!session || !running) {
