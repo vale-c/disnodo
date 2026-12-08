@@ -52,6 +52,9 @@ export function registerPreviewBridge(
   router.handle(channels.previewForward, none, () => {
     preview()?.forward();
   });
+  router.handle(channels.previewClearErrors, none, () => {
+    preview()?.clearErrors();
+  });
   router.handle(channels.previewToggleDevTools, none, () => {
     preview()?.toggleDevTools();
   });

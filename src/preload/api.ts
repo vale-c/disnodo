@@ -149,6 +149,8 @@ export interface PreviewApi {
   back(): Promise<void>;
   forward(): Promise<void>;
   toggleDevTools(): Promise<void>;
+  /** Forgets the errors the shown page reported. */
+  clearErrors(): Promise<void>;
   onChanged(listener: () => void): () => void;
 }
 
