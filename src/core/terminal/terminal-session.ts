@@ -30,6 +30,7 @@ import {
   unfinishedAgentState,
   withoutSource,
 } from './program-status';
+import { programTitle } from './program-title';
 
 export interface LaunchSpec {
   readonly file: string;
@@ -199,7 +200,7 @@ export class TerminalSession {
     if (spec.paste) this.#pasteWhenSettled(spec.paste);
 
     this.#mirror.onTitleChange((title) => {
-      this.#programTitle = title.trim() || this.#program;
+      this.#programTitle = programTitle(title, spec.cwd) || this.#program;
       if (this.#givenName === undefined) this.#update({ title: this.#programTitle });
     });
     this.#pty.onData((chunk) => {

@@ -23,7 +23,9 @@ export function ShipBar({
 }) {
   const api = window.disnodo.workspaces;
   const [state, setState] = useState<ShipState>();
-  const [message, setMessage] = useState(workspace.name);
+  /** The developer's own message; until they write one, the commit says what the workspace is called. */
+  const [written, setMessage] = useState<string>();
+  const message = written ?? workspace.name;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
 

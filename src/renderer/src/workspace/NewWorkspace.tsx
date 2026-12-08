@@ -161,7 +161,13 @@ export function NewWorkspace({
     });
     // One at a time, so the attempts sit together in the list in the order they were asked for.
     for (const [index, { name: each, task }] of attempts.entries()) {
-      const creating = window.disnodo.workspaces.create(project.id, each, existing?.name);
+      // A task's name is its first words, which another task may share, so it takes a number.
+      const creating = window.disnodo.workspaces.create(
+        project.id,
+        each,
+        existing?.name,
+        task !== undefined && existing === undefined,
+      );
       // The form goes at once; what creating it says arrives as a notice.
       if (index === 0) leave?.();
       const result = await creating;
