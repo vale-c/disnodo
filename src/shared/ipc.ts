@@ -9,6 +9,7 @@ export const channels = {
   terminalAttach: 'terminal:attach',
   terminalDetach: 'terminal:detach',
   terminalInput: 'terminal:input',
+  terminalPaste: 'terminal:paste',
   terminalResize: 'terminal:resize',
   terminalAck: 'terminal:ack',
   terminalKill: 'terminal:kill',
