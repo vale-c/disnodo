@@ -22,13 +22,13 @@ export interface AgentProvider {
 }
 
 export interface SessionResume {
-  /** Words that start a session under an id Disnodo chose, so it resumes by that id exactly. */
-  readonly assign?: (id: string) => readonly string[];
   /**
-   * Words that resume. With `assign`, only the session with that id: never a folder's latest,
-   * which could be another conversation. Without, the agent's own choice.
+   * Words that start a session under an id Disnodo chose. Without them the agent picks its own
+   * id, which Disnodo reads back once the session has begun.
    */
-  readonly words: (id: string | undefined) => readonly string[];
+  readonly assign?: (id: string) => readonly string[];
+  /** Words that resume exactly the session with that id, never a folder's latest. */
+  readonly words: (id: string) => readonly string[];
 }
 
 const positional = { kind: 'positional' } as const;
@@ -49,10 +49,7 @@ export const agentProviders = [
     integration: 'native',
     resume: {
       assign: (id) => ['--session-id', id],
-      words: (id) => {
-        if (id === undefined) throw new Error('Claude Code resumes only by a session id.');
-        return ['--resume', id];
-      },
+      words: (id) => ['--resume', id],
     },
   },
   {
@@ -61,8 +58,8 @@ export const agentProviders = [
     commands: ['codex'],
     prompt: positional,
     integration: 'native',
-    // Codex picks its own ids; `--last` looks only at sessions started in this folder.
-    resume: { words: () => ['resume', '--last'] },
+    // Codex picks its own ids; Disnodo reads each back from its session files.
+    resume: { words: (id) => ['resume', id] },
   },
   {
     id: 'gemini',
@@ -123,16 +120,15 @@ export function agentProvider(id: AgentId): AgentProvider {
   return agentProviders.find((provider) => provider.id === id) ?? agentProviders[0];
 }
 
-/**
- * Whether a past session can be resumed: its provider resumes, and one that starts sessions
- * under an id Disnodo chose resumes only the session that id names.
- */
-export function canResume(session: {
-  readonly agent?: AgentId | undefined;
-  readonly resumeId?: string | undefined;
-}): boolean {
-  const resume = session.agent === undefined ? undefined : agentProvider(session.agent).resume;
-  return resume !== undefined && (resume.assign === undefined || session.resumeId !== undefined);
+/** Whether a past session can be resumed: its provider resumes, and its own id is known. */
+export function canResume<
+  T extends { readonly agent?: AgentId | undefined; readonly resumeId?: string | undefined },
+>(session: T): session is T & { readonly agent: AgentId; readonly resumeId: string } {
+  return (
+    session.agent !== undefined &&
+    agentProvider(session.agent).resume !== undefined &&
+    session.resumeId !== undefined
+  );
 }
 
 export function agentName(id: AgentId): string {

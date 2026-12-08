@@ -58,7 +58,12 @@ describe('remainsOf', () => {
   it('keeps a session its agent can resume, with the id it resumes by', () => {
     const resumable = remainsOf(live({ agent: 'claude', resumeId: 'abc' }));
     expect(resumable).toMatchObject({ agent: 'claude', resumeId: 'abc', programs: [] });
-    expect(remainsOf(live({ agent: 'codex' }))).toMatchObject({ agent: 'codex', programs: [] });
+    // Until its id is known, a Codex session that left nothing else leaves no row.
+    expect(remainsOf(live({ agent: 'codex' }))).toBeUndefined();
+    expect(remainsOf(live({ agent: 'codex', resumeId: 'abc' }))).toMatchObject({
+      agent: 'codex',
+      resumeId: 'abc',
+    });
   });
 
   // Gemini CLI has no resume of its own, so a session of it is like a plain one here.
