@@ -38,6 +38,7 @@ export const channels = {
   workspaceRemoval: 'workspace:removal',
   workspaceDelete: 'workspace:delete',
   workspaceChanges: 'workspace:changes',
+  workspaceDiscardFile: 'workspace:discard-file',
   workspaceChangeSummaries: 'workspace:change-summaries',
   workspaceRename: 'workspace:rename',
   workspaceMove: 'workspace:move',

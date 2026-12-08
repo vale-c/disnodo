@@ -91,6 +91,7 @@ const api: DisnodoApi = {
     restore: (id) => ipcRenderer.invoke(channels.workspaceRestore, { id }),
     forget: (id) => ipcRenderer.invoke(channels.workspaceForget, { id }),
     changes: (id) => ipcRenderer.invoke(channels.workspaceChanges, { id }),
+    discardFile: (id, path) => ipcRenderer.invoke(channels.workspaceDiscardFile, { id, path }),
     changeSummaries: () => ipcRenderer.invoke(channels.workspaceChangeSummaries),
     removal: (id) => ipcRenderer.invoke(channels.workspaceRemoval, { id }),
     delete: (id, discard) => ipcRenderer.invoke(channels.workspaceDelete, { id, discard }),

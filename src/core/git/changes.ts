@@ -1,4 +1,6 @@
 import type { ChangedFile, ChangeSummary, WorkspaceChanges } from '@shared/workspace';
+import { rm } from 'node:fs/promises';
+import { join } from 'node:path';
 import { git } from './git';
 
 /** Plain patches whatever the user's config says, so the window can parse their headers. */
@@ -162,4 +164,37 @@ async function lineCount(
   }).catch(() => '');
   const added = stat.split('\t')[0];
   return added === undefined || added === '' || added === '-' ? null : Number(added);
+}
+
+/**
+ * Puts one changed file back as it is at the merge-base, in the working tree and the index:
+ * edits and deletions are undone, a file the work added is removed, and a renamed file goes
+ * back to its old name. Commits stay as they are, so the result is an uncommitted change.
+ * Refuses a path that is not among the workspace's changes now.
+ */
+export async function discardFile(options: ChangeOptions, path: string): Promise<void> {
+  const { cwd, env } = options;
+  const start = await startOf(options);
+  const { files } = await listChanges(options, start);
+  const file = files.find((each) => each.path === path);
+  if (!file) throw new Error(`${path} has no changes to discard.`);
+  const inStart = async (name: string) =>
+    git(['cat-file', '-e', `${start}:${name}`], { cwd, env }).then(
+      () => true,
+      () => false,
+    );
+  const restore = (name: string) =>
+    git(['restore', `--source=${start}`, '--staged', '--worktree', '--', name], { cwd, env });
+  const remove = async (name: string) => {
+    await git(['rm', '-q', '--cached', '--ignore-unmatch', '--', name], { cwd, env });
+    await rm(join(cwd, name), { force: true });
+  };
+  if (file.oldPath) {
+    await remove(file.path);
+    await restore(file.oldPath);
+  } else if (await inStart(file.path)) {
+    await restore(file.path);
+  } else {
+    await remove(file.path);
+  }
 }

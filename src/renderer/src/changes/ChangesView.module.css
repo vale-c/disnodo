@@ -62,7 +62,7 @@
   top: 0;
   height: 32px;
   /* Room for the Reviewed box, which lies over the header's end. */
-  padding: 0 96px 0 var(--space-2);
+  padding: 0 180px 0 var(--space-2);
   border-bottom: 1px solid var(--border-subtle);
   background: var(--surface-base);
 }
@@ -195,18 +195,56 @@
   font-size: var(--text-xs, 11px);
 }
 
-.reviewed {
+.headerActions {
   position: sticky;
   z-index: 2;
   top: 0;
   display: flex;
   align-items: center;
-  gap: var(--space-1);
+  gap: var(--space-3);
   width: max-content;
   height: 32px;
   margin: -32px var(--space-3) 0 auto;
+}
+
+.reviewed {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
   color: var(--text-tertiary);
   font-size: var(--text-sm);
+}
+
+.discard {
+  border: none;
+  background: transparent;
+  color: var(--text-tertiary);
+  font: inherit;
+  font-size: var(--text-sm);
+}
+
+.discard:hover {
+  color: var(--state-danger);
+}
+
+.confirm {
+  margin: var(--space-2) var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--state-danger);
+  border-radius: var(--radius-md);
+  background: var(--surface-raised);
+  font-size: var(--text-sm);
+}
+
+.confirm p {
+  margin: 0;
+  color: var(--text-primary);
+  text-wrap: pretty;
+}
+
+.confirm .confirmError {
+  margin-top: var(--space-1);
+  color: var(--state-danger);
 }
 
 .reviewed:has(input:checked) {
