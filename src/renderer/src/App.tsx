@@ -2,7 +2,7 @@ import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useSta
 import { Group, Panel, Separator, useDefaultLayout, usePanelRef } from 'react-resizable-panels';
 import type { PanelImperativeHandle } from 'react-resizable-panels';
 import { editorNames, type EditorId } from '@shared/editor';
-import type { CommandResult } from '@shared/ipc';
+import type { CommandResult, NotificationTarget } from '@shared/ipc';
 import {
   commandForKey,
   isSlotCommand,
@@ -63,6 +63,7 @@ import { resolveSelection, type Selection } from './workspace/selection';
 import { slotOf, slotOrder } from './workspace/slots';
 import { DeleteWorkspace } from './workspace/DeleteWorkspace';
 import { useAttending } from './workspace/useAttending';
+import { sessionArrivals, useDesktopNotifications } from './workspace/notify';
 import { useSeen, withoutSeen } from './workspace/seen';
 import { useAgents, useEditors, useWorkspaces } from './workspace/useWorkspaces';
 import { workspaceRow } from './workspace/workspace-row';
@@ -312,6 +313,19 @@ export function App() {
         allSessions.filter((session) => session.workspaceId === candidate.id),
       ),
     ]),
+  );
+  useDesktopNotifications(
+    catalog && sessions
+      ? sessionArrivals(
+          reportedRows,
+          new Map(workspaces.map((candidate) => [candidate.id, candidate.name])),
+          sessions,
+        )
+      : undefined,
+    settings.notify,
+    (notification) => {
+      api.notify(notification);
+    },
   );
   const seen = useSeen(reportedRows, placeOf(selection, activeId));
   const rows = new Map([...reportedRows].map(([id, row]) => [id, withoutSeen(row, seen)] as const));
@@ -707,6 +721,16 @@ export function App() {
   };
 
   const onCommand = useEffectEvent(run);
+  /** The session the notification named, or its workspace once that session is gone. */
+  const onNotificationClicked = useEffectEvent(({ workspaceId, sessionId }: NotificationTarget) => {
+    const session = allSessions.find(
+      (candidate) => candidate.id === sessionId && candidate.workspaceId === workspaceId,
+    );
+    land({
+      selection: { kind: 'workspace', id: workspaceId },
+      ...(session && { sessionId: session.id }),
+    });
+  });
 
   useEffect(() => {
     // Capture phase: application chords win over the focused terminal.
@@ -730,9 +754,13 @@ export function App() {
     const stopNativeCommands = api.onCommand((command) => {
       onCommand(command);
     });
+    const stopNotificationClicks = api.onNotificationClicked((target) => {
+      onNotificationClicked(target);
+    });
     return () => {
       window.removeEventListener('keydown', onKeyDown, { capture: true });
       stopNativeCommands();
+      stopNotificationClicks();
     };
   }, [api]);
 

@@ -33,6 +33,8 @@ test('renderer is served from the app scheme with no Node access', async () => {
       'toggleDevTools',
       'openLink',
       'onCommand',
+      'notify',
+      'onNotificationClicked',
     ],
   });
 });

@@ -30,7 +30,7 @@ interface SettingsDialogProps {
 
 const themeNames: Record<Theme, string> = { system: 'System', light: 'Light', dark: 'Dark' };
 
-/** The choices the user makes once: appearance, agents and the editor. */
+/** The choices the user makes once: appearance, agents, notifications and the editor. */
 export function SettingsDialog(props: SettingsDialogProps) {
   const { settings, agents, editors } = props;
   const defaultAgent = settings.agent ?? agents[0]?.id ?? null;
@@ -115,6 +115,22 @@ export function SettingsDialog(props: SettingsDialogProps) {
                   onSave={(id, text) => props.onChange({ agentArgs: { id, text } })}
                 />
               )}
+            </Section>
+            <Section title="Notifications">
+              <Row label="When an agent waits" hint="Only while Disnodo is in the background.">
+                <OnOff
+                  label="Notify when an agent waits"
+                  value={settings.notify.waits}
+                  onChange={(waits) => void props.onChange({ notify: { waits } })}
+                />
+              </Row>
+              <Row label="When an agent finishes" hint="A finished turn, an error or an exit.">
+                <OnOff
+                  label="Notify when an agent finishes"
+                  value={settings.notify.finishes}
+                  onChange={(finishes) => void props.onChange({ notify: { finishes } })}
+                />
+              </Row>
             </Section>
             <Section title="Editor">
               <Row
@@ -345,6 +361,22 @@ function Segmented<Value extends string>(props: {
         </button>
       ))}
     </div>
+  );
+}
+
+function OnOff(props: { label: string; value: boolean; onChange: (value: boolean) => void }) {
+  return (
+    <Segmented
+      label={props.label}
+      options={[
+        { value: 'on', label: 'On' },
+        { value: 'off', label: 'Off' },
+      ]}
+      value={props.value ? 'on' : 'off'}
+      onChange={(value) => {
+        props.onChange(value === 'on');
+      }}
+    />
   );
 }
 

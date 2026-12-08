@@ -3,7 +3,14 @@ import type { AgentId } from '@shared/agents';
 
 /** What is remembered, by name. A value is text its reader parses and may refuse. */
 export type PreferenceKey =
-  'editor' | 'window' | 'theme' | 'agent' | 'appearance' | 'clone-parent' | `agent-args:${AgentId}`;
+  | 'editor'
+  | 'window'
+  | 'theme'
+  | 'agent'
+  | 'appearance'
+  | 'clone-parent'
+  | 'notify'
+  | `agent-args:${AgentId}`;
 
 /** The user's small durable choices. */
 export class Preferences {
