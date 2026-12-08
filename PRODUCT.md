@@ -32,6 +32,8 @@ Before adding meaningful scope, ask whether it addresses observed friction in th
 
 Start with frictionless local execution, then reliable attention and integrated verification. Evolve remote execution, richer session continuity, visual feedback, review annotations, delivery workflows, structured agent integrations and programmable operations according to observed needs. Strong defaults come first; progressive disclosure and composable operations provide room for advanced workflows.
 
+Customization is a product pillar, approved on 2026-12-08. One appearance colours the interface, the terminal and code together, and fonts, density and layout follow the developer's taste. Every theme stays legible: contrast is checked, not trusted. Agent providers are a cheap table entry; basic launch support comes first and native status integration follows where a CLI offers hooks.
+
 Not initial goals: a proprietary agent, general-purpose IDE, mandatory cloud/accounts/telemetry, container orchestration, project management suite, autonomous workflow platform, marketplace, mobile client or distributed infrastructure. Reconsider adjacent capabilities only with evidence and explicit product approval. Cooperative development isolation is not a security sandbox.
 
 ## Everyday operations
@@ -50,7 +52,6 @@ Polish, for later, each with the reason it waits:
 
 - Drag to reorder, and reordering projects. The menu and the palette move a workspace first.
 - Find in a terminal's scrollback. It helps in a shell and does little in an agent's full-screen interface.
-- Text size. One fixed size is a default that use has not tested yet.
 - Reopen a closed session. The process is gone, so reopening could only start a new session in the same workspace, and a new session is one action away already.
 - A sheet of every shortcut. The palette lists every command with its key, and tooltips show keys.
 - A run pane that remembers page or output for each workspace. It returns to the page on each visit today, and use has not shown whether that costs anything.
