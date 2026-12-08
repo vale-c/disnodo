@@ -96,13 +96,14 @@ The **Release** workflow builds the Linux AppImage on GitHub Actions and starts 
 **A development build.** Build any branch for `arm64`, `x64` or `both`, then replace your copy. Quit Disnodo first. Your state in `~/.config/Disnodo` and your workspaces stay where they are, because every build of Disnodo uses them.
 
 ```sh
-gh workflow run release.yml --ref master -f arch=arm64
-sleep 10; run=$(gh run list -w release.yml -e workflow_dispatch -L 1 --json databaseId -q '.[0].databaseId')
-gh run watch "$run" --exit-status && gh run download "$run" -n disnodo-linux-arm64 -D ~/Downloads/disnodo-"$run"
+gh workflow run release.yml --ref master -f arch=arm64   # prints the run's URL; its last number is the run ID
+run=<run ID>
+gh run watch "$run" --exit-status
+gh run download "$run" -n disnodo-linux-arm64 -D ~/Downloads/disnodo-"$run"
 mkdir -p ~/Applications && install -m 755 ~/Downloads/disnodo-"$run"/*.AppImage ~/Applications/Disnodo.AppImage
 ```
 
-The file name carries the commit, as in `Disnodo-0.0.0-dev.1a2b3c4-linux-arm64.AppImage`. GitHub deletes the build after two days. The AppImage needs FUSE 2 (`libfuse2` or `fuse2` on most distributions). A build that saves state in a newer format leaves an older build unable to open it. The older build then says so and leaves the file as it was.
+`gh run list -w release.yml -e workflow_dispatch` lists earlier builds with their run IDs. The file name carries the commit, as in `Disnodo-0.0.0-dev.1a2b3c4-linux-arm64.AppImage`. GitHub deletes the build after two days. The AppImage needs FUSE 2 (`libfuse2` or `fuse2` on most distributions). A build that saves state in a newer format leaves an older build unable to open it. The older build then says so and leaves the file as it was.
 
 **A release.** Tag a commit on master with its semantic version, such as `v0.1.0`, `v0.2.0-alpha.1` or `v0.2.0-beta.2`, and push the tag:
 
@@ -110,9 +111,9 @@ The file name carries the commit, as in `Disnodo-0.0.0-dev.1a2b3c4-linux-arm64.A
 git tag v0.1.0 origin/master && git push origin v0.1.0
 ```
 
-The workflow runs every check and end-to-end test, builds the AppImage and `tar.gz` for x64 and arm64, runs each AppImage, writes `SHA256SUMS.txt`, and creates a draft GitHub release with generated notes. A tag with `-alpha`, `-beta` or `-rc` makes a prerelease. Read the draft, then publish it on GitHub. Nothing is published without that step. To retry a failed release, delete the draft and the tag, fix master, and tag again.
+The workflow runs every check and end-to-end test, builds the AppImage and `tar.gz` for x64 and arm64, runs each AppImage, writes `SHA256SUMS.txt`, and creates a draft GitHub release with generated notes. A tag with `-alpha`, `-beta` or `-rc` makes a prerelease. Read the draft, then publish it on GitHub. Nothing is published without that step. A published version is final: never move, delete or reuse its tag, and fix a problem in a new version. Only a tag whose release was never published may be redone: delete the draft and the tag, fix master, and tag again.
 
-**CI.** A pull request runs every check, end-to-end test and the packaged app. A push to master runs the checks and smoke tests again, to catch two pull requests that break each other. A change to Markdown or `docs/` alone runs only the format check. The macOS workflow runs only by hand.
+**CI.** A pull request runs every check, end-to-end test and the packaged app. A push to master runs only the checks and smoke tests, so merge a pull request only when its checks ran on the current master. If master has moved since, run `gh pr update-branch <number>` and wait for CI on the new head. A change to Markdown or `docs/` alone runs only the format check. The macOS workflow runs only by hand.
 
 Read [`AGENTS.md`](AGENTS.md) before you contribute. It covers how work is planned, tested and reviewed in this repository.
 
