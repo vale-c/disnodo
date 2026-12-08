@@ -25,6 +25,7 @@ const editor = z.enum(editorIds);
 const schemas = {
   none: z.undefined(),
   workspace: z.object({ id: workspaceId }),
+  discardFile: z.object({ id: workspaceId, path: z.string().min(1).max(4_096) }),
   delete: z.object({
     id: workspaceId,
     discard: z.array(z.string().max(8_192)).max(100_000).nullable(),
@@ -186,6 +187,9 @@ export function registerWorkspaceBridge(router: IpcRouter, options: WorkspaceBri
         closeSessionsOf(id);
       }),
     ),
+  );
+  router.handle(channels.workspaceDiscardFile, schemas.discardFile, ({ id, path }) =>
+    attempt(() => manager.discardFile(id, path)),
   );
   router.handle(channels.workspaceChanges, schemas.workspace, ({ id }) =>
     attempt(() => manager.changes(id)),

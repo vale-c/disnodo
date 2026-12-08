@@ -16,10 +16,12 @@ interface ChangesViewProps {
   readonly review: Review;
   /** Sends the review to the workspace's agent; false when there is no agent to take it. */
   readonly onSend: (text: string) => boolean;
+  /** Puts a file back as it is on the base branch; answers Git's error when it could not. */
+  readonly onDiscard: (path: string) => Promise<string | undefined>;
 }
 
 /** The workspace's work against its base branch: a list of files, then each file's diff. */
-export function ChangesView({ state, diffStyle, review, onSend }: ChangesViewProps) {
+export function ChangesView({ state, diffStyle, review, onSend, onDiscard }: ChangesViewProps) {
   if (state.kind === 'loading') return <div className={styles.empty} />;
   if (state.kind === 'failed') {
     return (
@@ -37,7 +39,15 @@ export function ChangesView({ state, diffStyle, review, onSend }: ChangesViewPro
       </div>
     );
   }
-  return <Changes changes={changes} diffStyle={diffStyle} review={review} onSend={onSend} />;
+  return (
+    <Changes
+      changes={changes}
+      diffStyle={diffStyle}
+      review={review}
+      onSend={onSend}
+      onDiscard={onDiscard}
+    />
+  );
 }
 
 /** Lines a comment is being written on. */
@@ -55,12 +65,16 @@ function Changes({
   diffStyle,
   review,
   onSend,
+  onDiscard,
 }: {
   changes: WorkspaceChanges;
   diffStyle: DiffStyle;
   review: Review;
   onSend: (text: string) => boolean;
+  onDiscard: (path: string) => Promise<string | undefined>;
 }) {
+  /** The file whose discard is being asked about, and Git's refusal if it came. */
+  const [discarding, setDiscarding] = useState<{ path: string; error?: string }>();
   const [draft, setDraft] = useState<Draft>();
   const diffs = useMemo(() => {
     const byName = new Map<string, FileDiffMetadata>();
@@ -172,21 +186,71 @@ function Changes({
               <FileName file={file} />
               <Counts file={file} />
             </button>
-            <label className={styles.reviewed}>
-              <input
-                type="checkbox"
-                checked={reviewed}
-                onChange={(event) => {
-                  review.setReviewed(file.path, fileSignature, event.target.checked);
-                  setCollapsed((previous) => {
-                    const next = new Set(previous);
-                    next.delete(file.path);
-                    return next;
-                  });
+            <div className={styles.headerActions}>
+              <button
+                type="button"
+                className={styles.discard}
+                onClick={() => {
+                  setDiscarding({ path: file.path });
                 }}
-              />
-              Reviewed
-            </label>
+              >
+                Discard…
+              </button>
+              <label className={styles.reviewed}>
+                <input
+                  type="checkbox"
+                  checked={reviewed}
+                  onChange={(event) => {
+                    review.setReviewed(file.path, fileSignature, event.target.checked);
+                    setCollapsed((previous) => {
+                      const next = new Set(previous);
+                      next.delete(file.path);
+                      return next;
+                    });
+                  }}
+                />
+                Reviewed
+              </label>
+            </div>
+            {discarding?.path === file.path && (
+              <div
+                className={styles.confirm}
+                role="alertdialog"
+                aria-label={`Discard ${file.path}`}
+              >
+                <p>{discardQuestion(file, changes.base)}</p>
+                {discarding.error && (
+                  <p className={styles.confirmError} role="alert">
+                    {discarding.error}
+                  </p>
+                )}
+                <div className={styles.noteActions}>
+                  <Button
+                    variant="quiet"
+                    shortcut="Esc"
+                    autoFocus
+                    onKeyDown={(event) => {
+                      if (event.key === 'Escape') setDiscarding(undefined);
+                    }}
+                    onClick={() => {
+                      setDiscarding(undefined);
+                    }}
+                  >
+                    Cancel
+                  </Button>
+                  <Button
+                    variant="danger"
+                    onClick={() => {
+                      void onDiscard(file.path).then((error) => {
+                        setDiscarding(error ? { path: file.path, error } : undefined);
+                      });
+                    }}
+                  >
+                    Discard changes
+                  </Button>
+                </div>
+              </div>
+            )}
             {open &&
               (diff && diff.hunks.length > 0 ? (
                 <FileDiff<Note>
@@ -331,6 +395,22 @@ function DraftNote({
       </div>
     </div>
   );
+}
+
+/** What discarding a file loses and what it keeps, in a sentence. */
+function discardQuestion(file: ChangedFile, base: string): string {
+  const lines = [
+    file.additions ? `${file.additions} added` : '',
+    file.deletions ? `${file.deletions} removed` : '',
+  ]
+    .filter(Boolean)
+    .join(' and ');
+  const lost = lines ? `${lines} lines are lost` : 'its changes are lost';
+  if (file.status === 'added') return `Delete ${file.path}? It is new in this work, so ${lost}.`;
+  if (file.status === 'renamed') {
+    return `Put ${file.path} back as ${file.oldPath ?? ''} on ${base}? The rename and ${lost}.`;
+  }
+  return `Put ${file.path} back as it is on ${base}? ${lost[0]?.toUpperCase() ?? ''}${lost.slice(1)}, committed or not. Other files keep their changes.`;
 }
 
 const draftOf = (note: Note): Draft => {
