@@ -346,16 +346,20 @@ describe('decideSource', () => {
 
   it('credits no one in a session without an agent', () => {
     expect(decide({ agent: false })).toBe('unverified');
-    expect(decide({ agent: false, read: 'unavailable' })).toBe('unverified');
+    expect(decide({ agent: false, read: { command: spawned.join(' ') } })).toBe('unverified');
   });
 
-  it('credits the agent where the platform cannot say otherwise', () => {
-    expect(decide({ read: 'unavailable' })).toBe('agent');
+  it('compares the joined arguments where only ps can read them', () => {
+    expect(decide({ read: { command: spawned.join(' ') } })).toBe('agent');
+    expect(decide({ read: { command: launchArgs.join(' ') } })).toBe('agent');
+    expect(decide({ read: { command: '-sh' } })).toBe('unverified');
+    expect(decide({ read: { command: `/bin/sh x${launchArgs.join(' ')}` } })).toBe('unverified');
+    expect(decide({ read: { command: `${spawned.join(' ')} extra` } })).toBe('unverified');
   });
 
   it('never goes back to the agent once it has ended', () => {
     expect(decide({ ended: true })).toBe('unverified');
-    expect(decide({ ended: true, read: 'unavailable' })).toBe('unverified');
+    expect(decide({ ended: true, read: { command: spawned.join(' ') } })).toBe('unverified');
   });
 });
 
