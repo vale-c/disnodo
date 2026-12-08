@@ -59,17 +59,12 @@ const place = (workspaceId: string, sessionId?: string): Place => ({
 });
 
 describe('docketOf', () => {
-  it('lists blocked, then ready, then claims, each by arrival', () => {
+  it('lists blocked, then ready, each by arrival', () => {
     const { line } = docketOf([
-      row(
-        'a',
-        need('a-claim', 'claim', 1, 's1'),
-        need('a-result', 'result', 2, 's1'),
-        need('a-approve', 'approve', 9, 's1'),
-      ),
+      row('a', need('a-result', 'result', 2, 's1'), need('a-approve', 'approve', 9, 's1')),
       row('b', need('b-error', 'error', 1, 's2'), need('b-answer', 'answer', 5, 's2')),
     ]);
-    expect(keys(line)).toEqual(['b-answer', 'a-approve', 'b-error', 'a-result', 'a-claim']);
+    expect(keys(line)).toEqual(['b-answer', 'a-approve', 'b-error', 'a-result']);
   });
 
   it('orders arrival ahead of sidebar order, and sidebar order breaks a tie', () => {
@@ -97,12 +92,12 @@ describe('docketOf', () => {
     expect(line.map(({ key, workspaceId }) => [key, workspaceId])).toEqual([['a1', 'a']]);
   });
 
-  it('counts blocked and ready requests, never a claim, though it stays in the line', () => {
+  it('counts blocked and ready requests', () => {
     const docket = docketOf([
       row('a', need('a1', 'approve', 1, 's1'), need('a2', 'result', 2, 's1')),
-      row('b', need('b1', 'claim', 3, 's2'), need('b2', 'server', 4)),
+      row('b', need('b2', 'server', 4)),
     ]);
-    expect(docket.line).toHaveLength(4);
+    expect(docket.line).toHaveLength(3);
     expect([docket.blocked, docket.ready]).toEqual([1, 2]);
   });
 

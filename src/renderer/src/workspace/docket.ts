@@ -16,7 +16,6 @@ export interface Docket {
   /** Every open request, in the order Next visits. */
   readonly line: readonly Request[];
   readonly blocked: number;
-  /** Claims are in the line and in no count. */
   readonly ready: number;
 }
 
@@ -35,7 +34,7 @@ export function docketRows(
   });
 }
 
-const levelRank: Record<NeedLevel, number> = { blocked: 0, ready: 1, claim: 2 };
+const levelRank: Record<NeedLevel, number> = { blocked: 0, ready: 1 };
 
 export function docketOf(rows: readonly DocketRow[]): Docket {
   const found = rows.flatMap(({ workspace, row }, position) =>
@@ -61,7 +60,7 @@ export function docketOf(rows: readonly DocketRow[]): Docket {
   for (const request of line) {
     const level = needKinds[request.kind].level;
     if (level === 'blocked') blocked += 1;
-    else if (level === 'ready') ready += 1;
+    else ready += 1;
   }
   return { line, blocked, ready };
 }
@@ -100,16 +99,17 @@ export function nextRequest(
   return { request, shown: seen };
 }
 
-export interface DocketPart {
-  readonly level: 'blocked' | 'ready';
+/** One count for Next, at the level of the most urgent request it holds. */
+export interface DocketCount {
+  readonly level: NeedLevel;
   readonly count: number;
-  readonly word: 'waiting' | 'ready';
 }
 
-export function docketParts({ blocked, ready }: Pick<Docket, 'blocked' | 'ready'>): DocketPart[] {
-  const parts: DocketPart[] = [
-    { level: 'blocked', count: blocked, word: 'waiting' },
-    { level: 'ready', count: ready, word: 'ready' },
-  ];
-  return parts.filter(({ count }) => count > 0);
+export function docketCount({
+  blocked,
+  ready,
+}: Pick<Docket, 'blocked' | 'ready'>): DocketCount | undefined {
+  const count = blocked + ready;
+  if (count === 0) return undefined;
+  return { level: blocked > 0 ? 'blocked' : 'ready', count };
 }
