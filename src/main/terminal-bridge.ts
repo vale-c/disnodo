@@ -5,7 +5,7 @@ import type { TerminalAttachment, TerminalSink } from '../core/terminal/terminal
 import { channels } from '@shared/ipc';
 import type { TerminalEvent, TerminalSessionId, TerminalSize } from '@shared/terminal';
 import type { WorkspaceId } from '@shared/workspace';
-import { agentIds, agentProvider, type AgentId } from '@shared/agents';
+import { agentIds, canResume, type AgentId } from '@shared/agents';
 import { confirmEnding } from './confirmation';
 import { attempt, type IpcRouter } from './ipc';
 
@@ -114,7 +114,7 @@ export function registerTerminalBridge(
         past?.status.kind !== 'past' ||
         past.agent === undefined ||
         past.workspaceId !== request.workspaceId ||
-        agentProvider(past.agent).resume === undefined
+        !canResume(past)
       ) {
         throw new Error('That session cannot be resumed.');
       }

@@ -22,7 +22,7 @@ import {
   type WorkspaceId,
   type WorkspaceInfo,
 } from '@shared/workspace';
-import { agentProvider, type AgentId } from '@shared/agents';
+import { canResume, type AgentId } from '@shared/agents';
 import styles from './App.module.css';
 import { platform, shortcutLabel } from './platform';
 import { usePreviewState } from './preview/usePreviewState';
@@ -1020,7 +1020,7 @@ export function App() {
                 session={activeSession}
                 onClose={() => void closeSession(activeSession.id)}
                 onResume={
-                  usable && activeSession.agent && agentProvider(activeSession.agent).resume
+                  usable && canResume(activeSession)
                     ? () =>
                         void startSession(
                           workspace.id,

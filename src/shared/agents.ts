@@ -24,7 +24,10 @@ export interface AgentProvider {
 export interface SessionResume {
   /** Words that start a session under an id Disnodo chose, so it resumes by that id exactly. */
   readonly assign?: (id: string) => readonly string[];
-  /** Words that resume: the session with that id, or without one the folder's latest. */
+  /**
+   * Words that resume. With `assign`, only the session with that id: never a folder's latest,
+   * which could be another conversation. Without, the agent's own choice.
+   */
   readonly words: (id: string | undefined) => readonly string[];
 }
 
@@ -46,7 +49,10 @@ export const agentProviders = [
     integration: 'native',
     resume: {
       assign: (id) => ['--session-id', id],
-      words: (id) => (id === undefined ? ['--continue'] : ['--resume', id]),
+      words: (id) => {
+        if (id === undefined) throw new Error('Claude Code resumes only by a session id.');
+        return ['--resume', id];
+      },
     },
   },
   {
@@ -115,6 +121,18 @@ export function isAgentId(value: unknown): value is AgentId {
 export function agentProvider(id: AgentId): AgentProvider {
   // Every AgentId comes from the table, so the fallback is never taken.
   return agentProviders.find((provider) => provider.id === id) ?? agentProviders[0];
+}
+
+/**
+ * Whether a past session can be resumed: its provider resumes, and one that starts sessions
+ * under an id Disnodo chose resumes only the session that id names.
+ */
+export function canResume(session: {
+  readonly agent?: AgentId | undefined;
+  readonly resumeId?: string | undefined;
+}): boolean {
+  const resume = session.agent === undefined ? undefined : agentProvider(session.agent).resume;
+  return resume !== undefined && (resume.assign === undefined || session.resumeId !== undefined);
 }
 
 export function agentName(id: AgentId): string {
