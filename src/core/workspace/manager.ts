@@ -777,6 +777,11 @@ export class WorkspaceManager {
     await discardFile(await this.#changeOptions(id), path);
   }
 
+  /** One workspace's changed files and lines. */
+  async changeSummary(id: WorkspaceId): Promise<ChangeSummary> {
+    return changeSummary(await this.#changeOptions(id));
+  }
+
   /** Changed files and lines for every active workspace with a checkout. */
   async changeSummaries(): Promise<Partial<Record<WorkspaceId, ChangeSummary>>> {
     const summaries: Partial<Record<WorkspaceId, ChangeSummary>> = {};
