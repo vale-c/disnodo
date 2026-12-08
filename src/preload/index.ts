@@ -100,6 +100,7 @@ const api: DisnodoApi = {
     restore: (id) => ipcRenderer.invoke(channels.workspaceRestore, { id }),
     forget: (id) => ipcRenderer.invoke(channels.workspaceForget, { id }),
     changes: (id) => ipcRenderer.invoke(channels.workspaceChanges, { id }),
+    commits: (id) => ipcRenderer.invoke(channels.workspaceCommits, { id }),
     shipState: (id) => ipcRenderer.invoke(channels.workspaceShipState, { id }),
     ship: (id, message) => ipcRenderer.invoke(channels.workspaceShip, { id, message }),
     files: (id) => ipcRenderer.invoke(channels.workspaceFiles, { id }),
