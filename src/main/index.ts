@@ -201,6 +201,9 @@ if (!app.requestSingleInstanceLock()) {
   const guardWindow = installQuitFlow({
     runningJobs: () => terminals?.foregroundJobs() ?? [],
     unsavedFiles: () => unsavedFiles,
+    forgetUnsaved: () => {
+      unsavedFiles = [];
+    },
     shutdown: () => Promise.allSettled([terminals?.shutdown(), manager?.shutdown()]),
     window: () => mainWindow,
   });
