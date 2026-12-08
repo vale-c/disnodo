@@ -15,6 +15,11 @@
     transform var(--duration-fast) var(--ease-out);
 }
 
+.button[aria-pressed='true'] {
+  background: var(--surface-selected);
+  color: var(--text-primary);
+}
+
 .button:disabled {
   color: var(--text-tertiary);
   opacity: 0.5;

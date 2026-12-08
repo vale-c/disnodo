@@ -98,7 +98,7 @@ export function TerminalPane({
         )}
         {previewCollapsed && (
           <IconButton
-            label="Show run pane"
+            label="Show panel"
             shortcut={shortcutLabel('preview.toggle')}
             onClick={onShowPreview}
           >

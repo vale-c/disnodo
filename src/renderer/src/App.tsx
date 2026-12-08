@@ -28,7 +28,7 @@ import { platform, shortcutLabel } from './platform';
 import { usePreviewState } from './preview/usePreviewState';
 import type { DiffStyle } from './changes/ChangesView';
 import { useChangeSummaries, usePullRequests } from './changes/useChanges';
-import { isRunning, RunPane, type RunTab, type RunView } from './run/RunPane';
+import { isRunning, panelTabs, RunPane, type PanelTab, type RunView } from './run/RunPane';
 import { CommandPalette, type PaletteCommand } from './shell/CommandPalette';
 import { Sidebar, type RowActions } from './shell/Sidebar';
 import { TerminalPane } from './shell/TerminalPane';
@@ -74,6 +74,8 @@ const activeSessionsKey = 'disnodo:active-sessions';
 const initialSize = { cols: 80, rows: 24 };
 /** Whether diffs show unified or side by side, across launches. */
 const diffStyleKey = 'disnodo:diff-style';
+/** The panel's last chosen view, across workspaces and launches. Changes until one is chosen. */
+const panelTabKey = 'disnodo:panel-tab';
 /** How long a notice stays on screen. */
 const noticeMs = 8_000;
 /** A notice that only confirms covers the terminal's last lines, so it goes sooner. */
@@ -98,7 +100,7 @@ const commandTitles: Record<Exclude<AppCommandId, 'palette.toggle'>, string> = {
   'terminal.focus': 'Focus terminal',
   'request.next': 'Next request',
   'sidebar.toggle': 'Toggle sidebar',
-  'preview.toggle': 'Toggle run pane',
+  'preview.toggle': 'Toggle side panel',
   'preview.reload': 'Reload preview',
   'preview.devtools': 'Preview developer tools',
   'changes.toggle': 'Show changes',
@@ -154,7 +156,23 @@ export function App() {
   );
   const [trail, setTrail] = useState(noTrail);
   const [runView, setRunView] = useState<RunView>('page');
-  const [runTab, setRunTab] = useState<RunTab>('run');
+  const [panelTab, setPanelTab] = useState<PanelTab>(() => {
+    const stored = localStorage.getItem(panelTabKey);
+    return panelTabs.find((tab) => tab === stored) ?? 'changes';
+  });
+  const choosePanelTab = (tab: PanelTab) => {
+    localStorage.setItem(panelTabKey, tab);
+    setPanelTab(tab);
+  };
+  /** Shows `tab` in the panel; when it already shows, the panel goes. */
+  const togglePanelTab = (tab: PanelTab) => {
+    if (panelTab === tab && !previewCollapsed) {
+      requestPanel('preview', 'collapse');
+      return;
+    }
+    choosePanelTab(tab);
+    requestPanel('preview', 'expand');
+  };
   const changeSummaries = useChangeSummaries();
   const [diffStyle, setDiffStyle] = useState<DiffStyle>(() =>
     localStorage.getItem(diffStyleKey) === 'split' ? 'split' : 'unified',
@@ -674,8 +692,7 @@ export function App() {
         if (defaultAgent) void newSession(defaultAgent.id);
         break;
       case 'changes.toggle':
-        setRunTab(runTab === 'changes' && !previewCollapsed ? 'run' : 'changes');
-        requestPanel('preview', 'expand');
+        togglePanelTab('changes');
         break;
     }
   };
@@ -767,12 +784,20 @@ export function App() {
     ...(project ? rowActions.project(project) : [])
       .filter(({ id }) => id === 'forget')
       .map(({ id, title, run: act }) => ({ id: `project.${id}`, title, run: act })),
-    ...contextual(runView === 'page' ? 'Show output' : 'Show page', usable && page, () => {
+    ...contextual('Show files', usable, () => {
+      togglePanelTab('files');
+    }),
+    ...contextual('Show preview', usable, () => {
+      togglePanelTab('preview');
+    }),
+    ...contextual(runView === 'page' ? 'Show logs' : 'Show page', usable && page, () => {
       setRunView(runView === 'page' ? 'output' : 'page');
+      choosePanelTab('preview');
       requestPanel('preview', 'expand');
     }),
     ...contextual('Edit recipe', project?.recipe.kind === 'approved' && !running, () => {
       setEditingRecipe(true);
+      choosePanelTab('preview');
       requestPanel('preview', 'expand');
     }),
     { id: 'project.add', title: 'Add project', run: addProject },
@@ -994,7 +1019,7 @@ export function App() {
           style={panelStyle}
           panelRef={previewRef}
           defaultSize="42%"
-          minSize={240}
+          minSize={280}
           collapsible
           onResize={(size) => {
             setPreviewCollapsed(size.inPixels === 0);
@@ -1007,8 +1032,9 @@ export function App() {
             preview={preview}
             view={runView}
             onViewChange={setRunView}
-            tab={runTab}
-            onTabChange={setRunTab}
+            tab={panelTab}
+            onTabChange={choosePanelTab}
+            changeSummary={workspace && changeSummaries[workspace.id]}
             diffStyle={diffStyle}
             onDiffStyleChange={(style) => {
               localStorage.setItem(diffStyleKey, style);

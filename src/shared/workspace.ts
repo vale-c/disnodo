@@ -234,6 +234,19 @@ export interface WorkspaceChanges extends ChangeSummary {
   readonly truncated: boolean;
 }
 
+/** The workspace's files, Git's ignored ones aside, as paths relative to its checkout. */
+export interface WorkspaceFiles {
+  readonly paths: readonly string[];
+  /** The checkout holds more files than are listed. */
+  readonly truncated: boolean;
+}
+
+/** One file of a workspace, read to be looked at. */
+export type FileContent =
+  | { readonly kind: 'text'; readonly text: string }
+  | { readonly kind: 'binary' }
+  | { readonly kind: 'too-large'; readonly size: number };
+
 /** A workspace branch's pull request on GitHub, as `gh` reports it. */
 export interface PullRequestInfo {
   readonly number: number;

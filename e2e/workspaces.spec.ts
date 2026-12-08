@@ -10,6 +10,7 @@ import { answerConfirmations, askedConfirmations } from './quit-helpers';
 import {
   evaluateInPreview,
   previewVisible,
+  showPreviewTab,
   processesMentioning,
   waitForPreview,
 } from './preview-helpers';
@@ -24,7 +25,7 @@ import {
   type FixtureRepo,
 } from './workspace';
 
-const run = (page: Page) => page.getByRole('region', { name: 'Run' });
+const run = (page: Page) => page.getByRole('region', { name: 'Workspace panel' });
 const sidebarItem = (page: Page, name: string) =>
   page.getByRole('navigation', { name: 'Workspaces' }).getByRole('button', { name }).first();
 const workspaces = (page: Page): Promise<WorkspaceInfo[]> =>
@@ -120,6 +121,7 @@ test('a folder becomes a running workspace through the window, and stops, archiv
   expect(workspace).toMatchObject({ name: 'Fix login', branch: 'fix-login', archived: false });
   const worktree = worktreeOf(launched, project!, workspace!);
   const port = await waitForPage(page, 'Fix login');
+  // The panel opens on Changes; the page loads once Preview shows it.
   await waitForPreview(page);
   test
     .info()
@@ -177,6 +179,7 @@ test('a recipe changed on disk runs only after it is approved again', async () =
   await approveRecipe(page, project);
   const workspace = await createWorkspace(page, project, 'Changing');
   await waitForPage(page, 'Changing');
+  await showPreviewTab(page);
   await run(page).getByRole('button', { name: 'Stop service' }).click();
   await expect(run(page)).toContainText('Not running');
 
@@ -191,7 +194,7 @@ test('a recipe changed on disk runs only after it is approved again', async () =
   const refused = await page.evaluate((id) => window.disnodo.workspaces.start(id), workspace.id);
   expect(refused).toEqual({ ok: true, value: 'needs-approval' });
   await expect(run(page)).toContainText('The recipe changed');
-  await expect(run(page).getByRole('button', { name: 'Start service' })).toBeDisabled();
+  await expect(run(page).getByRole('button', { name: 'Start service' })).toHaveCount(0);
   const ran = join(worktreeOf(launched, project, workspace), 'changed-recipe-ran');
   expect(existsSync(ran)).toBe(false);
   expect(processesMentioning(mode)).toEqual([]);

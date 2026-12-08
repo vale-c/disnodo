@@ -42,6 +42,8 @@ export const channels = {
   workspaceDelete: 'workspace:delete',
   workspaceChanges: 'workspace:changes',
   workspaceDiscardFile: 'workspace:discard-file',
+  workspaceFiles: 'workspace:files',
+  workspaceReadFile: 'workspace:read-file',
   workspaceShipState: 'workspace:ship-state',
   workspacePullRequests: 'workspace:pull-requests',
   workspaceShip: 'workspace:ship',
