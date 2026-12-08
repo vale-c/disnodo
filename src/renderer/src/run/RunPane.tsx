@@ -51,6 +51,8 @@ interface RunPaneProps {
   readonly onCollapse: () => void;
   /** Gives review comments to the workspace's agent; false when no agent can take them. */
   readonly onSendReview: (text: string) => boolean;
+  /** Archive or delete the workspace, offered once its pull request merged. */
+  readonly onFinish: (action: 'archive' | 'delete') => void;
 }
 
 /** After this long without a page, say why there is none yet. */
@@ -212,7 +214,7 @@ export function RunPane(props: RunPaneProps) {
         </IconButton>
       </header>
 
-      {reviewingChanges && workspace && <ShipBar workspace={workspace} />}
+      {reviewingChanges && workspace && <ShipBar workspace={workspace} onFinish={props.onFinish} />}
       {reviewingChanges ? (
         <ChangesView
           state={changes}

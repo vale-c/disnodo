@@ -19,6 +19,7 @@ import type {
   RecipeDraft,
   Removal,
   ShipState,
+  PullRequestInfo,
   WorkspaceChanges,
   WorkspaceId,
   WorkspaceInfo,
@@ -92,6 +93,8 @@ export interface WorkspaceApi {
   /** Puts one changed file back as it is on the base branch; its changes are lost. */
   discardFile(id: WorkspaceId, path: string): Promise<CommandResult>;
   changeSummaries(): Promise<Partial<Record<WorkspaceId, ChangeSummary>>>;
+  /** The newest pull request of each active workspace's branch, where GitHub is reachable. */
+  pullRequests(): Promise<Partial<Record<WorkspaceId, PullRequestInfo>>>;
   /**
    * Deletes the worktree folder and forgets the workspace; the branch stays. `discard` is the
    * exact list of changes the user agreed to lose, or null to refuse any.
