@@ -7,7 +7,7 @@ import {
   waitForPreview,
 } from './preview-helpers';
 import { testShellEnv } from './terminal-helpers';
-import { launchWorkspace, viteCommand } from './workspace';
+import { launchWorkspace, nodeCommand, viteCommand } from './workspace';
 
 /** A workspace whose approved recipe serves the preview fixture with Vite. */
 const launchPreview = (mode = 'development') =>
@@ -51,6 +51,25 @@ test('the preview shows the running page with no privileges', async () => {
     await evaluateInPreview(app, `location.href = 'http://127.0.0.1:9/'; true`);
     await page.waitForTimeout(500);
     expect((await page.evaluate(() => window.disnodo.preview.state()))?.url).toBe(state.url);
+  } finally {
+    await launched.close();
+  }
+});
+
+test('an empty error page says what answered instead of showing white', async () => {
+  // Answers on PORT as a storage emulator does: 403 and nothing else.
+  const server = `require('http').createServer((q, s) => { s.statusCode = 403; s.end(); }).listen(process.env.PORT, '127.0.0.1')`;
+  const launched = await launchWorkspace(testShellEnv, {
+    repo: { recipe: { run: nodeCommand(server) } },
+    approve: true,
+  });
+  try {
+    const alert = launched.window.getByRole('region', { name: 'Run' }).getByRole('alert');
+    await expect(alert).toContainText(/answered 403 Forbidden with an empty page/, {
+      timeout: 30_000,
+    });
+    await alert.getByRole('button', { name: 'Show output' }).click();
+    await expect(launched.window.getByRole('button', { name: 'Show page' })).toBeVisible();
   } finally {
     await launched.close();
   }

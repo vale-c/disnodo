@@ -226,7 +226,13 @@ export function RunPane(props: RunPaneProps) {
           }}
         />
       ) : showsPage ? (
-        <PreviewSurface state={preview} overlay={overlay} />
+        <PreviewSurface
+          state={preview}
+          overlay={overlay}
+          onShowOutput={() => {
+            props.onViewChange('output');
+          }}
+        />
       ) : (
         <div className={styles.body}>
           {!project ? null : workspace && !usable ? (

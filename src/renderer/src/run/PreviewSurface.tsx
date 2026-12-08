@@ -10,6 +10,8 @@ interface PreviewSurfaceProps {
    * overlay a still image stands in for the page. A `full` one hides the page at once.
    */
   readonly overlay: Overlay;
+  /** Shows the service's output, where a server usually prints its address. */
+  readonly onShowOutput: () => void;
 }
 
 export type Overlay = 'none' | 'partial' | 'full';
@@ -19,7 +21,7 @@ export type Overlay = 'none' | 'partial' | 'full';
  * over this element; the surface keeps it aligned and swaps in a still image
  * whenever an overlay needs the space.
  */
-export function PreviewSurface({ state, overlay }: PreviewSurfaceProps) {
+export function PreviewSurface({ state, overlay, onShowOutput }: PreviewSurfaceProps) {
   const surfaceRef = useRef<HTMLDivElement>(null);
   const [snapshot, setSnapshot] = useState<string | null>(null);
   const showsPage = Boolean(state?.target) && !state?.error;
@@ -87,6 +89,7 @@ export function PreviewSurface({ state, overlay }: PreviewSurfaceProps) {
           <p className={styles.detail}>{state.error}</p>
           <div className={styles.actions}>
             <Button onClick={() => void api.reload()}>Try again</Button>
+            <Button onClick={onShowOutput}>Show output</Button>
           </div>
         </div>
       )}
