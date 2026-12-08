@@ -1,6 +1,6 @@
 # Terminal sessions
 
-This page explains how Disnodo keeps terminals alive, what survives each kind of interruption, and how Disnodo learns what an agent inside a terminal is doing. It records two M0-C decisions: direct PTYs instead of tmux, and OSC 7501 as the source of agent status.
+This page explains how Disnodo keeps terminals alive, what survives each kind of interruption and how Disnodo learns what an agent inside a terminal is doing. It also explains two decisions: direct PTYs instead of tmux, and OSC 7501 as the source of agent status.
 
 ## The main process owns every terminal
 
@@ -24,7 +24,7 @@ Whenever a session's records change, the main process stores what the session wo
 
 The next run lists each row as a session from an earlier run. It has no process and no screen, and it never reads as working or waiting. A record that was `working` or `blocked` is not kept as such, because Disnodo did not see how it ended. The session says it was mid-turn or waiting when Disnodo ended, and a request's text is not kept. Closing the session removes its row for good.
 
-A Claude Code or Codex session from an earlier run offers **Resume**, which starts the agent again in the same workspace through the provider's own resume, and the new session takes the old one's place. Disnodo starts Claude Code with `--session-id` set to an id it chooses and keeps, and resumes it with `--resume <id>`. Codex chooses its own ids, so Disnodo resumes it with `codex resume --last`, which looks only at sessions started in the workspace's folder: in a workspace that ran several Codex sessions, it resumes the latest. Resuming takes the agent's arguments from Settings as they are now. Nothing resumes by itself. On 2026-12-08 both resumed a real conversation after a quit, Claude Code 2.1.339 and Codex 0.174.
+A Claude Code or Codex session from an earlier run offers **Resume**, which starts the agent again in the same workspace through the provider's own resume, and the new session takes the old one's place. Disnodo starts Claude Code with `--session-id` set to an id it chooses and keeps, and resumes it with `--resume <id>`. Codex chooses its own ids, so Disnodo resumes it with `codex resume --last`, which looks only at sessions started in the workspace's folder: in a workspace that ran several Codex sessions, it resumes the latest. Resuming takes the agent's arguments from Settings as they are now. Nothing resumes by itself. Resume has been checked by hand with Claude Code 2.1.339 and Codex 0.174.
 
 A successful archive of the workspace, or forgetting it, removes its rows too.
 
@@ -32,11 +32,11 @@ At quit the host stores each session's remains and then stops listening, before 
 
 ## Why the terminals do not run inside tmux
 
-ARCHITECTURE.md asks for an evaluation of established detach and reattach tools, managed tmux included, before Disnodo builds its own. The study ran tmux 3.8 on Linux aarch64 against the direct path, using a headless xterm.js as the renderer. The direct path won for M0. It already restores a reloaded window with the same screen, history and modes. It needs no new dependency. It is also the only design of the ones tested that can run on Windows.
+`ARCHITECTURE.md` asks for an evaluation of established detach and reattach tools, managed tmux included, before Disnodo builds its own. A study ran tmux 3.8 on Linux aarch64 against the direct path, with a headless xterm.js as the renderer. The direct path won. It already restores a reloaded window with the same screen, history and modes. It needs no new dependency. It is also the only design of the ones tested that can run on Windows.
 
 A tmux client attached through the PTY was rejected, both with the default configuration and with a tuned one. The renderer got no scrollback. tmux consumed OSC 133 prompt marks and dropped OSC 9, OSC 777 and OSC 7501 unless the program wrapped them for tmux. Every lone Esc key arrived about 500 ms late.
 
-tmux control mode (`tmux -C`) restored the screen almost as well as the mirror, and its sessions survived quit and crash. It was rejected for M0 because of its costs:
+tmux control mode (`tmux -C`) restored the screen almost as well as the mirror, and its sessions survived quit and crash. It was rejected because of its costs:
 
 - tmux has no Windows port, so Disnodo would maintain two terminal backends.
 - Disnodo would ship, sign and pin a tmux binary for each platform.
@@ -48,11 +48,11 @@ The trade-off is that terminals end when Disnodo quits or crashes. Reconsider th
 - The product must keep sessions through quit, crash or update. Then compare a detached PTY host process owned by Disnodo against tmux control mode.
 - Remote execution over SSH becomes a priority. Then evaluate control mode for remote sessions only.
 
-The study also found three gaps in the direct path. OSC 8 links are lost on reload. The renderer measures emoji with the Unicode 6 width table. xterm.js 6 does not support the kitty keyboard protocol.
+The direct path has three known gaps. OSC 8 links are lost on reload. The renderer measures emoji with the Unicode 6 width table. xterm.js 6 does not support the kitty keyboard protocol.
 
 ## Agent status comes from OSC 7501
 
-Disnodo must know when an agent needs the developer without reading the screen. It uses the Program Status Protocol, OSC 7501, at revision 0.4. A program writes `OSC 7501 ; state=<state> : <key>=<value> ... ST`, where the state is `idle`, `working`, `blocked`, `done`, `error` or `clear`. `src/core/terminal/program-status.ts` parses each report under the spec's limits. The session stamps each record with its source and publishes the records as `TerminalSessionInfo.programs`.
+Disnodo needs to know when an agent needs the developer, without reading the screen. It uses the Program Status Protocol, OSC 7501, at revision 0.4. A program writes `OSC 7501 ; state=<state> : <key>=<value> ... ST`, where the state is `idle`, `working`, `blocked`, `done`, `error` or `clear`. `src/core/terminal/program-status.ts` parses each report under the spec's limits. The session stamps each record with its source and publishes the records as `TerminalSessionInfo.programs`.
 
 Anything that can write to a terminal can write a report, so Disnodo decides who wrote each one. A report comes from the agent only when Disnodo started the session as an agent and the process it spawned is still there. An agent session is a login shell that runs `<shell> -i -c '<agent>; exec <shell>'`. While that shell still has the command line it was spawned with, a report has the source `agent`. On Linux Disnodo reads `/proc/<pid>/cmdline` to check, once a second and each time a report arrives. A read that fails while the process may still be there settles nothing. A report that arrives with it is unverified, and the next read decides. When the agent exits, the shell replaces itself, and from the first read that sees this every report has the source `unverified`. That stays true until the session closes, even if the user runs the agent again by hand. A report in a plain terminal is unverified too. Each record also keeps `reporter`, the name of the job that had the terminal when the report arrived, for example `node`. A job chooses its own name, so Disnodo keeps 32 characters of it and replaces every character other than a letter, a digit and `_.+-` with `?`.
 
@@ -67,7 +67,7 @@ A `working` or `blocked` record means that a program is still running. Disnodo d
 
 Disnodo also notices an agent that ends without a report. When the agent's job ends while its last report said `working` or `blocked`, the session sets `endedDuring` to that state. Disnodo sets it only after it has seen the launch shell replace itself or the terminal process exit. It never sets it from terminal output, so a prompt mark from a program that the agent handed the terminal to does not count. Nothing a program writes clears it, and it stays until the session closes.
 
-The sidebar turns these facts into a word that names the request. `src/shared/attention.ts` does this in one pure function, so a later ledger of requests can call the same code.
+The sidebar turns these facts into a word that names the request. `src/shared/attention.ts` does this in one pure function.
 
 | Word | Level | Comes from | Raised by |
 | --- | --- | --- | --- |
@@ -88,14 +88,16 @@ Keep these limits in mind:
 - Up to a second can pass between the agent's exit and the read that sees it. A command that the new shell replaces itself with in that second, and that ends with the same arguments as the launch, would still be credited to the agent. Only the shell itself can do this, for example from its startup file.
 - The first read comes a second after the session starts. If the shell has not started by then, the read sees another program's arguments, and every report in that session is unverified.
 - If the user's shell is a wrapper script that starts the real shell as a child and stays, Disnodo watches the wrapper. Its arguments never change, so reports written after the agent exits still count as the agent's.
-- Without procfs, Disnodo cannot tell whether the launch shell has replaced itself, so every report in an agent session counts as the agent's. Off Linux that breaks the rule that a forged report shows nothing. The README says Disnodo is tested on Linux only.
+- Without procfs, Disnodo cannot tell whether the launch shell has replaced itself, so every report in an agent session counts as the agent's. On macOS and Windows a forged report can therefore show.
 - A report that the agent writes just before it exits can be parsed after the shell has replaced itself. It then counts as unverified.
 - Codex reports an interrupted turn as `error`. The sidebar prints `error`, not `failed`, because Disnodo cannot tell an interruption from a failure. `stopped` means only that Disnodo saw the agent end without a report.
 - `CLAUDE_CODE_DISABLE_TERMINAL_TITLE=1` turns off Claude Code's reports. A tmux started inside a Disnodo terminal drops them.
-- An opt-in test runs the developer's real, signed-in CLIs: `DISNODO_LIVE_AGENTS=1 pnpm exec playwright test e2e/live-agents.spec.ts`. It needs their consent, because it spends their quota. On 2026-12-06, Claude Code 2.1.337 reported `working`, then `blocked` with kind `permission` at its approval prompt, then `idle` after the test declined. In an earlier run without a prompt, it reported `done` at the end of the turn. Codex 0.174 stopped at its folder-trust prompt, which it reported as `blocked`. The test does not answer trust prompts, so Codex's approval flow has not yet been observed live.
+- Codex's approval flow has not been observed live. The opt-in live test stops at Codex's folder-trust prompt, which Codex reports as `blocked`, because the test does not answer trust prompts.
 
-Disnodo deliberately does not use these other sources:
+An opt-in test runs the developer's real, signed-in CLIs: `DISNODO_LIVE_AGENTS=1 pnpm exec playwright test e2e/live-agents.spec.ts`. Run it only with the developer's consent, because it spends their quota. With Claude Code 2.1.337 it saw `working`, then `blocked` with kind `permission` at the approval prompt, then `idle` after the test declined. Without a prompt, Claude Code reports `done` at the end of the turn.
 
-- Provider hooks, such as Claude Code's `--settings` or Codex hooks, reach only agents that Disnodo starts itself, and they do not run before the user trusts the workspace. OSC 7501 is enough for Claude Code and Codex. M4 adds hooks for providers that do not write it, Gemini, OpenCode and Cursor first, with the same rule that only the agent Disnodo started speaks for its session.
+Disnodo does not use these other sources:
+
+- Provider hooks, such as Claude Code's `--settings` or Codex hooks, reach only agents that Disnodo starts itself, and they do not run before the user trusts the workspace. OSC 7501 is enough for Claude Code and Codex. Hooks are planned for providers that do not write OSC 7501, with the same rule that only the agent Disnodo started speaks for its session.
 - Bell and OSC 9 or OSC 777 notifications say that something happened, but they carry no state.
 - Screen scraping, title parsing and idle-time guesses read presentation, not intent.
