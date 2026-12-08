@@ -261,6 +261,25 @@ export class TerminalSession {
     }, launchCheckMs);
   }
 
+  /**
+   * Whether the agent Disnodo launched here still runs: false once its launch shell has replaced
+   * itself with a plain shell, read afresh. Without procfs this cannot be seen, and an agent
+   * session counts as running while its process does.
+   */
+  async agentRunning(): Promise<boolean> {
+    // Not before the first launch check: until its exec, the process shows its parent's arguments.
+    const young = this.#info.createdAt + launchCheckMs - Date.now();
+    if (young > 0) await new Promise((resolve) => setTimeout(resolve, young));
+    if (this.#info.agent === undefined || this.#info.status.kind !== 'running') return false;
+    this.#reportSource();
+    return !this.#launchEnded;
+  }
+
+  /** Settles once the process has exited, even after the session is disposed. */
+  get ended(): Promise<void> {
+    return this.#ended;
+  }
+
   #endLaunch(): void {
     this.#launchEnded = true;
     clearInterval(this.#launchWatch);

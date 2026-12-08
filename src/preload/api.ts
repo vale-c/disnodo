@@ -107,9 +107,9 @@ export interface WorkspaceApi {
   pullRequests(): Promise<Partial<Record<WorkspaceId, PullRequestInfo>>>;
   /**
    * Deletes the worktree folder and forgets the workspace; the branch stays. `discard` is the
-   * exact list of changes the user agreed to lose, or null to refuse any.
+   * fingerprint of the changes the user saw and agreed to lose, or null to refuse any.
    */
-  delete(id: WorkspaceId, discard: readonly string[] | null): Promise<CommandResult>;
+  delete(id: WorkspaceId, discard: string | null): Promise<CommandResult>;
   /** Changes the workspace's label; its branch and folder keep theirs. */
   rename(id: WorkspaceId, name: string): Promise<CommandResult>;
   /** Moves the workspace one place among its project's active workspaces. */
