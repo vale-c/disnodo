@@ -1,7 +1,7 @@
-import { spawn } from 'node:child_process';
 import { constants } from 'node:fs';
 import { access, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
+import { setTimeout as delay } from 'node:timers/promises';
 import { basename, delimiter, isAbsolute, join } from 'node:path';
 import {
   agentProviders,
@@ -9,12 +9,11 @@ import {
   type ProviderInstall,
   type ProviderVersion,
 } from '@shared/agents';
+import { OwnedProcess } from '../process/owned-process';
 import { findOnPath } from '../process/path';
 
 const versionTimeoutMs = 5000;
 const outputLimit = 16 * 1024;
-/** How long an exit waits for output: a process it left behind may hold the pipes open. */
-const drainMs = 250;
 
 /**
  * Every provider in the registry, with whether its command is on `env`'s PATH (the login
@@ -80,65 +79,61 @@ async function findNonExecutable(
 }
 
 /**
- * Runs `file --version`, with no shell and no input, in a process group of its own that a
- * timeout ends whole. Only a version-looking word counts as known.
+ * Runs `file --version` with no input as an owned process, so a call that hangs, or leaves
+ * something running, has its whole process group stopped, and nothing outlives Disnodo. Only
+ * a version-looking word counts as known.
  */
-export function probeVersion(
+export async function probeVersion(
   file: string,
   env: NodeJS.ProcessEnv,
   timeoutMs = versionTimeoutMs,
 ): Promise<ProviderVersion> {
   const call = `${basename(file)} --version`;
-  return new Promise((resolve) => {
-    let settled = false;
-    let output = '';
-    let errors = '';
-    const finish = (version: ProviderVersion) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      resolve(version);
-    };
-    const child = spawn(file, ['--version'], {
+  let owned: OwnedProcess;
+  try {
+    owned = await OwnedProcess.start({
+      command: `${shellQuote(file)} --version`,
       cwd: homedir(),
-      env: { ...env, NO_COLOR: '1' },
-      detached: true,
-      stdio: ['ignore', 'pipe', 'pipe'],
+      env: definedEnv({ ...env, NO_COLOR: '1' }),
     });
-    const timer = setTimeout(() => {
-      try {
-        if (child.pid !== undefined) process.kill(-child.pid, 'SIGKILL');
-      } catch {
-        // Already gone.
-      }
-      finish({ kind: 'unknown', reason: `${call} did not answer within ${timeoutMs / 1000} s.` });
-    }, timeoutMs);
-    child.stdout.setEncoding('utf8').on('data', (chunk: string) => {
-      output = (output + chunk).slice(0, outputLimit);
-    });
-    child.stderr.setEncoding('utf8').on('data', (chunk: string) => {
-      errors = (errors + chunk).slice(0, outputLimit);
-    });
-    child.once('error', (error) => {
-      finish({ kind: 'unknown', reason: `${call} could not start: ${error.message}` });
-    });
-    child.once('exit', (code, signal) => {
-      setTimeout(() => {
-        if (code !== 0) {
-          const said = firstLine(errors) || firstLine(output);
-          const how = code === null ? `ended by ${signal ?? 'a signal'}` : `exited with ${code}`;
-          finish({ kind: 'unknown', reason: `${call} ${how}${said ? `: ${said}` : '.'}` });
-          return;
-        }
-        const text = versionIn(output) ?? versionIn(errors);
-        finish(
-          text
-            ? { kind: 'known', text }
-            : { kind: 'unknown', reason: `${call} printed no version.` },
-        );
-      }, drainMs);
-    });
-  });
+  } catch (error) {
+    return {
+      kind: 'unknown',
+      reason: `${call} could not start: ${error instanceof Error ? error.message : String(error)}`,
+    };
+  }
+  const cancel = new AbortController();
+  const exit = await Promise.race([
+    owned.exited,
+    delay(timeoutMs, undefined, { signal: cancel.signal }).catch(() => undefined),
+  ]);
+  cancel.abort();
+  // Whatever the call started and left behind goes with it.
+  await owned.stop({ graceMs: 500 }).catch(() => undefined);
+  if (exit === undefined) {
+    return { kind: 'unknown', reason: `${call} did not answer within ${timeoutMs / 1000} s.` };
+  }
+  const output = owned.output.slice(0, outputLimit);
+  if (exit.code !== 0) {
+    const said = firstLine(output);
+    const how =
+      exit.code === null ? `ended by ${exit.signal ?? 'a signal'}` : `exited with ${exit.code}`;
+    return { kind: 'unknown', reason: `${call} ${how}${said ? `: ${said}` : '.'}` };
+  }
+  const text = versionIn(output);
+  return text
+    ? { kind: 'known', text }
+    : { kind: 'unknown', reason: `${call} printed no version.` };
+}
+
+function shellQuote(text: string): string {
+  return `'${text.replace(/'/g, `'\\''`)}'`;
+}
+
+function definedEnv(env: NodeJS.ProcessEnv): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(env).filter((entry): entry is [string, string] => entry[1] !== undefined),
+  );
 }
 
 // eslint-disable-next-line no-control-regex
