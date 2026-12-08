@@ -2,7 +2,7 @@ import { PanelLeftOpen, PanelRightOpen, Plus } from 'lucide-react';
 import type { ReactNode } from 'react';
 import type { TerminalSessionId, TerminalSessionInfo } from '@shared/terminal';
 import { shortcutLabel } from '../platform';
-import { docketParts, type Docket } from '../workspace/docket';
+import { docketCount, type Docket } from '../workspace/docket';
 import { hasScreen, sessionLine } from '../terminal/session-state';
 import { TerminalView } from '../terminal/TerminalView';
 import { Glyph } from '../ui/Glyph';
@@ -53,7 +53,7 @@ export function TerminalPane({
 }: TerminalPaneProps) {
   const active = sessions.find((session) => session.id === activeId);
   const activeLine = active && sessionLine(active, seen);
-  const parts = docketParts(docket);
+  const count = docketCount(docket);
   const press = (action: () => void) => () => {
     action();
     onFocusTerminal();
@@ -79,9 +79,9 @@ export function TerminalPane({
           </>
         )}
         <span className={styles.spacer} />
-        {parts.length > 0 && (
+        {count && (
           <DocketButton
-            parts={parts}
+            docket={count}
             shortcut={shortcutLabel('request.next')}
             onPress={press(onNext)}
             onHandOffFocus={onFocusTerminal}

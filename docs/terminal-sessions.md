@@ -63,8 +63,6 @@ A `working` or `blocked` record means that a program is still running. Disnodo d
 
 Disnodo also notices an agent that ends without a report. When the agent's job ends while its last report said `working` or `blocked`, the session sets `endedDuring` to that state. Disnodo sets it only after it has seen the launch shell replace itself or the terminal process exit. It never sets it from terminal output, so a prompt mark from a program that the agent handed the terminal to does not count. Nothing a program writes clears it, and it stays until the session closes.
 
-A program that says it is working and prints nothing for 120 seconds is quiet. When that silence begins, the session sets `quietSince` to the time of the last output, and the next output clears it.
-
 The sidebar turns these facts into a word that names the request. `src/shared/attention.ts` does this in one pure function, so a later ledger of requests can call the same code.
 
 | Word | Level | Comes from | Raised by |
@@ -75,22 +73,20 @@ The sidebar turns these facts into a word that names the request. `src/shared/at
 | `stopped` | ready | Disnodo's own observation | `endedDuring` |
 | `server` | ready | Disnodo's own observation | a service that exited with a failure, ports in use or ports still held |
 | `setup` | ready | Disnodo's own observation | a failed setup |
-| `claim` | claim | an unverified report | `blocked`, `done` or `error` |
 
-An unverified `working` or `idle` report raises nothing. A claim never becomes blocked. A workspace row prints its most pressing need as the word and what happened, then `+word` for one other need or `+2` for more. The order is blocked, then ready, then claim, and a fixed order of words inside each level. A claim prints who said it and fixed text for the state, such as `node says "needs approval"`, and never the program's own message or title. What a program reported is italic, and what Disnodo observed is upright. A mark beside the name shows each need: a filled diamond for blocked, a hollow one for ready and a dashed one for claim. A session line prints the same word. When nothing is needed, the row says `working 40%` or `no output since 14:32`, and the mark before the name shows the same activity. `working` is what a program said, so it is italic. The silence is what Disnodo saw, so it is upright. The mark's accessible name is `Claude Code working` for the agent. For anything else it quotes the claim under the job's name, as in `node says "working"`, and never uses the `app` a report names. A session whose process has exited shows no activity.
+An unverified report is stored and shows nothing: it raises no need and no activity. A workspace row prints its most pressing need as the word and what happened, then `+word` for one other need or `+2` for more. The order is blocked, then ready, and a fixed order of words inside each level. What the agent reported is italic, and what Disnodo observed is upright. A mark beside the name shows each need: a filled diamond for blocked and a hollow one for ready. A session line prints the same word. A ready need from a session clears once the developer looks at that terminal in a focused window. When nothing is needed, the row says `working 40%`, and the mark before the name shows the same activity, named `Claude Code working`. A session whose process has exited shows no activity.
 
 Keep these limits in mind:
 
-- Any program that writes to the terminal can forge a report, for example `cat` on a crafted file. A forged report is a claim. It never raises the blocked level, and Disnodo never acts on one.
-- An agent that the user types by hand, or runs again after the first one exits, is a claim for good. Its row still names the job and what it said.
+- Any program that writes to the terminal can forge a report, for example `cat` on a crafted file. A forged report is unverified, so it shows nothing, and Disnodo never acts on one.
+- An agent that the user types by hand, or runs again after the first one exits, is unverified for good, so its reports show nothing.
 - Disnodo credits everything the agent's process writes to the agent. If an agent passes a status report from a file or a tool's output through to the terminal, that report counts as the agent's, and its message prints as the request. Whether Claude Code or Codex strip such sequences has not been checked.
 - Up to a second can pass between the agent's exit and the read that sees it. A command that the new shell replaces itself with in that second, and that ends with the same arguments as the launch, would still be credited to the agent. Only the shell itself can do this, for example from its startup file.
 - The first read comes a second after the session starts. If the shell has not started by then, the read sees another program's arguments, and every report in that session is unverified.
 - If the user's shell is a wrapper script that starts the real shell as a child and stays, Disnodo watches the wrapper. Its arguments never change, so reports written after the agent exits still count as the agent's.
-- Without procfs, Disnodo cannot tell whether the launch shell has replaced itself, so every report in an agent session counts as the agent's. Off Linux that breaks the rule that a forged report never raises the blocked level. The README says Disnodo is tested on Linux only.
+- Without procfs, Disnodo cannot tell whether the launch shell has replaced itself, so every report in an agent session counts as the agent's. Off Linux that breaks the rule that a forged report shows nothing. The README says Disnodo is tested on Linux only.
 - A report that the agent writes just before it exits can be parsed after the shell has replaced itself. It then counts as unverified.
 - Codex reports an interrupted turn as `error`. The sidebar prints `error`, not `failed`, because Disnodo cannot tell an interruption from a failure. `stopped` means only that Disnodo saw the agent end without a report.
-- Quiet is verified with the fixture only. Real agents redraw a spinner while they work, so they rarely go quiet.
 - `CLAUDE_CODE_DISABLE_TERMINAL_TITLE=1` turns off Claude Code's reports. A tmux started inside a Disnodo terminal drops them.
 - An opt-in test runs the developer's real, signed-in CLIs: `DISNODO_LIVE_AGENTS=1 pnpm exec playwright test e2e/live-agents.spec.ts`. It needs their consent, because it spends their quota. On 2026-12-06, Claude Code 2.1.337 reported `working`, then `blocked` with kind `permission` at its approval prompt, then `idle` after the test declined. In an earlier run without a prompt, it reported `done` at the end of the turn. Codex 0.174 stopped at its folder-trust prompt, which it reported as `blocked`. The test does not answer trust prompts, so Codex's approval flow has not yet been observed live.
 

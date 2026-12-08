@@ -112,9 +112,8 @@ describe('remainsOf', () => {
     ).toBeUndefined();
   });
 
-  it('drops the quiet marker, the process and the screen', () => {
-    const kept = remainsOf(live({ quietSince: 5, programs: [byAgent({ id: '', state: 'done' })] }));
-    expect(kept).not.toHaveProperty('quietSince');
+  it('drops the process and the screen', () => {
+    const kept = remainsOf(live({ programs: [byAgent({ id: '', state: 'done' })] }));
     expect(kept?.status).toEqual({ kind: 'past' });
   });
 

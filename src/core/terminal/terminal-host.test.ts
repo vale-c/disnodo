@@ -19,9 +19,7 @@ const workspaceId = 'test-workspace' as WorkspaceId;
 
 const hosts: TerminalHost[] = [];
 
-function createHost(
-  options: { readonly quietAfterMs?: number; readonly keptSessions?: KeptSessionStore } = {},
-): TerminalHost {
+function createHost(options: { readonly keptSessions?: KeptSessionStore } = {}): TerminalHost {
   const host = new TerminalHost({
     baseEnv: { ...process.env, PS1: '$ ' },
     platform: 'linux',
@@ -719,42 +717,8 @@ describe('program status', () => {
     expect(host.list()[0]?.endedDuring).toBeUndefined();
   });
 
-  it('notices a working program that goes quiet, and its next output ends the silence', async () => {
-    const host = createHost({ quietAfterMs: 300 });
-    const before = Date.now();
-    const info = host.create({
-      workspaceId,
-      cwd: tmpdir(),
-      size,
-      command: sh(`printf '${report('state=working')}'; read line; echo answered; sleep 30`),
-    });
-    const session = host.get(info.id)!;
-    expect(host.list()[0]?.quietSince).toBeUndefined();
-    await until(() => host.list()[0]?.quietSince !== undefined);
-    const since = host.list()[0]?.quietSince ?? 0;
-    expect(since).toBeGreaterThanOrEqual(before);
-    expect(Date.now() - since).toBeGreaterThanOrEqual(300);
-
-    session.write('go\r');
-    await until(() => host.list()[0]?.quietSince === undefined);
-  });
-
-  it('clears the silence when the program that was quiet ends', async () => {
-    const host = createHost({ quietAfterMs: 100 });
-    host.create({
-      workspaceId,
-      cwd: tmpdir(),
-      size,
-      command: sh(`printf '${report('state=working')}'; sleep 2`),
-    });
-    await until(() => host.list()[0]?.quietSince !== undefined);
-    await until(() => host.list()[0]?.status.kind === 'exited');
-    expect(host.list()[0]?.programs.some((record) => record.state === 'working')).toBe(false);
-    expect(host.list()[0]?.quietSince).toBeUndefined();
-  });
-
-  it('does not call a program quiet unless it says it is working', async () => {
-    const host = createHost({ quietAfterMs: 100 });
+  it('keeps a blocked record across foreground checks while its job runs', async () => {
+    const host = createHost();
     const info = host.create({
       workspaceId,
       cwd: tmpdir(),
@@ -769,7 +733,6 @@ describe('program status', () => {
     // Past two foreground checks, which run once a second.
     await new Promise((resolve) => setTimeout(resolve, 2_300));
     expect(host.list()[0]?.programs).toHaveLength(1);
-    expect(host.list()[0]?.quietSince).toBeUndefined();
   });
 
   it('notifies once for a program repeating the same report on every redraw', async () => {
