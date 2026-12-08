@@ -131,7 +131,7 @@ export function Sidebar(props: SidebarProps) {
                 {add && (
                   <IconButton
                     className={styles.projectAction}
-                    label={`New workspace in ${project.name}`}
+                    label={`New task in ${project.name}`}
                     shortcut={shortcutLabel('workspace.new')}
                     onClick={add.run}
                   >
@@ -160,7 +160,7 @@ export function Sidebar(props: SidebarProps) {
                       <span className={styles.lead}>
                         <Glyph state="unknown" />
                       </span>
-                      <span className={styles.itemTitle}>New workspace</span>
+                      <span className={styles.itemTitle}>New task</span>
                     </span>
                   </li>
                 )}

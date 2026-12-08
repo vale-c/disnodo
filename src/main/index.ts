@@ -201,7 +201,7 @@ if (!app.requestSingleInstanceLock()) {
     const router = new IpcRouter(rendererOrigin);
     registerAppBridge(router, () => mainWindow);
     registerSettingsBridge(router, preferences);
-    const launch: TerminalLauncher = async ({ workspaceId, size, agent }) => {
+    const launch: TerminalLauncher = async ({ workspaceId, size, agent, prompt }) => {
       const cwd = workspaces.checkoutPath(workspaceId);
       const baseEnv = await environment;
       const shell = defaultShell(baseEnv, process.platform);
@@ -212,7 +212,14 @@ if (!app.requestSingleInstanceLock()) {
         baseEnv,
         ...(agent === undefined
           ? {}
-          : { command: agentLaunch(agent, shell, agentArgs(preferences, agent)), agent }),
+          : {
+              command: agentLaunch(agent, shell, [
+                ...agentArgs(preferences, agent),
+                // A prompt that starts with a dash would be read as an option.
+                ...(prompt ? [prompt.startsWith('-') ? ` ${prompt}` : prompt] : []),
+              ]),
+              agent,
+            }),
       };
     };
     const terminalBridge = registerTerminalBridge(router, host, launch);
