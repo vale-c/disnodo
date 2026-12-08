@@ -36,6 +36,7 @@ import { TerminalPane } from './shell/TerminalPane';
 import { useRename, type RenameTarget } from './shell/useRename';
 import { useRowMenu } from './shell/useRowMenu';
 import { Welcome } from './shell/Welcome';
+import { AddProject } from './shell/AddProject';
 import { SettingsDialog } from './settings/SettingsDialog';
 import { useSettings } from './settings/useSettings';
 import { hasScreen, sessionToShow } from './terminal/session-state';
@@ -376,9 +377,12 @@ export function App() {
     if (next) selectSession(next.id);
   };
 
-  const addProject = async () => {
-    const added = await attempt(api.workspaces.addProject());
-    if (!added) return;
+  const [addingProject, setAddingProject] = useState(false);
+  const addProject = () => {
+    setAddingProject(true);
+  };
+  const added = async (project: ProjectInfo) => {
+    const added = project;
     const { workspaces: current } = await refresh();
     const existing = current.find(
       (candidate) => candidate.projectId === added.id && !candidate.archived,
@@ -834,7 +838,7 @@ export function App() {
       setEditingRecipe(true);
       requestPanel('preview', 'expand');
     }),
-    { id: 'project.add', title: 'Add project', run: () => void addProject() },
+    { id: 'project.add', title: 'Add project', run: addProject },
     ...editorChoices(editors).map(({ id, title }) => ({
       id: `editor.${id}`,
       title,
@@ -880,12 +884,28 @@ export function App() {
     />
   );
 
+  const addDialog = (
+    <AddProject
+      open={addingProject}
+      onClose={() => {
+        setAddingProject(false);
+      }}
+      onAdded={(project) => {
+        // Closed now, not on the dialog's close event: the first project swaps the welcome
+        // screen for the app, and a picker mounted there must not open again.
+        setAddingProject(false);
+        void added(project);
+      }}
+    />
+  );
+
   if (!catalog) return null;
   if (projects.length === 0) {
     return (
       <>
-        <Welcome notice={notice} onAddProject={() => void addProject()} />
+        <Welcome notice={notice} onAddProject={addProject} />
         {palette}
+        {addDialog}
       </>
     );
   }
@@ -934,7 +954,7 @@ export function App() {
               commit: commitRename,
               end: renaming.end,
             }}
-            onAddProject={() => void addProject()}
+            onAddProject={addProject}
             onOpenPalette={() => {
               setPaletteOpen(true);
             }}
@@ -1075,7 +1095,7 @@ export function App() {
             overlay={
               peeked
                 ? 'full'
-                : paletteOpen || rowMenus.row || deleting || settingsOpen
+                : paletteOpen || rowMenus.row || deleting || settingsOpen || addingProject
                   ? 'partial'
                   : 'none'
             }
@@ -1090,6 +1110,7 @@ export function App() {
         </Panel>
       </Group>
       {palette}
+      {addDialog}
       <SettingsDialog
         open={settingsOpen}
         onClose={() => {

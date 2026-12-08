@@ -75,6 +75,8 @@ const api: DisnodoApi = {
   workspaces: {
     projects: () => ipcRenderer.invoke(channels.projectList),
     addProject: () => ipcRenderer.invoke(channels.projectAdd),
+    cloneProject: (source) => ipcRenderer.invoke(channels.projectClone, { source }),
+    createProject: (name) => ipcRenderer.invoke(channels.projectCreate, { name }),
     forgetProject: (id) => ipcRenderer.invoke(channels.projectForget, { id }),
     saveRecipe: (projectId, recipe, revision) =>
       ipcRenderer.invoke(channels.recipeSave, { projectId, recipe, revision }),

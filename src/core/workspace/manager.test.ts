@@ -67,6 +67,24 @@ describe('projects', () => {
     expect(first).toMatchObject({ name: 'project', base: 'main' });
   });
 
+  it('starts a new repository, and never clones or creates over a folder that exists', async () => {
+    const { fixture, manager } = await setUp();
+    const made = await manager.createProject('fresh', fixture.root);
+    expect(made).toMatchObject({ name: 'fresh', base: 'main' });
+
+    const kept = join(fixture.root, 'kept');
+    await mkdir(kept);
+    await writeFile(join(kept, 'notes.txt'), 'mine');
+    await expect(manager.createProject('kept', fixture.root)).rejects.toThrow(/already exists/);
+    await expect(
+      manager.cloneProject('https://example.invalid/someone/kept.git', fixture.root),
+    ).rejects.toThrow(/already exists/);
+    expect(await readFile(join(kept, 'notes.txt'), 'utf8')).toBe('mine');
+    await expect(manager.cloneProject('--upload-pack=x', fixture.root)).rejects.toThrow(
+      /not a repository URL/,
+    );
+  });
+
   it('refuses folders it cannot branch a workspace from', async () => {
     const { fixture, manager } = await setUp();
     const empty = join(fixture.root, 'empty');

@@ -54,6 +54,10 @@ export interface WorkspaceApi {
   projects(): Promise<ProjectInfo[]>;
   /** Asks for a folder and adds its repository; null when the user cancelled. */
   addProject(): Promise<CommandResult<ProjectInfo | null>>;
+  /** Asks where, clones `source` there and adds it; null when the choice was cancelled. */
+  cloneProject(source: string): Promise<CommandResult<ProjectInfo | null>>;
+  /** Asks where, starts a new repository named `name` there and adds it. */
+  createProject(name: string): Promise<CommandResult<ProjectInfo | null>>;
   /**
    * Forgets a project with no workspaces, or whose folder is gone. Resolves to the workspace
    * folders that stay on disk, or null when the user chose to keep a running job.
