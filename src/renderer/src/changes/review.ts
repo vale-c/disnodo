@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { WorkspaceId } from '@shared/workspace';
+import type { PullRequestFailures, PullRequestReview, WorkspaceId } from '@shared/workspace';
 
 /** Which side of a diff a line is on: the base's text, or the workspace's. */
 export type Side = 'deletions' | 'additions';
@@ -88,6 +88,10 @@ export function useReview(id: WorkspaceId | undefined): Review {
   };
 }
 
+/** One item of a message to the agent: where, then the text indented under it. */
+const item = (where: string, text: string) =>
+  text.trim() === '' ? `- ${where}` : `- ${where}\n  ${text.trim().replace(/\n/g, '\n  ')}`;
+
 /** The comments as one message an agent can act on, each with its file and lines. */
 export function formatReview(comments: readonly ReviewComment[]): string {
   const sorted = [...comments].sort((a, b) => a.path.localeCompare(b.path) || a.start - b.start);
@@ -98,9 +102,40 @@ export function formatReview(comments: readonly ReviewComment[]): string {
       comment.side === 'additions'
         ? `${comment.path}:${lines}`
         : `${comment.path} (removed lines ${lines} of the base version)`;
-    return `- ${where}\n  ${comment.text.trim().replace(/\n/g, '\n  ')}`;
+    return item(where, comment.text);
   });
   return `Please address these review comments on your changes:\n\n${items.join('\n')}`;
+}
+
+/**
+ * A pull request's unresolved review, in the shape of `formatReview`: each thread under its
+ * file and line, each comment under its author, then the reviews that request changes.
+ */
+export function formatPullRequestReview(review: PullRequestReview): string {
+  const threads = [...review.threads]
+    .sort((a, b) => a.path.localeCompare(b.path) || (a.line ?? 0) - (b.line ?? 0))
+    .map((thread) =>
+      item(
+        thread.line === null ? thread.path : `${thread.path}:${thread.line}`,
+        thread.comments.map((each) => `${each.author}: ${each.body}`).join('\n'),
+      ),
+    );
+  const requests = review.requests.map((each) =>
+    item(`Changes requested by ${each.author}`, each.body),
+  );
+  return `Please address these review comments on pull request #${review.number}:\n\n${[...threads, ...requests].join('\n')}`;
+}
+
+/** A pull request's failed checks as one message: each check, its link and its log's end. */
+export function formatFailures(failures: PullRequestFailures): string {
+  const items = failures.checks.map((check) => {
+    const lines = [
+      check.url,
+      check.log === null ? null : `Log of the failed steps, last lines:\n${check.log}`,
+    ];
+    return item(`${check.name} (${check.conclusion})`, lines.filter(Boolean).join('\n'));
+  });
+  return `These checks fail on pull request #${failures.number}. Please find the cause and fix it:\n\n${items.join('\n')}`;
 }
 
 /** A short fingerprint of a diff, so a reviewed mark lapses when the file changes again. */

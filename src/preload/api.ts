@@ -24,6 +24,8 @@ import type {
   ProjectInfo,
   RecipeDraft,
   Removal,
+  PullRequestFailures,
+  PullRequestReview,
   ShipState,
   PullRequestInfo,
   WorkspaceChanges,
@@ -105,6 +107,10 @@ export interface WorkspaceApi {
   shipState(id: WorkspaceId): Promise<CommandResult<ShipState>>;
   /** Commits everything with `message`, pushes, and opens a pull request if there is none. */
   ship(id: WorkspaceId, message: string | null): Promise<CommandResult<ShipState>>;
+  /** The failed checks of the branch's pull request, each with the end of its job's log. */
+  pullRequestFailures(id: WorkspaceId): Promise<CommandResult<PullRequestFailures>>;
+  /** Unresolved review threads and change requests on the branch's pull request. */
+  pullRequestReview(id: WorkspaceId): Promise<CommandResult<PullRequestReview>>;
   /** The checkout's files, Git's ignored ones aside. */
   files(id: WorkspaceId): Promise<CommandResult<WorkspaceFiles>>;
   /** One file of the checkout, read to be shown; nothing outside it can be read. */

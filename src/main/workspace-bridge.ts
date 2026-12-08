@@ -232,6 +232,13 @@ export function registerWorkspaceBridge(router: IpcRouter, options: WorkspaceBri
   router.handle(channels.workspaceShip, schemas.ship, ({ id, message }) =>
     attempt(() => manager.ship(id, message)),
   );
+  // The renderer names only the workspace; main finds its pull request and what to run.
+  router.handle(channels.workspacePullRequestFailures, schemas.workspace, ({ id }) =>
+    attempt(() => manager.pullRequestFailures(id)),
+  );
+  router.handle(channels.workspacePullRequestReview, schemas.workspace, ({ id }) =>
+    attempt(() => manager.pullRequestReview(id)),
+  );
   router.handle(channels.workspaceDiscardFile, schemas.file, ({ id, path }) =>
     attempt(() => manager.discardFile(id, path)),
   );
