@@ -76,8 +76,8 @@ for (const theme of ['light', 'dark'] as const) {
       const added = await addProject(launched, project);
       await approveRecipe(page, added);
       await createWorkspace(page, added, 'Polish preview toolbar');
-      await openTerminal(page);
       await waitForPreview(page);
+      await openTerminal(page);
       await useColorScheme(app, page, theme);
       await widenTerminal(page);
       await mkdir(outputDir, { recursive: true });

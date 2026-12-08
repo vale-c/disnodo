@@ -26,7 +26,8 @@ const schemas = {
   none: z.undefined(),
   workspace: z.object({ id: workspaceId }),
   ship: z.object({ id: workspaceId, message: z.string().max(20_000).nullable() }),
-  discardFile: z.object({ id: workspaceId, path: z.string().min(1).max(4_096) }),
+  // A path inside the checkout; the manager refuses one that leaves it.
+  file: z.object({ id: workspaceId, path: z.string().min(1).max(4_096) }),
   delete: z.object({
     id: workspaceId,
     discard: z.array(z.string().max(8_192)).max(100_000).nullable(),
@@ -213,8 +214,14 @@ export function registerWorkspaceBridge(router: IpcRouter, options: WorkspaceBri
   router.handle(channels.workspaceShip, schemas.ship, ({ id, message }) =>
     attempt(() => manager.ship(id, message)),
   );
-  router.handle(channels.workspaceDiscardFile, schemas.discardFile, ({ id, path }) =>
+  router.handle(channels.workspaceDiscardFile, schemas.file, ({ id, path }) =>
     attempt(() => manager.discardFile(id, path)),
+  );
+  router.handle(channels.workspaceFiles, schemas.workspace, ({ id }) =>
+    attempt(() => manager.files(id)),
+  );
+  router.handle(channels.workspaceReadFile, schemas.file, ({ id, path }) =>
+    attempt(() => manager.readFile(id, path)),
   );
   router.handle(channels.workspaceChanges, schemas.workspace, ({ id }) =>
     attempt(() => manager.changes(id)),

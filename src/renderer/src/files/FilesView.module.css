@@ -1,0 +1,224 @@
+.files {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.filter {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+  height: 34px;
+  padding: 0 var(--space-3);
+  border-bottom: 1px solid var(--border-subtle);
+  color: var(--text-tertiary);
+}
+
+.filter svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+
+.filter input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  user-select: text;
+}
+
+.filter input::placeholder {
+  color: var(--text-tertiary);
+}
+
+.filter input::-webkit-search-cancel-button {
+  display: none;
+}
+
+.filter:focus-within {
+  color: var(--text-secondary);
+}
+
+.scroller {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: var(--space-1) 0 var(--space-5);
+  --diffs-font-family: var(--font-mono);
+  --diffs-header-font-family: var(--font-ui);
+  --diffs-font-size: var(--text-sm);
+  --diffs-line-height: 18px;
+}
+
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  height: 24px;
+  padding-right: var(--space-3);
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.row:focus-visible {
+  outline-offset: -2px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .row:hover {
+    background: var(--surface-hover);
+    color: var(--text-primary);
+  }
+}
+
+.twisty {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--text-tertiary);
+  transition: transform var(--duration-fast) var(--ease-out);
+}
+
+.twisty[data-open] {
+  transform: rotate(90deg);
+}
+
+.label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.label[data-folder] {
+  color: var(--text-primary);
+}
+
+.label[data-changed] {
+  color: var(--text-primary);
+  font-weight: 550;
+}
+
+.folderHint {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-tertiary);
+  font-size: var(--text-sm);
+  text-overflow: ellipsis;
+}
+
+.row > :last-child:is(span[data-status]) {
+  margin-left: auto;
+}
+
+.dot {
+  flex: none;
+  width: 5px;
+  height: 5px;
+  margin-left: auto;
+  border-radius: 50%;
+  background: var(--text-attention);
+}
+
+.quiet {
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  color: var(--text-tertiary);
+  overflow-wrap: anywhere;
+}
+
+.readerBar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-1);
+  height: 34px;
+  padding: 0 var(--space-2) 0 var(--space-1);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.back {
+  display: grid;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  place-items: center;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+}
+
+.back svg {
+  width: 15px;
+  height: 15px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .back:hover,
+  .showChange:hover {
+    background: var(--surface-hover);
+    color: var(--text-primary);
+  }
+}
+
+.path {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+/* The name stays whole; a long folder gives way first. */
+.pathFolder {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-tertiary);
+  text-overflow: ellipsis;
+}
+
+.pathName {
+  flex: none;
+  color: var(--text-primary);
+  font-weight: 550;
+}
+
+.showChange {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 var(--space-2);
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--text-sm);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .twisty {
+    transition: none;
+  }
+}
