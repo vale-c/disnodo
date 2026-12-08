@@ -768,6 +768,10 @@ export function App() {
   };
 
   const onCommand = useEffectEvent(run);
+  /** Ctrl+Shift+C reaches the terminal as before unless inspecting can start or stop. */
+  const inspectKeyActs = useEffectEvent(
+    () => Boolean(usable && preview?.target) || (preview?.inspect.kind ?? 'off') !== 'off',
+  );
   /** The session the notification named, or its workspace once that session is gone. */
   const onNotificationClicked = useEffectEvent(({ workspaceId, sessionId }: NotificationTarget) => {
     const session = allSessions.find(
@@ -793,6 +797,7 @@ export function App() {
         platform,
       );
       if (!command) return;
+      if (command === 'preview.inspect' && !inspectKeyActs()) return;
       // A terminal's selection is copied with the same chord outside macOS.
       if (
         command === 'preview.inspect' &&

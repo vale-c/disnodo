@@ -1,8 +1,7 @@
-import { mkdir, readdir, realpath, rm, writeFile } from 'node:fs/promises';
-import { join, sep } from 'node:path';
 import { nativeImage, type WebContents } from 'electron';
 import { z } from 'zod';
 import { elementLabel, type ElementDetails, type InspectState } from '@shared/inspect';
+import { saveShot } from './inspect-shots';
 
 /** Chromium's own inspect overlay, in the colours DevTools uses, so it reads at a glance. */
 const highlightConfig = {
@@ -29,8 +28,6 @@ const selectedConfig = {
 
 /** The page around the element the screenshot keeps, in CSS pixels. */
 const shotMargin = 48;
-/** Screenshots kept per checkout; older ones are deleted as new ones are saved. */
-const shotsKept = 20;
 
 const text = (limit: number) => z.string().max(limit);
 const details = z.object({
@@ -194,9 +191,14 @@ export class PreviewInspector {
     }
     this.#generation++;
     this.#pick = undefined;
-    await this.#send('DOM.enable');
-    await this.#send('Overlay.enable');
-    await this.#send('Overlay.setInspectMode', { mode: 'searchForNode', highlightConfig });
+    try {
+      await this.#send('DOM.enable');
+      await this.#send('Overlay.enable');
+      await this.#send('Overlay.setInspectMode', { mode: 'searchForNode', highlightConfig });
+    } catch (error) {
+      this.stop();
+      throw error;
+    }
     this.#set({ kind: 'picking' });
     this.#contents.focus();
   }
@@ -278,19 +280,25 @@ export class PreviewInspector {
       frameId: frameTree.frame.id,
       worldName: 'disnodo-inspect',
     })) as { executionContextId: number };
-    // An element in a child frame is not in the main frame's world; it is read in its own.
+    // Only the isolated world reads the page. An element in a child frame is not in it, and its
+    // own page world could patch what the reader calls.
     const resolved = (await this.#send('DOM.resolveNode', {
       backendNodeId,
       executionContextId,
-    }).catch(() => this.#send('DOM.resolveNode', { backendNodeId }))) as {
+    }).catch(() => {
+      throw new Error('Elements inside frames cannot be inspected yet.');
+    })) as {
       object: { objectId: string };
     };
     try {
-      const { result, exceptionDetails } = (await this.#send('Runtime.callFunctionOn', {
-        objectId: resolved.object.objectId,
-        functionDeclaration: readElement,
-        returnByValue: true,
-      })) as { result: { value?: unknown }; exceptionDetails?: { text?: string } };
+      const { result, exceptionDetails } = (await withTimeout(
+        this.#send('Runtime.callFunctionOn', {
+          objectId: resolved.object.objectId,
+          functionDeclaration: readElement,
+          returnByValue: true,
+        }),
+        readTimeoutMs,
+      )) as { result: { value?: unknown }; exceptionDetails?: { text?: string } };
       if (exceptionDetails) throw new Error(exceptionDetails.text ?? 'reading the element failed');
       return details.parse(result.value);
     } finally {
@@ -379,28 +387,19 @@ function thumbnail(png: Buffer): string | null {
     .toDataURL();
 }
 
-/**
- * Saves a screenshot inside the checkout, where the agent can read it, in a folder that ignores
- * itself so Git never shows it. Only the newest are kept.
- */
-async function saveShot(checkout: string, tag: string, png: Buffer): Promise<string> {
-  const directory = join(checkout, '.disnodo', 'inspect');
-  await mkdir(directory, { recursive: true });
-  const [root, resolved] = await Promise.all([realpath(checkout), realpath(directory)]);
-  if (!resolved.startsWith(root + sep))
-    throw new Error('The screenshot folder leads out of the checkout');
-  await writeFile(join(resolved, '.gitignore'), '*\n', { flag: 'w' });
-  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-  const name = `${stamp}-${tag.replace(/[^a-z0-9-]/gi, '').slice(0, 20) || 'element'}.png`;
-  const file = join(resolved, name);
-  await writeFile(file, png);
-  const shots = (await readdir(resolved)).filter((each) => each.endsWith('.png')).sort();
-  await Promise.all(
-    shots
-      .slice(0, Math.max(0, shots.length - shotsKept))
-      .map((old) => rm(join(resolved, old), { force: true })),
-  );
-  return file;
+/** A page that never lets the reader return must not hold the main process. */
+const readTimeoutMs = 3_000;
+
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      reject(new Error('Reading the element took too long.'));
+    }, ms);
+  });
+  return Promise.race([promise, timeout]).finally(() => {
+    clearTimeout(timer);
+  });
 }
 
 function noop(): void {
