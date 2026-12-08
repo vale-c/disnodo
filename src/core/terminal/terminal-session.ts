@@ -306,23 +306,6 @@ export class TerminalSession {
     this.#notify();
   }
 
-  /**
-   * Types text as a paste, so a program that asked for bracketed paste reads it as one
-   * block and not as keys, and a newline inside it does not submit. `submit` presses
-   * Enter after it.
-   */
-  paste(text: string, submit: boolean): void {
-    // A paste never carries the bracket that would end it early.
-    const clean = text.replaceAll('\x1b[201~', '');
-    const bracketed = this.#mirror.modes.bracketedPasteMode;
-    this.write(bracketed ? `\x1b[200~${clean}\x1b[201~` : clean.replace(/\r?\n/g, '\r'));
-    // Some programs take a paste a moment after it ends; Enter waits for that.
-    if (submit)
-      setTimeout(() => {
-        this.write('\r');
-      }, 120);
-  }
-
   /** Text is sent as UTF-8; a buffer is sent as-is. */
   write(data: string | Buffer): void {
     if (this.#info.status.kind === 'running') this.#pty.write(data);
@@ -332,7 +315,12 @@ export class TerminalSession {
   paste(text: string, submit: boolean): void {
     // A paste that held the end marker could end the paste early and run the rest as keys.
     const plain = text.replaceAll('\x1b[201~', '');
-    this.write(this.#mirror.modes.bracketedPasteMode ? `\x1b[200~${plain}\x1b[201~` : plain);
+    // Unbracketed, a newline would submit early; a carriage return is what Enter sends.
+    this.write(
+      this.#mirror.modes.bracketedPasteMode
+        ? `\x1b[200~${plain}\x1b[201~`
+        : plain.replace(/\r?\n/g, '\r'),
+    );
     if (submit) {
       clearTimeout(this.#submitTimer);
       this.#submitTimer = setTimeout(() => {
