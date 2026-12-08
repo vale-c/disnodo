@@ -23,6 +23,8 @@ export const channels = {
   projectList: 'project:list',
   /** Asks the user for a folder, then adds the repository it belongs to. */
   projectAdd: 'project:add',
+  projectClone: 'project:clone',
+  projectCreate: 'project:create',
   projectForget: 'project:forget',
   recipeSave: 'recipe:save',
   recipeApprove: 'recipe:approve',

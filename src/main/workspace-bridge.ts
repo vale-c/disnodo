@@ -32,6 +32,8 @@ const schemas = {
     discard: z.array(z.string().max(8_192)).max(100_000).nullable(),
   }),
   project: z.object({ id: projectId }),
+  clone: z.object({ source: z.string().min(1).max(2048) }),
+  newProject: z.object({ name: z.string().min(1).max(100) }),
   rename: z.object({ id: workspaceId, name: z.string().max(workspaceNameLimit) }),
   move: z.object({ id: workspaceId, towards: z.enum(['start', 'end']) }),
   editor: z.object({ editor }),
@@ -104,6 +106,22 @@ export function registerWorkspaceBridge(router: IpcRouter, options: WorkspaceBri
     attempt(async () => {
       const folder = await chooseFolder(contents);
       return folder === undefined ? null : manager.addProject(folder);
+    }),
+  );
+  router.handle(channels.projectClone, schemas.clone, ({ source }, contents) =>
+    attempt(async () => {
+      const parent = await chooseParent(contents, 'Clone here', preferences.get('clone-parent'));
+      if (parent === undefined) return null;
+      preferences.set('clone-parent', parent);
+      return manager.cloneProject(source, parent);
+    }),
+  );
+  router.handle(channels.projectCreate, schemas.newProject, ({ name }, contents) =>
+    attempt(async () => {
+      const parent = await chooseParent(contents, 'Create here', preferences.get('clone-parent'));
+      if (parent === undefined) return null;
+      preferences.set('clone-parent', parent);
+      return manager.createProject(name, parent);
     }),
   );
   router.handle(channels.projectForget, schemas.project, ({ id }, contents) =>
@@ -308,6 +326,25 @@ function outcome(result: StartResult | SetupResult | Refusal): StartOutcome {
     default:
       return 'started';
   }
+}
+
+/** The folder a new or cloned project goes in; it opens where the last one went. */
+async function chooseParent(
+  contents: WebContents,
+  buttonLabel: string,
+  last: string | undefined,
+): Promise<string | undefined> {
+  const window = BrowserWindow.fromWebContents(contents);
+  const options: Electron.OpenDialogOptions = {
+    title: 'Where should the project go?',
+    buttonLabel,
+    properties: ['openDirectory', 'createDirectory'],
+    ...(last ? { defaultPath: last } : {}),
+  };
+  const { canceled, filePaths } = await (window
+    ? dialog.showOpenDialog(window, options)
+    : dialog.showOpenDialog(options));
+  return canceled ? undefined : filePaths[0];
 }
 
 async function chooseFolder(contents: WebContents): Promise<string | undefined> {
