@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { ShipState, WorkspaceInfo } from '@shared/workspace';
 import { Button } from '../ui/Button';
+import { PullRequestFeedback } from './PullRequestFeedback';
 import styles from './ChangesView.module.css';
 
 /** How often the branch and its pull request are read while the changes are on screen. */
@@ -13,9 +14,12 @@ const shipPollMs = 15_000;
 export function ShipBar({
   workspace,
   onFinish,
+  onSendToAgent,
 }: {
   workspace: WorkspaceInfo;
   onFinish: (action: 'archive' | 'delete') => void;
+  /** Types text into the workspace's agent; false when none is running. */
+  onSendToAgent: (text: string, subject: string) => boolean;
 }) {
   const api = window.disnodo.workspaces;
   const [state, setState] = useState<ShipState>();
@@ -79,17 +83,37 @@ export function ShipBar({
   return (
     <div className={styles.ship} role="region" aria-label="Ship">
       {openPr && (
-        <button
-          type="button"
-          className={styles.pr}
-          onClick={() => void window.disnodo.openLink(openPr.url)}
-          title={openPr.url}
-        >
-          <span className={styles.prNumber}>#{openPr.number}</span>
-          <span data-checks={openPr.checks}>{checksWords[openPr.checks]}</span>
-          {openPr.review && <span>{openPr.review}</span>}
+        <div className={styles.pr} role="group" aria-label={`Pull request #${openPr.number}`}>
+          <button
+            type="button"
+            className={styles.prNumber}
+            onClick={() => void window.disnodo.openLink(openPr.url)}
+            title={openPr.url}
+          >
+            #{openPr.number}
+          </button>
+          {openPr.checks === 'failing' ? (
+            <PullRequestFeedback
+              workspaceId={workspace.id}
+              kind="failures"
+              label={checksWords.failing}
+              onSend={onSendToAgent}
+            />
+          ) : (
+            <span data-checks={openPr.checks}>{checksWords[openPr.checks]}</span>
+          )}
+          {openPr.review === 'changes requested' || openPr.review === 'commented' ? (
+            <PullRequestFeedback
+              workspaceId={workspace.id}
+              kind="review"
+              label={openPr.review}
+              onSend={onSendToAgent}
+            />
+          ) : (
+            openPr.review && <span>{openPr.review}</span>
+          )}
           {openPr.draft && <span>draft</span>}
-        </button>
+        </div>
       )}
       {pr?.state === 'merged' && <span className={styles.shipNote}>#{pr.number} merged</span>}
       {finished && (

@@ -7,8 +7,17 @@ export const statusAgentCommand = `'${process.execPath}' '${join(process.cwd(), 
 
 const codexAgent = join(process.cwd(), 'e2e/fixtures/codex-agent.mjs');
 
-/** Makes `claude` resolve to `command`, by default the status fixture, and `codex` to the Codex fixture, through the login shell's PATH, as the app finds the real ones. */
-export async function createAgentShim(command = statusAgentCommand): Promise<{
+/**
+ * Makes `claude` resolve to `command`, by default the status fixture, and `codex` to the Codex
+ * fixture, through the login shell's PATH, as the app finds the real ones. `commands` adds
+ * other stand-ins, by name, as shell script bodies.
+ */
+export async function createAgentShim(
+  command = statusAgentCommand,
+  commands: Record<string, string> = {},
+): Promise<{
+  /** The folder the stand-ins live in, for files they read. */
+  readonly bin: string;
   readonly env: Record<string, string>;
   remove(): Promise<void>;
 }> {
@@ -20,6 +29,7 @@ export async function createAgentShim(command = statusAgentCommand): Promise<{
     };
     await script('claude', `exec ${command} "$@"`);
     await script('codex', `exec '${process.execPath}' '${codexAgent}' "$@"`);
+    for (const [name, body] of Object.entries(commands)) await script(name, body);
     await script(
       'login-shell',
       `PATH='${bin}':"$PATH"; export PATH\nexec '${testShellEnv.SHELL}' "$@"`,
@@ -29,6 +39,7 @@ export async function createAgentShim(command = statusAgentCommand): Promise<{
     throw error;
   }
   return {
+    bin,
     env: { ...testShellEnv, SHELL: join(bin, 'login-shell') },
     remove: () => rm(bin, { recursive: true, force: true }),
   };

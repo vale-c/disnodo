@@ -48,6 +48,8 @@ export const channels = {
   workspaceShipState: 'workspace:ship-state',
   workspacePullRequests: 'workspace:pull-requests',
   workspaceShip: 'workspace:ship',
+  workspacePullRequestFailures: 'workspace:pull-request-failures',
+  workspacePullRequestReview: 'workspace:pull-request-review',
   workspaceChangeSummaries: 'workspace:change-summaries',
   workspaceRename: 'workspace:rename',
   workspaceMove: 'workspace:move',
