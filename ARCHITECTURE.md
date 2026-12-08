@@ -74,6 +74,8 @@ A delegate's folder-trust prompt needs the developer, in the delegate's terminal
 
 Previews are created lazily, each with a separate browser session partition for its workspace, because ports alone do not isolate cookies. A preview loads only `http` or `https` on loopback. The address field and the main process check that with one shared rule, and navigation stays on the target's origin. Previews have Node integration disabled, context isolation and the sandbox enabled, no privileged preload, and enforced navigation, window and permission policies.
 
+Element inspection drives Chromium's own inspect overlay through the preview's DevTools protocol connection, attached only while inspecting, and reads the picked element in an isolated world, so nothing is injected into the page and its scripts cannot see or alter the tool. Its screenshots go to `.disnodo/inspect/` in the checkout, a folder that ignores itself, newest 20 kept. What it sends to the agent goes through the same paste as everything else, which drops control characters, and the prompt also cleans every field taken from the page.
+
 IPC validates the sender and the payload, exposes only scoped operations and runs under a content security policy. There is no arbitrary shell endpoint and no unauthenticated localhost control service.
 
 - One function in the main process hands an address to the system, and only an `http` or `https` address, whatever the window sent.

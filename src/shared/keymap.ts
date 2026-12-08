@@ -22,6 +22,7 @@ export type AppCommandId =
   | 'preview.toggle'
   | 'preview.reload'
   | 'preview.devtools'
+  | 'preview.inspect'
   | 'changes.toggle'
   | 'settings.open'
   | 'agent.new';
@@ -73,6 +74,8 @@ const appBindings: Readonly<Record<AppCommandId, Binding>> = {
   'preview.toggle': { mac: { code: 'Backslash', meta: true }, other: ctrlShift('Backslash') },
   'preview.reload': { mac: { code: 'KeyR', meta: true }, other: ctrlShift('KeyR') },
   'preview.devtools': {},
+  // DevTools' own chord. In a terminal with a selection, Ctrl+Shift+C still copies.
+  'preview.inspect': { mac: { code: 'KeyC', meta: true, shift: true }, other: ctrlShift('KeyC') },
   'settings.open': { mac: { code: 'Comma', meta: true }, other: { code: 'Comma', ctrl: true } },
   'agent.new': { mac: { code: 'KeyA', meta: true, shift: true }, other: ctrlShift('KeyA') },
   'changes.toggle': { mac: { code: 'KeyG', meta: true, shift: true }, other: ctrlShift('KeyG') },

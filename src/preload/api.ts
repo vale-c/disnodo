@@ -7,7 +7,7 @@ import type {
 } from '../shared/ipc';
 import type { EditorChoice, EditorId } from '../shared/editor';
 import type { CommandId, Platform } from '../shared/keymap';
-import type { PreviewBounds, PreviewState } from '../shared/preview';
+import type { PreviewBounds, PreviewState, Viewport } from '../shared/preview';
 import type { NotifySettings, Settings, Theme } from '../shared/settings';
 import type { Appearance } from '../shared/themes';
 import type {
@@ -151,6 +151,16 @@ export interface PreviewApi {
   toggleDevTools(): Promise<void>;
   /** Forgets the errors the shown page reported. */
   clearErrors(): Promise<void>;
+  /** Starts or ends picking an element in the shown page; fails while its developer tools are open. */
+  inspect(on: boolean): Promise<CommandResult>;
+  /**
+   * The message for the agent about the picked element: the note, what the element is and a
+   * screenshot saved in the workspace's checkout.
+   */
+  inspectPrompt(request: {
+    readonly note: string;
+    readonly viewport: Viewport;
+  }): Promise<CommandResult<string>>;
   onChanged(listener: () => void): () => void;
 }
 

@@ -87,6 +87,10 @@ export const channels = {
   previewForward: 'preview:forward',
   previewToggleDevTools: 'preview:toggle-dev-tools',
   previewClearErrors: 'preview:clear-errors',
+  /** Starts or ends picking an element in the page. */
+  previewInspect: 'preview:inspect',
+  /** The message about the picked element for the agent, with the developer's note. */
+  previewInspectPrompt: 'preview:inspect-prompt',
   /** Runtime → renderer: the preview state changed; query it again. */
   previewChanged: 'preview:changed',
 } as const;
