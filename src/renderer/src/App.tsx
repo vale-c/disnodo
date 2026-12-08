@@ -27,7 +27,7 @@ import styles from './App.module.css';
 import { platform, shortcutLabel } from './platform';
 import { usePreviewState } from './preview/usePreviewState';
 import type { DiffStyle } from './changes/ChangesView';
-import { useChangeSummaries } from './changes/useChanges';
+import { useChangeSummaries, usePullRequests } from './changes/useChanges';
 import { isRunning, RunPane, type RunTab, type RunView } from './run/RunPane';
 import { CommandPalette, type PaletteCommand } from './shell/CommandPalette';
 import { Sidebar, type RowActions } from './shell/Sidebar';
@@ -180,6 +180,12 @@ export function App() {
 
   const projects = catalog?.projects ?? [];
   const workspaces = catalog?.workspaces ?? [];
+  const pullRequests = usePullRequests(
+    workspaces
+      .filter((candidate) => !candidate.archived)
+      .map((candidate) => `${candidate.id}:${candidate.checkout.kind}`)
+      .join(),
+  );
   const allSessions = sessions ?? [];
   const order = slotOrder(projects, workspaces);
   const selection = resolveSelection(chosen, projects, workspaces);
@@ -915,6 +921,7 @@ export function App() {
             sessions={allSessions}
             rows={rows}
             changes={changeSummaries}
+            pullRequests={pullRequests}
             deferred={attending.deferred}
             selection={selection}
             activeSessionId={activeId}
@@ -997,7 +1004,12 @@ export function App() {
               workspace && (
                 <WorkspaceStart
                   workspace={workspace}
-                  agents={agents}
+                  // The default agent leads, so the first agent button is the usual choice.
+                  agents={
+                    defaultAgent
+                      ? [defaultAgent, ...agents.filter((agent) => agent !== defaultAgent)]
+                      : agents
+                  }
                   onStart={(agent) => void newSession(agent)}
                   onRestore={() => void actOn(workspace, 'restore')}
                   onForget={() => void actOn(workspace, 'forget')}
@@ -1068,6 +1080,9 @@ export function App() {
                   : 'none'
             }
             onSendReview={sendReview}
+            onFinish={(action) => {
+              if (workspace) void actOn(workspace, action);
+            }}
             onCollapse={() => {
               requestPanel('preview', 'collapse');
             }}

@@ -3,7 +3,13 @@ import type { ReactNode } from 'react';
 import { needKinds, type Need } from '@shared/attention';
 import type { SlotNumber } from '@shared/keymap';
 import type { TerminalSessionId, TerminalSessionInfo } from '@shared/terminal';
-import type { ChangeSummary, ProjectInfo, WorkspaceId, WorkspaceInfo } from '@shared/workspace';
+import type {
+  ChangeSummary,
+  ProjectInfo,
+  PullRequestInfo,
+  WorkspaceId,
+  WorkspaceInfo,
+} from '@shared/workspace';
 import { shortcutLabel, slotAriaShortcut } from '../platform';
 import { sessionLine } from '../terminal/session-state';
 import { Glyph } from '../ui/Glyph';
@@ -26,6 +32,7 @@ interface SidebarProps {
   readonly rows: ReadonlyMap<WorkspaceId, WorkspaceRow>;
   /** Changed files and lines against the base branch, by workspace. */
   readonly changes: Partial<Record<WorkspaceId, ChangeSummary>>;
+  readonly pullRequests: Partial<Record<WorkspaceId, PullRequestInfo>>;
   /** The keys of the requests put off; a row prints them after the others, as later. */
   readonly deferred: ReadonlySet<string>;
   readonly selection: Selection | undefined;
@@ -235,6 +242,7 @@ function WorkspaceItem(
       needs={needs}
       deferred={deferred}
       change={props.changes[workspace.id]}
+      pullRequest={props.pullRequests[workspace.id]}
     />
   );
   const rowState = {
@@ -358,8 +366,10 @@ function WorkspaceRowContent({
   needs,
   deferred,
   change,
+  pullRequest,
 }: {
   readonly change?: ChangeSummary | undefined;
+  readonly pullRequest?: PullRequestInfo | undefined;
   /** The workspace's name, or the field it is edited in. */
   readonly title: ReactNode;
   readonly row: WorkspaceRow;
@@ -426,6 +436,7 @@ function WorkspaceRowContent({
                   {change.additions === 0 && change.deletions === 0 && `${change.fileCount}f`}
                 </span>
               )}
+              {pullRequest && <PullRequestMark pr={pullRequest} />}
               {row.serviceText && <span className={styles.service}>{row.serviceText}</span>}
             </span>
           </span>
@@ -463,5 +474,44 @@ function TopNeed({ need, deferred }: { readonly need: Need; readonly deferred: b
         {fact}
       </span>
     </>
+  );
+}
+
+/** Each stage has a mark besides its colour. */
+const stageMarks = {
+  open: '',
+  pending: ' …',
+  blocked: ' ✕',
+  ready: ' ✓',
+  merged: ' merged',
+  closed: ' closed',
+} as const;
+
+/** The branch's pull request as a number whose colour and mark say where it stands. */
+function PullRequestMark({ pr }: { readonly pr: PullRequestInfo }) {
+  const stage =
+    pr.state !== 'open'
+      ? pr.state
+      : pr.checks === 'failing' || pr.review === 'changes requested'
+        ? 'blocked'
+        : pr.checks === 'pending'
+          ? 'pending'
+          : pr.review === 'approved' && pr.checks !== 'none'
+            ? 'ready'
+            : 'open';
+  const facts = [
+    pr.draft ? 'draft' : pr.state,
+    pr.state === 'open' && pr.checks !== 'none' ? `checks ${pr.checks}` : null,
+    pr.state === 'open' ? pr.review : null,
+  ].filter(Boolean);
+  return (
+    <span
+      className={styles.pullRequest}
+      data-stage={stage}
+      title={`#${pr.number}: ${facts.join(', ')}`}
+    >
+      #{pr.number}
+      {stageMarks[stage]}
+    </span>
   );
 }

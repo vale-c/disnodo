@@ -10,7 +10,13 @@ const shipPollMs = 15_000;
  * The way from reviewed work to a pull request: commit everything, push, open the pull
  * request, then follow its checks and review.
  */
-export function ShipBar({ workspace }: { workspace: WorkspaceInfo }) {
+export function ShipBar({
+  workspace,
+  onFinish,
+}: {
+  workspace: WorkspaceInfo;
+  onFinish: (action: 'archive' | 'delete') => void;
+}) {
   const api = window.disnodo.workspaces;
   const [state, setState] = useState<ShipState>();
   const [message, setMessage] = useState(workspace.name);
@@ -38,9 +44,11 @@ export function ShipBar({ workspace }: { workspace: WorkspaceInfo }) {
   if (!state?.branch) return null;
   const { uncommitted, ahead, pr, github } = state;
   const openPr = pr?.state === 'open' ? pr : null;
+  // Merged with nothing since: the work is done, and the workspace can go.
+  const finished = pr?.state === 'merged' && uncommitted === 0 && !(ahead && ahead > 0);
   // Without GitHub the way ends at the push.
-  const wantsPr = github.kind === 'ready' && !openPr;
-  const toPush = uncommitted > 0 || ahead === null || ahead > 0;
+  const wantsPr = github.kind === 'ready' && !openPr && !finished;
+  const toPush = !finished && (uncommitted > 0 || ahead === null || ahead > 0);
   const label =
     uncommitted > 0
       ? wantsPr
@@ -84,6 +92,25 @@ export function ShipBar({ workspace }: { workspace: WorkspaceInfo }) {
         </button>
       )}
       {pr?.state === 'merged' && <span className={styles.shipNote}>#{pr.number} merged</span>}
+      {finished && (
+        <>
+          <Button
+            variant="primary"
+            onClick={() => {
+              onFinish('archive');
+            }}
+          >
+            Archive workspace
+          </Button>
+          <Button
+            onClick={() => {
+              onFinish('delete');
+            }}
+          >
+            Delete…
+          </Button>
+        </>
+      )}
       {github.kind === 'unavailable' && !pr && (
         <span className={styles.shipNote} title={github.reason}>
           No GitHub remote
