@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { EditorChoice } from '@shared/editor';
-import type { AgentInfo, ProjectInfo, WorkspaceInfo } from '@shared/workspace';
+import type { ProjectInfo, WorkspaceInfo } from '@shared/workspace';
+import type { AgentInfo } from '@shared/agents';
 import { noEditors } from './actions';
 
 export interface WorkspaceCatalog {

@@ -4,13 +4,12 @@ import {
   workspaceNameLimit,
   workspaceSlug,
   type BranchHolder,
-  type AgentId,
-  type AgentInfo,
   type BranchInfo,
   type ProjectInfo,
   type RecipeStatus,
   type WorkspaceInfo,
 } from '@shared/workspace';
+import { type AgentId, type AgentInfo } from '@shared/agents';
 import { CommandPalette, type PaletteWords } from '../shell/CommandPalette';
 import { Button } from '../ui/Button';
 import styles from './Placeholder.module.css';

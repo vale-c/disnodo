@@ -10,8 +10,6 @@ import type {
   TerminalSize,
 } from '../shared/terminal';
 import type {
-  AgentId,
-  AgentInfo,
   BranchInfo,
   ChangeSummary,
   OutputSlice,
@@ -23,6 +21,7 @@ import type {
   WorkspaceId,
   WorkspaceInfo,
 } from '../shared/workspace';
+import type { AgentId, AgentInfo } from '../shared/agents';
 
 export interface TerminalApi {
   create(request: CreateTerminalRequest): Promise<CommandResult<TerminalSessionInfo>>;

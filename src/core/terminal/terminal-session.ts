@@ -16,7 +16,8 @@ import {
   type TerminalStatus,
 } from '@shared/terminal';
 import { enableUnicode11 } from '@shared/unicode-widths';
-import type { AgentId, WorkspaceId } from '@shared/workspace';
+import type { WorkspaceId } from '@shared/workspace';
+import type { AgentId } from '@shared/agents';
 import {
   applyProgramReport,
   decideSource,
@@ -38,7 +39,16 @@ export interface LaunchSpec {
   /** The title until the program sets one; defaults to the program's file name. */
   readonly name?: string | undefined;
   readonly agent?: AgentId | undefined;
+  /** Pasted and submitted once the program has drawn and then gone quiet. */
+  readonly paste?: string | undefined;
 }
+
+/** How long the program must be quiet after drawing before a launch paste is sent. */
+const pasteQuietMs = 1_000;
+/** A program still drawing after this long gets no launch paste. */
+const pasteGiveUpMs = 20_000;
+/** Enter after a paste, late enough that the program has taken the paste as text. */
+const submitDelayMs = 120;
 
 /** Receives one attachment's ordered output. */
 export interface TerminalSink {
@@ -119,6 +129,9 @@ export class TerminalSession {
   #launchWatch: NodeJS.Timeout | undefined;
   #info: TerminalSessionInfo;
   #lastOutput = Date.now();
+  #sawOutput = false;
+  #pasteWatch: NodeJS.Timeout | undefined;
+  #submitTimer: NodeJS.Timeout | undefined;
   #paused = false;
   #disposed = false;
   #notifyTimer: NodeJS.Timeout | undefined;
@@ -186,6 +199,7 @@ export class TerminalSession {
       programs: [],
     };
     if (spec.agent !== undefined) this.#watchLaunch();
+    if (spec.paste) this.#pasteWhenSettled(spec.paste);
 
     this.#mirror.onTitleChange((title) => {
       this.#programTitle = title.trim() || this.#program;
@@ -292,26 +306,27 @@ export class TerminalSession {
     this.#notify();
   }
 
-  /**
-   * Types text as a paste, so a program that asked for bracketed paste reads it as one
-   * block and not as keys, and a newline inside it does not submit. `submit` presses
-   * Enter after it.
-   */
-  paste(text: string, submit: boolean): void {
-    // A paste never carries the bracket that would end it early.
-    const clean = text.replaceAll('\x1b[201~', '');
-    const bracketed = this.#mirror.modes.bracketedPasteMode;
-    this.write(bracketed ? `\x1b[200~${clean}\x1b[201~` : clean.replace(/\r?\n/g, '\r'));
-    // Some programs take a paste a moment after it ends; Enter waits for that.
-    if (submit)
-      setTimeout(() => {
-        this.write('\r');
-      }, 120);
-  }
-
   /** Text is sent as UTF-8; a buffer is sent as-is. */
   write(data: string | Buffer): void {
     if (this.#info.status.kind === 'running') this.#pty.write(data);
+  }
+
+  /** Sends text as a terminal's paste would; with `submit`, presses Enter after it. */
+  paste(text: string, submit: boolean): void {
+    // A paste that held the end marker could end the paste early and run the rest as keys.
+    const plain = text.replaceAll('\x1b[201~', '');
+    // Unbracketed, a newline would submit early; a carriage return is what Enter sends.
+    this.write(
+      this.#mirror.modes.bracketedPasteMode
+        ? `\x1b[200~${plain}\x1b[201~`
+        : plain.replace(/\r?\n/g, '\r'),
+    );
+    if (submit) {
+      clearTimeout(this.#submitTimer);
+      this.#submitTimer = setTimeout(() => {
+        this.write('\r');
+      }, submitDelayMs);
+    }
   }
 
   resize(requested: TerminalSize): void {
@@ -382,6 +397,8 @@ export class TerminalSession {
     this.#disposed = true;
     clearTimeout(this.#notifyTimer);
     clearInterval(this.#launchWatch);
+    clearInterval(this.#pasteWatch);
+    clearTimeout(this.#submitTimer);
     this.#programStatus.dispose();
     this.#attached.clear();
     this.#mirror.dispose();
@@ -390,6 +407,7 @@ export class TerminalSession {
   #receive(chunk: string): void {
     if (this.#disposed) return;
     this.#lastOutput = Date.now();
+    this.#sawOutput = true;
     this.#clearQuiet();
     // Before any consumer sees the chunk, so the reply wins the race (see ProgramStatusProbes).
     this.#programStatus.scan(chunk);
@@ -408,6 +426,19 @@ export class TerminalSession {
   #deliver(attached: Attached, chunk: string): void {
     attached.unacked += chunk.length;
     attached.sink.data(chunk);
+  }
+
+  #pasteWhenSettled(text: string): void {
+    const started = Date.now();
+    this.#pasteWatch = setInterval(() => {
+      const now = Date.now();
+      if (this.#info.status.kind !== 'running' || now - started > pasteGiveUpMs) {
+        clearInterval(this.#pasteWatch);
+      } else if (this.#sawOutput && now - this.#lastOutput >= pasteQuietMs) {
+        clearInterval(this.#pasteWatch);
+        this.paste(text, true);
+      }
+    }, 200);
   }
 
   #exited(exit: TerminalExit): void {

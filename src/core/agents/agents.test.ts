@@ -32,17 +32,39 @@ describe('agents', () => {
     ]);
   });
 
-  it('adds the user arguments to the agent command as quoted words', () => {
-    expect(
-      agentLaunch('claude', { file: '/bin/zsh', args: ['-l'] }, ['--model', "it's"]).args.at(-1),
-    ).toBe(`claude '--model' 'it'\\''s'; exec '/bin/zsh' '-l'`);
-  });
+  const shell = { file: '/bin/zsh', args: ['-l'] };
+  const reopen = `; exec '/bin/zsh' '-l'`;
+  const line = (...args: Parameters<typeof agentLaunch>) =>
+    agentLaunch(...args).command.args.at(-1);
 
   it('starts the agent in an interactive shell that becomes a shell again when it exits', () => {
-    expect(agentLaunch('claude', { file: '/bin/zsh', args: ['-l'] })).toEqual({
-      file: '/bin/zsh',
-      args: ['-l', '-i', '-c', "claude; exec '/bin/zsh' '-l'"],
-      name: 'Claude Code',
+    expect(agentLaunch('claude', shell)).toEqual({
+      command: {
+        file: '/bin/zsh',
+        args: ['-l', '-i', '-c', `claude${reopen}`],
+        name: 'Claude Code',
+      },
+      paste: undefined,
     });
+  });
+
+  it('passes the prompt as one quoted word in each way an agent takes it', () => {
+    const prompt = `fix "it's" $(rm -rf ~); exit`;
+    const quoted = `'fix "it'\\''s" $(rm -rf ~); exit'`;
+    const extra = ['--model', 'x'];
+    expect(line('codex', shell, { extra, prompt })).toBe(`codex '--model' 'x' ${quoted}${reopen}`);
+    expect(line('gemini', shell, { extra, prompt })).toBe(
+      `gemini '--model' 'x' '-i' ${quoted}${reopen}`,
+    );
+    expect(line('kiro', shell, { extra, prompt })).toBe(
+      `kiro-cli 'chat' '--model' 'x' ${quoted}${reopen}`,
+    );
+    // An agent that takes no prompt starts without it and gets it pasted.
+    expect(agentLaunch('aider', shell, { extra, prompt })).toMatchObject({
+      command: { args: ['-l', '-i', '-c', `aider '--model' 'x'${reopen}`] },
+      paste: prompt,
+    });
+    // A prompt that looks like an option is still the prompt.
+    expect(line('codex', shell, { prompt: '--help' })).toBe(`codex ' --help'${reopen}`);
   });
 });
