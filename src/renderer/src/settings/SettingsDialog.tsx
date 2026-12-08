@@ -1,5 +1,5 @@
 import { Dialog } from '@base-ui/react/dialog';
-import { X } from 'lucide-react';
+import { Minus, Plus, X } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { SettingsChange } from '../../../preload/api';
 import type { EditorChoice, EditorId } from '@shared/editor';
@@ -18,6 +18,7 @@ import {
   monoSizeRange,
   themeFamilies,
   uiFonts,
+  uiSizeRange,
   type AccentName,
   type Appearance,
 } from '@shared/themes';
@@ -251,14 +252,24 @@ function AppearanceRows({
         />
       </Row>
       <Row label="Interface font">
-        <FontField
-          label="Interface font"
-          value={appearance.uiFont}
-          fonts={uiFonts}
-          onChange={(uiFont) => {
-            onChange({ uiFont });
-          }}
-        />
+        <div className={styles.fontPair}>
+          <FontField
+            label="Interface font"
+            value={appearance.uiFont}
+            fonts={uiFonts}
+            onChange={(uiFont) => {
+              onChange({ uiFont });
+            }}
+          />
+          <SizeStepper
+            label="Interface text size"
+            value={appearance.uiSize}
+            range={uiSizeRange}
+            onChange={(uiSize) => {
+              onChange({ uiSize });
+            }}
+          />
+        </div>
       </Row>
       <Row label="Code font" hint="The terminal and diffs.">
         <div className={styles.fontPair}>
@@ -270,23 +281,73 @@ function AppearanceRows({
               onChange({ monoFont });
             }}
           />
-          <input
-            className={styles.size}
-            type="number"
-            aria-label="Code font size"
-            min={monoSizeRange.min}
-            max={monoSizeRange.max}
+          <SizeStepper
+            label="Code font size"
             value={appearance.monoSize}
-            onChange={(event) => {
-              const size = Number(event.target.value);
-              if (size >= monoSizeRange.min && size <= monoSizeRange.max) {
-                onChange({ monoSize: size });
-              }
+            range={monoSizeRange}
+            onChange={(monoSize) => {
+              onChange({ monoSize });
             }}
           />
         </div>
       </Row>
     </>
+  );
+}
+
+/** A size in pixels, a step at a time; arrow keys step it too. */
+function SizeStepper(props: {
+  label: string;
+  value: number;
+  range: { readonly min: number; readonly max: number };
+  onChange: (size: number) => void;
+}) {
+  const { label, value, range, onChange } = props;
+  const step = (by: number) => {
+    const next = Math.min(range.max, Math.max(range.min, value + by));
+    if (next !== value) onChange(next);
+  };
+  return (
+    <div
+      className={styles.stepper}
+      role="spinbutton"
+      tabIndex={0}
+      aria-label={label}
+      aria-valuenow={value}
+      aria-valuemin={range.min}
+      aria-valuemax={range.max}
+      aria-valuetext={`${value} pixels`}
+      onKeyDown={(event) => {
+        const by = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1 }[event.key];
+        if (by === undefined) return;
+        event.preventDefault();
+        step(by);
+      }}
+    >
+      <button
+        type="button"
+        tabIndex={-1}
+        aria-label={`Smaller ${label.toLowerCase()}`}
+        disabled={value <= range.min}
+        onClick={() => {
+          step(-1);
+        }}
+      >
+        <Minus aria-hidden />
+      </button>
+      <span className={styles.stepperValue}>{value}</span>
+      <button
+        type="button"
+        tabIndex={-1}
+        aria-label={`Larger ${label.toLowerCase()}`}
+        disabled={value >= range.max}
+        onClick={() => {
+          step(1);
+        }}
+      >
+        <Plus aria-hidden />
+      </button>
+    </div>
   );
 }
 

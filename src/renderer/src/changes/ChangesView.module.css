@@ -5,8 +5,8 @@
   padding-bottom: var(--space-6);
   --diffs-font-family: var(--font-mono);
   --diffs-header-font-family: var(--font-ui);
-  --diffs-font-size: var(--text-sm);
-  --diffs-line-height: 18px;
+  --diffs-font-size: calc(var(--mono-size) - 1px);
+  --diffs-line-height: calc(var(--mono-size) + 5px);
 }
 
 .empty {
@@ -62,7 +62,7 @@
   top: 0;
   height: 32px;
   /* Room for the Reviewed box, which lies over the header's end. */
-  padding: 0 180px 0 var(--space-2);
+  padding: 0 calc(var(--ui-size) * 14) 0 var(--space-2);
   border-bottom: 1px solid var(--border-subtle);
   background: var(--surface-base);
 }

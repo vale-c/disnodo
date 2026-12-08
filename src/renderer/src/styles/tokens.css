@@ -11,12 +11,17 @@
     'JetBrains Mono Variable', 'JetBrains Mono', 'SF Mono', Menlo, 'Cascadia Mono', Consolas,
     'DejaVu Sans Mono', monospace;
 
-  --text-xs: 11px;
-  --text-sm: 12px;
-  --text-md: 13px;
-  --text-lg: 15px;
-  --leading-tight: 16px;
-  --leading-normal: 20px;
+  /* One base size, chosen in Settings; the scale and its lines follow it. */
+  --ui-size: 13px;
+  --mono-size: 13px;
+  --text-xs: calc(var(--ui-size) - 2px);
+  --text-sm: calc(var(--ui-size) - 1px);
+  --text-md: var(--ui-size);
+  --text-lg: calc(var(--ui-size) + 2px);
+  --text-xl: calc(var(--ui-size) + 4px);
+  --leading-tight: calc(var(--ui-size) + 3px);
+  --leading-normal: calc(var(--ui-size) + 7px);
+  --leading-loose: calc(var(--ui-size) + 9px);
 
   /* Disambiguated l, I and 1 for identifiers, branch names and paths. */
   --font-features: 'ss04';
@@ -125,9 +130,9 @@
 
 /* Compact trades breathing room for rows: tighter spacing, gutters and lines. */
 :root[data-density='compact'] {
-  --text-md: 12px;
-  --leading-normal: 18px;
-  --leading-tight: 14px;
+  --text-md: calc(var(--ui-size) - 1px);
+  --leading-normal: calc(var(--ui-size) + 5px);
+  --leading-tight: calc(var(--ui-size) + 1px);
   --space-1: 3px;
   --space-2: 6px;
   --space-3: 10px;
