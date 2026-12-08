@@ -7,6 +7,7 @@ const initial: Settings = {
   theme: 'system',
   agent: null,
   agentArgs: {},
+  agentLaunch: {},
   appearance: currentAppearance(),
   notify: defaultNotify,
 };

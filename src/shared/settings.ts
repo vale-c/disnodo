@@ -1,4 +1,4 @@
-import type { AgentId } from './agents';
+import type { AgentId, LaunchChoices } from './agents';
 import type { Appearance } from './themes';
 
 export const themes = ['system', 'light', 'dark'] as const;
@@ -11,6 +11,8 @@ export interface Settings {
   readonly agent: AgentId | null;
   /** Arguments added after each agent's command, as the user typed them; absent when none. */
   readonly agentArgs: Readonly<Partial<Record<AgentId, string>>>;
+  /** Each agent's model, effort and access; an agent absent here starts with `defaultLaunch`. */
+  readonly agentLaunch: Readonly<Partial<Record<AgentId, LaunchChoices>>>;
   /** Theme family, accent, fonts and layout choices. */
   readonly appearance: Appearance;
   /** Which news reaches the desktop while the window is in the background. */

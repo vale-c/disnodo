@@ -19,6 +19,52 @@ export interface AgentProvider {
   readonly integration: 'native' | 'basic';
   /** How the agent's own session is picked up again, after Disnodo quits, where it can be. */
   readonly resume?: SessionResume;
+  /** Words that let the agent act without asking first, as its own CLI spells them. */
+  readonly fullAccess?: readonly string[];
+  /** Words that pick the model, and the models offered when the CLI does not list its own. */
+  readonly model?: {
+    readonly words: (model: string) => readonly string[];
+    readonly choices?: readonly ModelChoice[];
+  };
+  /** Words that set how hard the model thinks, and the levels its CLI takes. */
+  readonly effort?: {
+    readonly words: (level: string) => readonly string[];
+    readonly levels: readonly string[];
+  };
+}
+
+export interface ModelChoice {
+  /** What the CLI takes, such as `opus` or `gpt-6.2-sol`. */
+  readonly id: string;
+  readonly name: string;
+  /** The effort levels this model takes, where they differ from its provider's. */
+  readonly efforts?: readonly string[];
+}
+
+/** How an agent starts: its model and effort (its own default when absent), and its access. */
+export interface LaunchChoices {
+  readonly model?: string;
+  readonly effort?: string;
+  /** Full: the agent acts without asking. Ask: it asks as its own settings say. */
+  readonly access: 'full' | 'ask';
+}
+
+/** Agents start with full access: asking before every edit breaks the flow it is there to keep. */
+export const defaultLaunch: LaunchChoices = { access: 'full' };
+
+/** A model or effort is one plain word a CLI takes, never shell syntax. */
+export const launchWord = /^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,99}$/;
+
+/** The words `choices` add to `id`'s command, before the developer's own arguments. */
+export function launchWords(id: AgentId, choices: LaunchChoices): string[] {
+  const provider = agentProvider(id);
+  const words: string[] = [];
+  if (choices.access === 'full' && provider.fullAccess) words.push(...provider.fullAccess);
+  if (choices.model && provider.model && launchWord.test(choices.model))
+    words.push(...provider.model.words(choices.model));
+  if (choices.effort && provider.effort?.levels.includes(choices.effort))
+    words.push(...provider.effort.words(choices.effort));
+  return words;
 }
 
 export interface SessionResume {
@@ -37,8 +83,8 @@ const flag = (name: string) => ({ kind: 'flag', flag: name }) as const;
 
 /**
  * Agent CLIs Disnodo can start, in the order they are offered. Each brings its
- * own sign-in and permission model. Prompt styles checked against each CLI's
- * help on 2026-12-08.
+ * own sign-in and permission model. Prompt styles, and the access, model and
+ * effort words, checked against each CLI's help on 2026-12-08.
  */
 export const agentProviders = [
   {
@@ -51,6 +97,21 @@ export const agentProviders = [
       assign: (id) => ['--session-id', id],
       words: (id) => ['--resume', id],
     },
+    fullAccess: ['--dangerously-skip-permissions'],
+    model: {
+      words: (model) => ['--model', model],
+      // Aliases, which Claude Code resolves to the latest model of each family.
+      choices: [
+        { id: 'fable', name: 'Fable' },
+        { id: 'opus', name: 'Opus' },
+        { id: 'sonnet', name: 'Sonnet' },
+        { id: 'haiku', name: 'Haiku' },
+      ],
+    },
+    effort: {
+      words: (level) => ['--effort', level],
+      levels: ['low', 'medium', 'high', 'xhigh', 'max'],
+    },
   },
   {
     id: 'codex',
@@ -60,6 +121,13 @@ export const agentProviders = [
     integration: 'native',
     // Codex picks its own ids; Disnodo reads each back from its session files.
     resume: { words: (id) => ['resume', id] },
+    fullAccess: ['--dangerously-bypass-approvals-and-sandbox'],
+    // Codex lists its models, with the efforts each takes, in its own cache.
+    model: { words: (model) => ['-m', model] },
+    effort: {
+      words: (level) => ['-c', `model_reasoning_effort=${level}`],
+      levels: ['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'],
+    },
   },
   {
     id: 'gemini',
@@ -67,8 +135,16 @@ export const agentProviders = [
     commands: ['gemini'],
     prompt: flag('-i'),
     integration: 'basic',
+    fullAccess: ['--yolo'],
   },
-  { id: 'grok', name: 'Grok Build', commands: ['grok'], prompt: positional, integration: 'basic' },
+  {
+    id: 'grok',
+    name: 'Grok Build',
+    commands: ['grok'],
+    prompt: positional,
+    integration: 'basic',
+    fullAccess: ['--always-approve'],
+  },
   // Not `agent`: Grok installs a command by that name too.
   {
     id: 'cursor',
@@ -76,6 +152,7 @@ export const agentProviders = [
     commands: ['cursor-agent'],
     prompt: positional,
     integration: 'basic',
+    fullAccess: ['--force'],
   },
   {
     id: 'opencode',
@@ -83,14 +160,23 @@ export const agentProviders = [
     commands: ['opencode'],
     prompt: flag('--prompt'),
     integration: 'basic',
+    fullAccess: ['--auto'],
   },
-  { id: 'qwen', name: 'Qwen Code', commands: ['qwen'], prompt: flag('-i'), integration: 'basic' },
+  {
+    id: 'qwen',
+    name: 'Qwen Code',
+    commands: ['qwen'],
+    prompt: flag('-i'),
+    integration: 'basic',
+    fullAccess: ['--yolo'],
+  },
   {
     id: 'copilot',
     name: 'GitHub Copilot',
     commands: ['copilot'],
     prompt: flag('-i'),
     integration: 'basic',
+    fullAccess: ['--allow-all'],
   },
   { id: 'droid', name: 'Droid', commands: ['droid'], prompt: positional, integration: 'basic' },
   {
@@ -100,10 +186,18 @@ export const agentProviders = [
     leadingArgs: ['chat'],
     prompt: positional,
     integration: 'basic',
+    fullAccess: ['--trust-all-tools'],
   },
   { id: 'amp', name: 'Amp', commands: ['amp'], prompt: none, integration: 'basic' },
   { id: 'aider', name: 'Aider', commands: ['aider'], prompt: none, integration: 'basic' },
-  { id: 'crush', name: 'Crush', commands: ['crush'], prompt: none, integration: 'basic' },
+  {
+    id: 'crush',
+    name: 'Crush',
+    commands: ['crush'],
+    prompt: none,
+    integration: 'basic',
+    fullAccess: ['--yolo'],
+  },
 ] as const satisfies readonly AgentProvider[];
 
 export type AgentId = (typeof agentProviders)[number]['id'];
@@ -138,6 +232,8 @@ export function agentName(id: AgentId): string {
 export interface AgentInfo {
   readonly id: AgentId;
   readonly name: string;
+  /** The models offered for it; empty when it picks its own and Disnodo knows no list. */
+  readonly models: readonly ModelChoice[];
 }
 
 /** What a `--version` call told about an installed agent. Unknown is never read as working. */

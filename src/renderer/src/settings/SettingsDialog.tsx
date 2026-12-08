@@ -4,7 +4,14 @@ import { useState, type ReactNode } from 'react';
 import type { SettingsChange } from '../../../preload/api';
 import type { EditorChoice, EditorId } from '@shared/editor';
 import type { Settings, Theme } from '@shared/settings';
-import { agentName, isAgentId, type AgentId, type AgentInfo } from '@shared/agents';
+import {
+  agentName,
+  agentProvider,
+  defaultLaunch,
+  type AgentId,
+  type AgentInfo,
+  type LaunchChoices,
+} from '@shared/agents';
 import {
   accentNames,
   monoFonts,
@@ -16,6 +23,8 @@ import {
 } from '@shared/themes';
 import { useColorScheme } from '../theme';
 import { IconButton } from '../ui/IconButton';
+import { Select } from '../ui/Select';
+import { LaunchSelects } from '../workspace/LaunchChoices';
 import { ProviderTable } from './ProviderTable';
 import styles from './SettingsDialog.module.css';
 
@@ -88,21 +97,12 @@ export function SettingsDialog(props: SettingsDialogProps) {
                 }
               >
                 {agents.length > 3 && defaultAgent && (
-                  <select
-                    className={styles.select}
-                    aria-label="Default agent"
+                  <Select
+                    label="Default agent"
                     value={defaultAgent}
-                    onChange={(event) => {
-                      const agent = event.target.value;
-                      if (isAgentId(agent)) void props.onChange({ agent });
-                    }}
-                  >
-                    {agents.map((agent) => (
-                      <option key={agent.id} value={agent.id}>
-                        {agent.name}
-                      </option>
-                    ))}
-                  </select>
+                    options={agents.map((agent) => ({ value: agent.id, label: agent.name }))}
+                    onChange={(agent) => void props.onChange({ agent })}
+                  />
                 )}
                 {agents.length > 0 && agents.length <= 3 && defaultAgent && (
                   <Segmented
@@ -114,10 +114,12 @@ export function SettingsDialog(props: SettingsDialogProps) {
                 )}
               </Row>
               {agents.length > 0 && defaultAgent && (
-                <AgentArgs
+                <AgentSetup
                   agents={agents}
                   first={defaultAgent}
+                  launch={settings.agentLaunch}
                   saved={settings.agentArgs}
+                  onLaunch={(agentLaunch) => void props.onChange({ agentLaunch })}
                   onSave={(id, text) => props.onChange({ agentArgs: { id, text } })}
                 />
               )}
@@ -149,21 +151,19 @@ export function SettingsDialog(props: SettingsDialogProps) {
                 }
               >
                 {editors.found.length > 0 && (
-                  <select
-                    className={styles.select}
-                    aria-label="Editor"
-                    value={editors.chosen ?? ''}
-                    onChange={(event) => {
-                      props.onChooseEditor(event.target.value as EditorId);
+                  <Select<EditorId | 'ask'>
+                    label="Editor"
+                    value={editors.chosen ?? 'ask'}
+                    options={[
+                      ...(editors.chosen === null
+                        ? [{ value: 'ask' as const, label: 'Ask each time' }]
+                        : []),
+                      ...editors.found.map((editor) => ({ value: editor.id, label: editor.name })),
+                    ]}
+                    onChange={(editor) => {
+                      if (editor !== 'ask') props.onChooseEditor(editor);
                     }}
-                  >
-                    {editors.chosen === null && <option value="">Ask each time</option>}
-                    {editors.found.map((editor) => (
-                      <option key={editor.id} value={editor.id}>
-                        {editor.name}
-                      </option>
-                    ))}
-                  </select>
+                  />
                 )}
               </Row>
             </Section>
@@ -392,48 +392,87 @@ function OnOff(props: { label: string; value: boolean; onChange: (value: boolean
   );
 }
 
-/** Extra arguments, saved when the field loses focus or Enter is pressed. */
-function AgentArgs(props: {
+/**
+ * How one agent starts: its model, effort and access, and the raw arguments for anything else.
+ * One agent is shown at a time, so the section stays short however many are installed.
+ */
+function AgentSetup(props: {
   agents: readonly AgentInfo[];
   first: AgentId;
+  launch: Readonly<Partial<Record<AgentId, LaunchChoices>>>;
   saved: Readonly<Partial<Record<AgentId, string>>>;
+  onLaunch: (change: NonNullable<SettingsChange['agentLaunch']>) => void;
   onSave: (id: AgentId, text: string) => Promise<string | undefined>;
 }) {
   const [id, setId] = useState(props.first);
   const [error, setError] = useState<string>();
+  const agent = props.agents.find((each) => each.id === id) ?? props.agents[0];
+  if (!agent) return null;
+  const choices = props.launch[agent.id] ?? defaultLaunch;
+  const provider = agentProvider(agent.id);
   return (
-    <Row label="Arguments" hint={error ?? 'Added after the command.'}>
-      <div className={styles.fontPair}>
-        <select
-          className={`${styles.select} ${styles.argsAgent}`}
-          aria-label="Arguments for"
-          value={id}
-          onChange={(event) => {
-            const next = event.target.value;
-            if (isAgentId(next)) setId(next);
+    <>
+      <Row label="Settings for" hint="Each agent keeps its own model, effort and access.">
+        <Select
+          label="Agent to configure"
+          value={agent.id}
+          options={props.agents.map((each) => ({ value: each.id, label: each.name }))}
+          onChange={(next) => {
+            setId(next);
             setError(undefined);
           }}
-        >
-          {props.agents.map((agent) => (
-            <option key={agent.id} value={agent.id}>
-              {agent.name}
-              {props.saved[agent.id] ? ' •' : ''}
-            </option>
-          ))}
-        </select>
+        />
+      </Row>
+      {(provider.model !== undefined || provider.effort !== undefined) && (
+        <Row label="Model and effort" hint="Its own default until you pick one.">
+          <div className={styles.launchPair}>
+            <LaunchSelects
+              agent={agent}
+              choices={choices}
+              variant="field"
+              onChange={props.onLaunch}
+            />
+          </div>
+        </Row>
+      )}
+      <Row
+        label="Access"
+        hint={
+          provider.fullAccess
+            ? choices.access === 'full'
+              ? 'Edits and runs commands without asking.'
+              : 'Asks as its own settings say.'
+            : `${agent.name} has no full access switch; it asks as its own settings say.`
+        }
+      >
+        {provider.fullAccess && (
+          <Segmented
+            label={`${agent.name} access`}
+            options={[
+              { value: 'full', label: 'Full access' },
+              { value: 'ask', label: 'Ask first' },
+            ]}
+            value={choices.access}
+            onChange={(access) => {
+              props.onLaunch({ id: agent.id, access });
+            }}
+          />
+        )}
+      </Row>
+      <Row label="Extra arguments" hint={error ?? 'Anything else, added after the command.'}>
         {/* Keyed by agent, so an unsaved draft never carries over to another. */}
         <ArgsField
-          key={id}
-          id={id}
-          value={props.saved[id] ?? ''}
-          onSave={async (agent, text) => {
-            const failure = await props.onSave(agent, text);
+          key={agent.id}
+          id={agent.id}
+          value={props.saved[agent.id] ?? ''}
+          onSave={async (each, text) => {
+            const failure = await props.onSave(each, text);
             setError(failure);
             return failure;
           }}
         />
-      </div>
-    </Row>
+      </Row>
+    </>
   );
 }
 

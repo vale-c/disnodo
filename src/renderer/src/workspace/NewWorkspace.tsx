@@ -9,11 +9,13 @@ import {
   type RecipeStatus,
   type WorkspaceInfo,
 } from '@shared/workspace';
-import { isAgentId, type AgentId, type AgentInfo } from '@shared/agents';
+import { isAgentId, type AgentId, type AgentInfo, type LaunchChoices } from '@shared/agents';
 import { Bot, ChevronDown, GitBranch, Plus, X } from 'lucide-react';
 import { CommandPalette, type PaletteWords } from '../shell/CommandPalette';
 import { platform } from '../platform';
 import { Button } from '../ui/Button';
+import { Select, type SelectOption } from '../ui/Select';
+import { LaunchSelects, type LaunchChange } from './LaunchChoices';
 import { attemptLimit, attemptNames } from './attempts';
 import styles from './NewWorkspace.module.css';
 
@@ -35,6 +37,9 @@ interface NewWorkspaceProps {
   /** The agents found, and the one the form offers first. */
   readonly agents: readonly AgentInfo[];
   readonly defaultAgent: AgentId | undefined;
+  /** Each agent's model and effort, which the form's chips change for good. */
+  readonly launch: Readonly<Partial<Record<AgentId, LaunchChoices>>>;
+  readonly onLaunchChange: (change: LaunchChange) => void;
   /** Called when the workspace exists, even if this form was left meanwhile. */
   /** `waited` is false when this form was left before the creation finished. */
   readonly onCreated: (
@@ -72,6 +77,8 @@ export function NewWorkspace({
   project,
   agents,
   defaultAgent,
+  launch,
+  onLaunchChange,
   onCreated,
   onAbandonedFailure,
   onCancel,
@@ -194,11 +201,11 @@ export function NewWorkspace({
     startBackground();
   }, [backgroundRequest]);
 
-  const agentOptions = agents.map((option) => (
-    <option key={option.id} value={option.id}>
-      {option.name}
-    </option>
-  ));
+  const agentOptions: SelectOption<AgentId>[] = agents.map((option) => ({
+    value: option.id,
+    label: option.name,
+  }));
+  const chosenInfo = agents.find((option) => option.id === agent);
 
   const form = (
     <form
@@ -248,44 +255,43 @@ export function NewWorkspace({
         />
         <div className={styles.bar}>
           {agents.length > 0 && (
-            <label className={styles.chip}>
-              <Bot aria-hidden />
-              <select
-                aria-label="Agent"
-                value={agent ?? ''}
-                onChange={(event) => {
-                  const id = event.target.value;
-                  setAgent(isAgentId(id) ? id : null);
-                  if (!isAgentId(id)) setMore([]);
-                  nameField.current?.focus();
-                }}
-              >
-                {agentOptions}
-                <option value="">No agent</option>
-              </select>
-              <ChevronDown aria-hidden />
-            </label>
+            <Select<AgentId | 'none'>
+              label="Agent"
+              variant="chip"
+              icon={<Bot aria-hidden />}
+              value={agent ?? 'none'}
+              options={[...agentOptions, { value: 'none', label: 'No agent' }]}
+              returnFocus={nameField}
+              onChange={(id) => {
+                setAgent(isAgentId(id) ? id : null);
+                if (!isAgentId(id)) setMore([]);
+              }}
+            />
+          )}
+          {chosenInfo && more.length === 0 && (
+            <LaunchSelects
+              agent={chosenInfo}
+              choices={launch[chosenInfo.id]}
+              variant="chip"
+              onChange={onLaunchChange}
+              returnFocus={nameField}
+            />
           )}
           {agent !== null &&
             more.map((each, index) => (
               <span key={index} className={styles.also}>
-                <label className={styles.chip}>
-                  <Bot aria-hidden />
-                  <select
-                    aria-label={`Agent ${index + 2}`}
-                    value={each}
-                    disabled={pending}
-                    onChange={(event) => {
-                      const id = event.target.value;
-                      if (!isAgentId(id)) return;
-                      setMore((now) => now.map((was, at) => (at === index ? id : was)));
-                      nameField.current?.focus();
-                    }}
-                  >
-                    {agentOptions}
-                  </select>
-                  <ChevronDown aria-hidden />
-                </label>
+                <Select
+                  label={`Agent ${index + 2}`}
+                  variant="chip"
+                  icon={<Bot aria-hidden />}
+                  value={each}
+                  disabled={pending}
+                  options={agentOptions}
+                  returnFocus={nameField}
+                  onChange={(id) => {
+                    setMore((now) => now.map((was, at) => (at === index ? id : was)));
+                  }}
+                />
                 <button
                   type="button"
                   className={styles.remove}
