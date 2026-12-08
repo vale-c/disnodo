@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { canResume, launchWords } from '@shared/agents';
-import { agentLaunch, availableAgents } from './agents';
+import { agentLaunch, availableAgents, installLaunch } from './agents';
 
 let root: string;
 afterEach(async () => {
@@ -120,5 +120,22 @@ describe('launchWords', () => {
     expect(launchWords('claude', { access: 'ask', effort: 'ultra' })).toEqual([]);
     expect(launchWords('claude', { access: 'ask', model: 'opus; rm -rf ~' })).toEqual([]);
     expect(launchWords('amp', { access: 'full', model: 'x' })).toEqual([]);
+  });
+});
+
+describe('installLaunch', () => {
+  const shell = { file: '/bin/bash', args: [] };
+
+  it("runs the agent's own install command, then stays a shell", () => {
+    const { args, name } = installLaunch('gemini', shell);
+    expect(name).toBe('Install Gemini CLI');
+    expect(args.at(-2)).toMatch(
+      /^npm install -g @google\/gemini-cli && printf '.*'; exec '\/bin\/bash'$/s,
+    );
+    expect(args.at(-1)).toBe('disnodo-install');
+  });
+
+  it('refuses an agent Disnodo has no install command for', () => {
+    expect(() => installLaunch('grok', shell)).toThrow('no install command for Grok Build');
   });
 });

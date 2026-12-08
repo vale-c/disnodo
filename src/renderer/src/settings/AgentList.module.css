@@ -121,8 +121,8 @@ button.head:focus-visible {
   user-select: text;
 }
 
-.item[data-missing] .head {
-  color: var(--text-tertiary);
+.item[data-missing] .name {
+  color: var(--text-secondary);
 }
 
 .item[data-missing] .logo {
@@ -170,4 +170,64 @@ button.head:focus-visible {
 .toggle:focus-visible {
   outline: 2px solid var(--focus-ring);
   outline-offset: -2px;
+}
+
+.footer {
+  display: flex;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.footer .toggle {
+  width: auto;
+  border-top: 0;
+}
+
+.footer .toggle + .toggle {
+  margin-left: auto;
+}
+
+.toggle:disabled {
+  color: var(--text-tertiary);
+  cursor: default;
+}
+
+.install {
+  height: 26px;
+  margin-left: auto;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface-work);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--text-sm);
+  font-weight: 550;
+  cursor: pointer;
+}
+
+.install:hover:not(:disabled) {
+  border-color: color-mix(in oklab, var(--border-strong), var(--text-tertiary) 35%);
+}
+
+.install:disabled {
+  color: var(--text-tertiary);
+  cursor: default;
+}
+
+.install:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -1px;
+}
+
+/* The exact command Install runs, read before it is pressed. */
+.command {
+  overflow: hidden;
+  margin: -6px 0 0;
+  padding: 0 var(--space-3) var(--space-2) calc(var(--space-3) + 28px);
+  color: var(--text-tertiary);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  user-select: text;
 }

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import type { EditorChoice } from '@shared/editor';
 import type { ProjectInfo, WorkspaceInfo } from '@shared/workspace';
 import type { AgentInfo } from '@shared/agents';
@@ -47,9 +47,13 @@ export function useWorkspaces(): {
   return { catalog, refresh };
 }
 
-/** Agents found on the login shell's PATH. */
-export function useAgents(): readonly AgentInfo[] {
+/** Agents found on the login shell's PATH. `refresh` looks again, after one was installed. */
+export function useAgents(): {
+  readonly agents: readonly AgentInfo[];
+  readonly refresh: () => void;
+} {
   const [agents, setAgents] = useState<readonly AgentInfo[]>([]);
+  const [version, setVersion] = useState(0);
   useEffect(() => {
     let current = true;
     void window.disnodo.workspaces.agents().then((found) => {
@@ -58,8 +62,11 @@ export function useAgents(): readonly AgentInfo[] {
     return () => {
       current = false;
     };
+  }, [version]);
+  const refresh = useCallback(() => {
+    setVersion((now) => now + 1);
   }, []);
-  return agents;
+  return { agents, refresh };
 }
 
 /**
