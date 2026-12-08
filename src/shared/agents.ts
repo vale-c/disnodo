@@ -17,6 +17,15 @@ export interface AgentProvider {
   readonly prompt: InitialPrompt;
   /** Native agents report their status to Disnodo; basic ones only run in a terminal. */
   readonly integration: 'native' | 'basic';
+  /** How the agent's own session is picked up again, after Disnodo quits, where it can be. */
+  readonly resume?: SessionResume;
+}
+
+export interface SessionResume {
+  /** Words that start a session under an id Disnodo chose, so it resumes by that id exactly. */
+  readonly assign?: (id: string) => readonly string[];
+  /** Words that resume: the session with that id, or without one the folder's latest. */
+  readonly words: (id: string | undefined) => readonly string[];
 }
 
 const positional = { kind: 'positional' } as const;
@@ -35,8 +44,20 @@ export const agentProviders = [
     commands: ['claude'],
     prompt: positional,
     integration: 'native',
+    resume: {
+      assign: (id) => ['--session-id', id],
+      words: (id) => (id === undefined ? ['--continue'] : ['--resume', id]),
+    },
   },
-  { id: 'codex', name: 'Codex', commands: ['codex'], prompt: positional, integration: 'native' },
+  {
+    id: 'codex',
+    name: 'Codex',
+    commands: ['codex'],
+    prompt: positional,
+    integration: 'native',
+    // Codex picks its own ids; `--last` looks only at sessions started in this folder.
+    resume: { words: () => ['resume', '--last'] },
+  },
   {
     id: 'gemini',
     name: 'Gemini CLI',

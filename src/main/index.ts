@@ -1,8 +1,9 @@
+import { randomUUID } from 'node:crypto';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { BrowserWindow, app, dialog, nativeTheme } from 'electron';
 import { agentCommand, agentLaunch } from '../core/agents/agents';
-import { isAgentId } from '@shared/agents';
+import { agentProvider, isAgentId } from '@shared/agents';
 import { agentArgs, applyTheme, registerSettingsBridge } from './settings-bridge';
 import { loginShellEnvironment } from '../core/process/shell-environment';
 import { openDatabase } from '../core/storage/database';
@@ -222,10 +223,19 @@ if (!app.requestSingleInstanceLock()) {
     const router = new IpcRouter(rendererOrigin);
     registerAppBridge(router, () => mainWindow);
     registerSettingsBridge(router, preferences);
-    const launch: TerminalLauncher = async ({ workspaceId, size, agent, prompt }) => {
+    const launch: TerminalLauncher = async ({ workspaceId, size, agent, prompt, resume }) => {
       const cwd = workspaces.checkoutPath(workspaceId);
       const baseEnv = await environment;
       const shell = defaultShell(baseEnv, process.platform);
+      // An agent that takes an id from us starts under one, so it can be resumed by it.
+      const sessionId =
+        agent === undefined
+          ? undefined
+          : resume
+            ? resume.id
+            : agentProvider(agent).resume?.assign
+              ? randomUUID()
+              : undefined;
       return {
         workspaceId,
         cwd,
@@ -239,8 +249,11 @@ if (!app.requestSingleInstanceLock()) {
                 command: (await agentCommand(baseEnv, agent)) ?? undefined,
                 extra: agentArgs(preferences, agent),
                 prompt,
+                sessionId,
+                resume: resume !== undefined,
               }),
               agent,
+              ...(sessionId !== undefined && { resumeId: sessionId }),
             }),
       };
     };

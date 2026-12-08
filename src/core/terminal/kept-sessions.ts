@@ -1,6 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { z } from 'zod';
-import { agentIds } from '@shared/agents';
+import { agentIds, agentProvider, type AgentId } from '@shared/agents';
 import type { TerminalSessionId, TerminalSessionInfo, TerminalStatus } from '@shared/terminal';
 import type { WorkspaceId } from '@shared/workspace';
 import { finishedRecords, unfinishedAgentState } from './program-status';
@@ -20,7 +20,12 @@ export type PastSessionInfo = TerminalSessionInfo & {
 export function remainsOf(info: TerminalSessionInfo): PastSessionInfo | undefined {
   const programs = finishedRecords(info.programs);
   const lastSeen = info.endedDuring === undefined ? unfinishedAgentState(info.programs) : undefined;
-  if (programs.length === 0 && info.endedDuring === undefined && lastSeen === undefined) {
+  if (
+    programs.length === 0 &&
+    info.endedDuring === undefined &&
+    lastSeen === undefined &&
+    !resumable(info)
+  ) {
     return undefined;
   }
   return {
@@ -32,6 +37,7 @@ export function remainsOf(info: TerminalSessionInfo): PastSessionInfo | undefine
     status: lastSeen === undefined ? { kind: 'past' } : { kind: 'past', lastSeen },
     createdAt: info.createdAt,
     ...(info.agent !== undefined && { agent: info.agent }),
+    ...(info.resumeId !== undefined && { resumeId: info.resumeId }),
     ...(info.endedDuring !== undefined && { endedDuring: info.endedDuring }),
     ...(info.endedAt !== undefined && { endedAt: info.endedAt }),
     programs,
@@ -76,6 +82,7 @@ const keptInfo = z
     }),
     createdAt: z.number(),
     agent: z.enum(agentIds).exactOptional(),
+    resumeId: z.string().max(200).exactOptional(),
     endedDuring: z.enum(['working', 'blocked']).exactOptional(),
     endedAt: z.number().exactOptional(),
     programs: z.array(programRecord),
@@ -84,7 +91,8 @@ const keptInfo = z
     (info) =>
       info.programs.length > 0 ||
       info.endedDuring !== undefined ||
-      info.status.lastSeen !== undefined,
+      info.status.lastSeen !== undefined ||
+      resumable(info),
     'leaves nothing',
   ) satisfies z.ZodType<PastSessionInfo>;
 
@@ -129,4 +137,9 @@ export class KeptSessions implements KeptSessionStore {
   delete(id: TerminalSessionId): void {
     this.#db.prepare('DELETE FROM kept_sessions WHERE id = ?').run(id);
   }
+}
+
+/** An agent session its provider can pick up again stays, even when it left nothing else. */
+function resumable(info: { readonly agent?: AgentId | undefined }): boolean {
+  return info.agent !== undefined && agentProvider(info.agent).resume !== undefined;
 }
