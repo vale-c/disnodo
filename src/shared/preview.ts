@@ -1,3 +1,5 @@
+import { originOf } from './origin';
+
 export interface PreviewState {
   /** The service the preview should show, or null when none is running. */
   readonly target: string | null;
@@ -9,6 +11,53 @@ export interface PreviewState {
   readonly error: string | null;
   readonly canGoBack: boolean;
   readonly canGoForward: boolean;
+  /** What went wrong in the page since it last loaded, oldest first. */
+  readonly errors: readonly PreviewError[];
+}
+
+/** A console error, uncaught exception or failed load in the previewed page. */
+export interface PreviewError {
+  readonly message: string;
+  /** Where it came from, such as `http://localhost:5173/src/App.tsx:12`, when known. */
+  readonly source: string | null;
+  /** How many times it happened. */
+  readonly count: number;
+}
+
+/** The page's errors kept at most: the oldest give way to new ones. */
+export const previewErrorLimit = 50;
+const messageLimit = 2_000;
+
+/** `errors` with one more occurrence of `error`: a repeat is counted, not listed again. */
+export function recordError(
+  errors: readonly PreviewError[],
+  error: { readonly message: string; readonly source: string | null },
+): readonly PreviewError[] {
+  const message =
+    error.message.length > messageLimit
+      ? `${error.message.slice(0, messageLimit)}…`
+      : error.message;
+  const index = errors.findIndex(
+    (each) => each.message === message && each.source === error.source,
+  );
+  const repeated = errors[index];
+  if (repeated) return errors.with(index, { ...repeated, count: repeated.count + 1 });
+  return [...errors, { message, source: error.source, count: 1 }].slice(-previewErrorLimit);
+}
+
+/** The errors as a message to the workspace's agent: what page, what failed, where, how often. */
+export function formatPreviewErrors(url: string, errors: readonly PreviewError[]): string {
+  const origin = originOf(url);
+  const items = errors.map((error) => {
+    const source =
+      error.source && origin && error.source.startsWith(origin)
+        ? error.source.slice(origin.length) || '/'
+        : error.source;
+    const details = [source, error.count > 1 ? `${error.count}×` : null].filter(Boolean);
+    const text = error.message.trim().replace(/\n/g, '\n  ');
+    return `- ${text}${details.length > 0 ? `\n  (${details.join(', ')})` : ''}`;
+  });
+  return `The preview of ${url} reports these errors. Please find the cause and fix it:\n\n${items.join('\n')}`;
 }
 
 /** Placement of the native preview view, in window coordinates (CSS pixels). */

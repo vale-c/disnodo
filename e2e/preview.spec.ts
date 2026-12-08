@@ -130,6 +130,16 @@ test('a server started by hand previews from the address bar, with history, and 
     await page.getByRole('button', { name: 'Forward', exact: true }).click();
     await expect(address).toHaveValue(`localhost:${port}/second`);
 
+    // The page's errors show as a count, a repeat counted once, until the page loads again.
+    await evaluateInPreview(
+      app,
+      `console.error('boom'); console.error('boom'); setTimeout(() => { throw new Error('kaboom'); }); true`,
+    );
+    const errors = page.getByRole('button', { name: /page errors?$/ });
+    await expect(errors).toHaveAccessibleName('2 page errors');
+    await page.getByRole('button', { name: 'Reload', exact: true }).click();
+    await expect(errors).toHaveCount(0);
+
     // The field refuses what is not local, and so does the runtime whatever the window asks.
     await address.fill('example.com');
     await address.press('Enter');

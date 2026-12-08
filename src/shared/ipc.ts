@@ -86,6 +86,7 @@ export const channels = {
   previewBack: 'preview:back',
   previewForward: 'preview:forward',
   previewToggleDevTools: 'preview:toggle-dev-tools',
+  previewClearErrors: 'preview:clear-errors',
   /** Runtime → renderer: the preview state changed; query it again. */
   previewChanged: 'preview:changed',
 } as const;

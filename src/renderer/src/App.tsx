@@ -373,7 +373,7 @@ export function App() {
    * Types review comments into the workspace's agent and submits them: into the session on
    * screen when it is a running agent, else into the latest running agent.
    */
-  const sendReview = (text: string): boolean => {
+  const sendToAgent = (text: string, subject = 'the review'): boolean => {
     const running = workspaceSessions.filter(
       (session) => session.agent !== undefined && session.status.kind === 'running',
     );
@@ -381,14 +381,14 @@ export function App() {
     if (!target) {
       setNotice({
         tone: 'failure',
-        text: 'No agent is running in this workspace. Start one, then send the review.',
+        text: `No agent is running in this workspace. Start one, then send ${subject}.`,
       });
       return false;
     }
     api.terminal.paste(target.id, text, true);
     selectSession(target.id);
     focusTerminal();
-    setNotice({ tone: 'done', text: `Sent the review to ${target.title}.` });
+    setNotice({ tone: 'done', text: `Sent ${subject} to ${target.title}.` });
     return true;
   };
 
@@ -1105,7 +1105,7 @@ export function App() {
                 ? 'partial'
                 : 'none'
             }
-            onSendReview={sendReview}
+            onSendToAgent={sendToAgent}
             onFinish={(action) => {
               if (workspace) void actOn(workspace, action);
             }}
