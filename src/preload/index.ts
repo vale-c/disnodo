@@ -35,6 +35,9 @@ const api: DisnodoApi = {
     input: (id, data) => {
       ipcRenderer.send(channels.terminalInput, { id, data, binary: false });
     },
+    paste: (id, text, submit) => {
+      ipcRenderer.send(channels.terminalPaste, { id, text, submit });
+    },
     inputBinary: (id, data) => {
       ipcRenderer.send(channels.terminalInput, { id, data, binary: true });
     },
