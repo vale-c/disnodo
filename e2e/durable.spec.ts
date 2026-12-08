@@ -123,14 +123,21 @@ const anywhere = (page: Page, glyph: string) =>
  * result's own terminal, and a result on screen is seen: its row is checked by its record alone.
  */
 async function expectKept(page: Page, names: readonly SeedName[], where: string): Promise<void> {
-  const onScreen = await tree(page).locator('[aria-current="true"]').allTextContents();
   for (const name of names) {
-    if (onScreen.some((text) => text.startsWith(name)) && seeds[name].kept.startsWith('result'))
-      continue;
-    await expect
-      .poll(() => reading(rowOf(page, name), name), { message: `${name}, ${where}` })
-      .toBe(seeds[name].kept);
-    await expect(rowOf(page, name), `${name}, ${where}`).toHaveAttribute('data-needs', 'ready');
+    const row = rowOf(page, name);
+    // A result on screen reads as nothing, since looking at it cleared it.
+    const read = async () => {
+      const text = await reading(row, name);
+      const shown = (await row.getAttribute('aria-current')) === 'true';
+      return shown && text === '' && seeds[name].kept.startsWith('result')
+        ? seeds[name].kept
+        : text;
+    };
+    await expect.poll(read, { message: `${name}, ${where}` }).toBe(seeds[name].kept);
+    const needs = await row.getAttribute('data-needs');
+    expect(needs === 'ready' || (needs === 'none' && seeds[name].kept.startsWith('result'))).toBe(
+      true,
+    );
   }
   for (const glyph of ['active', 'paused', 'attention'])
     await expect(anywhere(page, glyph), `${glyph}, ${where}`).toHaveCount(0);
