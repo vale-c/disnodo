@@ -7,12 +7,12 @@ interface PreviewSurfaceProps {
   readonly state: PreviewState | null | undefined;
   /**
    * What lies over the pane, for which the native view must step aside. Under a `partial`
-   * overlay a still image stands in for the page. A `full` one hides the page at once.
+   * overlay a still image stands in for the page.
    */
   readonly overlay: Overlay;
 }
 
-export type Overlay = 'none' | 'partial' | 'full';
+export type Overlay = 'none' | 'partial';
 
 /**
  * The service's page. The page itself is a native view the runtime draws
@@ -48,11 +48,6 @@ export function PreviewSurface({ state, overlay }: PreviewSurfaceProps) {
       cancelAnimationFrame(clearSnapshot);
     };
   }, [api, showsPage, overlay]);
-
-  // Before the frame that covers the page is painted: the native view draws over everything.
-  useLayoutEffect(() => {
-    if (overlay === 'full') api.setBounds(null);
-  }, [api, overlay]);
 
   useEffect(() => {
     if (overlay !== 'partial' || !showsPage) return;

@@ -46,21 +46,13 @@ describe('keymap', () => {
   });
 
   describe('requests', () => {
-    it('puts Next on Ctrl+Shift+J, or ⌘J, and Back on Ctrl+Shift+H, or ⇧⌘J', () => {
+    it('puts Next on Ctrl+Shift+J, or ⌘J', () => {
       expect(commandForKey(press('KeyJ', { ctrl: true, shift: true }), 'linux')).toBe(
         'request.next',
       );
-      expect(commandForKey(press('KeyH', { ctrl: true, shift: true }), 'linux')).toBe(
-        'request.back',
-      );
       expect(commandForKey(press('KeyJ', { meta: true }), 'darwin')).toBe('request.next');
-      expect(commandForKey(press('KeyJ', { meta: true, shift: true }), 'darwin')).toBe(
-        'request.back',
-      );
       expect(formatChord(chordFor('request.next', 'linux')!, 'linux')).toBe('Ctrl+Shift+J');
-      expect(formatChord(chordFor('request.back', 'linux')!, 'linux')).toBe('Ctrl+Shift+H');
       expect(formatChord(chordFor('request.next', 'darwin')!, 'darwin')).toBe('⌘J');
-      expect(formatChord(chordFor('request.back', 'darwin')!, 'darwin')).toBe('⇧⌘J');
     });
 
     it('leaves each platform the other one’s chord, and ⌘H to macOS', () => {
@@ -83,8 +75,6 @@ describe('keymap', () => {
       'terminal.previous': true,
       'terminal.focus': true,
       'request.next': true,
-      'request.back': true,
-      'request.peek': true,
       'sidebar.toggle': true,
       'preview.toggle': true,
       'preview.reload': true,
