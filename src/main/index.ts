@@ -240,9 +240,13 @@ if (!app.requestSingleInstanceLock()) {
               ? randomUUID()
               : undefined;
       const id = randomUUID() as TerminalSessionId;
-      // A resume inherits the past session's delegated work: it is always by the agent's own
-      // id, so it is that exact session.
-      const succeeds = agent !== undefined ? resume?.session : undefined;
+      // A resume inherits the past session's delegated work only where Disnodo gave the agent its
+      // id at launch. A Codex id is found in Codex's files afterwards, which another Codex in the
+      // same folder could have won, so it resumes but inherits nothing.
+      const succeeds =
+        agent !== undefined && agentProvider(agent).resume?.assign !== undefined
+          ? resume?.session
+          : undefined;
       return {
         id,
         workspaceId,

@@ -1,4 +1,12 @@
-import { closeSync, openSync, readdirSync, readSync, realpathSync, statSync } from 'node:fs';
+import {
+  closeSync,
+  constants,
+  lstatSync,
+  openSync,
+  readdirSync,
+  readSync,
+  realpathSync,
+} from 'node:fs';
 import { join } from 'node:path';
 
 /**
@@ -70,7 +78,9 @@ function recentRollouts(root: string, since: number): string[] {
       if (!name.startsWith('rollout-') || !name.endsWith('.jsonl')) continue;
       const file = join(folder, name);
       try {
-        if (statSync(file).mtimeMs >= since) files.push(file);
+        // A plain file only: a symlink or a FIFO there could stall the main process on open.
+        const stat = lstatSync(file);
+        if (stat.isFile() && stat.mtimeMs >= since) files.push(file);
       } catch {
         // Gone since it was listed.
       }
@@ -107,7 +117,7 @@ function sessionMeta(file: string): SessionMeta | undefined {
 function firstLine(file: string): string | undefined {
   let fd: number;
   try {
-    fd = openSync(file, 'r');
+    fd = openSync(file, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW);
   } catch {
     return undefined;
   }
