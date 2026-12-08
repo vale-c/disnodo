@@ -57,7 +57,9 @@ test('a Codex session resumes by the id Codex gave it, not the folder’s latest
     await second.window.getByRole('button', { name: 'Resume Codex' }).click();
     await waitForTerminal(second.window, /status protocol supported/);
 
-    expect(await runs(log)).toEqual([[], ['resume', id]]);
+    // Full access is the default, so both launches carry Codex's bypass flag.
+    const bypass = '--dangerously-bypass-approvals-and-sandbox';
+    expect(await runs(log)).toEqual([[bypass], ['resume', id, bypass]]);
     const resumed = (await listSessions(second.window)).filter((s) => s.agent === 'codex');
     expect(resumed.map((s) => [s.status.kind, s.resumeId])).toEqual([['running', id]]);
   } finally {
