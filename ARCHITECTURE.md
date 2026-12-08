@@ -33,7 +33,7 @@ These are responsibilities, not a requirement for generic frameworks, separate t
 
 Keep layout, filters and attention navigation apart from durable work. Activity, actionable signals, verification evidence and workspace lifecycle are independent. Derive Git state and liveness from their actual sources. Tie each signal to its source and to its workspace or session, and mark stale or unknown information as such. UI navigation is a projection of authoritative state. Do not build an event platform.
 
-The main process owns every terminal directly through node-pty, so sessions survive a renderer reload but not a quit or a crash. Managed tmux was evaluated and rejected. Before building a separate supervisor, evaluate mature detach and reattach tools again. Document and test the guarantee for each supported interruption. [`docs/terminal-sessions.md`](docs/terminal-sessions.md) records the guarantees for each kind of interruption, the alternatives and when to reconsider them.
+The main process owns every terminal directly through node-pty, so sessions survive a renderer reload but not a quit or a crash. Managed tmux was evaluated and rejected. Before building a separate supervisor, evaluate mature detach and reattach tools again. Document and test the guarantee for each supported interruption. `ROADMAP.md` proposes a persistent local runtime, then SSH, as the next architectural direction. [`docs/terminal-sessions.md`](docs/terminal-sessions.md) records the guarantees for each kind of interruption, the alternatives and when to reconsider them.
 
 ## Workspace lifecycle
 
