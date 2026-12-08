@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { ChangesView, LineCounts, type DiffStyle } from '../changes/ChangesView';
 import { useReview } from '../changes/review';
+import { ShipBar } from '../changes/ShipBar';
 import { useChanges } from '../changes/useChanges';
 import { useEffect, useState } from 'react';
 import { exitedCleanly } from '@shared/attention';
@@ -211,6 +212,7 @@ export function RunPane(props: RunPaneProps) {
         </IconButton>
       </header>
 
+      {reviewingChanges && workspace && <ShipBar workspace={workspace} />}
       {reviewingChanges ? (
         <ChangesView
           state={changes}
