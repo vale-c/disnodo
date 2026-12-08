@@ -1,7 +1,12 @@
 import { WebContentsView, session, type BrowserWindow } from 'electron';
 import { commandForKey, type CommandId, type Platform } from '@shared/keymap';
 import { originOf } from '@shared/origin';
-import { isPreviewableUrl, type PreviewBounds, type PreviewState } from '@shared/preview';
+import {
+  isPreviewableUrl,
+  recordError,
+  type PreviewBounds,
+  type PreviewState,
+} from '@shared/preview';
 
 const platform: Platform =
   process.platform === 'darwin' || process.platform === 'linux' || process.platform === 'win32'
@@ -57,7 +62,10 @@ export class PreviewController {
     error: null,
     canGoBack: false,
     canGoForward: false,
+    errors: [],
   };
+  /** Errors recorded since the renderer was last told; a page logging in a loop is told of in batches. */
+  #errorsPending: NodeJS.Timeout | undefined;
 
   constructor(
     window: BrowserWindow,
@@ -88,6 +96,7 @@ export class PreviewController {
       error: null,
       canGoBack: false,
       canGoForward: false,
+      errors: [],
     });
     if (target === null || target.partition !== current?.partition) {
       this.#destroyView();
@@ -143,6 +152,11 @@ export class PreviewController {
     return image.isEmpty() ? null : image.toDataURL();
   }
 
+  /** Forgets the page's errors, as a new load does. */
+  clearErrors(): void {
+    this.#update({ errors: [] });
+  }
+
   toggleDevTools(): void {
     const contents = this.#view?.webContents;
     if (!contents) return;
@@ -151,6 +165,7 @@ export class PreviewController {
   }
 
   dispose(): void {
+    clearTimeout(this.#errorsPending);
     this.#destroyView();
   }
 
@@ -231,21 +246,40 @@ export class PreviewController {
       });
     };
     contents.on('did-navigate', (_event, url) => {
+      // A new document, or the same one reloaded: what the old one logged no longer applies.
+      this.#state = { ...this.#state, errors: [] };
       navigated(url);
       this.#applyZoom();
     });
     contents.on('dom-ready', () => {
       this.#applyZoom();
     });
+    contents.on('console-message', ({ level, message, sourceId, lineNumber }) => {
+      if (level !== 'error') return;
+      this.#recordError(message, sourceId ? `${sourceId}:${lineNumber}` : null);
+    });
     contents.on('did-navigate-in-page', (_event, url, isMainFrame) => {
       if (isMainFrame) navigated(url);
     });
     contents.on('render-process-gone', (_event, details) => {
-      this.#update({ loading: false, error: `The page stopped unexpectedly (${details.reason})` });
+      const error = `The page stopped unexpectedly (${details.reason})`;
+      this.#update({
+        loading: false,
+        error,
+        errors: recordError(this.#state.errors, { message: error, source: null }),
+      });
     });
     contents.on('did-fail-load', (_event, code, description, url, isMainFrame) => {
       // -3 is ERR_ABORTED: a navigation superseded by another, not a failure.
-      if (isMainFrame && code !== -3) this.#update({ error: `${description} (${url})` });
+      if (!isMainFrame || code === -3) return;
+      const error = `${description} (${url})`;
+      this.#update({
+        error,
+        errors: recordError(this.#state.errors, {
+          message: `Failed to load: ${error}`,
+          source: null,
+        }),
+      });
     });
 
     this.#window.contentView.addChildView(view);
@@ -261,6 +295,14 @@ export class PreviewController {
     if (contents && !contents.isDestroyed() && Math.abs(contents.getZoomFactor() - zoom) > 0.001) {
       contents.setZoomFactor(zoom);
     }
+  }
+
+  #recordError(message: string, source: string | null): void {
+    this.#state = { ...this.#state, errors: recordError(this.#state.errors, { message, source }) };
+    this.#errorsPending ??= setTimeout(() => {
+      this.#errorsPending = undefined;
+      this.#onChange();
+    }, 200);
   }
 
   #destroyView(): void {

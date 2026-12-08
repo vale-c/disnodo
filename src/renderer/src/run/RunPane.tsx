@@ -27,6 +27,7 @@ import { useWorkspaceOutput } from '../workspace/useWorkspaceOutput';
 import { serviceState } from '../workspace/workspace-row';
 import { AddressBar, displayUrl } from './AddressBar';
 import { OutputView } from './OutputView';
+import { PageErrors } from './PageErrors';
 import { PreviewSurface, type Overlay } from './PreviewSurface';
 import { RecipeForm } from './RecipeForm';
 import { useViewport, ViewportMenu } from './ViewportMenu';
@@ -64,8 +65,11 @@ interface RunPaneProps {
   /** The developer asked to type an address; the address field takes the keyboard. */
   readonly focusAddress: boolean;
   readonly onAddressFocused: () => void;
-  /** Gives review comments to the workspace's agent; false when no agent can take them. */
-  readonly onSendReview: (text: string) => boolean;
+  /**
+   * Gives text to the workspace's agent, such as review comments or the page's errors; false when
+   * no agent can take it. `subject` names it in the notice.
+   */
+  readonly onSendToAgent: (text: string, subject?: string) => boolean;
   /** Archive or delete the workspace, offered once its pull request merged. */
   readonly onFinish: (action: 'archive' | 'delete') => void;
 }
@@ -89,6 +93,7 @@ export function RunPane(props: RunPaneProps) {
   const [viewportMenuOpen, setViewportMenuOpen] = useState(false);
   const [viewport, setViewport] = useViewport(workspace?.id);
   const [frame, setFrame] = useState<ViewportFrame>();
+  const [errorsOpen, setErrorsOpen] = useState(false);
   /** The file read in Files; kept while other tabs are shown. */
   const [openFile, setOpenFile] = useState<string>();
   /** A file Changes scrolls to once, asked for from Files. */
@@ -122,8 +127,13 @@ export function RunPane(props: RunPaneProps) {
     }
     return byPath;
   }, [changes]);
+  const pageErrors = showsPage ? (preview?.errors ?? []) : [];
+  // The error list closes itself when a new load clears it, without saying so.
   const overlay: Overlay =
-    props.overlay === 'none' && (menuOpen || viewportMenuOpen) ? 'partial' : props.overlay;
+    props.overlay === 'none' &&
+    (menuOpen || viewportMenuOpen || (errorsOpen && pageErrors.length > 0))
+      ? 'partial'
+      : props.overlay;
 
   const act = async (command: () => Promise<CommandResult<unknown>>) => {
     setPending(environment.phase);
@@ -283,6 +293,14 @@ export function RunPane(props: RunPaneProps) {
               onOpenChange={setViewportMenuOpen}
             />
           )}
+          {pageErrors.length > 0 && (
+            <PageErrors
+              url={preview?.url ?? preview?.target ?? ''}
+              errors={pageErrors}
+              onSend={(text) => props.onSendToAgent(text, 'the page’s errors')}
+              onOpenChange={setErrorsOpen}
+            />
+          )}
           {browsing && !editingRecipe && (
             <IconButton
               label={view === 'page' ? 'Show logs' : 'Show page'}
@@ -345,7 +363,7 @@ export function RunPane(props: RunPaneProps) {
             onRevealed={() => {
               setReveal(undefined);
             }}
-            onSend={props.onSendReview}
+            onSend={(text) => props.onSendToAgent(text)}
             onDiscard={async (path) => {
               const result = await api.discardFile(workspace.id, path);
               return result.ok ? undefined : result.error;
