@@ -51,7 +51,7 @@ import {
   type LoadedRecipe,
   type RecipeRevision,
 } from '../environment/recipe';
-import { suggestRecipe } from '../environment/suggest';
+import { missingPackageManager, suggestRecipe } from '../environment/suggest';
 import { changeSummary, discardFile, workspaceChanges, workspaceCommits } from '../git/changes';
 import { listFiles, readWorkspaceFile } from '../git/files';
 import { pullRequestFailures, pullRequestReview } from '../git/feedback';
@@ -950,10 +950,12 @@ export class WorkspaceManager {
 
   async #projectInfo(project: ProjectRecord): Promise<ProjectInfo> {
     const env = await this.#gitEnv();
-    const [{ recipe, revision }, base, gone] = await Promise.all([
+    const [{ recipe, revision }, base, gone, packageManager] = await Promise.all([
       this.#recipeStatus(project),
       currentBase(project.root, env).catch(() => ''),
       isGone(project.root),
+      // Checked on the PATH setup runs with, so the window warns before setup fails.
+      this.#commandEnv.then((commandEnv) => missingPackageManager(project.root, commandEnv)),
     ]);
     return {
       id: project.id,
@@ -967,6 +969,7 @@ export class WorkspaceManager {
       ),
       recipe,
       recipeRevision: revision,
+      missingPackageManager: packageManager,
     };
   }
 

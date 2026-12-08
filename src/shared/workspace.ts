@@ -1,5 +1,7 @@
 /** Project and workspace shapes shared by the core, the desktop layer and the renderer. */
 
+import type { MissingTool } from './missing-tool';
+
 export type ProjectId = string & { readonly __brand: 'ProjectId' };
 export type WorkspaceId = string & { readonly __brand: 'WorkspaceId' };
 
@@ -38,6 +40,8 @@ export interface ProjectInfo {
   readonly recipe: RecipeStatus;
   /** The recipe file's revision as read, or null when absent; saving checks it is unchanged. */
   readonly recipeRevision: string | null;
+  /** The project's package manager, when the PATH setup runs with lacks it. */
+  readonly missingPackageManager: MissingTool | null;
 }
 
 /**
@@ -76,12 +80,24 @@ export type EnvironmentState =
   | { readonly phase: 'idle' }
   | { readonly phase: 'setting-up'; readonly since: number }
   /** Setup failed: its command exited unsuccessfully, or its files could not be copied (exit null). */
-  | { readonly phase: 'setup-failed'; readonly since: number; readonly exit: ProcessExit | null }
+  | {
+      readonly phase: 'setup-failed';
+      readonly since: number;
+      readonly exit: ProcessExit | null;
+      /** Setup exited because its shell could not find this command. */
+      readonly missing?: MissingTool;
+    }
   /** Alive. `page` stays null until a listener the service owns answers HTTP. */
   | { readonly phase: 'running'; readonly since: number; readonly page: ServicePage | null }
   | { readonly phase: 'stopping' }
   /** The service ended without being asked to. */
-  | { readonly phase: 'exited'; readonly since: number; readonly exit: ProcessExit }
+  | {
+      readonly phase: 'exited';
+      readonly since: number;
+      readonly exit: ProcessExit;
+      /** The service exited because its shell could not find this command. */
+      readonly missing?: MissingTool;
+    }
   /** Something outside the workspace holds its ports, so nothing was started. */
   | { readonly phase: 'port-conflict'; readonly since: number; readonly ports: readonly number[] }
   /** The service's processes are gone, but some that escaped them still hold its ports. */

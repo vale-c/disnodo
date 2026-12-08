@@ -1,8 +1,10 @@
 import { setTimeout as delay } from 'node:timers/promises';
+import { explainMissingTool, type MissingTool } from '@shared/missing-tool';
 import { outputLimit, type EnvironmentState, type OutputSlice } from '@shared/workspace';
 import { OwnedProcess, type ProcessExit } from '../process/owned-process';
 import { copyApprovedFiles, type CopyReport } from './files';
 import type { PortLease } from './leases';
+import { commandNotFound, missingTool, notFoundCommand } from './missing';
 import { ownedListeners, type Listener } from './listeners';
 import { busyPorts } from './ports';
 import type { ApprovedRecipe } from './recipe';
@@ -174,8 +176,8 @@ export class WorkspaceEnvironment {
       const exit = await setup.exited;
       if (cancelling) return this.#setupCancelled();
       if (exit.code === 0) return this.#setupReady(recipe, files);
-      this.#append(`\n${describeExit(exit)}\n`);
-      this.#setState({ phase: 'setup-failed', since: Date.now(), exit });
+      const missing = await this.#reportExit(exit);
+      this.#setState({ phase: 'setup-failed', since: Date.now(), exit, ...missing });
       return { kind: 'failed' };
     } finally {
       signal.removeEventListener('abort', abort);
@@ -236,9 +238,10 @@ export class WorkspaceEnvironment {
       const held = await busyPorts([...this.#seenPorts]);
       if (!this.#isCurrent(service)) return;
       this.#keepSeenPorts(held);
-      this.#append(`\n${describeExit(exit)}\n`);
+      const missing = await this.#reportExit(exit);
+      if (!this.#isCurrent(service)) return;
       // At once, so the preview never shows whatever takes the port next.
-      this.#setState({ phase: 'exited', since: Date.now(), exit });
+      this.#setState({ phase: 'exited', since: Date.now(), exit, ...missing });
     });
     void this.#findPage(service);
     return { kind: 'started' };
@@ -382,6 +385,22 @@ export class WorkspaceEnvironment {
       this.#outputStart += excess;
     }
     this.#spec.onOutput?.();
+  }
+
+  /**
+   * Appends how a command exited. A shell that could not find a command
+   * exits 127; that is named, with the fix, instead of the bare code.
+   */
+  async #reportExit(exit: ProcessExit): Promise<{ missing?: MissingTool }> {
+    const command = exit.code === commandNotFound ? notFoundCommand(this.#output) : undefined;
+    if (!command) {
+      this.#append(`\n${describeExit(exit)}\n`);
+      return {};
+    }
+    const missing = await missingTool(command, { kind: 'output' }, this.#spec.baseEnv);
+    const { problem, fix } = explainMissingTool(missing);
+    this.#append(`\n${describeExit(exit)}: ${problem} ${fix}\n`);
+    return { missing };
   }
 
   #env(): Record<string, string> {
