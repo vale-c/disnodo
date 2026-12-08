@@ -26,10 +26,60 @@
   display: flex;
   flex: none;
   align-items: center;
-  gap: var(--space-2);
-  height: 34px;
-  padding: 0 var(--space-2) 0 var(--space-3);
+  gap: 2px;
+  height: 38px;
+  padding: 0 var(--space-2);
   border-bottom: 1px solid var(--border-subtle);
+}
+
+/* The address: quiet until it holds the keyboard. */
+.urlField {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  height: 26px;
+  margin: 0 var(--space-1);
+  padding: 0 var(--space-2);
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  background: var(--surface-hover);
+  cursor: text;
+}
+
+.urlField:focus-within {
+  border-color: var(--focus-ring);
+  background: var(--surface-raised);
+}
+
+.urlField[data-invalid] {
+  border-color: var(--state-danger);
+}
+
+.url {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  text-overflow: ellipsis;
+  user-select: text;
+}
+
+.url:focus {
+  color: var(--text-primary);
+}
+
+.url::placeholder {
+  color: var(--text-tertiary);
+  font-family: var(--font-ui);
+  font-size: var(--text-md);
 }
 
 .address {

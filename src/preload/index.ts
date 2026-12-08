@@ -66,6 +66,9 @@ const api: DisnodoApi = {
     },
     capture: () => ipcRenderer.invoke(channels.previewCapture),
     reload: () => ipcRenderer.invoke(channels.previewReload),
+    open: (url) => ipcRenderer.invoke(channels.previewOpen, url),
+    back: () => ipcRenderer.invoke(channels.previewBack),
+    forward: () => ipcRenderer.invoke(channels.previewForward),
     toggleDevTools: () => ipcRenderer.invoke(channels.previewToggleDevTools),
     onChanged: (listener) =>
       onPreviewChanged(() => {
