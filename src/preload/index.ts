@@ -23,6 +23,7 @@ const onPreviewChanged = broadcast(channels.previewChanged);
 const onWorkspaceChanged = broadcast(channels.workspaceChanged);
 const onWorkspaceOutput = broadcast(channels.workspaceOutputChanged);
 const onCommand = broadcast(channels.appCommand);
+const onNotificationClicked = broadcast(channels.appNotificationClicked);
 
 const api: DisnodoApi = {
   platform:
@@ -128,6 +129,10 @@ const api: DisnodoApi = {
   toggleDevTools: () => ipcRenderer.invoke(channels.appToggleDevTools),
   openLink: (address) => ipcRenderer.invoke(channels.appOpenLink, { address }),
   onCommand: (listener) => onCommand(listener),
+  notify: (notification) => {
+    ipcRenderer.send(channels.appNotify, notification);
+  },
+  onNotificationClicked: (listener) => onNotificationClicked(listener),
 };
 
 contextBridge.exposeInMainWorld('disnodo', api);

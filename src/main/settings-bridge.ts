@@ -3,7 +3,7 @@ import { z } from 'zod';
 import type { Preferences } from '../core/storage/preferences';
 import { WorkspaceError } from '../core/workspace/errors';
 import { channels } from '@shared/ipc';
-import { parseAgentArgs, themes, type Settings, type Theme } from '@shared/settings';
+import { parseAgentArgs, parseNotify, themes, type Settings, type Theme } from '@shared/settings';
 import { agentIds, isAgentId, type AgentId } from '@shared/agents';
 import { parseAppearance } from '@shared/themes';
 import { attempt, type IpcRouter } from './ipc';
@@ -15,6 +15,7 @@ const change = z
     agentArgs: z.object({ id: z.enum(agentIds), text: z.string().max(4_096) }),
     // Checked value by value as it is read, so a bad field falls back rather than refusing all.
     appearance: z.record(z.string().max(40), z.unknown()),
+    notify: z.object({ waits: z.boolean(), finishes: z.boolean() }).partial(),
   })
   .partial();
 
@@ -27,6 +28,7 @@ export function readSettings(preferences: Preferences): Settings {
     // An agent this version does not know, e.g. one a newer version stored, reads as none.
     agent: isAgentId(agent) ? agent : null,
     appearance: readAppearance(preferences),
+    notify: readNotify(preferences),
     agentArgs: Object.fromEntries(
       agentIds.flatMap((id) => {
         const text = preferences.get(`agent-args:${id}`);
@@ -41,6 +43,14 @@ function readAppearance(preferences: Preferences) {
     return parseAppearance(JSON.parse(preferences.get('appearance') ?? 'null'));
   } catch {
     return parseAppearance(null);
+  }
+}
+
+function readNotify(preferences: Preferences) {
+  try {
+    return parseNotify(JSON.parse(preferences.get('notify') ?? 'null'));
+  } catch {
+    return parseNotify(null);
   }
 }
 
@@ -68,6 +78,10 @@ export function registerSettingsBridge(router: IpcRouter, preferences: Preferenc
       if (update.appearance) {
         const next = parseAppearance({ ...readAppearance(preferences), ...update.appearance });
         preferences.set('appearance', JSON.stringify(next));
+      }
+      if (update.notify) {
+        const next = parseNotify({ ...readNotify(preferences), ...update.notify });
+        preferences.set('notify', JSON.stringify(next));
       }
       if (update.theme) {
         preferences.set('theme', update.theme);

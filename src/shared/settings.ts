@@ -13,6 +13,27 @@ export interface Settings {
   readonly agentArgs: Readonly<Partial<Record<AgentId, string>>>;
   /** Theme family, accent, fonts and layout choices. */
   readonly appearance: Appearance;
+  /** Which news reaches the desktop while the window is in the background. */
+  readonly notify: NotifySettings;
+}
+
+export interface NotifySettings {
+  /** An agent waits for the developer: approval, an answer, sign-in or input. */
+  readonly waits: boolean;
+  /** An agent finished a turn, reported an error or ended. */
+  readonly finishes: boolean;
+}
+
+export const defaultNotify: NotifySettings = { waits: true, finishes: true };
+
+/** What is stored, with each field that is not a boolean falling back to its default. */
+export function parseNotify(stored: unknown): NotifySettings {
+  const value =
+    typeof stored === 'object' && stored !== null ? (stored as Record<string, unknown>) : {};
+  return {
+    waits: typeof value['waits'] === 'boolean' ? value['waits'] : defaultNotify.waits,
+    finishes: typeof value['finishes'] === 'boolean' ? value['finishes'] : defaultNotify.finishes,
+  };
 }
 
 /** Characters a shell would read as more than words; arguments may not hold them. */
