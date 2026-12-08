@@ -2,7 +2,8 @@ import type { DatabaseSync } from 'node:sqlite';
 import type { AgentId } from '@shared/agents';
 
 /** What is remembered, by name. A value is text its reader parses and may refuse. */
-export type PreferenceKey = 'editor' | 'window' | 'theme' | 'agent' | `agent-args:${AgentId}`;
+export type PreferenceKey =
+  'editor' | 'window' | 'theme' | 'agent' | 'appearance' | `agent-args:${AgentId}`;
 
 /** The user's small durable choices. */
 export class Preferences {

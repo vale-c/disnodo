@@ -1,23 +1,38 @@
 .app {
   display: flex;
   height: 100%;
+  padding: var(--gutter);
+  background: var(--surface-work);
 }
 
 .group {
   flex: 1;
 }
 
+/* A gap of canvas between panels; a hairline of accent shows where it can be dragged. */
 .separator {
-  width: 1px;
-  background: var(--border-subtle);
+  position: relative;
+  width: var(--gutter);
+  background: transparent;
+}
+
+.separator::after {
+  position: absolute;
+  inset: 12px calc(var(--gutter) / 2 - 1px);
+  border-radius: 2px;
+  background: transparent;
+  content: '';
   transition: background-color var(--duration-fast) ease;
 }
 
-.separator[data-separator='hover'],
-.separator[data-separator='active'],
+.separator[data-separator='hover']::after,
+.separator[data-separator='active']::after,
+.separator:focus-visible::after {
+  background: var(--accent);
+}
+
 .separator:focus-visible {
   outline: none;
-  background: var(--focus-ring);
 }
 
 .notice {

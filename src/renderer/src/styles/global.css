@@ -16,7 +16,7 @@ body,
 
 body {
   overflow: hidden;
-  background: var(--surface-base);
+  background: var(--surface-work);
   color: var(--text-primary);
   font-family: var(--font-ui);
   font-size: var(--text-md);
@@ -28,7 +28,16 @@ body {
 }
 
 ::selection {
-  background: color-mix(in oklch, var(--state-activity) 30%, transparent);
+  background: color-mix(in oklch, var(--accent, var(--state-activity)) 30%, transparent);
+}
+
+/* Floating panels: the sidebar and the inspector sit over the canvas the terminal paints. */
+.panel-card {
+  border-radius: var(--radius-panel);
+  background: var(--surface-panel, var(--surface-base));
+  box-shadow: var(--shadow-panel, none);
+  overflow: hidden;
+  backdrop-filter: blur(24px) saturate(1.15);
 }
 
 :focus-visible {
@@ -47,7 +56,8 @@ body {
   background: var(--border-strong) padding-box;
 }
 
-::-webkit-scrollbar-track {
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
   background: transparent;
 }
 

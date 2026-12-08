@@ -97,7 +97,7 @@ export function RunPane(props: RunPaneProps) {
   const status = toolbarStatus({ workspace, environment, page, preview, reviewing, elapsed });
 
   return (
-    <section className={styles.pane} aria-label="Run">
+    <section className={`${styles.pane} panel-card`} aria-label="Run">
       <header className={styles.toolbar}>
         {usable && (
           <div className={styles.tabs} role="tablist" aria-label="Run pane">
