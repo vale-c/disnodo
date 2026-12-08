@@ -818,7 +818,11 @@ describe('kept sessions', () => {
     folders.push(folder);
     const file = join(folder, 'agent.sh');
     await writeFile(file, script);
-    return { command: { file: '/bin/sh', args: [file] }, agent: 'gemini' as const };
+    // The marker, as agentLaunch adds it, is what macOS's ps comparison recognises.
+    return {
+      command: { file: '/bin/sh', args: [file, 'disnodo-agent'] },
+      agent: 'gemini' as const,
+    };
   };
 
   function openStore(): KeptSessions {
