@@ -34,6 +34,35 @@ export async function availableAgents(env: NodeJS.ProcessEnv): Promise<AgentInfo
  * launch shell from the shell it later becomes.
  */
 export const launchMarker = 'disnodo-agent';
+/** The name an install runs under, as `launchMarker` is for agents. */
+export const installMarker = 'disnodo-install';
+
+/**
+ * Runs the agent's own install command in the user's interactive shell, where they watch it and
+ * can stop it, then stays a shell, so they can sign in or try it there.
+ */
+export function installLaunch(
+  id: AgentId,
+  shell: { readonly file: string; readonly args: readonly string[] },
+): AgentLaunch['command'] {
+  const provider = agentProvider(id);
+  if (!provider.install) throw new Error(`Disnodo has no install command for ${provider.name}.`);
+  const reopen = [shell.file, ...shell.args].map(shellQuote).join(' ');
+  const done = shellQuote(
+    `\n${provider.name} is installed. Back in Disnodo, open Settings and choose Check again.\n`,
+  );
+  return {
+    file: shell.file,
+    args: [
+      ...shell.args,
+      '-i',
+      '-c',
+      `${provider.install} && printf ${done}; exec ${reopen}`,
+      installMarker,
+    ],
+    name: `Install ${provider.name}`,
+  };
+}
 
 export interface AgentLaunch {
   readonly command: { readonly file: string; readonly args: string[]; readonly name: string };

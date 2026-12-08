@@ -26,6 +26,10 @@ const editor = z.enum(editorIds);
 
 const schemas = {
   none: z.undefined(),
+  diagnose: z
+    .object({ again: z.boolean() })
+    .optional()
+    .transform((request) => ({ again: request?.again ?? false })),
   workspace: z.object({ id: workspaceId }),
   ship: z.object({ id: workspaceId, message: z.string().max(20_000).nullable() }),
   // A path inside the checkout; the manager refuses one that leaves it.
@@ -73,7 +77,9 @@ interface WorkspaceBridgeOptions {
   readonly terminals: TerminalHost;
   readonly terminalBridge: TerminalBridge;
   /** The login shell's environment, where agents and editors are looked up. */
-  readonly environment: Promise<NodeJS.ProcessEnv>;
+  readonly environment: () => Promise<NodeJS.ProcessEnv>;
+  /** Reads the login shell's environment again, for a tool installed since. */
+  readonly rereadEnvironment: () => Promise<NodeJS.ProcessEnv>;
   readonly preferences: Preferences;
 }
 
@@ -290,7 +296,7 @@ export function registerWorkspaceBridge(router: IpcRouter, options: WorkspaceBri
   router.handle(channels.workspaceOpenInEditor, schemas.openInEditor, ({ id, editor }) =>
     attempt(async () => {
       const folder = manager.checkoutPath(id);
-      const env = await options.environment;
+      const env = await options.environment();
       const launcher = (await availableEditors(env)).find((found) => found.id === editor);
       if (!launcher) throw new WorkspaceError(notFound(editor));
       try {
@@ -304,7 +310,7 @@ export function registerWorkspaceBridge(router: IpcRouter, options: WorkspaceBri
     }),
   );
   router.handle(channels.editorList, schemas.none, async (): Promise<EditorChoice> => {
-    const found = (await availableEditors(await options.environment)).map(({ id, name }) => ({
+    const found = (await availableEditors(await options.environment())).map(({ id, name }) => ({
       id,
       name,
     }));
@@ -312,7 +318,7 @@ export function registerWorkspaceBridge(router: IpcRouter, options: WorkspaceBri
   });
   router.handle(channels.editorChoose, schemas.editor, ({ editor }) =>
     attempt(async () => {
-      const found = await availableEditors(await options.environment);
+      const found = await availableEditors(await options.environment());
       if (!found.some((other) => other.id === editor)) throw new WorkspaceError(notFound(editor));
       preferences.set('editor', editor);
     }),
@@ -321,15 +327,18 @@ export function registerWorkspaceBridge(router: IpcRouter, options: WorkspaceBri
     manager.output(id, since),
   );
   router.handle(channels.agentList, schemas.none, async () =>
-    availableAgents(await options.environment),
+    availableAgents(await options.environment()),
   );
-  // Probed on first request, then kept: the PATH is read once, at startup.
+  // Probed on first request, then kept until the developer asks again, after installing one.
   let diagnosis: Promise<ProviderReport> | undefined;
-  router.handle(channels.agentDiagnose, schemas.none, () => {
-    diagnosis ??= options.environment.then(async (env) => ({
-      providers: await diagnoseProviders(env),
-      delegation: process.platform !== 'win32',
-    }));
+  router.handle(channels.agentDiagnose, schemas.diagnose, ({ again }) => {
+    if (again) diagnosis = undefined;
+    diagnosis ??= (again ? options.rereadEnvironment() : options.environment()).then(
+      async (env) => ({
+        providers: await diagnoseProviders(env),
+        delegation: process.platform !== 'win32',
+      }),
+    );
     return diagnosis;
   });
 

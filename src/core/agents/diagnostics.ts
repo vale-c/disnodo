@@ -50,14 +50,14 @@ async function diagnoseInstall(
       kind: 'missing',
       command,
       reason: `${blocked} is not executable.`,
-      fix: `Run chmod +x ${blocked}, then restart Disnodo.`,
+      fix: `Run chmod +x ${blocked}, then choose Check again.`,
     };
   }
   return {
     kind: 'missing',
     command,
     reason: `${command} is not on your login shell's PATH.`,
-    fix: 'Install it, or add its folder to PATH in your shell profile, then restart Disnodo.',
+    fix: 'Install it, or add its folder to PATH in your shell profile, then choose Check again.',
   };
 }
 

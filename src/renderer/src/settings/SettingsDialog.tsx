@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { SettingsChange } from '../../../preload/api';
 import type { EditorChoice, EditorId } from '@shared/editor';
 import type { Settings, Theme } from '@shared/settings';
-import type { AgentInfo } from '@shared/agents';
+import type { AgentId, AgentInfo } from '@shared/agents';
 import {
   accentNames,
   monoFonts,
@@ -28,6 +28,10 @@ interface SettingsDialogProps {
   readonly settings: Settings;
   readonly onChange: (change: SettingsChange) => Promise<string | undefined>;
   readonly agents: readonly AgentInfo[];
+  /** Installs a missing agent in a terminal; absent while no workspace can hold one. */
+  readonly onInstall?: ((agent: AgentId) => void) | undefined;
+  /** The installed agents may have changed: read them again. */
+  readonly onAgentsChanged: () => void;
   readonly editors: EditorChoice;
   readonly onChooseEditor: (editor: EditorId) => void;
 }
@@ -90,6 +94,8 @@ export function SettingsDialog(props: SettingsDialogProps) {
                 onDefault={(agent) => void props.onChange({ agent })}
                 onLaunch={(agentLaunch) => void props.onChange({ agentLaunch })}
                 onSave={(id, text) => props.onChange({ agentArgs: { id, text } })}
+                onInstall={props.onInstall}
+                onAgentsChanged={props.onAgentsChanged}
               />
             </Section>
             <Section title="Notifications">

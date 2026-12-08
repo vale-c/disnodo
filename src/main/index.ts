@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { BrowserWindow, app, dialog, nativeTheme } from 'electron';
-import { agentCommand, agentLaunch } from '../core/agents/agents';
+import { agentCommand, agentLaunch, installLaunch } from '../core/agents/agents';
 import { findCodexSession } from '../core/agents/codex-sessions';
 import { agentProvider, isAgentId } from '@shared/agents';
 import { agentWords, applyTheme, registerSettingsBridge } from './settings-bridge';
@@ -180,8 +180,9 @@ if (!app.requestSingleInstanceLock()) {
   app.enableSandbox();
   applyGlobalWebContentsPolicy();
 
-  // Read once: tools installed through shell profiles resolve as in the user's terminal.
-  const environment =
+  // Tools installed through shell profiles resolve as in the user's terminal. Read at startup,
+  // and again when the developer checks for an agent they have just installed.
+  const readEnvironment = () =>
     process.platform === 'win32'
       ? Promise.resolve(process.env)
       : loginShellEnvironment({
@@ -189,6 +190,7 @@ if (!app.requestSingleInstanceLock()) {
           base: process.env,
           nodePath: process.execPath,
         });
+  let environment = readEnvironment();
   // Both need the database, so they exist once it has opened.
   let terminals: TerminalHost | undefined;
   let manager: WorkspaceManager | undefined;
@@ -226,7 +228,14 @@ if (!app.requestSingleInstanceLock()) {
     const router = new IpcRouter(rendererOrigin);
     registerAppBridge(router, () => mainWindow);
     registerSettingsBridge(router, preferences);
-    const launch: TerminalLauncher = async ({ workspaceId, size, agent, prompt, resume }) => {
+    const launch: TerminalLauncher = async ({
+      workspaceId,
+      size,
+      agent,
+      prompt,
+      resume,
+      install,
+    }) => {
       const cwd = workspaces.checkoutPath(workspaceId);
       const baseEnv = await environment;
       const shell = defaultShell(baseEnv, process.platform);
@@ -247,6 +256,9 @@ if (!app.requestSingleInstanceLock()) {
         agent !== undefined && agentProvider(agent).resume?.assign !== undefined
           ? resume?.session
           : undefined;
+      if (install !== undefined) {
+        return { id, workspaceId, cwd, size, baseEnv, command: installLaunch(install, shell) };
+      }
       return {
         id,
         workspaceId,
@@ -309,7 +321,8 @@ if (!app.requestSingleInstanceLock()) {
       manager: workspaces,
       terminals: host,
       terminalBridge,
-      environment,
+      environment: () => environment,
+      rereadEnvironment: () => (environment = readEnvironment()),
       preferences,
     });
     registerPreviewBridge(

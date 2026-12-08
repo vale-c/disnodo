@@ -25,6 +25,8 @@ interface AgentListProps {
   readonly onDefault: (id: AgentId) => void;
   readonly onLaunch: (change: NonNullable<SettingsChange['agentLaunch']>) => void;
   readonly onSave: (id: AgentId, text: string) => Promise<string | undefined>;
+  readonly onInstall?: ((id: AgentId) => void) | undefined;
+  readonly onAgentsChanged: () => void;
 }
 
 /**
@@ -36,6 +38,7 @@ export function AgentList(props: AgentListProps) {
   const [report, setReport] = useState<ProviderReport>();
   const [open, setOpen] = useState<AgentId | null>(props.defaultAgent);
   const [showMissing, setShowMissing] = useState(false);
+  const [checking, setChecking] = useState(false);
   useEffect(() => {
     let current = true;
     void window.disnodo.workspaces.diagnoseAgents().then((found) => {
@@ -45,6 +48,15 @@ export function AgentList(props: AgentListProps) {
       current = false;
     };
   }, []);
+  const checkAgain = async () => {
+    setChecking(true);
+    try {
+      setReport(await window.disnodo.workspaces.diagnoseAgents(true));
+      props.onAgentsChanged();
+    } finally {
+      setChecking(false);
+    }
+  };
 
   const diagnosis = (id: AgentId) => report?.providers.find((provider) => provider.id === id);
   const missing = report?.providers.filter(({ install }) => install.kind === 'missing') ?? [];
@@ -75,23 +87,39 @@ export function AgentList(props: AgentListProps) {
         />
       ))}
       {missingShown &&
-        missing.map((provider) => <MissingItem key={provider.id} provider={provider} />)}
+        missing.map((provider) => (
+          <MissingItem key={provider.id} provider={provider} onInstall={props.onInstall} />
+        ))}
       {fixes.map((fix) => (
         <p key={fix} className={styles.note}>
           {fix}
         </p>
       ))}
-      {missing.length > 0 && props.agents.length > 0 && (
-        <button
-          type="button"
-          className={styles.toggle}
-          aria-expanded={showMissing}
-          onClick={() => {
-            setShowMissing((shown) => !shown);
-          }}
-        >
-          {showMissing ? 'Hide' : 'Show'} {missing.length} not installed
-        </button>
+      {missing.length > 0 && (
+        <div className={styles.footer}>
+          {props.agents.length > 0 && (
+            <button
+              type="button"
+              className={styles.toggle}
+              aria-expanded={showMissing}
+              onClick={() => {
+                setShowMissing((shown) => !shown);
+              }}
+            >
+              {showMissing ? 'Hide' : 'Show'} {missing.length} not installed
+            </button>
+          )}
+          {missingShown && (
+            <button
+              type="button"
+              className={styles.toggle}
+              disabled={checking}
+              onClick={() => void checkAgain()}
+            >
+              {checking ? 'Checking…' : 'Check again'}
+            </button>
+          )}
+        </div>
       )}
     </div>
   );
@@ -206,17 +234,40 @@ function AgentItem(
   );
 }
 
-function MissingItem({ provider }: { provider: ProviderDiagnosis }) {
+function MissingItem({
+  provider,
+  onInstall,
+}: {
+  provider: ProviderDiagnosis;
+  onInstall: ((id: AgentId) => void) | undefined;
+}) {
+  const command = agentProvider(provider.id).install;
   return (
     <div className={styles.item} role="listitem" data-missing>
       <div className={styles.head}>
         <AgentLogo agent={provider.id} name={provider.name} className={styles.logo} />
         <span className={styles.name}>{provider.name}</span>
-        <span className={styles.version}>Not found</span>
+        {command ? (
+          <button
+            type="button"
+            className={styles.install}
+            disabled={!onInstall}
+            title={
+              onInstall ? undefined : 'Open a workspace first: the install runs in its terminal.'
+            }
+            onClick={() => {
+              onInstall?.(provider.id);
+            }}
+          >
+            Install
+          </button>
+        ) : (
+          <span className={styles.version}>Not found</span>
+        )}
       </div>
-      {provider.install.kind === 'missing' && (
-        <p className={styles.missingReason}>{provider.install.reason}</p>
-      )}
+      <p className={command ? styles.command : styles.missingReason}>
+        {command ?? (provider.install.kind === 'missing' ? provider.install.reason : '')}
+      </p>
     </div>
   );
 }
