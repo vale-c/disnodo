@@ -1,4 +1,7 @@
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import { agentProvider, agentProviders, type AgentId, type AgentInfo } from '@shared/agents';
+import { codexModels } from './codex-models';
 import { findOnPath } from '../process/path';
 import { shellQuote } from '../process/shell';
 
@@ -13,9 +16,14 @@ export async function agentCommand(env: NodeJS.ProcessEnv, id: AgentId): Promise
 /** The agents with a command on `env`'s PATH, in the registry's order. */
 export async function availableAgents(env: NodeJS.ProcessEnv): Promise<AgentInfo[]> {
   const found = await Promise.all(
-    agentProviders.map(async ({ id, name }) =>
-      (await agentCommand(env, id)) ? { id, name } : null,
-    ),
+    agentProviders.map(async (provider): Promise<AgentInfo | null> => {
+      if (!(await agentCommand(env, provider.id))) return null;
+      const models =
+        provider.id === 'codex'
+          ? await codexModels(env['CODEX_HOME'] ?? join(homedir(), '.codex'))
+          : ('model' in provider && provider.model.choices) || [];
+      return { id: provider.id, name: provider.name, models };
+    }),
   );
   return found.filter((agent) => agent !== null);
 }

@@ -5,7 +5,7 @@ import { BrowserWindow, app, dialog, nativeTheme } from 'electron';
 import { agentCommand, agentLaunch } from '../core/agents/agents';
 import { findCodexSession } from '../core/agents/codex-sessions';
 import { agentProvider, isAgentId } from '@shared/agents';
-import { agentArgs, applyTheme, registerSettingsBridge } from './settings-bridge';
+import { agentWords, applyTheme, registerSettingsBridge } from './settings-bridge';
 import { loginShellEnvironment } from '../core/process/shell-environment';
 import { openDatabase } from '../core/storage/database';
 import { Preferences } from '../core/storage/preferences';
@@ -261,7 +261,7 @@ if (!app.requestSingleInstanceLock()) {
           : {
               ...agentLaunch(agent, shell, {
                 command: (await agentCommand(baseEnv, agent)) ?? undefined,
-                extra: agentArgs(preferences, agent),
+                extra: agentWords(preferences, agent),
                 prompt,
                 sessionId,
                 resume: resume !== undefined,

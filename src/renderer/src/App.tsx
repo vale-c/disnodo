@@ -1292,6 +1292,8 @@ export function App() {
                 project={project}
                 agents={agents}
                 defaultAgent={defaultAgent?.id}
+                launch={settings.agentLaunch}
+                onLaunchChange={(agentLaunch) => void changeSettings({ agentLaunch })}
                 onCreated={(made, waited, task, attempt) =>
                   void created(made, waited, task, attempt)
                 }

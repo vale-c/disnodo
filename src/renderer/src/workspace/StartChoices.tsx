@@ -1,10 +1,14 @@
+import { Menu } from '@base-ui/react/menu';
+import { ChevronDown } from 'lucide-react';
 import { useId } from 'react';
-import { isAgentId, type AgentId, type AgentInfo } from '@shared/agents';
+import type { AgentId, AgentInfo } from '@shared/agents';
 
 /** Agents offered as buttons; the rest wait in a list, so the choice stays one glance. */
 const shownAgents = 3;
 import { shortcutLabel } from '../platform';
 import { Button } from '../ui/Button';
+import buttonStyles from '../ui/Button.module.css';
+import menuStyles from '../ui/RowMenu.module.css';
 import styles from './Placeholder.module.css';
 
 interface StartChoicesProps {
@@ -49,24 +53,29 @@ export function StartChoices({ agents, onStart, label }: StartChoicesProps) {
           </Button>
         ))}
         {agents.length > shownAgents && (
-          <select
-            className={styles.more}
-            aria-label="Other agent"
-            value=""
-            onChange={(event) => {
-              const id = event.target.value;
-              if (isAgentId(id)) onStart(id);
-            }}
-          >
-            <option value="" disabled>
-              {agents.length - shownAgents} more…
-            </option>
-            {agents.slice(shownAgents).map((agent) => (
-              <option key={agent.id} value={agent.id}>
-                {agent.name}
-              </option>
-            ))}
-          </select>
+          <Menu.Root>
+            <Menu.Trigger className={buttonStyles.button} data-variant="secondary">
+              More agents
+              <ChevronDown aria-hidden className={styles.moreIcon} />
+            </Menu.Trigger>
+            <Menu.Portal>
+              <Menu.Positioner className={menuStyles.positioner} align="start" sideOffset={4}>
+                <Menu.Popup className={menuStyles.popup}>
+                  {agents.slice(shownAgents).map((agent) => (
+                    <Menu.Item
+                      key={agent.id}
+                      className={menuStyles.item}
+                      onClick={() => {
+                        onStart(agent.id);
+                      }}
+                    >
+                      {agent.name}
+                    </Menu.Item>
+                  ))}
+                </Menu.Popup>
+              </Menu.Positioner>
+            </Menu.Portal>
+          </Menu.Root>
         )}
       </div>
       {agents.length === 0 && (

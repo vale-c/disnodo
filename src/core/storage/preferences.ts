@@ -10,7 +10,8 @@ export type PreferenceKey =
   | 'appearance'
   | 'clone-parent'
   | 'notify'
-  | `agent-args:${AgentId}`;
+  | `agent-args:${AgentId}`
+  | `agent-launch:${AgentId}`;
 
 /** The user's small durable choices. */
 export class Preferences {

@@ -2,7 +2,7 @@ import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { canResume } from '@shared/agents';
+import { canResume, launchWords } from '@shared/agents';
 import { agentLaunch, availableAgents } from './agents';
 
 let root: string;
@@ -20,9 +20,10 @@ describe('agents', () => {
     // Not executable, and a directory: neither counts.
     await writeFile(join(first, 'claude'), '');
     await mkdir(join(second, 'claude'));
-    expect(await availableAgents({ PATH: `${first}:${second}` })).toEqual([
-      { id: 'codex', name: 'Codex' },
-    ]);
+    // Codex's models come from its own cache, which this CODEX_HOME does not have.
+    expect(
+      await availableAgents({ PATH: `${first}:${second}`, CODEX_HOME: join(root, 'none') }),
+    ).toEqual([{ id: 'codex', name: 'Codex', models: [] }]);
     await writeFile(join(second, 'claude.real'), '');
     await rm(join(second, 'claude'), { recursive: true });
     await writeFile(join(second, 'claude'), '#!/bin/sh\n');
@@ -94,5 +95,30 @@ describe('agents', () => {
     expect(canResume({ agent: 'gemini', resumeId: id })).toBe(false);
     // An agent without its own resume ignores the id.
     expect(line('gemini', shell, { sessionId: id })).toBe(`gemini${reopen}`);
+  });
+});
+
+describe('launchWords', () => {
+  it('starts each agent with the access, model and effort chosen for it', () => {
+    expect(launchWords('claude', { access: 'full', model: 'opus', effort: 'high' })).toEqual([
+      '--dangerously-skip-permissions',
+      '--model',
+      'opus',
+      '--effort',
+      'high',
+    ]);
+    expect(launchWords('codex', { access: 'full', model: 'gpt-6.2-sol', effort: 'low' })).toEqual([
+      '--dangerously-bypass-approvals-and-sandbox',
+      '-m',
+      'gpt-6.2-sol',
+      '-c',
+      'model_reasoning_effort=low',
+    ]);
+  });
+
+  it('adds nothing for ask, for an unknown level, or for a word a shell would read', () => {
+    expect(launchWords('claude', { access: 'ask', effort: 'ultra' })).toEqual([]);
+    expect(launchWords('claude', { access: 'ask', model: 'opus; rm -rf ~' })).toEqual([]);
+    expect(launchWords('amp', { access: 'full', model: 'x' })).toEqual([]);
   });
 });
