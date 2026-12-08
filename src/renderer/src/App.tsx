@@ -56,7 +56,7 @@ import {
 } from './workspace/actions';
 import { placeOf, type Landing } from './workspace/attending';
 import { docketRows } from './workspace/docket';
-import { NewWorkspace, type Task } from './workspace/NewWorkspace';
+import { NewWorkspace, startInBackground, type Task } from './workspace/NewWorkspace';
 import { PastSessionNote } from './workspace/PastSessionNote';
 import { noTrail, previousOf, trailTo } from './workspace/previous';
 import { resolveSelection, type Selection } from './workspace/selection';
@@ -198,6 +198,7 @@ export function App() {
 
   const projects = catalog?.projects ?? [];
   const workspaces = catalog?.workspaces ?? [];
+  const hasOtherWork = workspaces.some((candidate) => !candidate.archived);
   const pullRequests = usePullRequests(
     workspaces
       .filter((candidate) => !candidate.archived)
@@ -420,8 +421,10 @@ export function App() {
 
   /** What is on screen now, for work that finishes later than the render that started it. */
   const onScreen = useRef(selection);
+  const latestSelectWorkspace = useRef(selectWorkspace);
   useLayoutEffect(() => {
     onScreen.current = selection;
+    latestSelectWorkspace.current = selectWorkspace;
   });
 
   const created = async (made: WorkspaceInfo, waited: boolean, task: Task | undefined) => {
@@ -430,7 +433,36 @@ export function App() {
     const shown = waited && now?.kind === 'new' && now.projectId === made.projectId;
     if (shown) selectWorkspace(made.id);
     // The task was asked for, so its agent starts even if the form was left meanwhile.
-    if (task && (await startSession(made.id, task.agent, task.prompt)) && shown) focusTerminal();
+    if (!task || !(await startSession(made.id, task.agent, task.prompt))) return;
+    if (shown) {
+      focusTerminal();
+      return;
+    }
+    setNotice({
+      tone: 'done',
+      text: `Started ${made.name} in the background.`,
+      action: {
+        id: 'open',
+        title: 'Open',
+        run: () => {
+          // Run renders later, when the workspace on screen is another one than now.
+          latestSelectWorkspace.current(made.id);
+        },
+      },
+    });
+  };
+
+  const [backgroundRequest, setBackgroundRequest] = useState(0);
+  /** Back to the work the new task form was opened from, with the keyboard in its terminal. */
+  const leaveForm = () => {
+    const back = previous && !previous.archived ? previous : undefined;
+    if (back) {
+      selectWorkspace(back.id);
+      return;
+    }
+    const fallback = resolveSelection(undefined, projects, workspaces);
+    if (fallback) choose(fallback);
+    focusTerminal();
   };
 
   const creationFailed = (name: string, error: string) => {
@@ -806,6 +838,9 @@ export function App() {
         run(command);
       },
     })),
+    ...contextual(startInBackground, selection?.kind === 'new' && project && hasOtherWork, () => {
+      setBackgroundRequest((request) => request + 1);
+    }),
     ...agents.flatMap((agent) =>
       contextual(`New ${agent.name} session`, usable, () => void newSession(agent.id)),
     ),
@@ -906,8 +941,6 @@ export function App() {
       </>
     );
   }
-
-  const hasOtherWork = workspaces.some((candidate) => !candidate.archived);
 
   return (
     <div className={styles.app}>
@@ -1017,6 +1050,8 @@ export function App() {
                 defaultAgent={defaultAgent?.id}
                 onCreated={(made, waited, task) => void created(made, waited, task)}
                 onAbandonedFailure={creationFailed}
+                onBackground={hasOtherWork ? leaveForm : undefined}
+                backgroundRequest={backgroundRequest}
                 onCancel={
                   hasOtherWork
                     ? () => {

@@ -72,8 +72,11 @@
   padding: var(--space-2);
 }
 
-.spacer {
-  flex: 1;
+.actions {
+  display: flex;
+  gap: var(--space-1);
+  align-items: center;
+  margin-left: auto;
 }
 
 /* A choice that reads as its current value: the agent, the branch. */
