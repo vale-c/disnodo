@@ -35,15 +35,12 @@ export interface TerminalHostOptions {
   /** Environment inherited by sessions, before terminal defaults are applied. */
   readonly baseEnv: NodeJS.ProcessEnv;
   readonly platform: NodeJS.Platform;
-  readonly quietAfterMs?: number;
   /**
    * Holds what each session still owes the developer across runs. Sessions it
    * holds when the host starts are listed as past ones.
    */
   readonly keptSessions?: KeptSessionStore;
 }
-
-export const defaultQuietAfterMs = 120_000;
 
 /** Owns every terminal session for the lifetime of the runtime. */
 export class TerminalHost {
@@ -81,7 +78,6 @@ export class TerminalHost {
         this.#keep(id);
         this.#emitChange();
       },
-      this.#options.quietAfterMs ?? defaultQuietAfterMs,
     );
     this.#sessions.set(id, session);
     this.#emitChange();

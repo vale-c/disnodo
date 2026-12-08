@@ -27,16 +27,13 @@
 }
 
 .glyph[data-state='idle'],
-.glyph[data-state='unknown'],
-.glyph[data-state='quiet'],
-.glyph[data-state='need-claim'] {
+.glyph[data-state='unknown'] {
   color: var(--text-tertiary);
 }
 
 .halo,
 .ring,
 .outline,
-.hand,
 .stroke {
   fill: none;
   stroke: currentColor;
@@ -50,12 +47,6 @@
 .ring,
 .outline {
   stroke-width: 1.5;
-}
-
-.hand {
-  stroke-width: 1.4;
-  stroke-linecap: round;
-  stroke-linejoin: round;
 }
 
 .dashed {

@@ -1,4 +1,3 @@
-import { basename } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import { createAgentShim, statusAgentCommand } from './agent-shim';
 import {
@@ -20,7 +19,7 @@ const workspaceRow = (page: Page) =>
     .getByRole('navigation')
     .getByRole('button', { name: /Fixture work/ })
     .first();
-const needMarks = (page: Page) => workspaceRow(page).getByRole('img', { name: /approve|claim/ });
+const needMarks = (page: Page) => workspaceRow(page).getByRole('img', { name: /approve/ });
 
 async function launchAgentSession(): Promise<LaunchedWorkspace> {
   const shim = await createAgentShim();
@@ -97,37 +96,35 @@ test('an agent sees status support, and what it reports reaches the sidebar and 
   }
 });
 
-test('a report from a program the user typed is a claim and never blocks', async () => {
+test('a report from a program the user typed raises nothing and shows nothing', async () => {
   const launched = await launchWorkspace(shellEnv);
   try {
     const { window: page } = launched;
     const row = sessionRow(page);
     await typeInTerminal(page, statusAgentCommand);
     await waitForTerminal(page, /status protocol \w+/);
-    // Node runs the fixture.
-    const reporter = basename(process.execPath).slice(0, 15);
 
-    // Reported while another terminal is in front, since looking at a claim clears it.
+    // Reported while another terminal is in front, so looking at it cannot be what hides it.
     await typeInTerminal(page, 'after 1500 state=blocked:kind=permission:app=fixture');
     await page.keyboard.press(newTerminalChord);
     await expect(sessions(page)).toHaveCount(2);
-    await expect(row).toContainText('claim');
-    await expect(row).not.toContainText('needs approval');
-    await expect(workspaceRow(page)).toContainText(`claim ${reporter} says "needs approval"`);
-    await expect(workspaceRow(page)).toHaveAttribute('data-needs', 'claim');
-    await expect(needMarks(page)).toHaveAccessibleName('claim');
-    await expect(workspaceRow(page).getByRole('img', { name: /approve/ })).toHaveCount(0);
-    await expect(
-      page.locator('aside svg[data-state="attention"], aside svg[data-state="paused"]'),
-    ).toHaveCount(0);
-    const [session] = await page.evaluate(() => window.disnodo.terminal.list());
-    expect(session?.programs.map(({ source, state }) => [source, state])).toEqual([
-      ['unverified', 'blocked'],
-    ]);
+    await expect
+      .poll(async () =>
+        (await page.evaluate(() => window.disnodo.terminal.list())).flatMap(({ programs }) =>
+          programs.map(({ source, state }) => [source, state]),
+        ),
+      )
+      .toEqual([['unverified', 'blocked']]);
+
+    await expect(row).not.toContainText('approv');
+    await expect(workspaceRow(page)).not.toContainText('approv');
+    await expect(workspaceRow(page)).toHaveAttribute('data-needs', 'none');
+    await expect(page.locator('aside svg[data-state="attention"]')).toHaveCount(0);
+    await expect(page.locator('aside svg[data-state="paused"]')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /^Next request/ })).toHaveCount(0);
 
     // Closing the window asks to confirm while a job runs.
     await row.click();
-    await expect(row).not.toContainText('claim');
     await typeInTerminal(page, 'quit');
     await waitForTerminal(page, /bye[\s\S]*\$/);
   } finally {

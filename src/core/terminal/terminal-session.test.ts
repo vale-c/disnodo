@@ -34,7 +34,6 @@ describe('ProgramStatus', () => {
       changed: (records) => published.push(records),
       foregroundJob: () => undefined,
       source: () => 'unverified',
-      checkQuiet: () => undefined,
       agentEnded: () => undefined,
       reply: () => undefined,
     });

@@ -139,7 +139,7 @@ async function expectKept(page: Page, names: readonly SeedName[], where: string)
       true,
     );
   }
-  for (const glyph of ['active', 'paused', 'quiet', 'attention'])
+  for (const glyph of ['active', 'paused', 'attention'])
     await expect(anywhere(page, glyph), `${glyph}, ${where}`).toHaveCount(0);
   await expect(page.locator('[data-needs="blocked"]'), where).toHaveCount(0);
   const sessions = await listSessions(page);

@@ -118,7 +118,6 @@ export class TerminalSession {
   readonly #mirrorConsumer: Consumer = { unacked: 0 };
   readonly #attached = new Set<Attached>();
   readonly #onChange: () => void;
-  readonly #quietAfterMs: number;
   readonly #file: string;
   readonly #program: string;
   readonly #launchArgs: readonly string[];
@@ -143,11 +142,9 @@ export class TerminalSession {
     spec: LaunchSpec,
     requestedSize: TerminalSize,
     onChange: () => void,
-    quietAfterMs: number,
   ) {
     const size = clampSize(requestedSize);
     this.#onChange = onChange;
-    this.#quietAfterMs = quietAfterMs;
     this.#file = spec.file;
     this.#program = spec.name ?? basename(spec.file);
     this.#programTitle = this.#program;
@@ -167,9 +164,6 @@ export class TerminalSession {
       },
       foregroundJob: () => this.#foreground(),
       source: () => this.#reportSource(),
-      checkQuiet: (working) => {
-        this.#checkQuiet(working);
-      },
       agentEnded: (during) => {
         this.#reportSource();
         // Only a launch seen gone counts. A read that failed has seen nothing.
@@ -288,24 +282,6 @@ export class TerminalSession {
     return source;
   }
 
-  #checkQuiet(working: boolean): void {
-    if (!working) {
-      this.#clearQuiet();
-    } else if (
-      this.#info.quietSince === undefined &&
-      Date.now() - this.#lastOutput >= this.#quietAfterMs
-    ) {
-      this.#update({ quietSince: this.#lastOutput });
-    }
-  }
-
-  #clearQuiet(): void {
-    const { quietSince, ...rest } = this.#info;
-    if (quietSince === undefined) return;
-    this.#info = rest;
-    this.#notify();
-  }
-
   /** Text is sent as UTF-8; a buffer is sent as-is. */
   write(data: string | Buffer): void {
     if (this.#info.status.kind === 'running') this.#pty.write(data);
@@ -408,7 +384,6 @@ export class TerminalSession {
     if (this.#disposed) return;
     this.#lastOutput = Date.now();
     this.#sawOutput = true;
-    this.#clearQuiet();
     // Before any consumer sees the chunk, so the reply wins the race (see ProgramStatusProbes).
     this.#programStatus.scan(chunk);
     this.#mirrorConsumer.unacked += chunk.length;
@@ -501,7 +476,6 @@ export interface ProgramStatusHost {
   readonly changed: (programs: readonly ProgramRecord[]) => void;
   readonly foregroundJob: () => ForegroundJob | undefined;
   readonly source: () => ReportSource;
-  readonly checkQuiet: (working: boolean) => void;
   readonly agentEnded: (during: 'working' | 'blocked') => void;
   readonly reply: () => void;
 }
@@ -601,7 +575,6 @@ export class ProgramStatus {
     this.#host.changed(records);
     const unfinished = finishedRecords(records) !== records;
     const working = records.some((record) => record.state === 'working');
-    if (!working) this.#host.checkQuiet(false);
     if (unfinished && (this.#reporter !== undefined || working)) {
       this.#foregroundCheck ??= setInterval(() => {
         this.#check();
@@ -618,7 +591,6 @@ export class ProgramStatus {
       const job = this.#host.foregroundJob();
       if (job === undefined || this.#belongsToReporter(job) === false) this.programExited();
     }
-    this.#host.checkQuiet(this.#records.some((record) => record.state === 'working'));
   }
 
   /** Whether `job` is the reporter or runs under it; undefined when procfs cannot tell. */
