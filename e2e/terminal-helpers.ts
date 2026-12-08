@@ -5,6 +5,8 @@ import { expect, type Page } from '@playwright/test';
 export const testShellEnv = {
   SHELL: join(process.cwd(), 'e2e/fixtures/test-shell.sh'),
   HISTFILE: '/dev/null',
+  // macOS's bash prints a notice about zsh at every start.
+  BASH_SILENCE_DEPRECATION_WARNING: '1',
 };
 
 /** Visible terminal text (xterm's DOM renderer), with non-breaking spaces normalized. */
