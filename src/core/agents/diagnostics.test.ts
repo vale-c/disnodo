@@ -28,7 +28,7 @@ const alive = (pid: number) => {
 describe('provider diagnostics', () => {
   it('reads the version, and a failure as unknown with what it said', async () => {
     root = await mkdtemp(join(tmpdir(), 'disnodo-diagnose-'));
-    const env = { PATH: root };
+    const env = { PATH: `${root}:/usr/bin:/bin` };
     expect(await probeVersion(await script('a', 'echo "2.1.3 (Claude Code)"'), env)).toEqual({
       kind: 'known',
       text: '2.1.3',
@@ -48,9 +48,24 @@ describe('provider diagnostics', () => {
     const pidFile = join(root, 'pid');
     // A program that starts a session instead: it and what it started hang.
     const file = await script('hang', `/bin/sleep 60 & echo $! > ${pidFile}; wait`);
-    expect(await probeVersion(file, { PATH: root }, 300)).toEqual({
+    expect(await probeVersion(file, { PATH: `${root}:/usr/bin:/bin` }, 300)).toEqual({
       kind: 'unknown',
       reason: 'hang --version did not answer within 0.3 s.',
+    });
+    const pid = Number(await readFile(pidFile, 'utf8'));
+    await expect.poll(() => alive(pid)).toBe(false);
+  });
+
+  it('stops what a version call left running after it answered', async () => {
+    root = await mkdtemp(join(tmpdir(), 'disnodo-diagnose-'));
+    const pidFile = join(root, 'pid');
+    const file = await script(
+      'leaves',
+      `/bin/sleep 60 </dev/null >/dev/null 2>&1 & echo $! > ${pidFile}; echo 1.2.3`,
+    );
+    expect(await probeVersion(file, { PATH: `${root}:/usr/bin:/bin` })).toEqual({
+      kind: 'known',
+      text: '1.2.3',
     });
     const pid = Number(await readFile(pidFile, 'utf8'));
     await expect.poll(() => alive(pid)).toBe(false);
