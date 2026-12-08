@@ -1,5 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { z } from 'zod';
+import { agentIds } from '@shared/agents';
 import type { TerminalSessionId, TerminalSessionInfo, TerminalStatus } from '@shared/terminal';
 import type { WorkspaceId } from '@shared/workspace';
 import { finishedRecords, unfinishedAgentState } from './program-status';
@@ -74,7 +75,7 @@ const keptInfo = z
       lastSeen: z.enum(['working', 'blocked']).exactOptional(),
     }),
     createdAt: z.number(),
-    agent: z.enum(['claude', 'codex']).exactOptional(),
+    agent: z.enum(agentIds).exactOptional(),
     endedDuring: z.enum(['working', 'blocked']).exactOptional(),
     endedAt: z.number().exactOptional(),
     programs: z.array(programRecord),

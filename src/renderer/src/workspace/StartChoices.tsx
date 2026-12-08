@@ -1,5 +1,5 @@
 import { useId } from 'react';
-import type { AgentId, AgentInfo } from '@shared/workspace';
+import type { AgentId, AgentInfo } from '@shared/agents';
 import { shortcutLabel } from '../platform';
 import { Button } from '../ui/Button';
 import styles from './Placeholder.module.css';
@@ -47,9 +47,7 @@ export function StartChoices({ agents, onStart, label }: StartChoicesProps) {
         ))}
       </div>
       {agents.length === 0 && (
-        <p className={styles.hint}>
-          Claude Code and Codex appear here when your login shell can find them.
-        </p>
+        <p className={styles.hint}>Agents appear here when your login shell can find them.</p>
       )}
     </>
   );

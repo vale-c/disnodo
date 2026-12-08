@@ -1,4 +1,5 @@
-import type { AgentId, AgentInfo, WorkspaceInfo } from '@shared/workspace';
+import type { WorkspaceInfo } from '@shared/workspace';
+import type { AgentId, AgentInfo } from '@shared/agents';
 import { Button } from '../ui/Button';
 import { workspaceActionTitles } from './actions';
 import styles from './Placeholder.module.css';
