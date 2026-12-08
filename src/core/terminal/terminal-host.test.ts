@@ -780,7 +780,7 @@ describe('kept sessions', () => {
     folders.push(folder);
     const file = join(folder, 'agent.sh');
     await writeFile(file, script);
-    return { command: { file: '/bin/sh', args: [file] }, agent: 'claude' as const };
+    return { command: { file: '/bin/sh', args: [file] }, agent: 'gemini' as const };
   };
 
   function openStore(): KeptSessions {
@@ -809,7 +809,7 @@ describe('kept sessions', () => {
     size,
     status: { kind: 'past', lastSeen: 'blocked' },
     createdAt: 1,
-    agent: 'claude',
+    agent: 'gemini',
     programs: [{ id: '', state: 'done', message: 'Rebased', source: 'agent', since: 1 }],
   };
 

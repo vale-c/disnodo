@@ -32,7 +32,7 @@ Disnodo keeps each agent's real TUI as the session, for any of 13 CLIs, and ties
    - Start a task in the background from the UI and stay where you are.
    - Send one prompt to several agents, each in its own workspace, compare them in Changes, keep one and archive the rest.
    - A failing check's log or a PR review comment goes to the agent in one action, through the existing review pipe.
-3. **Session resumption.** A session from an earlier run resumes in one action, in its workspace, through the provider's own resume where it has one, such as Claude Code's and Codex's. Where it has none, the agent starts fresh with a handoff (item 5).
+3. **Session resumption.** Claude Code and Codex sessions from an earlier run resume in one action, in their workspace, through the provider's own resume ([docs](docs/terminal-sessions.md#what-a-session-leaves-when-the-app-ends)). Still to do: other providers' resume where they have one, and a handoff where they have none (item 5).
 4. **Provider reliability.**
    - Native status through hooks for the providers that offer them: Gemini, OpenCode and Cursor first.
    - A provider line in Settings: found, version, and the command it runs.

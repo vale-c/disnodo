@@ -66,6 +66,8 @@ export interface TerminalSessionInfo {
   readonly status: TerminalStatus;
   readonly createdAt: number;
   readonly agent?: AgentId;
+  /** The agent's own session id, kept so the session can be resumed after a quit. */
+  readonly resumeId?: string;
   /**
    * The state the agent's last unfinished record was in when its job ended.
    * Kept until the session closes.

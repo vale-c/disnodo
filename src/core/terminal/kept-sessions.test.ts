@@ -22,7 +22,7 @@ const live = (patch: Partial<TerminalSessionInfo> = {}): TerminalSessionInfo => 
   size: { cols: 80, rows: 24 },
   status: { kind: 'running', pid: 7 },
   createdAt: 10,
-  agent: 'claude',
+  agent: 'gemini',
   programs: [],
   ...patch,
 });
@@ -50,11 +50,18 @@ describe('remainsOf', () => {
       size: { cols: 80, rows: 24 },
       status: { kind: 'past' },
       createdAt: 10,
-      agent: 'claude',
+      agent: 'gemini',
       programs,
     });
   });
 
+  it('keeps a session its agent can resume, with the id it resumes by', () => {
+    const resumable = remainsOf(live({ agent: 'claude', resumeId: 'abc' }));
+    expect(resumable).toMatchObject({ agent: 'claude', resumeId: 'abc', programs: [] });
+    expect(remainsOf(live({ agent: 'codex' }))).toMatchObject({ agent: 'codex', programs: [] });
+  });
+
+  // Gemini CLI has no resume of its own, so a session of it is like a plain one here.
   it('leaves nothing for an idle or plain session', () => {
     expect(remainsOf(live())).toBeUndefined();
     expect(remainsOf(live({ programs: [byAgent({ id: '', state: 'idle' })] }))).toBeUndefined();

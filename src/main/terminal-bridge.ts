@@ -5,7 +5,7 @@ import type { TerminalAttachment, TerminalSink } from '../core/terminal/terminal
 import { channels } from '@shared/ipc';
 import type { TerminalEvent, TerminalSessionId, TerminalSize } from '@shared/terminal';
 import type { WorkspaceId } from '@shared/workspace';
-import { agentIds, type AgentId } from '@shared/agents';
+import { agentIds, agentProvider, type AgentId } from '@shared/agents';
 import { confirmEnding } from './confirmation';
 import { attempt, type IpcRouter } from './ipc';
 
@@ -21,6 +21,8 @@ const schemas = {
     size,
     agent: z.enum(agentIds).optional(),
     prompt: z.string().min(1).max(32_000).optional(),
+    // A session from an earlier run whose agent picks up where it left off.
+    resume: sessionId.optional(),
   }),
   session: sessionRequest,
   // A program's title can be long, and the user may keep most of it; the session cuts the name.
@@ -46,6 +48,8 @@ export type TerminalLauncher = (request: {
   readonly size: TerminalSize;
   readonly agent?: AgentId | undefined;
   readonly prompt?: string | undefined;
+  /** Picks up the agent's earlier session, by its own id where it has one. */
+  readonly resume?: { readonly id: string | undefined } | undefined;
 }) => Promise<CreateTerminalOptions>;
 
 export interface TerminalBridge {
@@ -102,8 +106,25 @@ export function registerTerminalBridge(
     return host.close(id);
   };
 
-  router.handle(channels.terminalCreate, schemas.create, (request) =>
-    attempt(async () => host.create(await launch(request))),
+  router.handle(channels.terminalCreate, schemas.create, ({ resume, ...request }) =>
+    attempt(async () => {
+      if (resume === undefined) return host.create(await launch(request));
+      const past = host.list().find(({ id }) => id === resume);
+      if (
+        past?.status.kind !== 'past' ||
+        past.agent === undefined ||
+        past.workspaceId !== request.workspaceId ||
+        agentProvider(past.agent).resume === undefined
+      ) {
+        throw new Error('That session cannot be resumed.');
+      }
+      const info = host.create(
+        await launch({ ...request, agent: past.agent, resume: { id: past.resumeId } }),
+      );
+      // The resumed session takes the earlier one's place.
+      void close(past.id);
+      return info;
+    }),
   );
   router.handle(channels.terminalList, schemas.none, () => host.list());
   router.handle(channels.terminalAttach, schemas.session, ({ id }, contents) => {

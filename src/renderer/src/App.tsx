@@ -22,7 +22,7 @@ import {
   type WorkspaceId,
   type WorkspaceInfo,
 } from '@shared/workspace';
-import type { AgentId } from '@shared/agents';
+import { agentProvider, type AgentId } from '@shared/agents';
 import styles from './App.module.css';
 import { platform, shortcutLabel } from './platform';
 import { usePreviewState } from './preview/usePreviewState';
@@ -332,9 +332,14 @@ export function App() {
   };
 
   /** Starts a session in a workspace, which becomes the one it shows. */
-  const startSession = async (workspaceId: WorkspaceId, agent?: AgentId, prompt?: string) => {
+  const startSession = async (
+    workspaceId: WorkspaceId,
+    agent?: AgentId,
+    prompt?: string,
+    resume?: TerminalSessionId,
+  ) => {
     const info = await attempt(
-      api.terminal.create({ workspaceId, size: initialSize, agent, prompt }),
+      api.terminal.create({ workspaceId, size: initialSize, agent, prompt, resume }),
     );
     if (!info) return false;
     setActiveSessions((now) => {
@@ -953,6 +958,19 @@ export function App() {
                 key={activeSession.id}
                 session={activeSession}
                 onClose={() => void closeSession(activeSession.id)}
+                onResume={
+                  usable && activeSession.agent && agentProvider(activeSession.agent).resume
+                    ? () =>
+                        void startSession(
+                          workspace.id,
+                          undefined,
+                          undefined,
+                          activeSession.id,
+                        ).then((started) => {
+                          if (started) focusTerminal();
+                        })
+                    : undefined
+                }
               >
                 <WorkspaceNext
                   workspace={workspace}
