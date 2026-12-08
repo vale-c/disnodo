@@ -5,13 +5,13 @@
   gap: var(--space-3);
   width: min(680px, 100%);
   margin: 0 auto;
-  padding: 18vh var(--space-5) var(--space-5);
+  padding: 20vh var(--space-5) var(--space-5);
 }
 
 .title {
-  margin: 0 0 var(--space-1) var(--space-1);
+  margin: 0 0 var(--space-2) var(--space-1);
   color: var(--text-primary);
-  font-size: var(--text-lg);
+  font-size: var(--text-xl);
   font-weight: 600;
   letter-spacing: -0.01em;
 }

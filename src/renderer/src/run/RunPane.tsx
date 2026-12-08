@@ -186,7 +186,16 @@ export function RunPane(props: RunPaneProps) {
   const stop = () => workspace && void act(() => api.stop(workspace.id));
   const setup = () => workspace && void act(() => api.setup(workspace.id));
 
-  const status = toolbarStatus({ workspace, environment, page, preview, reviewing, elapsed });
+  // A recipe nobody has set up yet is not a problem to flag: only one that changed, or one open
+  // for editing, reads as needing review.
+  const status = toolbarStatus({
+    workspace,
+    environment,
+    page,
+    preview,
+    reviewing: reviewing && (recipeNeedsAttention || editingRecipe),
+    elapsed,
+  });
   const fileCount =
     changes.kind === 'ready' ? changes.changes.fileCount : props.changeSummary?.fileCount;
   // The preview's tab carries the service's state, so it reads from any tab.
@@ -472,12 +481,13 @@ export function RunPane(props: RunPaneProps) {
           <div className={styles.body}>
             {!project ? null : workspace && !usable ? (
               <p className={styles.quiet}>Nothing runs in this workspace.</p>
-            ) : reviewing && workspace && !editingRecipe && !recipeNeedsAttention ? (
+            ) : reviewing && !editingRecipe && !recipeNeedsAttention ? (
               <div className={styles.status}>
                 <p className={styles.headline}>Nothing to preview yet</p>
                 <p className={styles.detail}>
-                  Enter the address of a server you started above, or set up how {project.name} runs
-                  so each workspace can start its own.
+                  {workspace
+                    ? `Enter the address of a server you started above, or set up how ${project.name} runs so each workspace can start its own.`
+                    : `Set up how ${project.name} runs, and each task can start its own copy of the app to preview here. Agents work without it.`}
                 </p>
                 <div className={styles.actions}>
                   <Button

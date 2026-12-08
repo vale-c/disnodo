@@ -414,10 +414,14 @@ export function NewWorkspace({
           </span>
         )}
         <span>
-          {plan(project.recipe)}
-          {team.length > 1
-            ? ' Each agent starts on the task in a workspace of its own.'
-            : chosenAgent && ` ${chosenAgent.name} starts on the task.`}
+          {[
+            plan(project.recipe),
+            team.length > 1
+              ? 'Each agent starts on the task in a workspace of its own.'
+              : chosenAgent && `${chosenAgent.name} starts on the task.`,
+          ]
+            .filter(Boolean)
+            .join(' ')}
         </span>
       </div>
       {(refusal ?? error) && (
@@ -477,12 +481,12 @@ const inOrder = (branches: readonly BranchInfo[]) => [
   ...branches.filter((branch) => branch.holder !== null),
 ];
 
-/** What creating the workspace runs, from the recipe as approved. */
+/** What creating the workspace runs, from the recipe as approved; a recipe not set up runs nothing. */
 function plan(recipe: RecipeStatus): string {
-  if (recipe.kind !== 'approved') return 'Nothing runs until you approve the recipe.';
+  if (recipe.kind !== 'approved') return '';
   const { setup, run } = recipe.recipe;
   if (setup && run) return 'Runs setup, then starts the service.';
   if (setup) return 'Runs setup.';
   if (run) return 'Starts the service.';
-  return 'Nothing runs: the recipe has no commands.';
+  return '';
 }
