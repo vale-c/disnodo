@@ -8,9 +8,9 @@ import type { PreviewState } from '../src/shared/preview';
  */
 export async function waitForPreview(page: Page): Promise<PreviewState> {
   const tab = page.getByRole('tab', { name: /^Preview/ });
-  if ((await tab.count()) > 0 && (await tab.getAttribute('aria-selected')) !== 'true') {
-    await showPreviewTab(page);
-  }
+  // The panel can render a moment after the workspace does; a count taken before that is 0.
+  await tab.waitFor();
+  if ((await tab.getAttribute('aria-selected')) !== 'true') await showPreviewTab(page);
   let state: PreviewState | null = null;
   await expect
     .poll(
