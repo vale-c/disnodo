@@ -48,18 +48,18 @@ export function agentLaunch(
     readonly prompt?: string | undefined;
     /** The agent's own session id: the one it starts under, or the one to resume. */
     readonly sessionId?: string | undefined;
-    /** Picks up the agent's earlier session instead of starting one; takes no prompt. */
+    /** Picks up the session `sessionId` names instead of starting one; takes no prompt. */
     readonly resume?: boolean;
   } = {},
 ): AgentLaunch {
   const provider = agentProvider(id);
   const { sessionId, resume = false } = options;
   const prompt = resume ? undefined : options.prompt;
-  const session = resume
-    ? (provider.resume?.words(sessionId) ?? [])
-    : sessionId === undefined
+  if (resume && sessionId === undefined) throw new Error('An agent resumes only by a session id.');
+  const session =
+    sessionId === undefined
       ? []
-      : (provider.resume?.assign?.(sessionId) ?? []);
+      : ((resume ? provider.resume?.words(sessionId) : provider.resume?.assign?.(sessionId)) ?? []);
   // A prompt that starts with a dash would be read as an option.
   const word = prompt?.startsWith('-') ? ` ${prompt}` : prompt;
   const promptWords =

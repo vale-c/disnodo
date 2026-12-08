@@ -220,6 +220,11 @@ export class TerminalSession {
    * Gives the session a name of the user's, which holds when its program sets
    * a title. An empty name returns the program's title.
    */
+  /** Records the agent's own session id, learned after launch. */
+  setResumeId(resumeId: string): void {
+    this.#info = { ...this.#info, resumeId };
+  }
+
   rename(name: string): void {
     this.#givenName = clipped(name.trim(), maxNameLength) || undefined;
     this.#update({ title: this.#givenName ?? this.#programTitle });

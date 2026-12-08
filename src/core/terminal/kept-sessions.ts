@@ -1,6 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { z } from 'zod';
-import { agentIds, agentProvider, type AgentId } from '@shared/agents';
+import { agentIds, agentProvider, canResume, type AgentId } from '@shared/agents';
 import type { TerminalSessionId, TerminalSessionInfo, TerminalStatus } from '@shared/terminal';
 import type { WorkspaceId } from '@shared/workspace';
 import { finishedRecords, unfinishedAgentState } from './program-status';
@@ -24,7 +24,7 @@ export function remainsOf(info: TerminalSessionInfo): PastSessionInfo | undefine
     programs.length === 0 &&
     info.endedDuring === undefined &&
     lastSeen === undefined &&
-    !resumable(info)
+    !canResume(info)
   ) {
     return undefined;
   }
@@ -46,7 +46,13 @@ export function remainsOf(info: TerminalSessionInfo): PastSessionInfo | undefine
 
 /** The part of what remains that decides whether the stored copy is out of date. */
 export function remainsSignature(left: PastSessionInfo): string {
-  return JSON.stringify([left.programs, left.endedDuring, left.endedAt, left.status.lastSeen]);
+  return JSON.stringify([
+    left.programs,
+    left.endedDuring,
+    left.endedAt,
+    left.status.lastSeen,
+    left.resumeId,
+  ]);
 }
 
 export interface KeptSessionStore {
@@ -139,7 +145,10 @@ export class KeptSessions implements KeptSessionStore {
   }
 }
 
-/** An agent session its provider can pick up again stays, even when it left nothing else. */
+/**
+ * A resumable agent's session is kept even when it left nothing else. Rows from before a
+ * Codex session's id was known have none; they are still read, and offer no Resume.
+ */
 function resumable(info: { readonly agent?: AgentId | undefined }): boolean {
   return info.agent !== undefined && agentProvider(info.agent).resume !== undefined;
 }

@@ -3,6 +3,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { BrowserWindow, app, dialog, nativeTheme } from 'electron';
 import { agentCommand, agentLaunch } from '../core/agents/agents';
+import { findCodexSession } from '../core/agents/codex-sessions';
 import { agentProvider, isAgentId } from '@shared/agents';
 import { agentArgs, applyTheme, registerSettingsBridge } from './settings-bridge';
 import { loginShellEnvironment } from '../core/process/shell-environment';
@@ -239,14 +240,9 @@ if (!app.requestSingleInstanceLock()) {
               ? randomUUID()
               : undefined;
       const id = randomUUID() as TerminalSessionId;
-      // A resume inherits the past session's delegated work only when it is that exact session:
-      // the agent started under an id Disnodo chose and resumes by it. Otherwise it gets nothing.
-      const succeeds =
-        resume?.id !== undefined &&
-        agent !== undefined &&
-        agentProvider(agent).resume?.assign !== undefined
-          ? resume.session
-          : undefined;
+      // A resume inherits the past session's delegated work: it is always by the agent's own
+      // id, so it is that exact session.
+      const succeeds = agent !== undefined ? resume?.session : undefined;
       return {
         id,
         workspaceId,
@@ -268,6 +264,17 @@ if (!app.requestSingleInstanceLock()) {
               }),
               agent,
               ...(sessionId !== undefined && { resumeId: sessionId }),
+              // Codex picks its own id, and writes it where it keeps its sessions.
+              ...(agent === 'codex' &&
+                sessionId === undefined && {
+                  findResumeId: ({ since, claimed }) =>
+                    findCodexSession({
+                      home: baseEnv['CODEX_HOME'] ?? join(homedir(), '.codex'),
+                      cwd,
+                      since,
+                      claimed,
+                    }),
+                }),
             }),
       };
     };
