@@ -61,7 +61,8 @@
   z-index: 1;
   top: 0;
   height: 32px;
-  padding: 0 var(--space-3) 0 var(--space-2);
+  /* Room for the Reviewed box, which lies over the header's end. */
+  padding: 0 96px 0 var(--space-2);
   border-bottom: 1px solid var(--border-subtle);
   background: var(--surface-base);
 }
@@ -168,4 +169,110 @@
   .chevron {
     transition: none;
   }
+}
+
+/* The review waits at the top of the changes until it is sent. */
+.reviewBar {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--surface-raised);
+}
+
+.reviewCount {
+  flex: 1;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+}
+
+.reviewedMark {
+  color: var(--text-tertiary);
+  font-size: var(--text-xs, 11px);
+}
+
+.reviewed {
+  position: sticky;
+  z-index: 2;
+  top: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  width: max-content;
+  height: 32px;
+  margin: -32px var(--space-3) 0 auto;
+  color: var(--text-tertiary);
+  font-size: var(--text-sm);
+}
+
+.reviewed:has(input:checked) {
+  color: var(--text-secondary);
+}
+
+.commentBox {
+  margin: var(--space-1) var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--surface-raised);
+  font-family: var(--font-ui);
+  font-size: var(--text-sm);
+  white-space: normal;
+}
+
+.commentBox[data-kind='draft'] {
+  border-color: var(--focus-ring);
+}
+
+.commentBox[data-kind='comment'] {
+  display: flex;
+  gap: var(--space-2);
+  align-items: flex-start;
+}
+
+.noteText {
+  flex: 1;
+  margin: 0;
+  color: var(--text-primary);
+  white-space: pre-wrap;
+  user-select: text;
+}
+
+.noteRemove {
+  border: none;
+  background: transparent;
+  color: var(--text-tertiary);
+  font: inherit;
+}
+
+.noteRemove:hover {
+  color: var(--state-danger);
+}
+
+.noteInput {
+  width: 100%;
+  min-height: 44px;
+  field-sizing: content;
+  resize: none;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface-work);
+  color: var(--text-primary);
+  font: inherit;
+}
+
+.noteInput:focus-visible {
+  outline: 1px solid var(--focus-ring);
+}
+
+.noteActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
 }
