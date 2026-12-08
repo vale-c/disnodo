@@ -217,6 +217,11 @@ export function RunPane(props: RunPaneProps) {
           diffStyle={props.diffStyle}
           review={review}
           onSend={props.onSendReview}
+          onDiscard={async (path) => {
+            if (!workspace) return 'No workspace';
+            const result = await api.discardFile(workspace.id, path);
+            return result.ok ? undefined : result.error;
+          }}
         />
       ) : showsPage ? (
         <PreviewSurface state={preview} overlay={overlay} />

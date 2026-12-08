@@ -44,7 +44,7 @@ import {
   type RecipeRevision,
 } from '../environment/recipe';
 import { suggestRecipe } from '../environment/suggest';
-import { changeSummary, workspaceChanges } from '../git/changes';
+import { changeSummary, discardFile, workspaceChanges } from '../git/changes';
 import {
   addWorktree,
   AlreadyExists,
@@ -701,6 +701,11 @@ export class WorkspaceManager {
   /** The workspace's work against the project's base branch, with a patch to render. */
   async changes(id: WorkspaceId): Promise<WorkspaceChanges> {
     return workspaceChanges(await this.#changeOptions(id));
+  }
+
+  /** Puts one changed file back as it is at the merge-base. Its changes are lost. */
+  async discardFile(id: WorkspaceId, path: string): Promise<void> {
+    await discardFile(await this.#changeOptions(id), path);
   }
 
   /** Changed files and lines for every active workspace with a checkout. */

@@ -1,9 +1,9 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
 import { gitEnv } from '../environment/fixture';
-import { workspaceChanges } from './changes';
+import { discardFile, workspaceChanges } from './changes';
 import { git } from './git';
 
 let root: string;
@@ -48,4 +48,38 @@ it('shows commits, uncommitted edits, renames and new files since the branch lef
   expect(changes.patch).toContain('rename to new.txt');
   expect(changes.patch).not.toContain('main-only');
   expect(changes.patch).not.toContain('secret');
+});
+
+it('discards one file back to the merge-base and leaves every other change alone', async () => {
+  root = await mkdtemp(join(tmpdir(), 'disnodo-discard-'));
+  const run = (...args: string[]) => git(args, { cwd: root, env: gitEnv });
+  await run('init', '-q', '-b', 'main');
+  await writeFile(join(root, 'a.txt'), 'a\n');
+  await writeFile(join(root, 'b.txt'), 'b\n');
+  await writeFile(join(root, 'old.txt'), 'kept\nas\nit was\n');
+  await run('add', '-A');
+  await run('commit', '-qm', 'start');
+  await run('switch', '-qc', 'work');
+  await writeFile(join(root, 'a.txt'), 'a, committed\n');
+  await run('commit', '-qam', 'edit a');
+  await writeFile(join(root, 'a.txt'), 'a, committed and edited\n');
+  await writeFile(join(root, 'b.txt'), 'b, edited\n');
+  await run('mv', 'old.txt', 'new.txt');
+  await writeFile(join(root, 'fresh.txt'), 'new\n');
+  await writeFile(join(root, 'staged.txt'), 'staged\n');
+  await run('add', 'staged.txt');
+  const options = { cwd: root, base: 'main', fallback: 'HEAD', env: gitEnv };
+  const paths = async () => (await workspaceChanges(options)).files.map((file) => file.path);
+
+  await discardFile(options, 'a.txt');
+  expect(await readFile(join(root, 'a.txt'), 'utf8')).toBe('a\n');
+  await discardFile(options, 'fresh.txt');
+  await discardFile(options, 'staged.txt');
+  await discardFile(options, 'new.txt');
+  expect(await readFile(join(root, 'old.txt'), 'utf8')).toBe('kept\nas\nit was\n');
+  // The one change not discarded is still there, and nothing else is.
+  expect(await paths()).toEqual(['b.txt']);
+  expect(await readFile(join(root, 'b.txt'), 'utf8')).toBe('b, edited\n');
+  await expect(discardFile(options, 'a.txt')).rejects.toThrow('no changes');
+  await expect(discardFile(options, '../outside')).rejects.toThrow('no changes');
 });

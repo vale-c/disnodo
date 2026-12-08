@@ -84,6 +84,8 @@ export interface WorkspaceApi {
   removal(id: WorkspaceId): Promise<CommandResult<Removal>>;
   /** The workspace's work against its project's base branch: commits and uncommitted changes. */
   changes(id: WorkspaceId): Promise<CommandResult<WorkspaceChanges>>;
+  /** Puts one changed file back as it is on the base branch; its changes are lost. */
+  discardFile(id: WorkspaceId, path: string): Promise<CommandResult>;
   changeSummaries(): Promise<Partial<Record<WorkspaceId, ChangeSummary>>>;
   /**
    * Deletes the worktree folder and forgets the workspace; the branch stays. `discard` is the
