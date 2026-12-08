@@ -147,7 +147,8 @@ describe('TerminalHost', () => {
     // A legacy mouse report byte above 0x7f; as text it would be sent as UTF-8 (c2 85).
     session.write(Buffer.from([0x41, 0x85, 0x42]));
     await until(() => sink.exitStatus !== undefined);
-    expect((sink.snapshot ?? '') + sink.output).toContain('41 85 42');
+    // od spaces its columns differently on Linux and macOS.
+    expect(((sink.snapshot ?? '') + sink.output).replace(/\s+/g, ' ')).toContain('41 85 42');
   });
 
   it('replays the screen to a new attachment and stops feeding a detached one', async () => {
@@ -571,7 +572,7 @@ describe('program status', () => {
       workspaceId,
       cwd: tmpdir(),
       size,
-      command: { file: '/bin/sh', args: ['-i', '-c', `${script}; exec /bin/sh`] },
+      command: { file: '/bin/sh', args: ['-i', '-c', `${script}; exec /bin/sh`, 'disnodo-agent'] },
       agent: 'claude',
     });
 
@@ -635,7 +636,12 @@ describe('program status', () => {
       size,
       command: {
         file: join(process.cwd(), 'e2e/fixtures/test-shell.sh'),
-        args: ['-i', '-c', `sh -c 'printf "${report('state=done')}"; sleep 0.5'; exec /bin/sh`],
+        args: [
+          '-i',
+          '-c',
+          `sh -c 'printf "${report('state=done')}"; sleep 0.5'; exec /bin/sh`,
+          'disnodo-agent',
+        ],
       },
       agent: 'claude',
     });
@@ -708,7 +714,12 @@ describe('program status', () => {
       // Not `exec`ed into: the launch process stays until it exits itself.
       command: {
         file: '/bin/sh',
-        args: ['-i', '-c', `sh -c 'printf "${report('state=working')}"; sleep 0.3'; true`],
+        args: [
+          '-i',
+          '-c',
+          `sh -c 'printf "${report('state=working')}"; sleep 0.3'; true`,
+          'disnodo-agent',
+        ],
       },
       agent: 'claude',
     });
@@ -786,7 +797,8 @@ describe('program status', () => {
     host.create({ workspaceId, cwd: tmpdir(), size, command: sh(`printf '${burst}'; sleep 5`) });
     await until(() => host.list()[0]?.programs[0]?.state === 'idle');
     await new Promise((resolve) => setTimeout(resolve, 200));
-    expect(changes).toBeLessThanOrEqual(3);
+    // A macOS PTY hands the burst over in more reads than Linux does; 400 reports still make a handful.
+    expect(changes).toBeLessThanOrEqual(5);
   });
 });
 

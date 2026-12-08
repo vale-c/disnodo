@@ -23,8 +23,10 @@ const psTimeoutMs = 1_000;
 /** The arguments `pid` runs with now. `useProcfs` is false only to test the `ps` reading on Linux. */
 export function launchArguments(pid: number, useProcfs = procfs): LaunchRead {
   if (!useProcfs) {
-    const line = ps(pid, 'command=');
-    return line === undefined ? (alive(pid) ? 'unreadable' : 'exited') : { command: line };
+    const read = ps(pid);
+    if (read === undefined) return alive(pid) ? 'unreadable' : 'exited';
+    // macOS ps shows "(name)" when it could not read the arguments, mid-exec say.
+    return /^\(.*\)$/.test(read.command) ? 'unreadable' : { command: read.command };
   }
   try {
     const text = readFileSync(`/proc/${pid}/cmdline`, 'utf8');
@@ -39,12 +41,7 @@ export function launchArguments(pid: number, useProcfs = procfs): LaunchRead {
 
 /** `pid`'s parent, group and terminal foreground group; undefined when it cannot be read. */
 export function processStat(pid: number, useProcfs = procfs): ProcessStat | undefined {
-  if (!useProcfs) {
-    const fields = ps(pid, 'ppid=,pgid=,tpgid=')?.trim().split(/\s+/).map(Number);
-    if (fields?.length !== 3 || !fields.every(Number.isInteger)) return undefined;
-    const [ppid = 0, pgrp = 0, tpgid = 0] = fields;
-    return { ppid, pgrp, tpgid };
-  }
+  if (!useProcfs) return ps(pid)?.stat;
   try {
     const stat = readFileSync(`/proc/${pid}/stat`, 'utf8');
     // The fields after the parenthesized command: state ppid pgrp session tty_nr tpgid ...
@@ -55,16 +52,66 @@ export function processStat(pid: number, useProcfs = procfs): ProcessStat | unde
   }
 }
 
-/** One process's `ps` line in `format`, wide and without a header; undefined on any failure. */
-function ps(pid: number, format: string): string | undefined {
+/** A report reads the same process several times in a row; one `ps` serves them all. */
+const psCacheMs = 200;
+const psCache = new Map<number, { readonly at: number; readonly read: PsRead | undefined }>();
+
+interface PsRead {
+  readonly stat: ProcessStat;
+  readonly command: string;
+}
+
+/** One process's fields and arguments from `ps`, wide and headerless; undefined on any failure. */
+function ps(pid: number): PsRead | undefined {
+  const now = Date.now();
+  const cached = psCache.get(pid);
+  if (cached && now - cached.at < psCacheMs) return cached.read;
+  const read = readPs(pid);
+  if (psCache.size > 256) psCache.clear();
+  psCache.set(pid, { at: now, read });
+  return read;
+}
+
+function readPs(pid: number): PsRead | undefined {
   try {
-    const out = execFileSync('/bin/ps', ['-ww', '-o', format, '-p', String(pid)], {
+    const out = execFileSync(
+      '/bin/ps',
+      ['-ww', '-o', 'ppid=,pgid=,tpgid=,command=', '-p', String(pid)],
+      {
+        encoding: 'utf8',
+        timeout: psTimeoutMs,
+        stdio: ['ignore', 'pipe', 'ignore'],
+      },
+    );
+    const match = /^\s*(\d+)\s+(\d+)\s+(-?\d+)\s(.*)$/.exec(out.replace(/\n+$/, ''));
+    if (!match) return undefined;
+    const [, ppid, pgrp, tpgid, command = ''] = match;
+    return {
+      stat: { ppid: Number(ppid), pgrp: Number(pgrp), tpgid: Number(tpgid) },
+      command: command.trim(),
+    };
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * How many processes in group `pgid` are alive, zombies left out; undefined when `ps`
+ * fails, which callers treat as alive.
+ */
+export function liveGroupMembers(pgid: number): number | undefined {
+  try {
+    const out = execFileSync('/bin/ps', ['-A', '-o', 'pgid=,stat='], {
       encoding: 'utf8',
       timeout: psTimeoutMs,
       stdio: ['ignore', 'pipe', 'ignore'],
     });
-    const line = out.replace(/\n+$/, '');
-    return line === '' ? undefined : line;
+    return out
+      .split('\n')
+      .map((line) => line.trim().split(/\s+/))
+      .filter(
+        ([group, stat]) => Number(group) === pgid && stat !== undefined && !stat.startsWith('Z'),
+      ).length;
   } catch {
     return undefined;
   }
