@@ -19,6 +19,7 @@ const schemas = {
     workspaceId: z.uuid().transform((id) => id as WorkspaceId),
     size,
     agent: z.enum(['claude', 'codex']).optional(),
+    prompt: z.string().min(1).max(32_000).optional(),
   }),
   session: sessionRequest,
   // A program's title can be long, and the user may keep most of it; the session cuts the name.
@@ -41,7 +42,8 @@ const invalidationDelayMs = 50;
 export type TerminalLauncher = (request: {
   readonly workspaceId: WorkspaceId;
   readonly size: TerminalSize;
-  readonly agent: AgentId | undefined;
+  readonly agent?: AgentId | undefined;
+  readonly prompt?: string | undefined;
 }) => Promise<CreateTerminalOptions>;
 
 export interface TerminalBridge {
@@ -95,8 +97,8 @@ export function registerTerminalBridge(
     host.close(id);
   };
 
-  router.handle(channels.terminalCreate, schemas.create, ({ workspaceId, size, agent }) =>
-    attempt(async () => host.create(await launch({ workspaceId, size, agent }))),
+  router.handle(channels.terminalCreate, schemas.create, (request) =>
+    attempt(async () => host.create(await launch(request))),
   );
   router.handle(channels.terminalList, schemas.none, () => host.list());
   router.handle(channels.terminalAttach, schemas.session, ({ id }, contents) => {

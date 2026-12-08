@@ -91,12 +91,16 @@ test('a folder becomes a running workspace through the window, and stops, archiv
   );
   await page.getByRole('button', { name: 'Choose folder…' }).click();
 
-  // Naming says what creating will make, before anything is made.
+  // Naming says what creating will make, before anything is made. Agents found on this
+  // machine's PATH would make the form a task's, so it is set to start none.
+  if ((await page.evaluate(() => window.disnodo.workspaces.agents())).length > 0) {
+    await page.getByRole('radio', { name: 'No agent' }).check();
+  }
   const name = page.getByRole('textbox', { name: 'Workspace name' });
   await expect(name).toBeFocused();
   await expect(page.getByRole('button', { name: /^Create workspace/ })).toBeDisabled();
   await name.fill('Fix login');
-  const form = page.getByRole('form', { name: 'New workspace' });
+  const form = page.getByRole('form', { name: 'New task' });
   const [project] = await projects(page);
   expect(project?.displayRoot).toBe(repo.root);
   await expect(form).toContainText('fix-login from main');
