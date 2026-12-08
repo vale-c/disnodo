@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import { capture, useColorScheme } from './capture';
 import { launchApp } from './launch';
-import { showPreviewTab } from './preview-helpers';
+import { waitForPreview } from './preview-helpers';
 import { typeInTerminal, waitForTerminal } from './terminal-helpers';
 import { addProject, approveRecipe, createWorkspace, openTerminal, viteCommand } from './workspace';
 
@@ -96,17 +96,7 @@ for (const theme of ['light', 'dark'] as const) {
       const added = await addProject(launched, project);
       await approveRecipe(page, added);
       await createWorkspace(page, added, 'Polish preview toolbar');
-      // The panel can fall back to Changes as the service starts; choose Preview until it loads.
-      await expect
-        .poll(
-          async () => {
-            await showPreviewTab(page);
-            const state = await page.evaluate(() => window.disnodo.preview.state());
-            return Boolean(state?.url && !state.loading);
-          },
-          { timeout: 60_000, intervals: [1000] },
-        )
-        .toBe(true);
+      await waitForPreview(page);
       await openTerminal(page);
       await useColorScheme(app, page, theme);
       await widenTerminal(page);
