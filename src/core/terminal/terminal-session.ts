@@ -230,6 +230,9 @@ export class TerminalSession {
    * program runs in it, e.g. "vim" inside a shell. Closing would end it.
    */
   get foregroundJob(): string | undefined {
+    // While the agent Disnodo launched still runs, it is the session's own program, whatever
+    // process group the shell gave it (macOS's bash 3.2 gives its -c command a job of its own).
+    if (this.#info.agent !== undefined && !this.#launchEnded) return undefined;
     return this.#foreground()?.name;
   }
 

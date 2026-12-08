@@ -83,9 +83,15 @@ test('closing the window with the preview open quits cleanly', async () => {
     const child = launched.app.process();
     const exited = once(child, 'exit');
     // Deferred, so the evaluation returns before the app starts exiting.
-    await launched.app.evaluate(({ BrowserWindow }) => {
+    // On macOS an app stays open with no windows, as the platform expects; Quit ends it there.
+    await launched.app.evaluate(({ app, BrowserWindow }) => {
       setImmediate(() => {
         BrowserWindow.getAllWindows()[0]?.close();
+        if (process.platform === 'darwin') {
+          setImmediate(() => {
+            app.quit();
+          });
+        }
       });
     });
     expect(await exited).toEqual([0, null]);
