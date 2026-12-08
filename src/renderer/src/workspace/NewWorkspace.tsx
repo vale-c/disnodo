@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import {
   branchRefusals,
   workspaceNameLimit,
@@ -12,6 +12,7 @@ import {
 import { isAgentId, type AgentId, type AgentInfo } from '@shared/agents';
 import { Bot, ChevronDown, GitBranch, X } from 'lucide-react';
 import { CommandPalette, type PaletteWords } from '../shell/CommandPalette';
+import { platform } from '../platform';
 import { Button } from '../ui/Button';
 import styles from './NewWorkspace.module.css';
 
@@ -32,7 +33,18 @@ interface NewWorkspaceProps {
   readonly onAbandonedFailure: (name: string, error: string) => void;
   /** Absent when there is nothing to go back to. */
   readonly onCancel: (() => void) | undefined;
+  /**
+   * Leaves the form for the work it came from while the task starts behind it. Absent when
+   * there is nothing to go back to.
+   */
+  readonly onBackground: (() => void) | undefined;
+  /** Grows when Start in background is asked for from outside the form, e.g. the palette. */
+  readonly backgroundRequest: number;
 }
+
+/** Starts the task without leaving the work on screen. */
+export const startInBackground = 'Start in background';
+const backgroundShortcut = platform === 'darwin' ? '⌘Enter' : 'Ctrl+Enter';
 
 const branchWords: PaletteWords = {
   label: 'Branches',
@@ -50,6 +62,8 @@ export function NewWorkspace({
   onCreated,
   onAbandonedFailure,
   onCancel,
+  onBackground,
+  backgroundRequest,
 }: NewWorkspaceProps) {
   /** The task when an agent is chosen, else the workspace's name. */
   const [text, setText] = useState('');
@@ -110,24 +124,42 @@ export function NewWorkspace({
     if (!agent && (text.trim() === '' || namedForBranch)) setText(nameFor(branch));
   };
 
-  const submit = async (event: React.SyntheticEvent<HTMLFormElement>) => {
-    event.preventDefault();
+  /** Only a task starts in the background: a bare workspace has nothing to get on with. */
+  const background = agent !== null && onBackground !== undefined ? onBackground : undefined;
+
+  const start = async (leave?: () => void) => {
     if (!slug || pending || refusal) return;
     setPending(true);
     setError(undefined);
-    const result = await window.disnodo.workspaces.create(project.id, name, existing?.name);
-    setPending(false);
     const task = agent && prompt ? { agent, prompt } : undefined;
+    const creating = window.disnodo.workspaces.create(project.id, name, existing?.name);
+    // The form goes at once; what creating it says arrives as a notice.
+    leave?.();
+    const result = await creating;
+    setPending(false);
     if (result.ok) onCreated(result.value, mounted.current, task);
     else if (mounted.current) setError(result.error);
     else onAbandonedFailure(name, result.error);
   };
 
+  const startBackground = useEffectEvent(() => {
+    if (background) void start(background);
+  });
+  const handledRequest = useRef(backgroundRequest);
+  useEffect(() => {
+    if (backgroundRequest === handledRequest.current) return;
+    handledRequest.current = backgroundRequest;
+    startBackground();
+  }, [backgroundRequest]);
+
   const form = (
     <form
       className={styles.view}
       aria-label="New task"
-      onSubmit={(event) => void submit(event)}
+      onSubmit={(event) => {
+        event.preventDefault();
+        void start();
+      }}
       onKeyDown={(event) => {
         if (event.key === 'Escape' && onCancel) {
           event.preventDefault();
@@ -156,11 +188,14 @@ export function NewWorkspace({
             setError(undefined);
           }}
           onKeyDown={(event) => {
-            // Enter starts; Shift+Enter writes a new line into a task.
+            // Enter starts; Shift+Enter writes a new line into a task; Ctrl+Enter (Cmd+Enter on
+            // macOS) starts it in the background.
             if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
             if (event.shiftKey && agent) return;
             event.preventDefault();
-            event.currentTarget.form?.requestSubmit();
+            const command = platform === 'darwin' ? event.metaKey : event.ctrlKey;
+            if (command && background) void start(background);
+            else event.currentTarget.form?.requestSubmit();
           }}
         />
         <div className={styles.bar}>
@@ -215,20 +250,31 @@ export function NewWorkspace({
               <ChevronDown aria-hidden />
             </button>
           )}
-          <span className={styles.spacer} />
-          {onCancel && (
-            <Button variant="quiet" shortcut="Esc" onClick={onCancel}>
-              Cancel
+          {/* Together, so a bar too narrow for one line keeps the actions at its end. */}
+          <div className={styles.actions}>
+            {onCancel && (
+              <Button variant="quiet" shortcut="Esc" onClick={onCancel}>
+                Cancel
+              </Button>
+            )}
+            {background && (
+              <Button
+                shortcut={backgroundShortcut}
+                disabled={!slug || pending || refusal !== undefined}
+                onClick={() => void start(background)}
+              >
+                {startInBackground}
+              </Button>
+            )}
+            <Button
+              type="submit"
+              variant="primary"
+              shortcut="Enter"
+              disabled={!slug || pending || refusal !== undefined}
+            >
+              {agent ? 'Start task' : 'Create workspace'}
             </Button>
-          )}
-          <Button
-            type="submit"
-            variant="primary"
-            shortcut="Enter"
-            disabled={!slug || pending || refusal !== undefined}
-          >
-            {agent ? 'Start task' : 'Create workspace'}
-          </Button>
+          </div>
         </div>
       </div>
       <div className={styles.facts}>
