@@ -3,7 +3,10 @@ import { lstat, open, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { z } from 'zod';
 import { git } from '../git/git';
+import type { MissingTool } from '@shared/missing-tool';
 import type { RecipeDraft } from '@shared/workspace';
+import { findOnPath } from '../process/path';
+import { missingTool } from './missing';
 
 const manifestLimit = 1024 * 1024;
 
@@ -36,7 +39,7 @@ export async function suggestRecipe(
   const files = await ignoredEnvFiles(projectRoot, env);
   const manifest = await readManifest(join(projectRoot, 'package.json'));
   if (!manifest) return { setup: '', run: '', files };
-  const manager = await packageManagerOf(projectRoot, manifest.packageManager);
+  const { manager } = await packageManagerOf(projectRoot, manifest.packageManager);
   const scripts = manifest.scripts ?? {};
   const script = ['dev', 'start'].find((name) => scripts[name] !== undefined);
   return {
@@ -46,16 +49,35 @@ export async function suggestRecipe(
   };
 }
 
+/**
+ * The project's package manager when `env`'s PATH lacks it, so a recipe that
+ * installs with it would fail with "command not found". Null when it is
+ * found or the project has no package.json.
+ */
+export async function missingPackageManager(
+  projectRoot: string,
+  env: NodeJS.ProcessEnv,
+): Promise<MissingTool | null> {
+  const manifest = await readManifest(join(projectRoot, 'package.json'));
+  if (!manifest) return null;
+  const { manager, source } = await packageManagerOf(projectRoot, manifest.packageManager);
+  if (await findOnPath(env, manager)) return null;
+  return missingTool(manager, source, env);
+}
+
 async function packageManagerOf(
   root: string,
   declared: string | undefined,
-): Promise<PackageManager> {
+): Promise<{ manager: PackageManager; source: MissingTool['source'] }> {
   const name = declared?.split('@')[0];
-  if (name === 'pnpm' || name === 'yarn' || name === 'bun' || name === 'npm') return name;
-  for (const [file, manager] of lockfiles) {
-    if (await isRegularFile(join(root, file))) return manager;
+  if (name === 'pnpm' || name === 'yarn' || name === 'bun' || name === 'npm') {
+    return { manager: name, source: { kind: 'packageManager' } };
   }
-  return 'npm';
+  for (const [file, manager] of lockfiles) {
+    if (await isRegularFile(join(root, file)))
+      return { manager, source: { kind: 'lockfile', file } };
+  }
+  return { manager: 'npm', source: { kind: 'default' } };
 }
 
 async function readManifest(file: string): Promise<z.infer<typeof packageJson> | undefined> {

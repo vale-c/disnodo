@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, realpathSync } from 'node:fs';
-import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
@@ -308,4 +308,53 @@ test('agents and services find commands that only the login shell puts on PATH',
   await waitForTerminal(page, /bye/);
   await typeInTerminal(page, 'command -v claude');
   await waitForTerminal(page, new RegExp(`${bin}/claude`));
+});
+
+test('a package manager missing from the login shell’s PATH is named, with the fix', async () => {
+  const bin = await mkdtemp(join(tmpdir(), 'disnodo-bin-'));
+  leftovers.push(bin);
+  // The login shell's PATH has Git and what the supervisor runs, so the project's pnpm is missing.
+  for (const tool of ['git', 'sh', 'sleep']) {
+    const file = execFileSync('sh', ['-c', `command -v ${tool}`])
+      .toString()
+      .trim();
+    await symlink(file, join(bin, tool));
+  }
+  await writeFile(
+    join(bin, 'login-shell'),
+    `#!/bin/sh\nPATH='${bin}'; export PATH\nexec '${testShellEnv.SHELL}' "$@"\n`,
+  );
+  await chmod(join(bin, 'login-shell'), 0o755);
+  repo = await createRepo();
+  await writeFile(join(repo.root, 'package.json'), JSON.stringify({ scripts: { dev: 'vite' } }));
+  await writeFile(join(repo.root, 'pnpm-lock.yaml'), "lockfileVersion: '9.0'\n");
+  launched = await launchApp({ ...testShellEnv, SHELL: join(bin, 'login-shell') });
+  const { app, window: page } = launched;
+  await app.evaluate(({ dialog }, path) => {
+    dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [path] });
+  }, repo.root);
+  await page.getByRole('button', { name: 'Add a project…' }).click();
+  await page.getByRole('option', { name: /Local folder/ }).click();
+
+  // The suggested recipe says what is missing and why, and approving stays open.
+  const note = run(page).getByRole('note', { name: 'pnpm not found' });
+  await expect(note).toContainText('The project has pnpm-lock.yaml.');
+  await expect(note).toContainText('Install pnpm.');
+  await run(page).getByRole('button', { name: 'Approve', exact: true }).click();
+
+  // Setup fails with the missing command named, not a bare exit code.
+  await page.getByRole('textbox', { name: 'Workspace name' }).fill('Install');
+  await page.getByRole('textbox', { name: 'Workspace name' }).press('Enter');
+  await expect
+    .poll(async () => (await environmentOf(page, 'Install'))?.phase, { timeout: 15_000 })
+    .toBe('setup-failed');
+  expect(await environmentOf(page, 'Install')).toMatchObject({
+    exit: { code: 127 },
+    missing: { command: 'pnpm', source: { kind: 'output' } },
+  });
+  await showPreviewTab(page);
+  await expect(run(page).getByRole('note', { name: 'pnpm not found' })).toContainText(
+    'Install pnpm.',
+  );
+  await expect(run(page)).toContainText('Exited with code 127: pnpm isn’t on the PATH');
 });

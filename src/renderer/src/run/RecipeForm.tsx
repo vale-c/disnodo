@@ -1,6 +1,7 @@
 import { useId, useState } from 'react';
 import type { ProjectInfo, RecipeDraft, WorkspaceInfo } from '@shared/workspace';
 import { Button } from '../ui/Button';
+import { MissingToolNote, missingFor } from './MissingToolNote';
 import styles from './RunPane.module.css';
 
 interface RecipeFormProps {
@@ -84,6 +85,7 @@ export function RecipeForm({ project, workspace, onCancel, onApproved }: RecipeF
   const approvesAsIs = recipe.kind === 'unapproved' && same(draft, recipe.recipe);
   const editing = recipe.kind === 'approved';
   const { title, body } = intro(project);
+  const missing = missingFor(project.missingPackageManager, draft);
 
   const submit = async (event: React.SyntheticEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -106,6 +108,7 @@ export function RecipeForm({ project, workspace, onCancel, onApproved }: RecipeF
       <p className={styles.detail} role={recipe.kind === 'invalid' ? 'alert' : undefined}>
         {body}
       </p>
+      {missing && <MissingToolNote tool={missing} />}
 
       <label className={styles.field} htmlFor={`${id}-setup`}>
         <span className={styles.label}>Setup</span>
