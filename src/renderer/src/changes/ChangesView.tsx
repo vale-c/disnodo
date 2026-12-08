@@ -135,26 +135,29 @@ function Changes({
           </Button>
         </div>
       )}
-      <ul className={styles.files} aria-label="Changed files">
-        {changes.files.map((file) => (
-          <li key={file.path}>
-            <button
-              type="button"
-              className={styles.fileRow}
-              onClick={() => {
-                sections.current.get(file.path)?.scrollIntoView({ block: 'start' });
-              }}
-            >
-              <StatusMark status={file.status} />
-              <FileName file={file} />
-              {review.isReviewed(file.path, signatures.get(file.path) ?? '') && (
-                <span className={styles.reviewedMark}>Reviewed</span>
-              )}
-              <Counts file={file} />
-            </button>
-          </li>
-        ))}
-      </ul>
+      {/* One file's diff header already names it; the index earns its place from two. */}
+      {changes.files.length > 1 && (
+        <ul className={styles.files} aria-label="Changed files">
+          {changes.files.map((file) => (
+            <li key={file.path}>
+              <button
+                type="button"
+                className={styles.fileRow}
+                onClick={() => {
+                  sections.current.get(file.path)?.scrollIntoView({ block: 'start' });
+                }}
+              >
+                <StatusMark status={file.status} />
+                <FileName file={file} />
+                {review.isReviewed(file.path, signatures.get(file.path) ?? '') && (
+                  <span className={styles.reviewedMark}>Reviewed</span>
+                )}
+                <Counts file={file} />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
       {changes.truncated && (
         <p className={styles.note}>
           This change set is too large to show in full. Some files are listed without their diff.
