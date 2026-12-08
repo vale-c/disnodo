@@ -11,7 +11,7 @@ import {
   type AppCommandId,
   type CommandId,
 } from '@shared/keymap';
-import type { TerminalSessionId, TerminalSessionInfo } from '@shared/terminal';
+import type { AgentDelivery, TerminalSessionId, TerminalSessionInfo } from '@shared/terminal';
 import { maxAddressLength } from '@shared/web-address';
 import {
   currentBranch,
@@ -382,7 +382,18 @@ export function App() {
    * screen when it is a running agent, else into the latest running agent. Main delivers only
    * while that agent still runs and waits on nobody.
    */
+  const sending = useRef(false);
   const sendToAgent = async (text: string, subject = 'the review'): Promise<boolean> => {
+    // A second click while one send is checked in main would send twice.
+    if (sending.current) return false;
+    sending.current = true;
+    try {
+      return await deliverToAgent(text, subject);
+    } finally {
+      sending.current = false;
+    }
+  };
+  const deliverToAgent = async (text: string, subject: string): Promise<boolean> => {
     const running = workspaceSessions.filter(
       (session) => session.agent !== undefined && session.status.kind === 'running',
     );
@@ -394,7 +405,16 @@ export function App() {
       });
       return false;
     }
-    const delivery = await api.terminal.sendToAgent(target.id, text);
+    let delivery: AgentDelivery;
+    try {
+      delivery = await api.terminal.sendToAgent(target.id, text);
+    } catch (error) {
+      setNotice({
+        tone: 'failure',
+        text: `${subject[0]?.toUpperCase() ?? ''}${subject.slice(1)} could not be sent: ${error instanceof Error ? error.message : String(error)}`,
+      });
+      return false;
+    }
     if (!delivery.sent) {
       setNotice({
         tone: 'failure',
