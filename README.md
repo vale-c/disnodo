@@ -1,8 +1,9 @@
-<p align="center">
-  <img src="assets/icon.svg" width="72" height="72" alt="Disnodo logo">
-</p>
-
-<h1 align="center">Disnodo</h1>
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/brand/lockup-dark.svg">
+    <img src="assets/brand/lockup.svg" height="48" alt="Disnodo">
+  </picture>
+</h1>
 
 <p align="center">
   An open-source, local-first agentic development environment.
