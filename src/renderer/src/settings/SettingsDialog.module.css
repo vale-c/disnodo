@@ -145,6 +145,12 @@
   font: inherit;
 }
 
+.version {
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  user-select: text;
+}
+
 .input {
   font-family: var(--font-mono);
   font-size: var(--text-sm);
