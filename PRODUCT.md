@@ -19,7 +19,7 @@ Our initial bet is that dependable environments, trustworthy attention and a sho
 | Coordinate | Switch among tasks quickly, notice actionable events and reach the relevant context without monitoring every session. |
 | Inspect | Open the correct running application, see changed files and diffs, and understand available check results. |
 | Refine | Return feedback to the agent in context; evolve toward direct visual and diff feedback where useful. |
-| Resume or finish | Restore working context, park or archive safely; distinguish reviewing a result from completing a task. |
+| Resume or finish | Restore working context and resume interrupted sessions; archive or delete safely; distinguish reviewing a result from completing a task. |
 | Compose | Open work in preferred external tools and preserve portable files, configurations and workflows. |
 
 ## Feature selection
@@ -46,25 +46,24 @@ A tool for daily use needs the plain operations on its own objects: rename, remo
 - **Polish.** The operation already has a route, and the candidate is a faster or more comfortable one.
 - **Not scope.** The candidate needs a new screen or new stored machinery, or it conflicts with a rule in these documents.
 
-The essential operations are the five slices of the pass: row actions, names and order, outside tools, getting around, and starting a workspace from an existing branch. Permanent removal of a workspace is essential too. It belongs to M3's lifecycle work, under the safety rules of `ARCHITECTURE.md`.
+The essential operations are the five slices of the pass: row actions, names and order, outside tools, getting around, and starting a workspace from an existing branch. Permanent removal of a workspace is essential too. It shipped in M3, under the safety rules of `ARCHITECTURE.md`.
 
 Polish, for later, each with the reason it waits:
 
 - Drag to reorder, and reordering projects. The menu and the palette move a workspace first.
 - Find in a terminal's scrollback. It helps in a shell and does little in an agent's full-screen interface.
-- Reopen a closed session. The process is gone, so reopening could only start a new session in the same workspace, and a new session is one action away already.
+- Reopen a closed session. The process is gone, so reopening could only start a new session in the same workspace, and a new session is one action away already. Resuming a session from an earlier run through its provider is different, and is M4 scope.
 - A sheet of every shortcut. The palette lists every command with its key, and tooltips show keys.
-- A run pane that remembers page or output for each workspace. It returns to the page on each visit today, and use has not shown whether that costs anything.
 - Dropping a file on a terminal to type its path. Other tools let a developer drop files and images on an agent, and use has not shown the need here.
 - Collapsing a project's rows, renaming a project and duplicating a workspace. Nothing suggests a need yet.
 
 Not scope, each with the reason:
 
-- Key rebinding. Strong defaults come first. The chords that shadow a program's keys stay recorded limits. A settings panel for theme, default agent and editor is M3 scope, approved on 2026-12-07.
+- Key rebinding. Strong defaults come first. The chords that shadow a program's keys stay recorded limits. Settings for the look, the agents and the editor shipped in M3.
 - A trash or a retention period for removed worktrees. Archive is the state that can be restored, and retention is new stored machinery.
 - Pinning, sort modes and any list that sorts itself. A row's place is its address.
 - Acting on several rows at once. Nothing suggests a need with a handful of workspaces.
-- A file tree or an editor in the app. Disnodo is not a general-purpose IDE.
+- An editor in the app. Disnodo is not a general-purpose IDE. The Files view reads a checkout so a change can be understood, and never edits it.
 - Layout presets and rearranging panes. One default layout is the current choice.
 
 None of these lists rests on observed use. They come from the code, from what established tools offer and from faults that users of other ADEs reported. Once Disnodo is in daily use, record each friction met and let that record reorder the polish list. A request seen in another tool's tracker is a lead, not proof.
@@ -89,6 +88,8 @@ Seamless switching is an experience to validate, not a promise of lossless trans
 - The transfer adds and never takes away. The original session, its provider's records and the workspace stay as they were.
 - Credentials, provider tokens, approvals and permissions never transfer. The receiving agent asks for its own under its provider's rules. Nothing sensitive transfers without the developer seeing it.
 - The handoff says where each part came from and when, and whether Disnodo observed it, an agent reported it or a model inferred it. The receiving agent gets it as context, not as verified fact.
+
+The first step is deliberately small. M4 offers a lightweight handoff when a developer needs one: a short note the developer reads and edits, sent to the receiving agent as a plain prompt, so it works with every provider. Extracting context automatically from a session, and any structured format, waits until handoffs in use show what a note leaves out.
 
 ## Success
 

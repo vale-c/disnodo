@@ -54,7 +54,7 @@ Anything that can write to a terminal can write a report, so Disnodo decides who
 
 Records are kept per source, at most 64 for each. Each record carries the time it took its present state, kind and words. Progress alone does not move that time, and neither do the agent's same words delivered by another of its jobs. The time is part of a request's identity, so a result that was seen returns when its program says something new. An unverified report never replaces or clears an agent's record. Neither does a `clear` or a terminal reset typed into the shell afterwards, so an agent's finished result survives a `reset`.
 
-The two agent CLIs differ:
+The two agents that report natively differ:
 
 - Codex 0.174 reports without setup and repeats its state on every redraw. Disnodo ignores a report that changes nothing, and it groups changes that arrive within 50 ms into one notification.
 - Claude Code 2.1.337 reports only after the terminal answers its support query, `OSC 7501 ; ?`. Claude Code sends a device-attributes query right after the support query. When the device-attributes reply arrives first, Claude Code treats the protocol as unsupported. The renderer's xterm.js answers device attributes, so the main process answers the support query as soon as output arrives, before it forwards that output to the renderer.
@@ -92,6 +92,6 @@ Keep these limits in mind:
 
 Disnodo deliberately does not use these other sources:
 
-- Provider hooks, such as Claude Code's `--settings` or Codex hooks, reach only agents that Disnodo starts itself, and they do not run before the user trusts the workspace. Revisit them if OSC 7501 proves insufficient once Disnodo launches agents in M1.
+- Provider hooks, such as Claude Code's `--settings` or Codex hooks, reach only agents that Disnodo starts itself, and they do not run before the user trusts the workspace. OSC 7501 is enough for Claude Code and Codex. M4 adds hooks for providers that do not write it, Gemini, OpenCode and Cursor first, with the same rule that only the agent Disnodo started speaks for its session.
 - Bell and OSC 9 or OSC 777 notifications say that something happened, but they carry no state.
 - Screen scraping, title parsing and idle-time guesses read presentation, not intent.
