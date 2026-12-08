@@ -1,4 +1,4 @@
-import { EditorState, Transaction } from '@codemirror/state';
+import { EditorState, Text, Transaction } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ChangedFile, FileContent, WorkspaceId } from '@shared/workspace';
@@ -46,8 +46,11 @@ export default function FileEditor(props: FileEditorProps) {
   const view = useRef<EditorView>(undefined);
   /** What the edits start from; a save compares against it. */
   const base = useRef<OnDisk>(undefined);
-  /** Versions this editor has moved past, so a read that was already late changes nothing. */
-  const passed = useRef(new Set<string>());
+  /**
+   * Versions a save replaced. A read that began before the save may still return one, so it is
+   * ignored until a read returns the saved version; after that the same bytes are a real write.
+   */
+  const replaced = useRef(new Set<string>());
   const saving = useRef(false);
   const [unsaved, setUnsaved] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -67,7 +70,6 @@ export default function FileEditor(props: FileEditorProps) {
     setDraft(workspaceId, path, { text, baseText: from.text, baseVersion: from.version });
   };
   const moveBase = (next: OnDisk) => {
-    if (base.current) passed.current.add(base.current.version);
     base.current = next;
   };
 
@@ -96,7 +98,11 @@ export default function FileEditor(props: FileEditorProps) {
         }
         return;
       }
+      replaced.current.add(from.version);
       moveBase({ text, version: result.value.version });
+      // A read that landed during the save may have shown this very version as someone else's.
+      const saved = result.value.version;
+      setConflict((shown) => (shown?.version === saved ? undefined : shown));
       remember(textOf(editor));
     } finally {
       saving.current = false;
@@ -166,7 +172,11 @@ export default function FileEditor(props: FileEditorProps) {
     editor.dispatch({
       effects: readOnlySlot.reconfigure(EditorState.readOnly.of(readOnly !== null)),
     });
-    if (content.version === from.version || passed.current.has(content.version)) return;
+    if (content.version === from.version) {
+      replaced.current.clear();
+      return;
+    }
+    if (replaced.current.has(content.version)) return;
     const disk = { text: content.text, version: content.version };
     const text = textOf(editor);
     if (text === disk.text) {
@@ -268,9 +278,9 @@ export default function FileEditor(props: FileEditorProps) {
   );
 }
 
-/** Replaces only the span that differs, outside undo, so the cursor and scroll stay put. */
+/** Replaces only the lines that differ, outside undo, so the cursor and scroll stay put. */
 function replaceQuietly(editor: EditorView, next: string): void {
-  // Positions in the editor count a line break as one character, whatever the file uses.
+  // Compared line by line, so the file's own line ending never enters the comparison.
   const now = editor.state.doc.toString();
   const target = next.replaceAll('\r\n', '\n');
   let start = 0;
@@ -284,7 +294,8 @@ function replaceQuietly(editor: EditorView, next: string): void {
     changes: {
       from: start,
       to: now.length - end,
-      insert: target.slice(start, target.length - end),
+      // Lines, not a string, so the editor keeps its own line ending whatever it is.
+      insert: Text.of(target.slice(start, target.length - end).split('\n')),
     },
     annotations: Transaction.addToHistory.of(false),
   });

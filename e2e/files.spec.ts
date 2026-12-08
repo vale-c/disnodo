@@ -127,3 +127,36 @@ test('unsaved edits outlive leaving the file and stop a quit that would lose the
     await launched.close();
   }
 });
+
+test('an agent’s write keeps a CRLF file’s line endings, and a revert to older bytes shows', async () => {
+  const launched = await launchWorkspace({}, { terminal: false });
+  const page = launched.window;
+  const readme = join(launched.worktree, 'README.md');
+  const lines = () => page.locator('.cm-content .cm-line').allTextContents();
+  try {
+    await writeFile(readme, 'one\r\ntwo\r\n');
+    const editor = await openReadme(launched);
+    await expect.poll(lines).toEqual(['one', 'two', '']);
+
+    // Following the agent is not an edit: nothing is marked unsaved.
+    await writeFile(readme, 'one\r\ntwo\r\nthree\r\n');
+    await expect.poll(lines).toEqual(['one', 'two', 'three', '']);
+    await expect(unsavedMark(page)).toBeHidden();
+
+    // A save writes the file's own line ending.
+    await editor.click();
+    await page.keyboard.press('ControlOrMeta+End');
+    await page.keyboard.type('four');
+    await save(page);
+    await expect.poll(() => readFile(readme, 'utf8')).toBe('one\r\ntwo\r\nthree\r\nfour');
+    await expect(unsavedMark(page)).toBeHidden();
+
+    // Going back to bytes the editor held before is a write like any other.
+    await page.waitForTimeout(2_000);
+    await writeFile(readme, 'one\r\ntwo\r\nthree\r\n');
+    await expect.poll(lines).toEqual(['one', 'two', 'three', '']);
+    await expect(unsavedMark(page)).toBeHidden();
+  } finally {
+    await launched.close();
+  }
+});

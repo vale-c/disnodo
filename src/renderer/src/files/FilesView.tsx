@@ -227,7 +227,8 @@ function FileReader({
       <div className={styles.files}>
         <Suspense fallback={bar}>
           <FileEditor
-            key={path}
+            // A file whose line ending changes on disk gets a new editor, which writes the new one.
+            key={`${path}\0${content.value.text.includes('\r\n') ? 'crlf' : 'lf'}`}
             workspaceId={workspaceId}
             path={path}
             content={content.value}
