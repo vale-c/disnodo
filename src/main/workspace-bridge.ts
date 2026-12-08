@@ -47,6 +47,7 @@ const schemas = {
     projectId,
     name: z.string().max(workspaceNameLimit),
     branch: z.string().min(1).max(4_096).optional(),
+    numbered: z.boolean().optional(),
   }),
   save: z.object({
     projectId,
@@ -160,8 +161,8 @@ export function registerWorkspaceBridge(router: IpcRouter, options: WorkspaceBri
   );
 
   router.handle(channels.workspaceList, schemas.none, () => manager.workspaces());
-  router.handle(channels.workspaceCreate, schemas.create, ({ projectId, name, branch }) =>
-    attempt(() => manager.createWorkspace(projectId, name, branch)),
+  router.handle(channels.workspaceCreate, schemas.create, ({ projectId, name, branch, numbered }) =>
+    attempt(() => manager.createWorkspace(projectId, name, branch, undefined, numbered)),
   );
   router.handle(channels.workspaceBranches, schemas.project, ({ id }) =>
     attempt(() => manager.branches(id)),

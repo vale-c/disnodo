@@ -352,6 +352,26 @@ describe('workspaces', { timeout: 40_000 }, () => {
     expect(manager.output(created.id, 0).text).toContain('$ echo setup-ran > setup.marker');
   });
 
+  it("numbers a task's workspace past every name, branch and folder already taken", async () => {
+    const { fixture, manager, project } = await approvedProject();
+    await manager.createWorkspace(project.id, 'Fix the header');
+    // A branch made outside Disnodo takes the next number too, and is left as it was.
+    await git(['branch', 'fix-the-header-2'], { cwd: fixture.project, env: gitEnv });
+    const third = await manager.createWorkspace(
+      project.id,
+      'Fix the header',
+      undefined,
+      undefined,
+      true,
+    );
+    expect(third).toMatchObject({ name: 'Fix the header 3', branch: 'fix-the-header-3' });
+    expect(
+      await manager.createWorkspace(project.id, 'Fix the header', undefined, undefined, true),
+    ).toMatchObject({
+      name: 'Fix the header 4',
+    });
+  });
+
   it('refuses a duplicate name and leaves nothing behind from a failed creation', async () => {
     const { fixture, manager, project } = await approvedProject();
     await manager.createWorkspace(project.id, 'twin');
