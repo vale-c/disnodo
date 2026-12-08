@@ -321,8 +321,7 @@ export class TerminalSession {
 
   /** Sends text as a terminal's paste would; with `submit`, presses Enter after it. */
   paste(text: string, submit: boolean): void {
-    // A paste that held the end marker could end the paste early and run the rest as keys.
-    const plain = text.replaceAll('\x1b[201~', '');
+    const plain = pasteText(text);
     // Unbracketed, a newline would submit early; a carriage return is what Enter sends.
     this.write(
       this.#mirror.modes.bracketedPasteMode
@@ -746,6 +745,17 @@ function procStat(pid: number): string[] | undefined {
   } catch {
     return undefined;
   }
+}
+
+/**
+ * Text as a paste may carry it: line breaks as newlines, and no control character but tab
+ * and newline. Pasted text can come from a page, a file name or another agent. Without ESC
+ * it cannot close a bracketed paste early, and without the rest it cannot press keys the
+ * developer never saw, such as Enter or Ctrl-U.
+ */
+export function pasteText(text: string): string {
+  // eslint-disable-next-line no-control-regex
+  return text.replace(/\r\n?/g, '\n').replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, '');
 }
 
 async function settlesWithin(promise: Promise<void>, timeoutMs: number): Promise<boolean> {
