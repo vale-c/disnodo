@@ -79,6 +79,12 @@ async function readOnlyReason(real: string, bytes: Buffer, text: string): Promis
   } catch {
     return 'Read-only on disk.';
   }
+  // A save replaces the file, so its folder must take a new entry too.
+  try {
+    await access(dirname(real), constants.W_OK);
+  } catch {
+    return 'Its folder is read-only on disk.';
+  }
   return null;
 }
 

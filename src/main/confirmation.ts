@@ -14,7 +14,9 @@ export type Ending =
       readonly jobs: readonly string[];
       /** Files edited in the window and not saved. */
       readonly unsaved: readonly string[];
-    };
+    }
+  /** Closing the window on macOS, where the app keeps running but the window's edits go. */
+  | { readonly kind: 'close-window'; readonly unsaved: readonly string[] };
 
 /**
  * Ending a running job, or quitting with edits not saved, loses work, so it
@@ -25,16 +27,24 @@ export async function confirmEnding(
   contents: WebContents | undefined,
   ending: Ending,
 ): Promise<boolean> {
-  const jobs = ending.kind === 'close-terminal' ? [ending.job] : ending.jobs;
-  const unsaved = ending.kind === 'quit' ? ending.unsaved : [];
+  const jobs =
+    ending.kind === 'close-terminal'
+      ? [ending.job]
+      : ending.kind === 'close-window'
+        ? []
+        : ending.jobs;
+  const unsaved = ending.kind === 'quit' || ending.kind === 'close-window' ? ending.unsaved : [];
   const subject = jobs.length === 1 ? jobs[0] : `${jobs.length} jobs`;
+  const files = unsaved.length === 1 ? unsaved[0] : `${unsaved.length} files`;
   const { message, button } =
-    jobs.length === 0
-      ? {
-          message: `Quit with unsaved changes in ${unsaved.length === 1 ? unsaved[0] : `${unsaved.length} files`}?`,
-          button: 'Quit without saving',
-        }
-      : promptFor(ending, subject ?? '');
+    jobs.length > 0
+      ? promptFor(ending, subject ?? '')
+      : ending.kind === 'close-window'
+        ? {
+            message: `Close the window with unsaved changes in ${files}?`,
+            button: 'Close without saving',
+          }
+        : { message: `Quit with unsaved changes in ${files}?`, button: 'Quit without saving' };
   const details = [
     ...(jobs.length > 0
       ? [
@@ -71,6 +81,8 @@ function promptFor(ending: Ending, subject: string): { message: string; button: 
       return { message: `Forget ${ending.name} with ${subject} running?`, button: 'Forget' };
     case 'close-terminal':
       return { message: `Close the terminal running ${subject}?`, button: 'Close terminal' };
+    case 'close-window':
+      return { message: 'Close the window?', button: 'Close' };
   }
 }
 
