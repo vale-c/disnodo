@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ProjectId, ProjectInfo, WorkspaceId, WorkspaceInfo } from '@shared/workspace';
 import { editorChoices, isProjectForgettable, workspaceActions } from './actions';
+import { attemptNames, siblingAttempts } from './attempts';
 
 const workspace = (patch: Partial<WorkspaceInfo> = {}): WorkspaceInfo => ({
   id: 'w' as WorkspaceId,
@@ -142,5 +143,39 @@ describe('isProjectForgettable', () => {
     expect(isProjectForgettable(shop, own)).toBe(false);
     expect(isProjectForgettable({ ...shop, gone: true }, own)).toBe(true);
     expect(isProjectForgettable(shop, [workspace({ projectId: 'other' as ProjectId })])).toBe(true);
+  });
+});
+
+describe('attempts', () => {
+  it('names each attempt for its task and agent, numbering an agent that repeats', () => {
+    expect(attemptNames('Fix login', ['Claude Code'])).toEqual(['Fix login']);
+    expect(attemptNames('Fix login', ['Claude Code', 'Codex', 'Claude Code'])).toEqual([
+      'Fix login · Claude Code',
+      'Fix login · Codex',
+      'Fix login · Claude Code 2',
+    ]);
+  });
+
+  it('offers to keep one attempt while others at its task are listed', () => {
+    const [claude, codex, again] = attemptNames('Fix login', [
+      'Claude Code',
+      'Codex',
+      'Claude Code',
+    ]);
+    const at = (name = '', id = name) => workspace({ id: id as WorkspaceId, name });
+    const kept = at(claude);
+    const listed = [
+      kept,
+      at(codex),
+      at(again),
+      // Another task, a name that only looks like an attempt and another project's attempt.
+      at('Fix logout · Codex'),
+      at('Fix login · notes'),
+      workspace({ id: 'q' as WorkspaceId, projectId: 'other' as ProjectId, name: codex ?? '' }),
+    ];
+    expect(siblingAttempts(kept, listed).map(({ name }) => name)).toEqual([codex, again]);
+    expect(workspaceActions(kept, undefined, listed)).toContain('keep');
+    expect(siblingAttempts(at('Fix login'), listed)).toEqual([]);
+    expect(workspaceActions(kept, undefined, [kept])).not.toContain('keep');
   });
 });

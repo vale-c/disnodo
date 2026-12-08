@@ -10,16 +10,24 @@ import {
   type WorkspaceInfo,
 } from '@shared/workspace';
 import { isAgentId, type AgentId, type AgentInfo } from '@shared/agents';
-import { Bot, ChevronDown, GitBranch, X } from 'lucide-react';
+import { Bot, ChevronDown, GitBranch, Plus, X } from 'lucide-react';
 import { CommandPalette, type PaletteWords } from '../shell/CommandPalette';
 import { platform } from '../platform';
 import { Button } from '../ui/Button';
+import { attemptLimit, attemptNames } from './attempts';
 import styles from './NewWorkspace.module.css';
 
 /** An agent to start in the new workspace, on the task the form describes. */
 export interface Task {
   readonly agent: AgentId;
   readonly prompt: string;
+}
+
+/** Where a workspace stands among the attempts one prompt started, in the order they start. */
+export interface Attempt {
+  readonly index: number;
+  /** Every attempt's workspace name, the first one's included. */
+  readonly names: readonly string[];
 }
 
 interface NewWorkspaceProps {
@@ -29,7 +37,12 @@ interface NewWorkspaceProps {
   readonly defaultAgent: AgentId | undefined;
   /** Called when the workspace exists, even if this form was left meanwhile. */
   /** `waited` is false when this form was left before the creation finished. */
-  readonly onCreated: (workspace: WorkspaceInfo, waited: boolean, task: Task | undefined) => void;
+  readonly onCreated: (
+    workspace: WorkspaceInfo,
+    waited: boolean,
+    task: Task | undefined,
+    attempt: Attempt | undefined,
+  ) => void;
   readonly onAbandonedFailure: (name: string, error: string) => void;
   /** Absent when there is nothing to go back to. */
   readonly onCancel: (() => void) | undefined;
@@ -71,6 +84,8 @@ export function NewWorkspace({
   /** Undefined until one is picked here: the default can arrive after the form opens. */
   const [picked, setAgent] = useState<AgentId | null>();
   const agent = picked === undefined ? (defaultAgent ?? null) : picked;
+  /** More agents to send the same task to, each in a workspace of its own. */
+  const [more, setMore] = useState<readonly AgentId[]>([]);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string>();
   /** The list of the project's branches, while one is being chosen. It opens before it is read. */
@@ -91,9 +106,18 @@ export function NewWorkspace({
     nameField.current?.focus();
   }, [existing]);
   const prompt = agent ? text.trim() : '';
-  const name = agent ? (existing ? nameFor(existing) : taskName(prompt)) : text.trim();
+  /** The agents that start on the task, one workspace each. */
+  const team: readonly AgentId[] = agent ? [agent, ...more] : [];
+  const agentName = (id: AgentId) => agents.find((option) => option.id === id)?.name ?? id;
+  const names = agent
+    ? existing
+      ? [nameFor(existing)]
+      : attemptNames(taskName(prompt), team.map(agentName))
+    : [text.trim()];
+  const name = names[0] ?? '';
   const slug = workspaceSlug(name);
   const chosenAgent = agents.find((option) => option.id === agent);
+  const canAdd = agent !== null && !existing && team.length < attemptLimit;
   // Said here in the runtime's words, before anything is asked of it.
   const refusal = existing?.holder
     ? branchRefusals.checkedOut(existing.name, existing.holder)
@@ -131,15 +155,27 @@ export function NewWorkspace({
     if (!slug || pending || refusal) return;
     setPending(true);
     setError(undefined);
-    const task = agent && prompt ? { agent, prompt } : undefined;
-    const creating = window.disnodo.workspaces.create(project.id, name, existing?.name);
-    // The form goes at once; what creating it says arrives as a notice.
-    leave?.();
-    const result = await creating;
-    setPending(false);
-    if (result.ok) onCreated(result.value, mounted.current, task);
-    else if (mounted.current) setError(result.error);
-    else onAbandonedFailure(name, result.error);
+    const attempts = names.map((each, index) => {
+      const starter = team[index];
+      return { name: each, task: starter && prompt ? { agent: starter, prompt } : undefined };
+    });
+    // One at a time, so the attempts sit together in the list in the order they were asked for.
+    for (const [index, { name: each, task }] of attempts.entries()) {
+      const creating = window.disnodo.workspaces.create(project.id, each, existing?.name);
+      // The form goes at once; what creating it says arrives as a notice.
+      if (index === 0) leave?.();
+      const result = await creating;
+      if (index === 0) setPending(false);
+      // Only the first attempt is shown, and only by a form still waiting for it.
+      const waited = index === 0 && mounted.current;
+      const attempt = attempts.length > 1 ? { index, names } : undefined;
+      if (result.ok) onCreated(result.value, waited, task, attempt);
+      else if (waited) {
+        // Nothing has started yet, so the form says why and keeps the task.
+        setError(result.error);
+        return;
+      } else onAbandonedFailure(each, result.error);
+    }
   };
 
   const startBackground = useEffectEvent(() => {
@@ -151,6 +187,12 @@ export function NewWorkspace({
     handledRequest.current = backgroundRequest;
     startBackground();
   }, [backgroundRequest]);
+
+  const agentOptions = agents.map((option) => (
+    <option key={option.id} value={option.id}>
+      {option.name}
+    </option>
+  ));
 
   const form = (
     <form
@@ -208,18 +250,65 @@ export function NewWorkspace({
                 onChange={(event) => {
                   const id = event.target.value;
                   setAgent(isAgentId(id) ? id : null);
+                  if (!isAgentId(id)) setMore([]);
                   nameField.current?.focus();
                 }}
               >
-                {agents.map((option) => (
-                  <option key={option.id} value={option.id}>
-                    {option.name}
-                  </option>
-                ))}
+                {agentOptions}
                 <option value="">No agent</option>
               </select>
               <ChevronDown aria-hidden />
             </label>
+          )}
+          {agent !== null &&
+            more.map((each, index) => (
+              <span key={index} className={styles.also}>
+                <label className={styles.chip}>
+                  <Bot aria-hidden />
+                  <select
+                    aria-label={`Agent ${index + 2}`}
+                    value={each}
+                    disabled={pending}
+                    onChange={(event) => {
+                      const id = event.target.value;
+                      if (!isAgentId(id)) return;
+                      setMore((now) => now.map((was, at) => (at === index ? id : was)));
+                      nameField.current?.focus();
+                    }}
+                  >
+                    {agentOptions}
+                  </select>
+                  <ChevronDown aria-hidden />
+                </label>
+                <button
+                  type="button"
+                  className={styles.remove}
+                  aria-label={`Remove agent ${index + 2}`}
+                  title="Remove this agent"
+                  disabled={pending}
+                  onClick={() => {
+                    setMore((now) => now.filter((_, at) => at !== index));
+                    nameField.current?.focus();
+                  }}
+                >
+                  <X aria-hidden />
+                </button>
+              </span>
+            ))}
+          {canAdd && (
+            <button
+              type="button"
+              className={styles.chip}
+              aria-label="Add an agent"
+              title="Also send the task to another agent, in a workspace of its own"
+              disabled={pending}
+              onClick={() => {
+                setMore((now) => [...now, team.at(-1) ?? agent]);
+                nameField.current?.focus();
+              }}
+            >
+              <Plus aria-hidden />
+            </button>
           )}
           {existing ? (
             <button
@@ -241,8 +330,9 @@ export function NewWorkspace({
             <button
               type="button"
               className={styles.chip}
-              disabled={pending}
-              title="Use an existing branch"
+              // A branch can be checked out in one folder, so each attempt makes its own.
+              disabled={pending || more.length > 0}
+              title={more.length > 0 ? 'Each agent starts a new branch' : 'Use an existing branch'}
               onClick={() => void chooseBranch()}
             >
               <GitBranch aria-hidden />
@@ -272,7 +362,11 @@ export function NewWorkspace({
               shortcut="Enter"
               disabled={!slug || pending || refusal !== undefined}
             >
-              {agent ? 'Start task' : 'Create workspace'}
+              {!agent
+                ? 'Create workspace'
+                : team.length > 1
+                  ? `Start ${team.length} attempts`
+                  : 'Start task'}
             </Button>
           </div>
         </div>
@@ -284,6 +378,16 @@ export function NewWorkspace({
               <>
                 <span className={styles.mono}>{existing.name}</span> as it is, at {existing.commit}
               </>
+            ) : names.length > 1 ? (
+              <>
+                {names.map((each, index) => (
+                  <span key={index}>
+                    {index > 0 && ', '}
+                    <span className={styles.mono}>{workspaceSlug(each)}</span>
+                  </span>
+                ))}{' '}
+                from {project.base || 'HEAD'}
+              </>
             ) : (
               <>
                 <span className={styles.mono}>{slug}</span> from {project.base || 'HEAD'}
@@ -291,13 +395,15 @@ export function NewWorkspace({
             )}
             <span className={styles.dot}> in </span>
             <span className={styles.mono}>
-              {project.workspacesDisplayRoot}/{slug}
+              {project.workspacesDisplayRoot}/{names.length > 1 ? '' : slug}
             </span>
           </span>
         )}
         <span>
           {plan(project.recipe)}
-          {chosenAgent && ` ${chosenAgent.name} starts on the task.`}
+          {team.length > 1
+            ? ' Each agent starts on the task in a workspace of its own.'
+            : chosenAgent && ` ${chosenAgent.name} starts on the task.`}
         </span>
       </div>
       {(refusal ?? error) && (
