@@ -49,8 +49,11 @@ export type TerminalLauncher = (request: {
 }) => Promise<CreateTerminalOptions>;
 
 export interface TerminalBridge {
-  /** Ends the session and drops every window's attachment to it. */
-  close(id: TerminalSessionId): void;
+  /**
+   * Ends the session and drops every window's attachment to it. Resolves once its process has
+   * exited, which a program that ignores the hangup may never do.
+   */
+  close(id: TerminalSessionId): Promise<void>;
 }
 
 /**
@@ -96,7 +99,7 @@ export function registerTerminalBridge(
       byId.get(id)?.detach();
       byId.delete(id);
     }
-    host.close(id);
+    return host.close(id);
   };
 
   router.handle(channels.terminalCreate, schemas.create, (request) =>
@@ -133,7 +136,7 @@ export function registerTerminalBridge(
     if (job !== undefined && !(await confirmEnding(contents, { kind: 'close-terminal', job }))) {
       return false;
     }
-    close(id);
+    void close(id);
     return true;
   });
 

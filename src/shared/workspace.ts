@@ -200,6 +200,8 @@ export function workspaceSlug(name: string): string {
 export interface Removal {
   /** Uncommitted paths Git reports in the worktree, as `XY path` from `git status --porcelain`. */
   readonly changes: readonly string[];
+  /** Identifies those changes and their contents; deleting with it discards exactly them. */
+  readonly fingerprint: string;
   /** Why Git has the worktree locked, '' for a lock without a reason; null when unlocked. */
   readonly locked: string | null;
   /** Jobs running in the workspace's terminals, which deleting ends. */

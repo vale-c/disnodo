@@ -27,7 +27,7 @@ Disnodo keeps each agent's real TUI as the session, for any of 13 CLIs, and ties
 
 1. **Daily use.** Run the owner's week in Disnodo and keep a friction log. Each entry names the task, what got in the way and what the owner did instead. The log, not this list, decides what comes next.
 2. **Agent delegation.** Shipped in #43: an agent runs `disnodo new`, `list`, `show`, `send` and `wait` to start agents in new workspaces and follow them, and a terminal reaches only what it delegated. Still to do:
-   - Validate it with a real Claude Code or Codex delegating real tasks. So far only stand-in agents in the e2e test have used it, and it is untested in the packaged app.
+   - Validated on 2026-12-08 with real Claude Code 2.1.339 and Codex 0.174 through the e2e harness: `new`, `wait`, a follow-up `send` and a second `wait`. Folder-trust prompts need the developer, in the delegate's terminal. Untested in the packaged app.
    - Keep `disnodo list` across a restart. Today the delegates stay in the sidebar, but the command forgets them.
    - Start a task in the background from the UI and stay where you are.
    - Send one prompt to several agents, each in its own workspace, compare them in Changes, keep one and archive the rest.

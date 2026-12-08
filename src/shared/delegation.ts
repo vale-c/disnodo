@@ -11,6 +11,8 @@ export type DelegationRequest =
       readonly name: string;
       readonly task: string;
       readonly agent?: AgentId | undefined;
+      /** A commit to start from, as the caller's checkout names it; the project's HEAD if absent. */
+      readonly from?: string | undefined;
     }
   | { readonly op: 'list' }
   | { readonly op: 'show'; readonly target: string; readonly lines?: number | undefined }
@@ -25,6 +27,16 @@ export interface DelegateStatus {
   readonly agent: string;
   /** working, waiting (on the developer), ready (a result or error to read), idle or ended. */
   readonly state: 'working' | 'waiting' | 'ready' | 'idle' | 'ended';
+  /**
+   * Whether the agent is done with what it was last given: it ended, it waits on the developer,
+   * or it reported finishing a turn or was seen working since. Never inferred from silence.
+   */
+  readonly finished: boolean;
+  /**
+   * Whether this agent reports its activity: a native agent, or another once it has. Without
+   * reports, `finished` stays false until the agent ends.
+   */
+  readonly reports: boolean;
   /** What the agent last reported, such as the question it asks. */
   readonly detail: string;
   readonly changes: {

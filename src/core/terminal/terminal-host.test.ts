@@ -222,7 +222,7 @@ describe('TerminalHost', () => {
     });
     if (info.status.kind !== 'running') throw new Error('expected a running session');
     const pid = info.status.pid;
-    host.close(info.id);
+    void host.close(info.id);
     expect(host.list()).toEqual([]);
     await until(() => !isAlive(pid));
   });
@@ -844,11 +844,11 @@ describe('kept sessions', () => {
     expect(host.list()[0]).toEqual(past);
     expect(host.get(past.id)).toBeUndefined();
 
-    host.close(past.id);
+    void host.close(past.id);
     expect(host.list().map(({ id }) => id)).toEqual([live.id]);
     expect(store.all()).toEqual([]);
     expect(changes.length).toBeGreaterThan(1);
-    host.close(past.id);
+    void host.close(past.id);
   });
 
   it('keeps a session that reported a result, and drops the row when it is closed', async () => {
@@ -867,7 +867,7 @@ describe('kept sessions', () => {
       programs: [{ state: 'done', message: 'Rebased', source: 'agent' }],
     });
 
-    host.close(info.id);
+    void host.close(info.id);
     expect(store.all()).toEqual([]);
   });
 

@@ -3,7 +3,7 @@ import { chmod, mkdir, rm, writeFile } from 'node:fs/promises';
 import { createServer, type Server, type Socket } from 'node:net';
 import { delimiter, dirname, join } from 'node:path';
 import { z } from 'zod';
-import { agentIds, agentName, type AgentId } from '@shared/agents';
+import { agentIds, agentName, agentProvider, type AgentId } from '@shared/agents';
 import { needKinds, sessionActivity, sessionNeeds } from '@shared/attention';
 import {
   delegationEnv,
@@ -32,6 +32,11 @@ const request = z.object({
       name: z.string().min(1).max(80),
       task: z.string().min(1).max(100_000),
       agent: z.enum(agentIds).optional(),
+      // A commit the caller's checkout can name, such as HEAD or a branch; never an option.
+      from: z
+        .string()
+        .regex(/^[^-\s][^\s]{0,255}$/)
+        .optional(),
     }),
     z.object({ op: z.literal('list') }),
     z.object({
@@ -50,6 +55,10 @@ const request = z.object({
 interface Delegate {
   readonly workspaceId: WorkspaceId;
   readonly sessionId: TerminalSessionId;
+  /** When the agent was last given something to do: its task, or what was sent after. */
+  askedAt: number;
+  /** Whether the agent has been seen working since then. */
+  worked: boolean;
 }
 
 export interface DelegationOptions {
@@ -76,6 +85,7 @@ export class Delegation {
   /** Token → what that terminal delegated, oldest first. */
   readonly #delegates = new Map<string, Delegate[]>();
   #server: Server | undefined;
+  #unsubscribe: (() => void) | undefined;
 
   constructor(options: DelegationOptions) {
     this.#options = options;
@@ -123,9 +133,23 @@ export class Delegation {
     await chmod(this.socketPath, 0o600);
     await chmod(dirname(this.socketPath), 0o700).catch(() => undefined);
     this.#server = server;
+    // Work is seen as it happens: a turn can start and end between two looks.
+    const { host } = this.#options;
+    this.#unsubscribe = host.onChange(() => {
+      const working = new Set(
+        host
+          .list()
+          .filter((session) => sessionActivity(session).kind === 'working')
+          .map(({ id }) => id),
+      );
+      for (const delegate of [...this.#delegates.values()].flat()) {
+        if (working.has(delegate.sessionId)) delegate.worked = true;
+      }
+    });
   }
 
   dispose(): void {
+    this.#unsubscribe?.();
     this.#server?.close();
     this.#server = undefined;
   }
@@ -170,7 +194,12 @@ export class Delegation {
         const from = workspaces.find((workspace) => workspace.id === caller);
         if (!from || from.archived)
           throw new Error('The workspace this terminal belongs to is gone.');
-        const workspace = await manager.createWorkspace(from.projectId, request.name);
+        const workspace = await manager.createWorkspace(
+          from.projectId,
+          request.name,
+          undefined,
+          request.from === undefined ? undefined : { ref: request.from, cwd: from.path },
+        );
         const agent = request.agent ?? this.#options.defaultAgent();
         const session = host.create(
           await launch({
@@ -180,10 +209,16 @@ export class Delegation {
             prompt: request.task,
           }),
         );
+        const delegate: Delegate = {
+          workspaceId: workspace.id,
+          sessionId: session.id,
+          askedAt: Date.now(),
+          worked: false,
+        };
         const delegates = this.#delegates.get(token) ?? [];
-        delegates.push({ workspaceId: workspace.id, sessionId: session.id });
+        delegates.push(delegate);
         this.#delegates.set(token, delegates);
-        return this.#status({ workspaceId: workspace.id, sessionId: session.id }, workspace);
+        return this.#status(delegate, workspace);
       }
       case 'list': {
         const workspaces = await manager.workspaces();
@@ -205,9 +240,21 @@ export class Delegation {
       case 'send': {
         const { delegate } = await this.#find(token, request.target);
         const session = host.get(delegate.sessionId);
-        if (session?.info.status.kind !== 'running') {
+        // Once the agent exits its terminal is a shell, which would run the text as a command.
+        if (!session || !(await session.agentRunning())) {
           throw new Error('That agent has ended, so nothing can be sent to it.');
         }
+        // A prompt for the developer, such as an approval, is theirs to answer, not another agent's.
+        const blocked = sessionNeeds(session.info).find(
+          (need) => needKinds[need.kind].level === 'blocked',
+        );
+        if (blocked) {
+          throw new Error(
+            `That agent waits on the developer (${needKinds[blocked.kind].word}: ${blocked.fact}), who answers it in Disnodo. Send once it is working again.`,
+          );
+        }
+        delegate.askedAt = Date.now();
+        delegate.worked = false;
         session.paste(request.text, true);
         return { sent: true };
       }
@@ -234,6 +281,7 @@ export class Delegation {
   async #status(delegate: Delegate, workspace: WorkspaceInfo | undefined): Promise<DelegateStatus> {
     const { host, manager } = this.#options;
     const session = host.list().find(({ id }) => id === delegate.sessionId);
+    const running = (await host.get(delegate.sessionId)?.agentRunning()) ?? false;
     const changes = await manager.changeSummary(delegate.workspaceId).catch(() => null);
     const base = {
       name: workspace?.name ?? '(gone)',
@@ -241,16 +289,22 @@ export class Delegation {
       branch: workspace?.branch ?? '',
       path: workspace?.path ?? '',
       agent: session?.agent ? agentName(session.agent) : 'agent',
+      // Native agents report; another may, and counts once it has.
+      reports:
+        session !== undefined &&
+        ((session.agent !== undefined && agentProvider(session.agent).integration === 'native') ||
+          session.programs.some((record) => record.source === 'agent')),
       changes: changes && {
         files: changes.fileCount,
         additions: changes.additions,
         deletions: changes.deletions,
       },
     };
-    if (session?.status.kind !== 'running') {
+    if (!session || !running) {
       return {
         ...base,
         state: 'ended',
+        finished: true,
         detail: 'The agent’s terminal has closed or its program ended.',
       };
     }
@@ -264,12 +318,28 @@ export class Delegation {
       return {
         ...base,
         state: 'waiting',
+        finished: true,
         detail: `${needKinds[blocked.kind].word}: ${blocked.fact}`,
       };
-    if (activity.kind === 'working') return { ...base, state: 'working', detail: words };
+    if (activity.kind === 'working')
+      return { ...base, state: 'working', finished: false, detail: words };
+    // Finished with what it was last asked only on the agent's word: a turn it reported ending
+    // since then, or work seen since then that stopped. Silence is not an answer.
+    const turnEnded = session.programs.some(
+      (record) =>
+        record.source === 'agent' &&
+        (record.state === 'done' || record.state === 'error') &&
+        record.since >= delegate.askedAt,
+    );
+    const finished = turnEnded || delegate.worked;
     const ready = needs.find((need) => needKinds[need.kind].level === 'ready');
     if (ready)
-      return { ...base, state: 'ready', detail: `${needKinds[ready.kind].word}: ${ready.fact}` };
-    return { ...base, state: 'idle', detail: words };
+      return {
+        ...base,
+        state: 'ready',
+        finished,
+        detail: `${needKinds[ready.kind].word}: ${ready.fact}`,
+      };
+    return { ...base, state: 'idle', finished, detail: words };
   }
 }
