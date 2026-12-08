@@ -10,6 +10,16 @@ export interface TerminalSize {
   readonly rows: number;
 }
 
+/**
+ * What became of text sent to an agent: delivered, or refused because the session is gone, its
+ * agent has ended (its terminal is then a shell that would run the text) or the agent waits on
+ * the developer, whose answer the text must not become.
+ */
+export type AgentDelivery =
+  | { readonly sent: true }
+  | { readonly sent: false; readonly reason: 'missing' | 'ended' }
+  | { readonly sent: false; readonly reason: 'blocked'; readonly need: string };
+
 export interface TerminalExit {
   readonly exitCode: number;
   /** The signal number that ended the process, if any. */

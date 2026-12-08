@@ -379,9 +379,10 @@ export function App() {
 
   /**
    * Types review comments into the workspace's agent and submits them: into the session on
-   * screen when it is a running agent, else into the latest running agent.
+   * screen when it is a running agent, else into the latest running agent. Main delivers only
+   * while that agent still runs and waits on nobody.
    */
-  const sendToAgent = (text: string, subject = 'the review'): boolean => {
+  const sendToAgent = async (text: string, subject = 'the review'): Promise<boolean> => {
     const running = workspaceSessions.filter(
       (session) => session.agent !== undefined && session.status.kind === 'running',
     );
@@ -393,7 +394,18 @@ export function App() {
       });
       return false;
     }
-    api.terminal.paste(target.id, text, true);
+    const delivery = await api.terminal.sendToAgent(target.id, text);
+    if (!delivery.sent) {
+      setNotice({
+        tone: 'failure',
+        text:
+          delivery.reason === 'blocked'
+            ? `${target.title} is waiting on you (${delivery.need}). Answer it, then send ${subject}.`
+            : `${target.title} is no longer running, so ${subject} was not sent. Start an agent, then send it.`,
+      });
+      selectSession(target.id);
+      return false;
+    }
     selectSession(target.id);
     focusTerminal();
     setNotice({ tone: 'done', text: `Sent ${subject} to ${target.title}.` });

@@ -11,7 +11,7 @@ interface InspectBarProps {
   readonly state: Exclude<InspectState, { kind: 'off' }>;
   readonly viewport: Viewport;
   /** Gives the message to the workspace's agent; false when no agent can take it. */
-  readonly onSend: (text: string) => boolean;
+  readonly onSend: (text: string) => Promise<boolean>;
 }
 
 /**
@@ -42,7 +42,7 @@ export function InspectBar({ state, viewport, onSend }: InspectBarProps) {
       return;
     }
     // Without an agent the notice says so, and the note stays for when one runs.
-    if (onSend(result.value)) void api.inspect(false);
+    if (await onSend(result.value)) void api.inspect(false);
   };
 
   if (!picked) {

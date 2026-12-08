@@ -2,7 +2,9 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { SerializeAddon } from '@xterm/addon-serialize';
 import { Terminal as HeadlessTerminal } from '@xterm/headless';
 import { spawn, type IPty } from 'node-pty';
+import { needKinds, sessionNeeds } from '@shared/attention';
 import {
+  type AgentDelivery,
   flowHighWatermark,
   flowLowWatermark,
   terminalSizeLimits,
@@ -333,6 +335,27 @@ export class TerminalSession {
     return lines.join('\n');
   }
 
+  /**
+   * Types `text` into the agent and submits it, only while the agent Disnodo launched here still
+   * runs and waits on nobody. Every message Disnodo itself sends an agent comes through here:
+   * once the agent exits its terminal is a shell, which would run the text as commands.
+   */
+  async sendToAgent(text: string): Promise<AgentDelivery> {
+    if (!(await this.agentRunning())) return { sent: false, reason: 'ended' };
+    const blocked = sessionNeeds(this.#info).find(
+      (need) => needKinds[need.kind].level === 'blocked',
+    );
+    if (blocked) {
+      return {
+        sent: false,
+        reason: 'blocked',
+        need: `${needKinds[blocked.kind].word}: ${blocked.fact}`,
+      };
+    }
+    this.paste(text, true);
+    return { sent: true };
+  }
+
   /** Sends text as a terminal's paste would; with `submit`, presses Enter after it. */
   paste(text: string, submit: boolean): void {
     const plain = pasteText(text);
@@ -456,7 +479,8 @@ export class TerminalSession {
         clearInterval(this.#pasteWatch);
       } else if (this.#sawOutput && now - this.#lastOutput >= pasteQuietMs) {
         clearInterval(this.#pasteWatch);
-        this.paste(text, true);
+        // An agent that failed to start leaves its shell, which must not get the prompt.
+        void this.sendToAgent(text);
       }
     }, 200);
   }

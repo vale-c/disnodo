@@ -81,7 +81,7 @@ interface RunPaneProps {
    * Gives text to the workspace's agent, such as review comments or the page's errors; false when
    * no agent can take it. `subject` names it in the notice.
    */
-  readonly onSendToAgent: (text: string, subject?: string) => boolean;
+  readonly onSendToAgent: (text: string, subject?: string) => Promise<boolean>;
   /** Archive or delete the workspace, offered once its pull request merged. */
   readonly onFinish: (action: 'archive' | 'delete') => void;
 }

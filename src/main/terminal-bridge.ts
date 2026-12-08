@@ -3,7 +3,12 @@ import { z } from 'zod';
 import type { CreateTerminalOptions, TerminalHost } from '../core/terminal/terminal-host';
 import type { TerminalAttachment, TerminalSink } from '../core/terminal/terminal-session';
 import { channels } from '@shared/ipc';
-import type { TerminalEvent, TerminalSessionId, TerminalSize } from '@shared/terminal';
+import type {
+  AgentDelivery,
+  TerminalEvent,
+  TerminalSessionId,
+  TerminalSize,
+} from '@shared/terminal';
 import type { WorkspaceId } from '@shared/workspace';
 import { agentIds, canResume, type AgentId } from '@shared/agents';
 import { confirmEnding } from './confirmation';
@@ -34,7 +39,7 @@ const schemas = {
     binary: z.boolean(),
   }),
   resize: z.object({ id: sessionId, size }),
-  paste: z.object({ id: sessionId, text: z.string().max(200_000), submit: z.boolean() }),
+  sendToAgent: z.object({ id: sessionId, text: z.string().max(200_000) }),
   ack: z.object({ id: sessionId, chars: z.number().int().nonnegative() }),
   none: z.undefined(),
 };
@@ -157,9 +162,12 @@ export function registerTerminalBridge(
   router.on(channels.terminalInput, schemas.input, ({ id, data, binary }) => {
     host.get(id)?.write(binary ? Buffer.from(data, 'latin1') : data);
   });
-  router.on(channels.terminalPaste, schemas.paste, ({ id, text, submit }) => {
-    host.get(id)?.paste(text, submit);
-  });
+  router.handle(
+    channels.terminalSendToAgent,
+    schemas.sendToAgent,
+    ({ id, text }): Promise<AgentDelivery> =>
+      host.get(id)?.sendToAgent(text) ?? Promise.resolve({ sent: false, reason: 'missing' }),
+  );
   router.on(channels.terminalResize, schemas.resize, ({ id, size }) => {
     host.get(id)?.resize(size);
   });

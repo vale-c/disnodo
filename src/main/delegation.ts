@@ -341,17 +341,14 @@ export class Delegation {
             'That agent’s session ended with an earlier run of Disnodo, so nothing can be sent to it until the developer resumes it in Disnodo.',
           );
         }
-        // Once the agent exits its terminal is a shell, which would run the text as a command.
-        if (!session || !(await session.agentRunning())) {
-          throw new Error('That agent has ended, so nothing can be sent to it.');
-        }
-        // A prompt for the developer, such as an approval, is theirs to answer, not another agent's.
-        const blocked = sessionNeeds(session.info).find(
-          (need) => needKinds[need.kind].level === 'blocked',
-        );
-        if (blocked) {
+        if (!session) throw new Error('That agent has ended, so nothing can be sent to it.');
+        const delivery = await session.sendToAgent(request.text);
+        if (!delivery.sent) {
+          // A prompt for the developer, such as an approval, is theirs to answer, not another agent's.
           throw new Error(
-            `That agent waits on the developer (${needKinds[blocked.kind].word}: ${blocked.fact}), who answers it in Disnodo. Send once it is working again.`,
+            delivery.reason === 'blocked'
+              ? `That agent waits on the developer (${delivery.need}), who answers it in Disnodo. Send once it is working again.`
+              : 'That agent has ended, so nothing can be sent to it.',
           );
         }
         delegate.askedAt = Date.now();
@@ -361,7 +358,6 @@ export class Delegation {
         } catch (error) {
           console.error('[delegation] keeping when a delegate was asked failed', error);
         }
-        session.paste(request.text, true);
         return { sent: true };
       }
     }
