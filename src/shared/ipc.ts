@@ -61,6 +61,8 @@ export const channels = {
   /** Opens the workspace's checkout in one of the known editors, which becomes the choice. */
   workspaceOpenInEditor: 'workspace:open-in-editor',
   agentList: 'agent:list',
+  /** Every known agent: whether it is installed, its version and what Disnodo supports for it. */
+  agentDiagnose: 'agent:diagnose',
   settingsGet: 'settings:get',
   settingsSet: 'settings:set',
   editorList: 'editor:list',

@@ -16,6 +16,7 @@ import {
 } from '@shared/themes';
 import { useColorScheme } from '../theme';
 import { IconButton } from '../ui/IconButton';
+import { ProviderTable } from './ProviderTable';
 import styles from './SettingsDialog.module.css';
 
 interface SettingsDialogProps {
@@ -115,6 +116,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
                   onSave={(id, text) => props.onChange({ agentArgs: { id, text } })}
                 />
               )}
+              <ProviderTable />
             </Section>
             <Section title="Notifications">
               <Row label="When an agent waits" hint="Only while Disnodo is in the background.">

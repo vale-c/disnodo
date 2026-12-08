@@ -9,6 +9,10 @@ import { join } from 'node:path';
 import process from 'node:process';
 
 const args = process.argv.slice(2);
+if (args.length === 1 && args[0] === '--version') {
+  process.stdout.write('codex-cli 0.98.0\n');
+  process.exit(0);
+}
 appendFileSync(process.env.CODEX_ARGS_LOG, `${JSON.stringify(args)}\n`);
 if (args[0] !== 'resume') {
   const now = new Date();
