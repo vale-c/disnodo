@@ -472,9 +472,10 @@ export function App() {
     if (next) selectSession(next.id);
   };
 
-  const [addingProject, setAddingProject] = useState(false);
+  // Where the add dialog opens: its list of sources, or straight at clone or new.
+  const [addingProject, setAddingProject] = useState<false | 'any' | 'clone' | 'new'>(false);
   const addProject = () => {
-    setAddingProject(true);
+    setAddingProject('any');
   };
   const added = async (project: ProjectInfo) => {
     const added = project;
@@ -1138,7 +1139,8 @@ export function App() {
 
   const addDialog = (
     <AddProject
-      open={addingProject}
+      open={addingProject !== false}
+      start={addingProject === false || addingProject === 'any' ? undefined : addingProject}
       onClose={() => {
         setAddingProject(false);
       }}
@@ -1193,7 +1195,22 @@ export function App() {
   if (projects.length === 0) {
     return (
       <>
-        <Welcome notice={notice} onAddProject={addProject} />
+        <Welcome
+          notice={notice}
+          agents={agents}
+          onOpenFolder={() => {
+            void (async () => {
+              const project = await attempt(api.workspaces.addProject());
+              if (project) void added(project);
+            })();
+          }}
+          onClone={() => {
+            setAddingProject('clone');
+          }}
+          onCreate={() => {
+            setAddingProject('new');
+          }}
+        />
         {palette}
         {addDialog}
       </>
