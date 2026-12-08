@@ -288,9 +288,14 @@ export class TerminalSession {
     // Not before the first launch check: until its exec, the process shows its parent's arguments.
     const young = this.#info.createdAt + launchCheckMs - Date.now();
     if (young > 0) await new Promise((resolve) => setTimeout(resolve, young));
-    if (this.#info.agent === undefined || this.#info.status.kind !== 'running') return false;
-    this.#reportSource();
-    return !this.#launchEnded;
+    return this.#agentStillRuns();
+  }
+
+  /** `agentRunning` without the wait: only arguments read as the launch's own count. */
+  #agentStillRuns(): boolean {
+    if (this.#disposed || this.#info.agent === undefined) return false;
+    if (this.#info.status.kind !== 'running') return false;
+    return this.#reportSource() === 'agent';
   }
 
   /** Settles once the process has exited, even after the session is disposed. */
@@ -352,7 +357,12 @@ export class TerminalSession {
         need: `${needKinds[blocked.kind].word}: ${blocked.fact}`,
       };
     }
-    this.paste(text, true);
+    this.paste(text, false);
+    // Enter goes a moment later, once the agent has taken the paste; by then it may have ended.
+    clearTimeout(this.#submitTimer);
+    this.#submitTimer = setTimeout(() => {
+      if (this.#agentStillRuns()) this.write('\r');
+    }, submitDelayMs);
     return { sent: true };
   }
 
