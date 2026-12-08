@@ -40,6 +40,8 @@ import { SettingsDialog } from './settings/SettingsDialog';
 import { useSettings } from './settings/useSettings';
 import { hasScreen, sessionToShow } from './terminal/session-state';
 import { useTerminalSessions } from './terminal/useTerminalSessions';
+import { FollowUpBar } from './terminal/FollowUpBar';
+import { useFollowUps, useSentHistory } from './terminal/useFollowUps';
 import { Button } from './ui/Button';
 import type { RowAction } from './ui/RowMenu';
 import {
@@ -110,6 +112,7 @@ const commandTitles: Record<Exclude<AppCommandId, 'palette.toggle'>, string> = {
   'changes.toggle': 'Show changes',
   'settings.open': 'Settings',
   'agent.new': 'New agent session',
+  'agent.followUp': 'Queue a follow-up',
 };
 
 /** Panes manage their own scrolling; a scrollbar on a panel would steal space from the terminal. */
@@ -196,6 +199,12 @@ export function App() {
   );
   /** The agent session whose work is being handed to another agent. */
   const [handingOff, setHandingOff] = useState<TerminalSessionInfo | null>(null);
+  const sentHistory = useSentHistory();
+  const followUps = useFollowUps(sessions ?? [], (session, text) => {
+    sentHistory.remember(session.workspaceId, text);
+  });
+  /** The session whose follow-up field asked for the keyboard and has not had it yet. */
+  const [followUpFocus, setFollowUpFocus] = useState<TerminalSessionId>();
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [previewCollapsed, setPreviewCollapsed] = useState(false);
   const [panelRequest, setPanelRequest] = useState<PanelRequest>();
@@ -426,6 +435,7 @@ export function App() {
       selectSession(target.id);
       return false;
     }
+    sentHistory.remember(target.workspaceId, text);
     selectSession(target.id);
     focusTerminal();
     setNotice({ tone: 'done', text: `Sent ${subject} to ${target.title}.` });
@@ -741,10 +751,23 @@ export function App() {
     );
   };
 
+  /** An agent whose terminal is live can take follow-ups, whatever it is doing now. */
+  const canFollowUp = (target: TerminalSessionInfo): boolean =>
+    target.agent !== undefined && target.status.kind === 'running';
+
+  /** Opens the follow-up field under the session's terminal, with the keyboard in it. */
+  const composeFollowUp = (target: TerminalSessionInfo) => {
+    if (target.workspaceId !== workspace?.id) choose({ kind: 'workspace', id: target.workspaceId });
+    selectSession(target.id);
+    followUps.compose(target.id, true);
+    setFollowUpFocus(target.id);
+  };
+
   /** Starts the receiving agent on the note, beside the session it came from, which stays. */
   const handOff = async (from: TerminalSessionInfo, agent: AgentId, note: string) => {
     setHandingOff(null);
     const started = await startSession(from.workspaceId, agent, note);
+    if (started) sentHistory.remember(from.workspaceId, note);
     // The developer asked for the new agent, so it is what the keyboard goes to.
     if (started && from.workspaceId !== workspace?.id) {
       choose({ kind: 'workspace', id: from.workspaceId });
@@ -792,6 +815,18 @@ export function App() {
               title: sessionActionTitles.rename,
               run: () => {
                 beginRename({ kind: 'session', id: target.id });
+              },
+            },
+          ]
+        : []),
+      ...(canFollowUp(target)
+        ? [
+            {
+              id: 'followUp' as const,
+              title: commandTitles['agent.followUp'],
+              run: () => {
+                rowMenus.dismiss();
+                composeFollowUp(target);
               },
             },
           ]
@@ -889,6 +924,9 @@ export function App() {
       case 'agent.new':
         if (defaultAgent) void newSession(defaultAgent.id);
         break;
+      case 'agent.followUp':
+        if (activeSession && canFollowUp(activeSession)) composeFollowUp(activeSession);
+        break;
       case 'changes.toggle':
         togglePanelTab('changes');
         break;
@@ -974,6 +1012,8 @@ export function App() {
         return Boolean(page);
       case 'preview.inspect':
         return Boolean(usable && preview?.target);
+      case 'agent.followUp':
+        return activeSession !== undefined && canFollowUp(activeSession);
       default:
         return true;
     }
@@ -1090,6 +1130,42 @@ export function App() {
     />
   );
 
+  const followUpBar = activeSession?.agent !== undefined &&
+    hasScreen(activeSession) &&
+    (followUps.composing(activeSession.id) || followUps.queue(activeSession.id).length > 0) && (
+      <FollowUpBar
+        key={activeSession.id}
+        agent={agentName(activeSession.agent)}
+        queue={followUps.queue(activeSession.id)}
+        gate={followUps.gate(activeSession)}
+        composing={followUps.composing(activeSession.id)}
+        draft={followUps.draft(activeSession.id)}
+        history={sentHistory.history(activeSession.workspaceId)}
+        wantsFocus={followUpFocus === activeSession.id}
+        onFocused={() => {
+          setFollowUpFocus(undefined);
+        }}
+        editing={followUps.editing}
+        onDraft={(text) => {
+          followUps.setDraft(activeSession.id, text);
+        }}
+        onQueue={(text) => {
+          followUps.add(activeSession.id, text);
+        }}
+        onEdit={followUps.setEditing}
+        onReplace={(item, text) => {
+          followUps.replace(activeSession.id, item, text);
+        }}
+        onRemove={(item) => {
+          followUps.remove(activeSession.id, item);
+        }}
+        onClose={() => {
+          followUps.compose(activeSession.id, false);
+          focusTerminal();
+        }}
+      />
+    );
+
   const handingOffWorkspace = workspaces.find(({ id }) => id === handingOff?.workspaceId);
 
   if (!catalog) return null;
@@ -1173,6 +1249,7 @@ export function App() {
             onShowPreview={() => {
               requestPanel('preview', 'expand');
             }}
+            footer={followUpBar}
           >
             {workspace && activeSession && !hasScreen(activeSession) ? (
               // Keyed, so the next note never inherits focus from the Close that led to it.
