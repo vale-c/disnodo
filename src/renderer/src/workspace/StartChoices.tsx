@@ -9,6 +9,7 @@ import { shortcutLabel } from '../platform';
 import { Button } from '../ui/Button';
 import buttonStyles from '../ui/Button.module.css';
 import menuStyles from '../ui/RowMenu.module.css';
+import { AgentLogo } from '../ui/AgentLogo';
 import styles from './Placeholder.module.css';
 
 interface StartChoicesProps {
@@ -49,6 +50,7 @@ export function StartChoices({ agents, onStart, label }: StartChoicesProps) {
               onStart(agent.id);
             }}
           >
+            <AgentLogo agent={agent.id} name={agent.name} />
             {agent.name}
           </Button>
         ))}
@@ -69,6 +71,7 @@ export function StartChoices({ agents, onStart, label }: StartChoicesProps) {
                         onStart(agent.id);
                       }}
                     >
+                      <AgentLogo agent={agent.id} name={agent.name} />
                       {agent.name}
                     </Menu.Item>
                   ))}

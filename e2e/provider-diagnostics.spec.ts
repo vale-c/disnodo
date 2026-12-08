@@ -7,7 +7,7 @@ import { launchWorkspace } from './workspace';
 
 // Settings lists every agent Disnodo knows, as the login shell finds it: the installed with
 // their version, a broken one as unknown with what it said, and the missing with the fix.
-test('settings shows which agents are installed, their versions and what is missing', async () => {
+test('settings lists the agents, their versions and what is missing, and picks the default', async () => {
   const shim = await createAgentShim();
   const bin = await mkdtemp(join(tmpdir(), 'disnodo-broken-'));
   await writeFile(
@@ -23,25 +23,31 @@ test('settings shows which agents are installed, their versions and what is miss
   try {
     const { window } = app;
     await window.getByRole('button', { name: 'Settings' }).click();
-    const table = window.getByRole('table', { name: 'Agent providers' });
-    const row = (name: string) => table.getByRole('row').filter({ hasText: name });
+    const list = window.getByRole('list', { name: 'Agents' });
+    const item = (name: string) => list.getByRole('listitem').filter({ hasText: name });
 
-    await expect(row('Claude Code')).toContainText('2.1.337');
-    await expect(row('Claude Code')).toContainText(/disnodo-bin-\w+\/claude/);
-    await expect(row('Codex')).toContainText('0.98.0');
-    await expect(row('Gemini CLI')).toContainText('Unknown');
-    await expect(row('Gemini CLI')).toContainText(
+    await expect(item('Claude Code')).toContainText('2.1.337');
+    const badge = (name: string) => item(name).getByText('Default', { exact: true });
+    await expect(badge('Claude Code')).toBeVisible();
+    await expect(item('Codex')).toContainText('0.98.0');
+    await expect(item('Gemini CLI')).toContainText('Unknown version');
+
+    // An agent opens to how it starts, and says where it was found or what went wrong.
+    await expect(item('Claude Code')).toContainText(/disnodo-bin-\w+\/claude/);
+    await item('Gemini CLI')
+      .getByRole('button', { name: /Gemini CLI/ })
+      .click();
+    await expect(item('Gemini CLI')).toContainText(
       'gemini --version exited with 1: Error: Node.js 20 or newer is required',
     );
-    // Native status and resume for Claude Code; a basic agent has neither.
-    await expect(row('Claude Code').getByRole('img', { name: 'Yes' })).toHaveCount(3);
-    await expect(row('Gemini CLI').getByRole('img', { name: 'No' })).toHaveCount(2);
-    await expect(row('Gemini CLI')).toContainText('No wait');
+    await item('Gemini CLI').getByRole('button', { name: 'Make default' }).click();
+    await expect(badge('Gemini CLI')).toBeVisible();
+    await expect(badge('Claude Code')).toHaveCount(0);
 
-    await expect(row('Kiro')).toHaveCount(0);
+    await expect(item('Kiro')).toHaveCount(0);
     await window.getByRole('button', { name: /Show \d+ not installed/ }).click();
-    await expect(row('Kiro')).toContainText('Not found');
-    await expect(row('Kiro')).toContainText("kiro-cli is not on your login shell's PATH.");
+    await expect(item('Kiro')).toContainText('Not found');
+    await expect(item('Kiro')).toContainText("kiro-cli is not on your login shell's PATH.");
     await expect(
       window.getByText(
         'Install it, or add its folder to PATH in your shell profile, then restart Disnodo.',
