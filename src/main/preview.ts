@@ -1,27 +1,17 @@
 import { WebContentsView, session, type BrowserWindow } from 'electron';
 import { commandForKey, type CommandId, type Platform } from '@shared/keymap';
 import { originOf } from '@shared/origin';
-import type { PreviewBounds, PreviewState } from '@shared/preview';
+import {
+  isPreviewableUrl,
+  recordError,
+  type PreviewBounds,
+  type PreviewState,
+} from '@shared/preview';
 
 const platform: Platform =
   process.platform === 'darwin' || process.platform === 'linux' || process.platform === 'win32'
     ? process.platform
     : 'other';
-
-const loopbackHosts = new Set(['localhost', '127.0.0.1', '[::1]']);
-
-/** Previews show local development services only. */
-export function isPreviewableUrl(url: string): boolean {
-  try {
-    const parsed = new URL(url);
-    return (
-      (parsed.protocol === 'http:' || parsed.protocol === 'https:') &&
-      loopbackHosts.has(parsed.hostname)
-    );
-  } catch {
-    return false;
-  }
-}
 
 const securedPartitions = new Set<string>();
 
@@ -73,7 +63,18 @@ export class PreviewController {
   #bounds: PreviewBounds | null = null;
   /** The main frame's HTTP status from its last navigation. */
   #status: { readonly code: number; readonly text: string } | undefined;
-  #state: PreviewState = { target: null, url: null, title: '', loading: false, error: null };
+  #state: PreviewState = {
+    target: null,
+    url: null,
+    title: '',
+    loading: false,
+    error: null,
+    canGoBack: false,
+    canGoForward: false,
+    errors: [],
+  };
+  /** Errors recorded since the renderer was last told; a page logging in a loop is told of in batches. */
+  #errorsPending: NodeJS.Timeout | undefined;
 
   constructor(
     window: BrowserWindow,
@@ -102,6 +103,9 @@ export class PreviewController {
       title: '',
       loading: false,
       error: null,
+      canGoBack: false,
+      canGoForward: false,
+      errors: [],
     });
     if (target === null || target.partition !== current?.partition) {
       this.#destroyView();
@@ -118,8 +122,31 @@ export class PreviewController {
     this.#bounds = bounds;
     if (bounds) this.#ensureView();
     if (!this.#view) return;
-    if (bounds) this.#view.setBounds(roundBounds(bounds));
+    if (bounds) {
+      this.#view.setBounds(roundBounds(bounds));
+      this.#applyZoom();
+    }
     this.#view.setVisible(bounds !== null);
+  }
+
+  /** Loads `target`, even when it is the one shown, as an address entered again does. */
+  open(target: PreviewTarget): void {
+    const current = this.#target;
+    if (this.#view && current?.url === target.url && current.partition === target.partition) {
+      void this.#view.webContents.loadURL(target.url);
+      return;
+    }
+    this.setTarget(target);
+  }
+
+  back(): void {
+    const history = this.#view?.webContents.navigationHistory;
+    if (history?.canGoBack()) history.goBack();
+  }
+
+  forward(): void {
+    const history = this.#view?.webContents.navigationHistory;
+    if (history?.canGoForward()) history.goForward();
   }
 
   reload(): void {
@@ -134,6 +161,11 @@ export class PreviewController {
     return image.isEmpty() ? null : image.toDataURL();
   }
 
+  /** Forgets the page's errors, as a new load does. */
+  clearErrors(): void {
+    this.#update({ errors: [] });
+  }
+
   toggleDevTools(): void {
     const contents = this.#view?.webContents;
     if (!contents) return;
@@ -142,6 +174,7 @@ export class PreviewController {
   }
 
   dispose(): void {
+    clearTimeout(this.#errorsPending);
     this.#destroyView();
   }
 
@@ -170,6 +203,20 @@ export class PreviewController {
     // Application shortcuts keep working while the page has focus.
     contents.on('before-input-event', (event, input) => {
       if (input.type !== 'keyDown') return;
+      // The browser's own keys for history: Alt+arrows, and Cmd+[ and ] on macOS.
+      const step =
+        (input.alt && input.code === 'ArrowLeft') || (input.meta && input.code === 'BracketLeft')
+          ? -1
+          : (input.alt && input.code === 'ArrowRight') ||
+              (input.meta && input.code === 'BracketRight')
+            ? 1
+            : 0;
+      if (step !== 0 && !input.control && !input.shift) {
+        event.preventDefault();
+        if (step < 0) this.back();
+        else this.forward();
+        return;
+      }
       const command = commandForKey(
         {
           code: input.code,
@@ -190,28 +237,76 @@ export class PreviewController {
       this.#update({ loading: true, error: null });
     });
     contents.on('did-stop-loading', () => {
-      this.#update({ loading: false, url: contents.getURL(), title: contents.getTitle() });
+      this.#update({
+        loading: false,
+        url: contents.getURL(),
+        title: contents.getTitle(),
+        canGoBack: contents.navigationHistory.canGoBack(),
+        canGoForward: contents.navigationHistory.canGoForward(),
+      });
       void this.#reportEmptyErrorPage(contents);
     });
     contents.on('page-title-updated', (_event, title) => {
       this.#update({ title });
     });
+    const navigated = (url: string) => {
+      this.#update({
+        url,
+        canGoBack: contents.navigationHistory.canGoBack(),
+        canGoForward: contents.navigationHistory.canGoForward(),
+      });
+    };
     contents.on('did-navigate', (_event, url, code, statusText) => {
       this.#status = { code, text: statusText };
-      this.#update({ url });
+      // A new document, or the same one reloaded: what the old one logged no longer applies.
+      this.#state = { ...this.#state, errors: [] };
+      navigated(url);
+      this.#applyZoom();
+    });
+    contents.on('dom-ready', () => {
+      this.#applyZoom();
+    });
+    contents.on('console-message', ({ level, message, sourceId, lineNumber }) => {
+      if (level !== 'error') return;
+      this.#recordError(message, sourceId ? `${sourceId}:${lineNumber}` : null);
+    });
+    contents.on('did-navigate-in-page', (_event, url, isMainFrame) => {
+      if (isMainFrame) navigated(url);
     });
     contents.on('render-process-gone', (_event, details) => {
-      this.#update({ loading: false, error: `The page stopped unexpectedly (${details.reason})` });
+      const error = `The page stopped unexpectedly (${details.reason})`;
+      this.#update({
+        loading: false,
+        error,
+        errors: recordError(this.#state.errors, { message: error, source: null }),
+      });
     });
     contents.on('did-fail-load', (_event, code, description, url, isMainFrame) => {
       // -3 is ERR_ABORTED: a navigation superseded by another, not a failure.
-      if (isMainFrame && code !== -3) this.#update({ error: `${description} (${url})` });
+      if (!isMainFrame || code === -3) return;
+      const error = `${description} (${url})`;
+      this.#update({
+        error,
+        errors: recordError(this.#state.errors, {
+          message: `Failed to load: ${error}`,
+          source: null,
+        }),
+      });
     });
 
     this.#window.contentView.addChildView(view);
     view.setBounds(roundBounds(this.#bounds));
     this.#view = view;
     void contents.loadURL(target.url);
+  }
+
+  /** Chromium keeps zoom per origin, so it is set again whenever the page changes. */
+  #applyZoom(): void {
+    const contents = this.#view?.webContents;
+    const zoom = this.#bounds?.zoom ?? 1;
+    if (contents && !contents.isDestroyed() && Math.abs(contents.getZoomFactor() - zoom) > 0.001) {
+      contents.setZoomFactor(zoom);
+    }
   }
 
   /**
@@ -230,8 +325,16 @@ export class PreviewController {
     const host = new URL(contents.getURL()).host;
     const reply = [String(answered.code), answered.text].filter(Boolean).join(' ');
     this.#update({
-      error: `${host} answered ${reply} with an empty page. It may not be your app: the output shows where your app listens.`,
+      error: `${host} answered ${reply} with an empty page. It may not be your app: the logs show where your app listens.`,
     });
+  }
+
+  #recordError(message: string, source: string | null): void {
+    this.#state = { ...this.#state, errors: recordError(this.#state.errors, { message, source }) };
+    this.#errorsPending ??= setTimeout(() => {
+      this.#errorsPending = undefined;
+      this.#onChange();
+    }, 200);
   }
 
   #destroyView(): void {

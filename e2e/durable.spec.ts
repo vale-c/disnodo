@@ -98,10 +98,16 @@ async function withWorld(
   }
 }
 
-/** Starts the agent in the workspace, has it report, and waits until its row says so. */
+const newTaskChord = process.platform === 'darwin' ? 'Meta+n' : 'Control+Shift+n';
+
+/**
+ * Starts the agent in the workspace, has it report once the developer has left for the
+ * new-task form, since looking at a result clears it, and waits until its row says so.
+ */
 async function seed(page: Page, name: SeedName): Promise<void> {
   await startSession(page, name, 'Claude Code');
-  for (const line of seeds[name].say) await typeInTerminal(page, line);
+  for (const line of seeds[name].say) await typeInTerminal(page, `after 1000 ${line}`);
+  await page.keyboard.press(newTaskChord);
   await expect.poll(() => reading(rowOf(page, name), name)).toBe(seeds[name].live);
 }
 
@@ -111,19 +117,38 @@ const anywhere = (page: Page, glyph: string) =>
     `nav svg[data-state="${glyph}"], section[aria-label="Terminal"] svg[data-state="${glyph}"]`,
   );
 
-/** Nothing reads as working or waiting, and every seed is named as it is kept. */
+/**
+ * Nothing reads as working or waiting, every seed keeps its record, and every seed is named as it
+ * is kept. A SIGKILL can lose the window's last stored selection, so the next run may show a
+ * result's own terminal, and a result on screen is seen: its row is checked by its record alone.
+ */
 async function expectKept(page: Page, names: readonly SeedName[], where: string): Promise<void> {
   for (const name of names) {
-    await expect
-      .poll(() => reading(rowOf(page, name), name), { message: `${name}, ${where}` })
-      .toBe(seeds[name].kept);
-    await expect(rowOf(page, name), `${name}, ${where}`).toHaveAttribute('data-needs', 'ready');
+    const row = rowOf(page, name);
+    // A result on screen reads as nothing, since looking at it cleared it.
+    const read = async () => {
+      const text = await reading(row, name);
+      const shown = (await row.getAttribute('aria-current')) === 'true';
+      return shown && text === '' && seeds[name].kept.startsWith('result')
+        ? seeds[name].kept
+        : text;
+    };
+    await expect.poll(read, { message: `${name}, ${where}` }).toBe(seeds[name].kept);
+    const needs = await row.getAttribute('data-needs');
+    expect(needs === 'ready' || (needs === 'none' && seeds[name].kept.startsWith('result'))).toBe(
+      true,
+    );
   }
-  for (const glyph of ['active', 'paused', 'quiet', 'attention'])
+  for (const glyph of ['active', 'paused', 'attention'])
     await expect(anywhere(page, glyph), `${glyph}, ${where}`).toHaveCount(0);
   await expect(page.locator('[data-needs="blocked"]'), where).toHaveCount(0);
   const sessions = await listSessions(page);
   expect(sessions.map(({ status }) => status.kind)).toEqual(sessions.map(() => 'past'));
+  const results = names.filter((name) => seeds[name].kept.startsWith('result')).length;
+  expect(
+    sessions.filter(({ programs }) => programs.some(({ state }) => state === 'done')),
+    where,
+  ).toHaveLength(results);
   expect(sessions, where).toHaveLength(names.length);
 }
 

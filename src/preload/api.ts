@@ -1,8 +1,14 @@
-import type { CommandResult, CreateTerminalRequest, StartOutcome } from '../shared/ipc';
+import type {
+  CommandResult,
+  CreateTerminalRequest,
+  DesktopNotification,
+  NotificationTarget,
+  StartOutcome,
+} from '../shared/ipc';
 import type { EditorChoice, EditorId } from '../shared/editor';
 import type { CommandId, Platform } from '../shared/keymap';
 import type { PreviewBounds, PreviewState } from '../shared/preview';
-import type { Settings, Theme } from '../shared/settings';
+import type { NotifySettings, Settings, Theme } from '../shared/settings';
 import type { Appearance } from '../shared/themes';
 import type {
   TerminalEvent,
@@ -19,7 +25,10 @@ import type {
   RecipeDraft,
   Removal,
   ShipState,
+  PullRequestInfo,
   WorkspaceChanges,
+  WorkspaceFiles,
+  FileContent,
   WorkspaceId,
   WorkspaceInfo,
 } from '../shared/workspace';
@@ -53,6 +62,10 @@ export interface WorkspaceApi {
   projects(): Promise<ProjectInfo[]>;
   /** Asks for a folder and adds its repository; null when the user cancelled. */
   addProject(): Promise<CommandResult<ProjectInfo | null>>;
+  /** Asks where, clones `source` there and adds it; null when the choice was cancelled. */
+  cloneProject(source: string): Promise<CommandResult<ProjectInfo | null>>;
+  /** Asks where, starts a new repository named `name` there and adds it. */
+  createProject(name: string): Promise<CommandResult<ProjectInfo | null>>;
   /**
    * Forgets a project with no workspaces, or whose folder is gone. Resolves to the workspace
    * folders that stay on disk, or null when the user chose to keep a running job.
@@ -89,14 +102,20 @@ export interface WorkspaceApi {
   shipState(id: WorkspaceId): Promise<CommandResult<ShipState>>;
   /** Commits everything with `message`, pushes, and opens a pull request if there is none. */
   ship(id: WorkspaceId, message: string | null): Promise<CommandResult<ShipState>>;
+  /** The checkout's files, Git's ignored ones aside. */
+  files(id: WorkspaceId): Promise<CommandResult<WorkspaceFiles>>;
+  /** One file of the checkout, read to be shown; nothing outside it can be read. */
+  readFile(id: WorkspaceId, path: string): Promise<CommandResult<FileContent>>;
   /** Puts one changed file back as it is on the base branch; its changes are lost. */
   discardFile(id: WorkspaceId, path: string): Promise<CommandResult>;
   changeSummaries(): Promise<Partial<Record<WorkspaceId, ChangeSummary>>>;
+  /** The newest pull request of each active workspace's branch, where GitHub is reachable. */
+  pullRequests(): Promise<Partial<Record<WorkspaceId, PullRequestInfo>>>;
   /**
    * Deletes the worktree folder and forgets the workspace; the branch stays. `discard` is the
-   * exact list of changes the user agreed to lose, or null to refuse any.
+   * fingerprint of the changes the user saw and agreed to lose, or null to refuse any.
    */
-  delete(id: WorkspaceId, discard: readonly string[] | null): Promise<CommandResult>;
+  delete(id: WorkspaceId, discard: string | null): Promise<CommandResult>;
   /** Changes the workspace's label; its branch and folder keep theirs. */
   rename(id: WorkspaceId, name: string): Promise<CommandResult>;
   /** Moves the workspace one place among its project's active workspaces. */
@@ -125,7 +144,13 @@ export interface PreviewApi {
   /** A still image of the visible page as a data URL, or null. */
   capture(): Promise<string | null>;
   reload(): Promise<void>;
+  /** Loads a local address in the shown workspace's preview; it holds until another is entered. */
+  open(url: string): Promise<CommandResult>;
+  back(): Promise<void>;
+  forward(): Promise<void>;
   toggleDevTools(): Promise<void>;
+  /** Forgets the errors the shown page reported. */
+  clearErrors(): Promise<void>;
   onChanged(listener: () => void): () => void;
 }
 
@@ -141,6 +166,8 @@ export interface SettingsChange {
   readonly agentArgs?: { readonly id: AgentId; readonly text: string };
   /** The appearance fields to change; the others keep their values. */
   readonly appearance?: Partial<Appearance>;
+  /** The notification choices to change; the others keep their values. */
+  readonly notify?: Partial<NotifySettings>;
 }
 
 /** The narrow API the preload script exposes to the renderer as `window.disnodo`. */
@@ -158,4 +185,8 @@ export interface DisnodoApi {
   openLink(address: string): Promise<CommandResult>;
   /** Commands triggered by shortcuts pressed while a native view had focus. */
   onCommand(listener: (command: CommandId) => void): () => void;
+  /** Tells a developer who is elsewhere; the runtime drops it while the window has focus. */
+  notify(notification: DesktopNotification): void;
+  /** The developer clicked a notification, and the window has come up. */
+  onNotificationClicked(listener: (target: NotificationTarget) => void): () => void;
 }

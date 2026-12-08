@@ -220,12 +220,6 @@
   color: var(--text-primary);
 }
 
-.word[data-level='claim'],
-.word[data-level='later'] {
-  color: var(--text-tertiary);
-  font-weight: 400;
-}
-
 .fact[data-source='reported'] {
   font-style: italic;
 }
@@ -362,6 +356,8 @@
   flex: 1;
   align-items: center;
   justify-content: space-between;
+  gap: var(--space-2);
+  overflow: hidden;
   min-width: 0;
   height: 28px;
   padding: 0 var(--space-2);
@@ -382,4 +378,31 @@
     background: var(--surface-hover);
     color: var(--text-primary);
   }
+}
+
+.pullRequest {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  color: var(--text-tertiary);
+}
+
+.pullRequest[data-stage='pending'] {
+  color: var(--state-activity);
+}
+
+.pullRequest[data-stage='blocked'] {
+  color: var(--state-danger);
+}
+
+.pullRequest[data-stage='ready'] {
+  color: var(--state-success);
+}
+
+.pullRequest[data-stage='merged'] {
+  color: var(--palette-magenta, var(--text-secondary));
+}
+
+.pullRequest[data-stage='closed'] {
+  color: var(--text-faint);
+  text-decoration: line-through;
 }

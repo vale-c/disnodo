@@ -23,6 +23,7 @@ const onPreviewChanged = broadcast(channels.previewChanged);
 const onWorkspaceChanged = broadcast(channels.workspaceChanged);
 const onWorkspaceOutput = broadcast(channels.workspaceOutputChanged);
 const onCommand = broadcast(channels.appCommand);
+const onNotificationClicked = broadcast(channels.appNotificationClicked);
 
 const api: DisnodoApi = {
   platform:
@@ -66,7 +67,11 @@ const api: DisnodoApi = {
     },
     capture: () => ipcRenderer.invoke(channels.previewCapture),
     reload: () => ipcRenderer.invoke(channels.previewReload),
+    open: (url) => ipcRenderer.invoke(channels.previewOpen, url),
+    back: () => ipcRenderer.invoke(channels.previewBack),
+    forward: () => ipcRenderer.invoke(channels.previewForward),
     toggleDevTools: () => ipcRenderer.invoke(channels.previewToggleDevTools),
+    clearErrors: () => ipcRenderer.invoke(channels.previewClearErrors),
     onChanged: (listener) =>
       onPreviewChanged(() => {
         listener();
@@ -75,6 +80,8 @@ const api: DisnodoApi = {
   workspaces: {
     projects: () => ipcRenderer.invoke(channels.projectList),
     addProject: () => ipcRenderer.invoke(channels.projectAdd),
+    cloneProject: (source) => ipcRenderer.invoke(channels.projectClone, { source }),
+    createProject: (name) => ipcRenderer.invoke(channels.projectCreate, { name }),
     forgetProject: (id) => ipcRenderer.invoke(channels.projectForget, { id }),
     saveRecipe: (projectId, recipe, revision) =>
       ipcRenderer.invoke(channels.recipeSave, { projectId, recipe, revision }),
@@ -93,8 +100,11 @@ const api: DisnodoApi = {
     changes: (id) => ipcRenderer.invoke(channels.workspaceChanges, { id }),
     shipState: (id) => ipcRenderer.invoke(channels.workspaceShipState, { id }),
     ship: (id, message) => ipcRenderer.invoke(channels.workspaceShip, { id, message }),
+    files: (id) => ipcRenderer.invoke(channels.workspaceFiles, { id }),
+    readFile: (id, path) => ipcRenderer.invoke(channels.workspaceReadFile, { id, path }),
     discardFile: (id, path) => ipcRenderer.invoke(channels.workspaceDiscardFile, { id, path }),
     changeSummaries: () => ipcRenderer.invoke(channels.workspaceChangeSummaries),
+    pullRequests: () => ipcRenderer.invoke(channels.workspacePullRequests),
     removal: (id) => ipcRenderer.invoke(channels.workspaceRemoval, { id }),
     delete: (id, discard) => ipcRenderer.invoke(channels.workspaceDelete, { id, discard }),
     rename: (id, name) => ipcRenderer.invoke(channels.workspaceRename, { id, name }),
@@ -120,6 +130,10 @@ const api: DisnodoApi = {
   toggleDevTools: () => ipcRenderer.invoke(channels.appToggleDevTools),
   openLink: (address) => ipcRenderer.invoke(channels.appOpenLink, { address }),
   onCommand: (listener) => onCommand(listener),
+  notify: (notification) => {
+    ipcRenderer.send(channels.appNotify, notification);
+  },
+  onNotificationClicked: (listener) => onNotificationClicked(listener),
 };
 
 contextBridge.exposeInMainWorld('disnodo', api);

@@ -7,7 +7,7 @@ import type {
   TerminalSessionInfo,
 } from '@shared/terminal';
 import type { EnvironmentState, ProjectId, WorkspaceId, WorkspaceInfo } from '@shared/workspace';
-import { deferredLast, needMarks, topNeed, workspaceRow, type WorkspaceRow } from './workspace-row';
+import { needMarks, topNeed, workspaceRow, type WorkspaceRow } from './workspace-row';
 
 const exit = (code: number | null, signal: string | null = null) => ({ code, signal });
 const page = { url: 'http://localhost:1/', port: 1 };
@@ -52,7 +52,6 @@ const claimed = (reported: ReportedProgram): ProgramRecord => ({
 });
 const agent = (...programs: ProgramRecord[]) => session({ agent: 'claude', programs });
 
-const quietSince = new Date(2026, 11, 7, 14, 32).getTime();
 const serving: EnvironmentState = { phase: 'running', since: 0, page };
 
 function summary(row: WorkspaceRow) {
@@ -89,7 +88,7 @@ describe('workspaceRow', () => {
     expect(summary(row)).toMatchObject({ needs: ['input', 'server', 'result'] });
   });
 
-  it('keeps four needs at once in the order of kinds, across sessions', () => {
+  it('keeps needs in the order of kinds across sessions, and none from another program', () => {
     const first = agent(
       claimed({ id: '', state: 'done' }),
       byAgent({ id: 'a', state: 'done', message: 'shipped' }),
@@ -107,7 +106,6 @@ describe('workspaceRow', () => {
       'answer',
       'setup',
       'result',
-      'claim',
     ]);
   });
 
@@ -147,30 +145,13 @@ describe('workspaceRow', () => {
     expect(summary(progress)).toMatchObject({ activity: 'working 40%' });
   });
 
-  it('marks work as what a program said, and silence as what Disnodo saw', () => {
+  it('marks the agent at work as what it said, and anything else as what Disnodo saw', () => {
     const source = (...sessions: TerminalSessionInfo[]) => {
       const row = workspaceRow(workspace(), sessions);
       return row.kind === 'usable' && row.activity.source;
     };
     expect(source(agent(byAgent({ id: '', state: 'working' })))).toBe('reported');
-    expect(source(session({ programs: [claimed({ id: '', state: 'working' })] }))).toBe('reported');
-    expect(source({ ...agent(byAgent({ id: '', state: 'working' })), quietSince })).toBe(
-      'observed',
-    );
-  });
-
-  it('shows a program that went quiet before one that works', () => {
-    const quiet = session({
-      id: 'q' as TerminalSessionId,
-      agent: 'claude',
-      programs: [byAgent({ id: '', state: 'working' })],
-      quietSince,
-    });
-    const row = workspaceRow(workspace(), [agent(byAgent({ id: '', state: 'working' })), quiet]);
-    expect(summary(row)).toMatchObject({
-      lead: 'quiet: Claude Code quiet',
-      activity: 'no output since 14:32',
-    });
+    expect(source(session({ programs: [claimed({ id: '', state: 'working' })] }))).toBe('observed');
   });
 
   it('shows an agent that waits, with its request', () => {
@@ -185,15 +166,12 @@ describe('workspaceRow', () => {
     });
   });
 
-  it('quotes a program that is not the agent, so no name it takes reads as the agent at work', () => {
+  it('shows nothing a program that is not the agent reports, whatever name it takes', () => {
     const posing = session({
       programs: [{ ...claimed({ id: '', state: 'working', app: 'Codex' }), reporter: 'Codex' }],
     });
     expect(summary(workspaceRow(workspace(), [posing]))).toMatchObject({
-      lead: 'active: Codex says "working"',
-    });
-    expect(summary(workspaceRow(workspace(), [{ ...posing, quietSince }]))).toMatchObject({
-      lead: 'quiet: Codex says "working", quiet',
+      lead: 'idle: not running',
     });
     const real = session({ agent: 'codex', programs: [byAgent({ id: '', state: 'working' })] });
     expect(summary(workspaceRow(workspace(), [real]))).toMatchObject({
@@ -238,90 +216,39 @@ describe('workspaceRow', () => {
 });
 
 const need = (key: string, kind: NeedKind, fact = key): Need => ({ kind, fact, since: 0, key });
-const later = (...keys: string[]) => new Set(keys);
-
-describe('deferredLast', () => {
-  const needs = [
-    need('a', 'approve'),
-    need('b', 'answer'),
-    need('c', 'result'),
-    need('d', 'error'),
-  ];
-
-  it('puts the needs that are put off after the others, each group in the order it had', () => {
-    expect(deferredLast(needs, later('a', 'c')).map(({ key }) => key)).toEqual([
-      'b',
-      'd',
-      'a',
-      'c',
-    ]);
-  });
-
-  it('keeps the order when nothing is put off, and when everything is', () => {
-    const keys = needs.map(({ key }) => key);
-    expect(deferredLast(needs, later()).map(({ key }) => key)).toEqual(keys);
-    expect(deferredLast(needs, later(...keys)).map(({ key }) => key)).toEqual(keys);
-  });
-
-  it('ignores a key that matches no need, and does not change its input', () => {
-    const copy = [...needs];
-    expect(deferredLast(needs, later('ghost')).map(({ key }) => key)).toEqual(['a', 'b', 'c', 'd']);
-    expect(needs).toEqual(copy);
-  });
-});
-
 describe('topNeed', () => {
   it('names a need by its own level, word and fact', () => {
-    expect(topNeed(need('a', 'approve', 'rm -rf build'), false)).toEqual({
+    expect(topNeed(need('a', 'approve', 'rm -rf build'))).toEqual({
       level: 'blocked',
       word: 'approve',
       fact: 'rm -rf build',
       source: 'reported',
     });
-    expect(topNeed(need('s', 'server', 'exit 3'), false)).toMatchObject({
+    expect(topNeed(need('s', 'server', 'exit 3'))).toMatchObject({
       level: 'ready',
       source: 'observed',
-    });
-  });
-
-  it('reads a need that is put off as later before its own word, and keeps its fact', () => {
-    expect(topNeed(need('a', 'approve', 'rm -rf build'), true)).toEqual({
-      level: 'later',
-      word: 'later approve',
-      fact: 'rm -rf build',
-      source: 'reported',
-    });
-    expect(topNeed(need('c', 'claim', 'done'), true)).toMatchObject({
-      level: 'later',
-      word: 'later claim',
-      fact: 'done',
     });
   });
 });
 
 describe('needMarks', () => {
-  const needs = [need('a', 'approve'), need('b', 'result'), need('c', 'claim'), need('d', 'error')];
+  const needs = [
+    need('a', 'approve'),
+    need('b', 'result'),
+    need('c', 'stopped'),
+    need('d', 'error'),
+  ];
 
   it('draws one glyph per need and names each by its word', () => {
-    expect(needMarks(needs.slice(0, 3), later(), 3)).toEqual({
-      glyphs: ['attention', 'need-ready', 'need-claim'],
-      label: 'approve, result, claim',
+    expect(needMarks(needs.slice(0, 3), 3)).toEqual({
+      glyphs: ['attention', 'need-ready', 'need-ready'],
+      label: 'approve, result, stopped',
     });
-  });
-
-  it('draws a need that is put off with the later glyph, and says later before its word', () => {
-    expect(needMarks([needs[1]!, needs[0]!], later('a'), 3)).toEqual({
-      glyphs: ['need-ready', 'later'],
-      label: 'result, later approve',
-    });
-    expect(needMarks([needs[0]!, needs[1]!], later('a', 'b'), 3).label).toBe(
-      'later approve, later result',
-    );
   });
 
   it('draws only the first few, and says how many more there are', () => {
-    const marks = needMarks(needs, later(), 3);
+    const marks = needMarks(needs, 3);
     expect(marks.glyphs).toHaveLength(3);
-    expect(marks.label).toBe('approve, result, claim and 1 more');
+    expect(marks.label).toBe('approve, result, stopped and 1 more');
   });
 });

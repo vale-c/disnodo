@@ -1,25 +1,49 @@
 # Roadmap
 
-What we are building next, in order. Git history holds what was built and how it was verified; the detailed records and known limits up to M2 are in this file at commit `5325ca5`.
+What we build next, in order. Git history and pull requests record what shipped.
 
-## Done
+## Now: a daily driver
 
-- **M0, foundation.** Secure Electron shell, real PTY terminals that survive renderer reloads, isolated preview, environment and agent lifecycles.
-- **M1, runnable workspace.** Import a repository, approve a recipe, create a worktree with leased ports and copied files, run setup, start terminals, agents and the service, see the right preview, stop and archive safely.
-- **M2, parallel work and attention.** Status in every row, fixed slots (`Alt 1`–`9`), attention that survives a relaunch, Next and Back, Peek. Next stays the main route. The Timetable look was tried and dropped on 2026-12-07; Graphite is the only look.
-- **Usability pass.** Row actions, rename and reorder, outside tools, previous workspace, start from an existing branch.
+The goal is for the owner to do a full week of real work in Disnodo and keep using it. The order below is a bet. The friction log from that week reorders it.
 
-## M3: review loop
+Disnodo keeps each agent's own interactive program as the session and ties review to the running app. The next work closes the gaps that make a developer leave: starting work without watching it, picking a session up again after a quit, and providers that misbehave.
 
-Goal: Disnodo becomes the place you start a task, review what the agent did, send feedback and ship it. Build Disnodo in itself as soon as practical. One PR per slice, in this order:
+1. **Daily use.** Run the owner's week in Disnodo and keep a friction log. Each entry names the task, what got in the way and what the owner did instead. The log decides what comes next, not this list.
+2. **Visual feedback from the running app.** Point at an element in Preview and tell the agent what is wrong with it. The agent gets the element, its context and the developer's words in one action, through the same path as review comments. This is the shortest path from a problem noticed in the running app to the agent, so it must be excellent.
+3. **Delegation.**
+	- `disnodo list` remembers delegates across a restart. Each delegate stays owned by the session that started it, and a resumed session reaches its delegates only when the provider's resume identifies that exact session.
+	- Send one prompt to several agents, each in its own workspace. Compare them in Changes, keep one and archive the rest.
+	- Send a failing check's log or a pull request review comment to the agent in one action, through the existing review path.
+4. **Session resumption for more providers.** Claude Code and Codex resume after a quit. Add the provider's own resume for other agents that have one, and a handoff (item 6) for those that do not.
+5. **Provider reliability.**
+	- Native status through hooks for the providers that offer them: Gemini CLI, OpenCode and Cursor Agent first.
+	- A line for each provider in Settings: found or not, its version and the command it runs.
+	- A smoke script against the real CLIs, run by hand with consent.
+6. **Lightweight handoff.** Hand a task to another agent, of the same provider or another one, with a short note: the objective, what is done, what is left and the open questions. The developer reads and edits the note before the receiving agent sees it. It travels as a plain prompt, so every provider takes it. Disnodo extracts nothing from the session. `PRODUCT.md` describes the wider idea and its limits.
+7. **Refinement.** Fix what the week trips over first. Known candidates:
+	- Follow-ups typed under the agent's terminal, queued until the agent is idle.
+	- Earlier prompts recalled with the Up key.
+	- Speed budgets for cold start, workspace switch and terminal echo.
+	- VS Code and Ghostty themes imported through the same contrast checks.
+8. **Distribution.** Signed builds for Linux, macOS and Windows on GitHub Releases, with in-app updates. A release needs the owner's go-ahead.
 
-1. **Delete a workspace.** A delete action on active and archived workspaces. The dialog names the folder, says the branch stays and that ignored files go with the folder. With a clean worktree it runs `git worktree remove` without force. With uncommitted changes it lists them and offers only a separate, clearly destructive "Delete and discard N files". It acts only on a folder Git lists as the workspace's worktree, shows Git's error in full when Git refuses, and frees the port lease.
-2. **Changes pane.** A Changes tab beside Preview: changed files against the base branch, uncommitted work included, with counts; split and unified diffs with syntax highlighting from a mature library; live refresh while the agent works; `+42 −7` on the workspace row.
-3. **Settings.** One panel, also reachable from the palette, for the choices that are scattered or missing today: theme (system, light, dark), default agent, default editor and extra arguments per agent. Values live in the existing state store. Model and sign-in stay inside each agent CLI.
-4. **One-step new task.** Type a prompt and pick an agent; Disnodo names the branch, creates the workspace, runs setup and starts the agent with the prompt. Stretch: the same prompt to two agents in separate workspaces, compared in the Changes pane.
-5. **Review into the agent.** Comment on diff lines and send the comments, with file and line references, to the workspace's agent. Mark files reviewed. Discard one file's changes after confirmation.
-6. **Ship it, if it still makes sense after slices 1–5.** Commit, push and open a pull request through `gh` from the Changes pane; show the PR's checks and review state on the row; after merge, offer to archive or delete the workspace.
+Not planned for this stage:
+
+- A chat UI that replaces the terminal.
+- Approve and deny cards that answer the agent's prompt. The row and Next already name the request, and the agent's own prompt answers it.
+- Automatic checkpoints at each turn.
+- Context extracted automatically from a session.
+- Remote or mobile access. The next architectural direction covers remote execution.
+- Plugins and UI templates.
+- A lead agent that plans for worker agents.
+
+## Next architectural direction: a persistent runtime, then SSH
+
+This is a proposal, pending a feasibility check. It starts once the work above is stable.
+
+1. **A persistent local runtime.** Terminals and agents keep running through a quit, a crash or an update. The local runtime must be worth having on its own before anything builds on it. First check whether the terminal host can be extracted step by step, with little change to the renderer and IPC. Compare that with simpler alternatives and with how other ADEs do it. No broad rewrite.
+2. **Remote execution over SSH.** Workspaces run on another machine through the system `ssh`, with strict host verification and no stored credentials.
 
 ## Later
 
-Driven by friction met in daily use, not by this list: remote execution, a live session brief, handing a task from one agent to another, persistent runtimes, the polish list in `PRODUCT.md`.
+Friction met in daily use decides this list: approval cards, turn checkpoints, richer context portability, a live session brief and the polish list in `PRODUCT.md`.

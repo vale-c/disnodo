@@ -99,7 +99,7 @@ async function makeDirectoriesWithin(
   }
 }
 
-function isWithin(base: string, path: string): boolean {
+export function isWithin(base: string, path: string): boolean {
   const fromBase = relative(base, path);
   return (
     fromBase === '' ||

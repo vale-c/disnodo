@@ -1,6 +1,6 @@
-.docket,
-.back {
+.docket {
   display: inline-flex;
+  flex: none;
   align-items: center;
   gap: var(--space-2);
   height: 24px;
@@ -8,6 +8,7 @@
   border: 0;
   border-radius: var(--radius-sm);
   background: transparent;
+  color: var(--text-secondary);
   font-size: var(--text-sm);
   line-height: var(--leading-tight);
   white-space: nowrap;
@@ -17,39 +18,15 @@
     transform var(--duration-fast) var(--ease-out);
 }
 
-.docket {
-  flex: none;
-  color: var(--text-secondary);
-}
-
-.back {
-  --arrow: 15px;
-
-  /* Its name yields first, then the session's title, then the workspace's own. The floor is the arrow alone. */
-  flex: 0 1000 auto;
-  min-width: calc(var(--arrow) + 2 * var(--space-2));
-  /* No louder than the name of the workspace on screen, which the header also prints. */
-  color: var(--text-tertiary);
-}
-
-.docket:active,
-.back:active {
+.docket:active {
   transform: scale(0.97);
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .docket:hover,
-  .back:hover {
+  .docket:hover {
     background: var(--surface-hover);
     color: var(--text-primary);
   }
-}
-
-.back svg {
-  flex: none;
-  width: var(--arrow);
-  height: var(--arrow);
-  stroke-width: 1.75;
 }
 
 .part {
@@ -64,22 +41,8 @@
   font-weight: 600;
 }
 
-/* A request put off is counted as quietly as its row reads. */
-.part[data-part='later'] .count {
-  color: inherit;
-  font-weight: 400;
-}
-
-.backName {
-  min-width: 0;
-  max-width: 14ch;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
 @container pane-header (max-width: 460px) {
-  .word,
-  .backName {
+  .word {
     display: none;
   }
 }

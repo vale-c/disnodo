@@ -10,7 +10,7 @@ import {
   type Need,
   type NeedLevel,
 } from '@shared/attention';
-import type { ReportSource, TerminalSessionInfo } from '@shared/terminal';
+import type { TerminalSessionInfo } from '@shared/terminal';
 import type { EnvironmentState, WorkspaceInfo } from '@shared/workspace';
 import { activityText, needGlyphs } from '../terminal/session-state';
 import type { GlyphState } from '../ui/Glyph';
@@ -93,7 +93,6 @@ const activityRank: Record<Activity['kind'], number> = {
   none: 0,
   waiting: 1,
   working: 2,
-  quiet: 3,
 };
 
 function mostActive(activities: readonly Activity[]): Activity {
@@ -106,10 +105,8 @@ function mostActive(activities: readonly Activity[]): Activity {
 
 function lead(activity: Activity, service: ServiceState): { glyph: GlyphState; label: string } {
   switch (activity.kind) {
-    case 'quiet':
-      return { glyph: 'quiet', label: named(activity, 'quiet', 'says "working", quiet') };
     case 'working':
-      return { glyph: 'active', label: named(activity, 'working', 'says "working"') };
+      return { glyph: 'active', label: `${activity.who} working` };
     case 'waiting':
       return { glyph: 'paused', label: `${activity.who} waiting` };
     case 'none':
@@ -117,34 +114,16 @@ function lead(activity: Activity, service: ServiceState): { glyph: GlyphState; l
   }
 }
 
-/** Only the agent is taken at its word. Anything else is quoted, the way a claim is. */
-function named(
-  activity: { readonly who: string; readonly source: ReportSource },
-  agent: string,
-  other: string,
-): string {
-  return `${activity.who} ${activity.source === 'agent' ? agent : other}`;
-}
-
-export function deferredLast(needs: readonly Need[], deferred: ReadonlySet<string>): Need[] {
-  return [
-    ...needs.filter((need) => !deferred.has(need.key)),
-    ...needs.filter((need) => deferred.has(need.key)),
-  ];
-}
-
 export interface TopNeed {
-  readonly level: NeedLevel | 'later';
+  readonly level: NeedLevel;
   readonly word: string;
   readonly fact: string;
   readonly source: 'observed' | 'reported';
 }
 
-export function topNeed(need: Need, deferred: boolean): TopNeed {
+export function topNeed(need: Need): TopNeed {
   const { level, source, word } = needKinds[need.kind];
-  return deferred
-    ? { level: 'later', word: `later ${word}`, fact: need.fact, source }
-    : { level, word, fact: need.fact, source };
+  return { level, word, fact: need.fact, source };
 }
 
 export interface NeedMarks {
@@ -152,20 +131,12 @@ export interface NeedMarks {
   readonly label: string;
 }
 
-export function needMarks(
-  needs: readonly Need[],
-  deferred: ReadonlySet<string>,
-  max: number,
-): NeedMarks {
+export function needMarks(needs: readonly Need[], max: number): NeedMarks {
   const marked = needs.slice(0, max);
-  const words = marked
-    .map((need) => `${deferred.has(need.key) ? 'later ' : ''}${needKinds[need.kind].word}`)
-    .join(', ');
+  const words = marked.map((need) => needKinds[need.kind].word).join(', ');
   const more = needs.length - marked.length;
   return {
-    glyphs: marked.map((need) =>
-      deferred.has(need.key) ? 'later' : needGlyphs[needKinds[need.kind].level],
-    ),
+    glyphs: marked.map((need) => needGlyphs[needKinds[need.kind].level]),
     label: more > 0 ? `${words} and ${more} more` : words,
   };
 }

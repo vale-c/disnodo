@@ -2,27 +2,25 @@ import { PanelLeftOpen, PanelRightOpen, Plus } from 'lucide-react';
 import type { ReactNode } from 'react';
 import type { TerminalSessionId, TerminalSessionInfo } from '@shared/terminal';
 import { shortcutLabel } from '../platform';
-import { docketParts, type Docket } from '../workspace/docket';
+import { docketCount, type Docket } from '../workspace/docket';
 import { hasScreen, sessionLine } from '../terminal/session-state';
 import { TerminalView } from '../terminal/TerminalView';
 import { Glyph } from '../ui/Glyph';
 import { IconButton } from '../ui/IconButton';
-import { BackButton, DocketButton } from './RequestButtons';
+import { DocketButton } from './RequestButtons';
 import styles from './TerminalPane.module.css';
 
 interface TerminalPaneProps {
   /** Every session, so each keeps its screen while another workspace is shown. */
   readonly sessions: readonly TerminalSessionInfo[];
   readonly activeId: TerminalSessionId | undefined;
-  /** A session of another place, laid over the peek frame with the keyboard in it. */
-  readonly peekId: TerminalSessionId | undefined;
+  /** The keys of the needs the developer has seen; the header's line leaves them out. */
+  readonly seen: ReadonlySet<string>;
   /** The workspace the pane works in, named in its header. */
   readonly context: string | undefined;
   readonly focusRequest: number;
-  readonly docket: Pick<Docket, 'blocked' | 'ready' | 'later'>;
-  readonly back: { readonly name: string } | undefined;
+  readonly docket: Pick<Docket, 'blocked' | 'ready'>;
   readonly onNext: () => void;
-  readonly onBack: () => void;
   readonly onFocusTerminal: () => void;
   /** The user followed a link in a terminal's output. */
   readonly onOpenLink: (address: string) => void;
@@ -39,13 +37,11 @@ interface TerminalPaneProps {
 export function TerminalPane({
   sessions,
   activeId,
-  peekId,
   context,
   focusRequest,
   docket,
-  back,
+  seen,
   onNext,
-  onBack,
   onFocusTerminal,
   onOpenLink,
   sidebarCollapsed,
@@ -56,8 +52,8 @@ export function TerminalPane({
   children,
 }: TerminalPaneProps) {
   const active = sessions.find((session) => session.id === activeId);
-  const activeLine = active && sessionLine(active);
-  const parts = docketParts(docket);
+  const activeLine = active && sessionLine(active, seen);
+  const count = docketCount(docket);
   const press = (action: () => void) => () => {
     action();
     onFocusTerminal();
@@ -82,18 +78,10 @@ export function TerminalPane({
             <span className={styles.title}>{active.title}</span>
           </>
         )}
-        {back && (
-          <BackButton
-            name={back.name}
-            shortcut={shortcutLabel('request.back')}
-            onPress={press(onBack)}
-            onHandOffFocus={onFocusTerminal}
-          />
-        )}
         <span className={styles.spacer} />
-        {parts.length > 0 && (
+        {count && (
           <DocketButton
-            parts={parts}
+            docket={count}
             shortcut={shortcutLabel('request.next')}
             onPress={press(onNext)}
             onHandOffFocus={onFocusTerminal}
@@ -110,7 +98,7 @@ export function TerminalPane({
         )}
         {previewCollapsed && (
           <IconButton
-            label="Show run pane"
+            label="Show panel"
             shortcut={shortcutLabel('preview.toggle')}
             onClick={onShowPreview}
           >
@@ -123,8 +111,7 @@ export function TerminalPane({
           <TerminalView
             key={session.id}
             sessionId={session.id}
-            place={session.id === peekId ? 'peek' : session.id === activeId ? 'pane' : 'hidden'}
-            keyboard={session.id === (peekId ?? activeId)}
+            shown={session.id === activeId}
             focusRequest={focusRequest}
             onOpenLink={onOpenLink}
           />

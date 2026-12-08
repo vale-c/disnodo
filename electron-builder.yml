@@ -3,6 +3,9 @@ appId: dev.disnodo.app
 productName: Disnodo
 directories:
   output: release
+# The desktop icon. electron-builder converts the SVG for macOS and Linux. Windows gets an .ico
+# whose 16 to 32px sizes are drawn on the pixel grid; see assets/brand/README.md.
+icon: assets/brand/app-icon.svg
 files:
   - out/**
   - package.json
@@ -15,7 +18,9 @@ asarUnpack:
 # node-pty is a Node-API module, so its prebuilt binary works in Electron unchanged.
 npmRebuild: false
 linux:
-  target: [dir, AppImage]
+  # dir is the unpacked app the smoke test runs; AppImage and tar.gz are what a release ships.
+  target: [dir, AppImage, tar.gz]
+  artifactName: ${productName}-${version}-linux-${arch}.${ext}
   files: ['!node_modules/node-pty/prebuilds/{darwin,win32}-*/**']
   category: Development
   executableName: disnodo
@@ -25,6 +30,7 @@ mac:
   category: public.app-category.developer-tools
 win:
   target: nsis
+  icon: build/icon.ico
   files: ['!node_modules/node-pty/prebuilds/{darwin,linux}-*/**']
 # Nothing is published from a build; releases are a separate, deliberate step.
 publish: null

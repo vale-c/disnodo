@@ -25,25 +25,26 @@ export interface CreateTerminalOptions {
   };
   /** Credits reports to the agent only while its launch process has not replaced itself. */
   readonly agent?: AgentId;
+  /** The agent's own session id, which resuming it after a quit asks for. */
+  readonly resumeId?: string | undefined;
   /** Text pasted and submitted once the program is ready for input. */
   readonly paste?: string | undefined;
   /** Replaces the host's base environment, e.g. with the login shell's. */
   readonly baseEnv?: NodeJS.ProcessEnv;
+  /** Set last, over the variables Disnodo keeps from its children, such as its own. */
+  readonly env?: Readonly<Record<string, string>>;
 }
 
 export interface TerminalHostOptions {
   /** Environment inherited by sessions, before terminal defaults are applied. */
   readonly baseEnv: NodeJS.ProcessEnv;
   readonly platform: NodeJS.Platform;
-  readonly quietAfterMs?: number;
   /**
    * Holds what each session still owes the developer across runs. Sessions it
    * holds when the host starts are listed as past ones.
    */
   readonly keptSessions?: KeptSessionStore;
 }
-
-export const defaultQuietAfterMs = 120_000;
 
 /** Owns every terminal session for the lifetime of the runtime. */
 export class TerminalHost {
@@ -71,9 +72,10 @@ export class TerminalHost {
         args: command.args,
         name: command.name,
         agent: options.agent,
+        resumeId: options.resumeId,
         paste: options.paste,
         cwd: options.cwd,
-        env: terminalEnvironment(options.baseEnv ?? this.#options.baseEnv),
+        env: { ...terminalEnvironment(options.baseEnv ?? this.#options.baseEnv), ...options.env },
         workspaceId: options.workspaceId,
       },
       options.size,
@@ -81,7 +83,6 @@ export class TerminalHost {
         this.#keep(id);
         this.#emitChange();
       },
-      this.#options.quietAfterMs ?? defaultQuietAfterMs,
     );
     this.#sessions.set(id, session);
     this.#emitChange();
@@ -115,10 +116,13 @@ export class TerminalHost {
     this.#emitChange();
   }
 
-  /** Hangs up the session if it is still running, forgets it, and drops what it left. */
-  close(id: TerminalSessionId): void {
+  /**
+   * Hangs up the session if it is still running, forgets it, and drops what it left. Resolves
+   * once its process has exited, which a program that ignores the hangup may never do.
+   */
+  close(id: TerminalSessionId): Promise<void> {
     const session = this.#sessions.get(id);
-    if (!session && !this.#past.has(id)) return;
+    if (!session && !this.#past.has(id)) return Promise.resolve();
     this.#sessions.delete(id);
     this.#past.delete(id);
     session?.dispose();
@@ -127,6 +131,7 @@ export class TerminalHost {
       store.delete(id);
     });
     this.#emitChange();
+    return session?.ended ?? Promise.resolve();
   }
 
   /** Coarse invalidation: something about the session list changed. */

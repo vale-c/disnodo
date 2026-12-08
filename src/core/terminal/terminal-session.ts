@@ -39,6 +39,7 @@ export interface LaunchSpec {
   /** The title until the program sets one; defaults to the program's file name. */
   readonly name?: string | undefined;
   readonly agent?: AgentId | undefined;
+  readonly resumeId?: string | undefined;
   /** Pasted and submitted once the program has drawn and then gone quiet. */
   readonly paste?: string | undefined;
 }
@@ -118,7 +119,6 @@ export class TerminalSession {
   readonly #mirrorConsumer: Consumer = { unacked: 0 };
   readonly #attached = new Set<Attached>();
   readonly #onChange: () => void;
-  readonly #quietAfterMs: number;
   readonly #file: string;
   readonly #program: string;
   readonly #launchArgs: readonly string[];
@@ -143,11 +143,9 @@ export class TerminalSession {
     spec: LaunchSpec,
     requestedSize: TerminalSize,
     onChange: () => void,
-    quietAfterMs: number,
   ) {
     const size = clampSize(requestedSize);
     this.#onChange = onChange;
-    this.#quietAfterMs = quietAfterMs;
     this.#file = spec.file;
     this.#program = spec.name ?? basename(spec.file);
     this.#programTitle = this.#program;
@@ -167,9 +165,6 @@ export class TerminalSession {
       },
       foregroundJob: () => this.#foreground(),
       source: () => this.#reportSource(),
-      checkQuiet: (working) => {
-        this.#checkQuiet(working);
-      },
       agentEnded: (during) => {
         this.#reportSource();
         // Only a launch seen gone counts. A read that failed has seen nothing.
@@ -196,6 +191,7 @@ export class TerminalSession {
       status: { kind: 'running', pid: this.#pty.pid },
       createdAt: Date.now(),
       ...(spec.agent !== undefined && { agent: spec.agent }),
+      ...(spec.resumeId !== undefined && { resumeId: spec.resumeId }),
       programs: [],
     };
     if (spec.agent !== undefined) this.#watchLaunch();
@@ -267,6 +263,25 @@ export class TerminalSession {
     }, launchCheckMs);
   }
 
+  /**
+   * Whether the agent Disnodo launched here still runs: false once its launch shell has replaced
+   * itself with a plain shell, read afresh. Without procfs this cannot be seen, and an agent
+   * session counts as running while its process does.
+   */
+  async agentRunning(): Promise<boolean> {
+    // Not before the first launch check: until its exec, the process shows its parent's arguments.
+    const young = this.#info.createdAt + launchCheckMs - Date.now();
+    if (young > 0) await new Promise((resolve) => setTimeout(resolve, young));
+    if (this.#info.agent === undefined || this.#info.status.kind !== 'running') return false;
+    this.#reportSource();
+    return !this.#launchEnded;
+  }
+
+  /** Settles once the process has exited, even after the session is disposed. */
+  get ended(): Promise<void> {
+    return this.#ended;
+  }
+
   #endLaunch(): void {
     this.#launchEnded = true;
     clearInterval(this.#launchWatch);
@@ -288,33 +303,25 @@ export class TerminalSession {
     return source;
   }
 
-  #checkQuiet(working: boolean): void {
-    if (!working) {
-      this.#clearQuiet();
-    } else if (
-      this.#info.quietSince === undefined &&
-      Date.now() - this.#lastOutput >= this.#quietAfterMs
-    ) {
-      this.#update({ quietSince: this.#lastOutput });
-    }
-  }
-
-  #clearQuiet(): void {
-    const { quietSince, ...rest } = this.#info;
-    if (quietSince === undefined) return;
-    this.#info = rest;
-    this.#notify();
-  }
-
   /** Text is sent as UTF-8; a buffer is sent as-is. */
   write(data: string | Buffer): void {
     if (this.#info.status.kind === 'running') this.#pty.write(data);
   }
 
+  /** The last `count` lines with text on them, screen and scrollback, as plain text. */
+  screenText(count: number): string {
+    const buffer = this.#mirror.buffer.active;
+    const text = (row: number) => buffer.getLine(row)?.translateToString(true) ?? '';
+    let end = buffer.length;
+    while (end > 0 && text(end - 1).trim() === '') end--;
+    const lines: string[] = [];
+    for (let row = Math.max(0, end - count); row < end; row++) lines.push(text(row));
+    return lines.join('\n');
+  }
+
   /** Sends text as a terminal's paste would; with `submit`, presses Enter after it. */
   paste(text: string, submit: boolean): void {
-    // A paste that held the end marker could end the paste early and run the rest as keys.
-    const plain = text.replaceAll('\x1b[201~', '');
+    const plain = pasteText(text);
     // Unbracketed, a newline would submit early; a carriage return is what Enter sends.
     this.write(
       this.#mirror.modes.bracketedPasteMode
@@ -408,7 +415,6 @@ export class TerminalSession {
     if (this.#disposed) return;
     this.#lastOutput = Date.now();
     this.#sawOutput = true;
-    this.#clearQuiet();
     // Before any consumer sees the chunk, so the reply wins the race (see ProgramStatusProbes).
     this.#programStatus.scan(chunk);
     this.#mirrorConsumer.unacked += chunk.length;
@@ -501,7 +507,6 @@ export interface ProgramStatusHost {
   readonly changed: (programs: readonly ProgramRecord[]) => void;
   readonly foregroundJob: () => ForegroundJob | undefined;
   readonly source: () => ReportSource;
-  readonly checkQuiet: (working: boolean) => void;
   readonly agentEnded: (during: 'working' | 'blocked') => void;
   readonly reply: () => void;
 }
@@ -601,7 +606,6 @@ export class ProgramStatus {
     this.#host.changed(records);
     const unfinished = finishedRecords(records) !== records;
     const working = records.some((record) => record.state === 'working');
-    if (!working) this.#host.checkQuiet(false);
     if (unfinished && (this.#reporter !== undefined || working)) {
       this.#foregroundCheck ??= setInterval(() => {
         this.#check();
@@ -618,7 +622,6 @@ export class ProgramStatus {
       const job = this.#host.foregroundJob();
       if (job === undefined || this.#belongsToReporter(job) === false) this.programExited();
     }
-    this.#host.checkQuiet(this.#records.some((record) => record.state === 'working'));
   }
 
   /** Whether `job` is the reporter or runs under it; undefined when procfs cannot tell. */
@@ -742,6 +745,17 @@ function procStat(pid: number): string[] | undefined {
   } catch {
     return undefined;
   }
+}
+
+/**
+ * Text as a paste may carry it: line breaks as newlines, and no control character but tab
+ * and newline. Pasted text can come from a page, a file name or another agent. Without ESC
+ * it cannot close a bracketed paste early, and without the rest it cannot press keys the
+ * developer never saw, such as Enter or Ctrl-U.
+ */
+export function pasteText(text: string): string {
+  // eslint-disable-next-line no-control-regex
+  return text.replace(/\r\n?/g, '\n').replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, '');
 }
 
 async function settlesWithin(promise: Promise<void>, timeoutMs: number): Promise<boolean> {

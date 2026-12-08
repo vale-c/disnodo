@@ -1,52 +1,56 @@
-<p align="center">
-  <img src="assets/icon.svg" width="72" height="72" alt="Disnodo logo">
-</p>
-
-<h1 align="center">Disnodo</h1>
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/brand/lockup-dark.svg">
+    <img src="assets/brand/lockup.svg" height="48" alt="Disnodo">
+  </picture>
+</h1>
 
 <p align="center">
   An open-source, local-first agentic development environment.
 </p>
 
-Disnodo is a desktop app for software work with coding agents. Its goal is one window where you start a task, let an agent work in a real terminal, check the running app, and send feedback, without losing your place. You choose the agent. Your files, Git history, and tools stay on your machine.
+Disnodo is a desktop app for software work with coding agents. In one window you start a task, let an agent work in a real terminal, check the running app and send feedback. You choose the agent. Your files, Git history and tools stay on your machine.
 
 > [!NOTE]
-> Disnodo is early. It has no releases, so you run it from source. It is tested on Linux only.
+> Disnodo is early and has no published release, so you run it from source. CI tests it on Linux, the only supported platform. A workflow run by hand builds and tests it on macOS arm64, but that does not make macOS supported. Windows is untested.
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset=".github/readme/workspace-dark.png">
-    <img src=".github/readme/workspace-light.png" width="100%" alt="Disnodo with a project and its running workspace in the sidebar, a bash session in the workspace showing the Git log in the middle, and the workspace's web app previewed on the right">
+    <img src=".github/readme/workspace-light.png" width="100%" alt="Disnodo with a project and its running workspace in the sidebar, a bash session showing the Git log, and the workspace's web app in the Preview tab of the side panel">
   </picture>
 </p>
 
-## What works today
+## Features
 
-- **Workspaces.** Add any Git repository. Each workspace gets its own worktree and branch, a new branch or a local one you already have, a block of ports, copies of the untracked files you choose, such as `.env.local`, and its own dev server. Disnodo suggests how the project installs and runs, and nothing runs until you approve that recipe.
-- **Preview.** The run pane shows the page that the workspace's own server serves, even when the server ignores `PORT`. Each workspace has its own cookies and storage. The preview can load only loopback addresses, and it has no access to Node, the app, popups, or device permissions.
-- **Terminals and agents.** Terminals, Claude Code, and Codex start in the workspace with the tools your login shell finds. Shells keep running when the window reloads. What an agent finished, and whether it was still working or waiting, outlives a quit or a crash until you close it. Each workspace row in the sidebar says whether an agent is working, waiting for you, or has a result, and names what it wants, such as approve or answer. A status report from a program you started by hand shows as a claim and never as a request. The header above the terminal counts the requests that wait. <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>J</kbd> goes to the next one, and <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>H</kbd> returns to where you were. <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd> puts a request off until nothing else waits. <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>K</kbd> shows the next request beside your own terminal, so you can answer it without leaving, and <kbd>Esc</kbd> puts the keyboard back.
-- **Safe stop and archive.** Stop ends everything the server started. Archive asks before it ends a running job and keeps the worktree, the branch, and every file. After a crash or a relaunch, nothing starts by itself.
-- **Command palette.** Press <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd> to search every command and its shortcut.
-- **Actions at the row.** Right-click a project, a workspace, or a session for what you can do to it, such as copying a workspace's path or its branch name. The palette offers the same actions under the same names. After an archive, a notice offers to restore the workspace.
-- **Names and order.** Rename a workspace or a terminal in its row: <kbd>Enter</kbd> keeps the new name and <kbd>Esc</kbd> keeps the old one. A workspace's branch and folder keep theirs. Move a workspace up or down in its project, and its number key follows. A project with no workspaces, or whose folder is gone, can be forgotten, which changes no file.
-- **Outside tools.** <kbd>Ctrl</kbd>+click a link in a terminal to open it in your browser (<kbd>Cmd</kbd>+click on macOS). Hover first to see where it leads. Open a running workspace's page in your browser, or its folder in your editor, from its row's menu or the palette. Disnodo offers the editors it finds on your PATH and remembers the one you use.
+- **Projects and workspaces.** Add a project from a local folder, a Git URL, a GitHub `owner/repo` or a new repository. Each workspace gets its own worktree and branch, a new branch or a local one you already have, a block of ports, copies of the untracked files you choose, such as `.env.local`, and its own dev server. Disnodo suggests how the project installs and runs, and nothing runs until you approve that recipe.
+- **A task in one step.** Write a prompt, pick an agent and a branch, and Start makes the workspace and starts the agent on it. **Start in background** (<kbd>Ctrl</kbd>+<kbd>Enter</kbd>) does the same and leaves you where you were, with a notice that opens the new workspace.
+- **Thirteen agents, one terminal.** Claude Code, Codex, Gemini CLI, Cursor Agent, OpenCode, GitHub Copilot and seven more run as their own interactive programs in a real terminal, with the tools your login shell finds. Disnodo offers the ones on your PATH. Shells keep running when the window reloads. After a quit, a Claude Code or Codex session offers **Resume**, which continues the conversation through the provider's own resume.
+- **Attention.** Claude Code and Codex report their status, so each workspace row says whether its agent is working, waiting for you or has a result, and names what it wants, such as approve or answer. A status report from a program you started by hand shows nothing. A result clears once you look at its terminal, and what an agent finished outlives a quit or a crash until you close it. The header above the terminal counts the requests that wait. <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>J</kbd> goes to the next one. Optional desktop notifications tell you when an agent waits or finishes while the window is in the background. They never take focus.
+- **Delegation.** An agent in a Disnodo terminal can hand work to other agents with the `disnodo` command. `disnodo new "Login fix" fix the login form` creates a workspace and starts an agent on the task, and `list`, `show`, `send` and `wait` follow and answer it. Tell your agent to run `disnodo help`. Each delegate is an ordinary workspace in the sidebar, so you watch and answer it as you would any other. A terminal reaches only the work it delegated. Delegation is off on Windows.
+- **Changes, files and preview.** The panel beside the terminal has three views: **Changes**, **Files** and **Preview**. It opens on Changes and then remembers the view you chose last.
+  - **Changes** shows live diffs. Comment on lines and send the comments to the agent as a review, mark a file reviewed, or discard one file's changes. Commit, push and open a pull request through `gh`. The row shows the pull request's state, and once it merges Disnodo offers to archive or delete the workspace.
+  - **Files** is a read-only tree of the checkout with a reader for each file.
+  - **Preview** is a small local browser, with back, forward, reload and an address field: type `5173` or `localhost:3000/settings` to look at any server running on your machine, recipe or not. By default it shows the page that the workspace's own server serves, even when the server ignores `PORT`. A width menu shows the page at mobile, tablet or desktop width. Preview's row counts the page's console errors, uncaught exceptions and failed loads. Open the count to read them, clear them or send them to the agent. Each workspace has its own cookies and storage. The preview can load only loopback addresses, and it has no access to Node, the app, popups, or device permissions.
+- **Safe stop, archive and delete.** Stop ends everything the service started. Archive asks before it ends a running job and keeps the worktree, the branch, and every file. Delete removes the worktree only after it names any work that would be lost. After a crash or a relaunch, nothing starts by itself.
+- **Your look.** Five theme families colour the interface, the terminal and diff syntax together. Choose an accent, fonts and density to taste. A test checks the contrast of every palette. Settings also hold the default agent, each agent's arguments, notifications and your editor.
+- **Command palette and row actions.** Press <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd> to search every command and its shortcut. Right-click a project, a workspace, or a session for what you can do to it, such as renaming, reordering, or copying a path or branch name. The palette offers the same actions under the same names.
+- **Outside tools.** <kbd>Ctrl</kbd>+click a link in a terminal to open it in your browser (<kbd>Cmd</kbd>+click on macOS). Open a workspace's page in your browser, or its folder in an editor Disnodo found on your PATH, from its row's menu or the palette.
 - **Getting around.** <kbd>Alt</kbd>+<kbd>1</kbd> to <kbd>9</kbd> go to the workspaces in sidebar order, and <kbd>Alt</kbd>+<kbd>0</kbd> returns to the workspace you were in before (<kbd>Cmd</kbd> on macOS). The window reopens with the size and place it had.
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset=".github/readme/palette-dark.png">
-    <img src=".github/readme/palette-light.png" width="80%" alt="The Disnodo command palette open over a workspace, listing workspace, terminal, run pane, and agent commands with their keyboard shortcuts">
+    <source media="(prefers-color-scheme: dark)" srcset=".github/readme/changes-dark.png">
+    <img src=".github/readme/changes-light.png" width="100%" alt="A workspace's Changes view beside its terminal, showing two changed files with their diffs, Discard and Reviewed on each, and Commit and push above them">
   </picture>
 </p>
 
-## What comes next
-
-The next milestones add these features, in this order:
-
-1. Review. You see changed files, diffs, the right preview, and check results next to the agent that made them.
-2. Daily-use hardening, guided by measured friction in real projects.
-
-[`ROADMAP.md`](ROADMAP.md) has what we are building next.
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset=".github/readme/palette-dark.png">
+    <img src=".github/readme/palette-light.png" width="80%" alt="The Disnodo command palette open over a workspace, listing workspace, terminal, preview and agent commands with their keyboard shortcuts">
+  </picture>
+</p>
 
 ## Run from source
 
@@ -70,7 +74,7 @@ You need Node.js 22.12 or later and pnpm 10. On Linux, `pnpm install` compiles `
 
 To work on Disnodo itself, run `pnpm dev`. It keeps its own state and worktrees, apart from `pnpm start`, so both can run at once and a development build never changes the state of the app you use. On Linux, `pnpm start` keeps its state in `~/.config/Disnodo` and `pnpm dev` in `~/.config/Disnodo Dev`.
 
-To add a project, choose any folder in a Git repository, from the first screen or with the **Add project** button in the sidebar. Disnodo creates workspaces in `~/.disnodo/workspaces/<project>/<branch>` (`~/.disnodo/dev-workspaces` under `pnpm dev`) and keeps the project's recipe in `.disnodo/environment.json` in the repository's main folder. [`docs/workspaces.md`](docs/workspaces.md) explains what each step does and what survives a quit or a crash.
+To add a project, use the first screen or the **Add project** button in the sidebar. Disnodo creates workspaces in `~/.disnodo/workspaces/<project>/<branch>` (`~/.disnodo/dev-workspaces` under `pnpm dev`) and keeps the project's recipe in `.disnodo/environment.json` in the repository's main folder. [`docs/workspaces.md`](docs/workspaces.md) explains what each step does and what survives a quit or a crash.
 
 ## Development
 
@@ -85,14 +89,17 @@ To add a project, choose any folder in a Git repository, from the first screen o
 | `pnpm test:package` | Builds the unpacked app and checks that it runs a real shell. |
 | `pnpm screenshots` | Regenerates the images in this README. |
 
-Read [`AGENTS.md`](AGENTS.md) before you contribute. It covers how work is planned, tested, and reviewed in this repository.
+Read [`AGENTS.md`](AGENTS.md) before you contribute. It covers how work is planned, tested and reviewed in this repository.
 
-## Design documents
+## Documentation
 
 - [`VISION.md`](VISION.md) explains why Disnodo exists and the principles behind it.
 - [`PRODUCT.md`](PRODUCT.md) describes the target workflows and what is out of scope.
 - [`ARCHITECTURE.md`](ARCHITECTURE.md) records the technical decisions and the security rules.
 - [`DESIGN.md`](DESIGN.md) describes the interaction model and the visual standards.
+- [`ROADMAP.md`](ROADMAP.md) lists what comes next.
+- [`docs/workspaces.md`](docs/workspaces.md) explains recipes, worktrees, ports, the preview and what survives an interruption.
+- [`docs/terminal-sessions.md`](docs/terminal-sessions.md) explains how terminals survive, how sessions resume and how Disnodo learns an agent's status.
 
 ## License
 

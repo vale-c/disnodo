@@ -13,10 +13,7 @@ export type GlyphState =
   | 'idle'
   | 'unknown'
   | 'paused'
-  | 'quiet'
-  | 'need-ready'
-  | 'need-claim'
-  | 'later';
+  | 'need-ready';
 
 interface GlyphProps {
   readonly state: GlyphState;
@@ -69,19 +66,5 @@ const shapes: Record<GlyphState, React.ReactNode> = {
       <rect x="6.9" y="2.75" width="2.1" height="6.5" rx="0.6" />
     </>
   ),
-  quiet: (
-    <>
-      <circle className={styles.ring} cx="6" cy="6" r="4" />
-      <path className={styles.hand} d="M6 3.7V6l1.6 1" />
-    </>
-  ),
   'need-ready': <rect className={styles.outline} {...diamond} />,
-  // A path length of 12 with dashes of 2 and 1 puts one gap on each side.
-  'need-claim': (
-    <rect className={styles.outline} {...diamond} pathLength={12} strokeDasharray="2 1" />
-  ),
-  // An hourglass. The two bars of `paused` already say that an agent waits.
-  later: (
-    <path className={styles.outline} d="M3.5 2.75h5L6 6l2.5 3.25h-5L6 6Z" strokeLinejoin="round" />
-  ),
 };

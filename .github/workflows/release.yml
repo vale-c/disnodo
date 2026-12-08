@@ -1,0 +1,82 @@
+name: Release
+
+# Builds Linux packages for x64 and arm64 and runs each packaged app before anything ships.
+# A pull request that touches packaging builds and smoke-tests without publishing. Pushing a
+# `v*` tag does the same, then gathers the packages into a draft release the owner publishes
+# by hand.
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+*']
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - electron-builder.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: Package (linux-${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Take the version from the tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: npm pkg set "version=${GITHUB_REF_NAME#v}"
+
+      - name: Build and package
+        run: pnpm electron-vite build && pnpm electron-builder --linux --${{ matrix.arch }} --publish never
+
+      - name: Run the packaged app
+        run: DISNODO_TEST_PACKAGED=1 pnpm playwright test e2e/packaged.spec.ts
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: disnodo-linux-${{ matrix.arch }}
+          path: |
+            release/*.AppImage
+            release/*.tar.gz
+          if-no-files-found: error
+          retention-days: 14
+
+  draft:
+    name: Draft release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: package
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: packages
+          merge-multiple: true
+
+      - name: Create a draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          gh release create "$GITHUB_REF_NAME" packages/*
+          --repo "$GITHUB_REPOSITORY" --draft --generate-notes --title "Disnodo ${GITHUB_REF_NAME#v}"

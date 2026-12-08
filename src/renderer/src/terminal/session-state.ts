@@ -8,6 +8,7 @@ import {
 } from '@shared/attention';
 import type { TerminalSessionId, TerminalSessionInfo } from '@shared/terminal';
 import type { GlyphState } from '../ui/Glyph';
+import { clearsOnView } from '../workspace/seen';
 
 export interface SessionLine {
   readonly glyph: GlyphState;
@@ -33,22 +34,14 @@ export function sessionToShow(
   );
 }
 
-function clockTime(epochMs: number): string {
-  const time = new Date(epochMs);
-  return `${String(time.getHours()).padStart(2, '0')}:${String(time.getMinutes()).padStart(2, '0')}`;
-}
-
 export const needGlyphs: Record<NeedLevel, GlyphState> = {
   blocked: 'attention',
   ready: 'need-ready',
-  claim: 'need-claim',
 };
 
 /** Empty when it waits or does nothing. */
 export function activityText(activity: Activity): string {
   switch (activity.kind) {
-    case 'quiet':
-      return `no output since ${clockTime(activity.since)}`;
     case 'working':
       return activity.progress === undefined ? 'working' : `working ${activity.progress}%`;
     case 'waiting':
@@ -58,7 +51,10 @@ export function activityText(activity: Activity): string {
 }
 
 /** A short, factual line. A finished turn says "result", never "done". */
-export function sessionLine(session: TerminalSessionInfo): SessionLine {
+export function sessionLine(
+  session: TerminalSessionInfo,
+  seen: ReadonlySet<string> = new Set(),
+): SessionLine {
   const { status } = session;
   if (status.kind === 'exited') {
     if (status.signal !== null) return { glyph: 'failure', text: `signal ${status.signal}` };
@@ -66,7 +62,9 @@ export function sessionLine(session: TerminalSessionInfo): SessionLine {
       ? { glyph: 'success', text: 'exited' }
       : { glyph: 'failure', text: `exit ${status.exitCode}` };
   }
-  const [need] = sortNeeds(sessionNeeds(session));
+  const [need] = sortNeeds(
+    sessionNeeds(session).filter((need) => !(clearsOnView(need) && seen.has(need.key))),
+  );
   if (need) {
     const { level, word } = needKinds[need.kind];
     return { glyph: needGlyphs[level], text: word };
@@ -75,8 +73,6 @@ export function sessionLine(session: TerminalSessionInfo): SessionLine {
   if (status.kind === 'past') return { glyph: 'idle', text: 'from an earlier run' };
   const activity = sessionActivity(session);
   switch (activity.kind) {
-    case 'quiet':
-      return { glyph: 'quiet', text: activityText(activity) };
     case 'working':
       return { glyph: 'active', text: activityText(activity) };
     // An agent that waits always has a blocked need, which spoke above.

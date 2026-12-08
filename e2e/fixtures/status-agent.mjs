@@ -11,6 +11,8 @@
 //   ask <kind> <text>  print <text> as a question and report a blocked request of that
 //                  kind with the same words; the next single key, with no Enter, answers it
 //                  and the agent goes back to working
+//   after <ms> <command>  run the command once <ms> have passed, as an agent finishes a turn
+//                  while the developer looks elsewhere
 //   quit           say bye and exit normally
 import { Buffer } from 'node:buffer';
 import process from 'node:process';
@@ -70,6 +72,12 @@ function run(command) {
   if (verb === 'quit') {
     process.stdout.write('bye\r\n');
     process.exit(0);
+  }
+  if (verb === 'after') {
+    const [ms, ...next] = rest;
+    setTimeout(() => run(next.join(' ')), Number(ms));
+    process.stdout.write(`ok ${command}\r\n> `);
+    return;
   }
   if (verb === 'ask') {
     const [kind, ...words] = rest;

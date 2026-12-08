@@ -1,9 +1,12 @@
 import { once } from 'node:events';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { expect, test } from '@playwright/test';
 import {
   evaluateInPreview,
   previewVisible,
   processesMentioning,
+  showPreviewTab,
   waitForPreview,
 } from './preview-helpers';
 import { testShellEnv } from './terminal-helpers';
@@ -21,7 +24,9 @@ test('the preview shows the running page with no privileges', async () => {
   try {
     const { app, window: page } = launched;
     const state = await waitForPreview(page);
-    await expect(page.getByRole('region', { name: 'Run' })).toContainText(new URL(state.url!).host);
+    await expect(page.getByRole('textbox', { name: 'Address' })).toHaveValue(
+      new URL(state.url!).host,
+    );
     expect(await previewVisible(app)).toBe(true);
     expect(await evaluateInPreview(app, `document.querySelector('#message').textContent`)).toBe(
       'Hello from the preview fixture',
@@ -64,11 +69,14 @@ test('an empty error page says what answered instead of showing white', async ()
     approve: true,
   });
   try {
-    const alert = launched.window.getByRole('region', { name: 'Run' }).getByRole('alert');
+    await showPreviewTab(launched.window);
+    const alert = launched.window
+      .getByRole('region', { name: 'Workspace panel' })
+      .getByRole('alert');
     await expect(alert).toContainText(/answered 403 Forbidden with an empty page/, {
       timeout: 30_000,
     });
-    await alert.getByRole('button', { name: 'Show output' }).click();
+    await alert.getByRole('button', { name: 'Show logs' }).click();
     await expect(launched.window.getByRole('button', { name: 'Show page' })).toBeVisible();
   } finally {
     await launched.close();
@@ -106,5 +114,67 @@ test('closing the window with the preview open quits cleanly', async () => {
     expect(await exited).toEqual([0, null]);
   } finally {
     await launched.close();
+  }
+});
+
+test('a server started by hand previews from the address bar, with history, and nothing else loads', async () => {
+  const server = createServer((request, response) => {
+    response.setHeader('content-type', 'text/html');
+    response.end(`<title>${request.url}</title><h1 id="path">${request.url}</h1>`);
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const { port } = server.address() as AddressInfo;
+  // No recipe: nothing of Disnodo's runs, and the address alone shows the page.
+  const launched = await launchWorkspace(testShellEnv);
+  try {
+    const { app, window: page } = launched;
+    await page.getByRole('tab', { name: /^Preview/ }).click();
+    const address = page.getByRole('textbox', { name: 'Address' });
+    await address.fill(String(port));
+    await address.press('Enter');
+    await expect(address).toHaveValue(`localhost:${port}`);
+    await expect.poll(() => previewVisible(app)).toBe(true);
+    await waitForPreview(page);
+    await expect
+      .poll(() => evaluateInPreview(app, `document.querySelector('#path')?.textContent`))
+      .toBe('/');
+
+    // As a click on a link would: Chromium skips history entries made without a gesture.
+    await app.evaluate(async ({ webContents }) => {
+      const preview = webContents
+        .getAllWebContents()
+        .find((contents) => contents.getURL().startsWith('http://localhost:'));
+      await preview?.executeJavaScript(`location.href = '/second'`, true);
+    });
+    await expect(address).toHaveValue(`localhost:${port}/second`);
+    await page.getByRole('button', { name: 'Back', exact: true }).click();
+    await expect(address).toHaveValue(`localhost:${port}`);
+    await page.getByRole('button', { name: 'Forward', exact: true }).click();
+    await expect(address).toHaveValue(`localhost:${port}/second`);
+
+    // The page's errors show as a count, a repeat counted once, until the page loads again.
+    await evaluateInPreview(
+      app,
+      `console.error('boom'); console.error('boom'); setTimeout(() => { throw new Error('kaboom'); }); true`,
+    );
+    const errors = page.getByRole('button', { name: /page errors?$/ });
+    await expect(errors).toHaveAccessibleName('2 page errors');
+    await page.getByRole('button', { name: 'Reload', exact: true }).click();
+    await expect(errors).toHaveCount(0);
+
+    // The field refuses what is not local, and so does the runtime whatever the window asks.
+    await address.fill('example.com');
+    await address.press('Enter');
+    await expect(address).toHaveAttribute('aria-invalid', 'true');
+    await expect(
+      page.evaluate(() => window.disnodo.preview.open('https://example.com/')),
+    ).rejects.toThrow();
+    expect((await page.evaluate(() => window.disnodo.preview.state()))?.target).toBe(
+      `http://localhost:${port}/`,
+    );
+  } finally {
+    await launched.close();
+    server.close();
   }
 });

@@ -255,3 +255,11 @@
   color: var(--text-primary);
   font: inherit;
 }
+
+.argsAgent {
+  width: 132px;
+}
+
+.argsInput {
+  width: 160px;
+}

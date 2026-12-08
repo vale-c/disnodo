@@ -1,5 +1,5 @@
 import type { CommandId } from './keymap';
-import type { TerminalEvent, TerminalSize } from './terminal';
+import type { TerminalEvent, TerminalSessionId, TerminalSize } from './terminal';
 import type { WorkspaceId } from './workspace';
 import type { AgentId } from './agents';
 
@@ -23,6 +23,8 @@ export const channels = {
   projectList: 'project:list',
   /** Asks the user for a folder, then adds the repository it belongs to. */
   projectAdd: 'project:add',
+  projectClone: 'project:clone',
+  projectCreate: 'project:create',
   projectForget: 'project:forget',
   recipeSave: 'recipe:save',
   recipeApprove: 'recipe:approve',
@@ -40,7 +42,10 @@ export const channels = {
   workspaceDelete: 'workspace:delete',
   workspaceChanges: 'workspace:changes',
   workspaceDiscardFile: 'workspace:discard-file',
+  workspaceFiles: 'workspace:files',
+  workspaceReadFile: 'workspace:read-file',
   workspaceShipState: 'workspace:ship-state',
+  workspacePullRequests: 'workspace:pull-requests',
   workspaceShip: 'workspace:ship',
   workspaceChangeSummaries: 'workspace:change-summaries',
   workspaceRename: 'workspace:rename',
@@ -66,13 +71,22 @@ export const channels = {
   appOpenLink: 'app:open-link',
   /** Runtime → renderer: run an application command (a shortcut pressed in a native view). */
   appCommand: 'app:command',
+  /** Shows a desktop notification, unless the window has focus. */
+  appNotify: 'app:notify',
+  /** Runtime → renderer: the developer clicked a notification; open what it named. */
+  appNotificationClicked: 'app:notification-clicked',
   previewState: 'preview:state',
   /** Which workspace's page the preview shows, or none. */
   previewShow: 'preview:show',
   previewCapture: 'preview:capture',
   previewSetBounds: 'preview:set-bounds',
   previewReload: 'preview:reload',
+  /** Loads a local address the developer entered for the shown workspace. */
+  previewOpen: 'preview:open',
+  previewBack: 'preview:back',
+  previewForward: 'preview:forward',
   previewToggleDevTools: 'preview:toggle-dev-tools',
+  previewClearErrors: 'preview:clear-errors',
   /** Runtime → renderer: the preview state changed; query it again. */
   previewChanged: 'preview:changed',
 } as const;
@@ -91,6 +105,8 @@ export interface CreateTerminalRequest {
   readonly agent?: AgentId | undefined;
   /** The task the agent starts on, passed as its first prompt. Only with `agent`. */
   readonly prompt?: string | undefined;
+  /** A past session to resume in the agent's own way; it replaces that session. */
+  readonly resume?: TerminalSessionId | undefined;
 }
 
 /** Payloads the runtime sends to the renderer, by channel. */
@@ -101,4 +117,17 @@ export interface RendererEvents {
   [channels.workspaceOutputChanged]: WorkspaceId;
   [channels.previewChanged]: undefined;
   [channels.appCommand]: CommandId;
+  [channels.appNotificationClicked]: NotificationTarget;
+}
+
+/** A desktop notification. Clicking it brings the window up and opens `target`. */
+export interface DesktopNotification {
+  readonly title: string;
+  readonly body: string;
+  readonly target: NotificationTarget;
+}
+
+export interface NotificationTarget {
+  readonly workspaceId: WorkspaceId;
+  readonly sessionId?: TerminalSessionId | undefined;
 }

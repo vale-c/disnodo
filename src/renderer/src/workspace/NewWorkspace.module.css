@@ -1,0 +1,176 @@
+/* The new task form: one composer card, its choices in the card's foot. */
+.view {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  width: min(680px, 100%);
+  margin: 0 auto;
+  padding: 18vh var(--space-5) var(--space-5);
+}
+
+.title {
+  margin: 0 0 var(--space-1) var(--space-1);
+  color: var(--text-primary);
+  font-size: var(--text-lg);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.in {
+  color: var(--text-tertiary);
+  font-weight: 400;
+}
+
+.composer {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-panel);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-panel);
+  transition: border-color var(--duration-fast) ease;
+}
+
+.composer:focus-within {
+  border-color: color-mix(in oklab, var(--accent) 55%, var(--border-strong));
+}
+
+.input {
+  width: 100%;
+  min-height: 44px;
+  max-height: 40vh;
+  /* Grows with the task, a line at a time. */
+  field-sizing: content;
+  resize: none;
+  padding: var(--space-3) var(--space-4) var(--space-2);
+  border: 0;
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 15px;
+  line-height: 22px;
+  user-select: text;
+}
+
+.input[aria-label='Task'] {
+  min-height: 88px;
+}
+
+.input:focus-visible {
+  outline: none;
+}
+
+.input::placeholder {
+  color: var(--text-faint);
+}
+
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-2);
+}
+
+.actions {
+  display: flex;
+  gap: var(--space-1);
+  align-items: center;
+  margin-left: auto;
+}
+
+/* A choice that reads as its current value: the agent, the branch. */
+.chip {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--text-sm);
+  white-space: nowrap;
+  transition:
+    background-color var(--duration-fast) ease,
+    color var(--duration-fast) ease;
+}
+
+.chip:hover,
+.chip:has(select:focus-visible),
+.chip:focus-visible {
+  background: var(--surface-hover);
+  color: var(--text-primary);
+}
+
+.chip:focus-visible,
+.chip:has(select:focus-visible) {
+  outline: 1px solid var(--focus-ring);
+}
+
+.chip svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--text-tertiary);
+}
+
+/* The native list does the choosing; the chip draws it. */
+.chip select {
+  appearance: none;
+  field-sizing: content;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  outline: none;
+}
+
+.chip select option {
+  background: var(--surface-raised);
+  color: var(--text-primary);
+}
+
+.chipMono {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+}
+
+.where {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.facts {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0 var(--space-1);
+  color: var(--text-tertiary);
+  font-size: var(--text-sm);
+  line-height: var(--leading-normal);
+  text-wrap: pretty;
+  overflow-wrap: anywhere;
+}
+
+.mono {
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  user-select: text;
+}
+
+.dot {
+  color: var(--text-faint);
+}
+
+.error {
+  margin: 0 var(--space-1);
+  color: var(--state-danger);
+  overflow-wrap: anywhere;
+}

@@ -8,19 +8,16 @@ import { enableUnicode11 } from '@shared/unicode-widths';
 import { webAddress } from '@shared/web-address';
 import { platform } from '../platform';
 import { currentAppearance, usePalette } from '../theme';
-import { peekMark } from '../workspace/usePeek';
 import styles from './TerminalView.module.css';
 
 interface TerminalViewProps {
   readonly sessionId: TerminalSessionId;
   /**
-   * In its pane, laid over the peek frame, or hidden. A hidden terminal stays mounted, keeping
-   * its screen and scroll position.
+   * The one terminal on screen holds the keyboard. A hidden terminal stays mounted, keeping its
+   * screen and scroll position.
    */
-  readonly place: 'pane' | 'peek' | 'hidden';
-  /** At most one terminal holds the keyboard, and with a peek open it is the peeked one. */
-  readonly keyboard: boolean;
-  /** Takes keyboard focus whenever this changes while it holds the keyboard. */
+  readonly shown: boolean;
+  /** Takes keyboard focus whenever this changes while it is shown. */
   readonly focusRequest: number;
   /** The user followed a link in the output. The runtime decides whether it opens. */
   readonly onOpenLink: (address: string) => void;
@@ -84,7 +81,7 @@ function readTheme(): ITheme {
  * xterm.js and acknowledged once parsed; nothing streams through React state.
  */
 export function TerminalView(props: TerminalViewProps) {
-  const { sessionId, place, keyboard, focusRequest, onOpenLink } = props;
+  const { sessionId, shown, focusRequest, onOpenLink } = props;
   const containerRef = useRef<HTMLDivElement>(null);
   const terminalRef = useRef<Terminal | null>(null);
   const [exit, setExit] = useState<TerminalExit | null>(null);
@@ -227,44 +224,19 @@ export function TerminalView(props: TerminalViewProps) {
     refit.current?.();
   }, [paintVersion, appearance.monoSize]);
 
-  // With a peek open two terminals are on screen, and only the one with the keyboard shows a
-  // caret. Alone on screen, a terminal that lost the keyboard keeps its outline. This runs
-  // before the blur below, which is what draws the caret's row again.
-  const shown = place !== 'hidden';
-  useLayoutEffect(() => {
-    const terminal = terminalRef.current;
-    if (!terminal) return;
-    terminal.options.cursorInactiveStyle = shown && !keyboard ? 'none' : 'outline';
-    // xterm reads the style only when it draws the caret's row.
-    const row = terminal.buffer.active.cursorY;
-    terminal.refresh(row, row);
-  }, [shown, keyboard]);
-
   // Chromium takes focus from a hidden element only at the next frame. Keys that
   // arrive before then would reach this session while another workspace is shown.
-  // The terminal a peek takes the keyboard from stays on screen, and gives it up as early.
   useLayoutEffect(() => {
-    if (!keyboard) terminalRef.current?.blur();
-  }, [keyboard]);
+    if (!shown) terminalRef.current?.blur();
+  }, [shown]);
 
-  const takeKeyboard = useEffectEvent(() => {
-    if (!keyboard) return;
-    terminalRef.current?.focus();
-    // A request is at the end of the output, wherever this terminal was last scrolled to.
-    if (place === 'peek') terminalRef.current?.scrollToBottom();
-  });
-  // Only on arriving or on request. A terminal that is on screen when a peek closes does not
-  // take the keyboard back by itself: closing puts it where it was, which may be elsewhere.
+  // Only on arriving or on request.
   useEffect(() => {
-    if (shown) takeKeyboard();
+    if (shown) terminalRef.current?.focus();
   }, [shown, focusRequest]);
 
   return (
-    <div
-      className={styles.root}
-      hidden={!shown}
-      {...(place === 'peek' && { [peekMark]: 'terminal' })}
-    >
+    <div className={styles.root} hidden={!shown}>
       <div className={styles.screen}>
         <div ref={containerRef} className={styles.viewport} data-testid="terminal" />
         {link && (

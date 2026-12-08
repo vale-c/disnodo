@@ -10,6 +10,7 @@ import { answerConfirmations, askedConfirmations } from './quit-helpers';
 import {
   evaluateInPreview,
   previewVisible,
+  showPreviewTab,
   processesMentioning,
   waitForPreview,
 } from './preview-helpers';
@@ -24,7 +25,7 @@ import {
   type FixtureRepo,
 } from './workspace';
 
-const run = (page: Page) => page.getByRole('region', { name: 'Run' });
+const run = (page: Page) => page.getByRole('region', { name: 'Workspace panel' });
 const sidebarItem = (page: Page, name: string) =>
   page.getByRole('navigation', { name: 'Workspaces' }).getByRole('button', { name }).first();
 const workspaces = (page: Page): Promise<WorkspaceInfo[]> =>
@@ -89,12 +90,13 @@ test('a folder becomes a running workspace through the window, and stops, archiv
     },
     join(repo.root, 'docs'),
   );
-  await page.getByRole('button', { name: 'Choose folder…' }).click();
+  await page.getByRole('button', { name: 'Add a project…' }).click();
+  await page.getByRole('option', { name: /Local folder/ }).click();
 
   // Naming says what creating will make, before anything is made. Agents found on this
   // machine's PATH would make the form a task's, so it is set to start none.
   if ((await page.evaluate(() => window.disnodo.workspaces.agents())).length > 0) {
-    await page.getByRole('radio', { name: 'No agent' }).check();
+    await page.getByRole('combobox', { name: 'Agent' }).selectOption({ label: 'No agent' });
   }
   const name = page.getByRole('textbox', { name: 'Workspace name' });
   await expect(name).toBeFocused();
@@ -119,13 +121,16 @@ test('a folder becomes a running workspace through the window, and stops, archiv
   expect(workspace).toMatchObject({ name: 'Fix login', branch: 'fix-login', archived: false });
   const worktree = worktreeOf(launched, project!, workspace!);
   const port = await waitForPage(page, 'Fix login');
+  // The panel opens on Changes; the page loads once Preview shows it.
   await waitForPreview(page);
   test
     .info()
     .annotations.push({ type: 'create to page', description: `${Date.now() - created} ms` });
   // The page is the one this workspace's service serves, on its leased port.
   expect(port).toBe(workspace!.ports[0]);
-  await expect(run(page)).toContainText(`localhost:${port}`);
+  await expect(run(page).getByRole('textbox', { name: 'Address' })).toHaveValue(
+    `localhost:${port}`,
+  );
   expect(await previewVisible(app)).toBe(true);
 
   // A terminal opens in the worktree, not in the project's checkout.
@@ -135,7 +140,7 @@ test('a folder becomes a running workspace through the window, and stops, archiv
 
   // Stopping ends every process of the service; stopping again is harmless.
   await run(page).getByRole('button', { name: 'Stop service' }).click();
-  await expect(run(page)).toContainText('Not running');
+  await expect(run(page).getByRole('button', { name: 'Start service' })).toBeVisible();
   await expect.poll(() => processesMentioning(mode)).toEqual([]);
   await expect.poll(() => previewVisible(app)).toBe(false);
   expect(
@@ -176,8 +181,9 @@ test('a recipe changed on disk runs only after it is approved again', async () =
   await approveRecipe(page, project);
   const workspace = await createWorkspace(page, project, 'Changing');
   await waitForPage(page, 'Changing');
+  await showPreviewTab(page);
   await run(page).getByRole('button', { name: 'Stop service' }).click();
-  await expect(run(page)).toContainText('Not running');
+  await expect(run(page).getByRole('button', { name: 'Start service' })).toBeVisible();
 
   await writeFile(
     join(repo.root, '.disnodo/environment.json'),
@@ -190,7 +196,7 @@ test('a recipe changed on disk runs only after it is approved again', async () =
   const refused = await page.evaluate((id) => window.disnodo.workspaces.start(id), workspace.id);
   expect(refused).toEqual({ ok: true, value: 'needs-approval' });
   await expect(run(page)).toContainText('The recipe changed');
-  await expect(run(page).getByRole('button', { name: 'Start service' })).toBeDisabled();
+  await expect(run(page).getByRole('button', { name: 'Start service' })).toHaveCount(0);
   const ran = join(worktreeOf(launched, project, workspace), 'changed-recipe-ran');
   expect(existsSync(ran)).toBe(false);
   expect(processesMentioning(mode)).toEqual([]);

@@ -1,6 +1,5 @@
-import { CornerUpLeft } from 'lucide-react';
 import { useEffectEvent, useLayoutEffect, useRef } from 'react';
-import type { DocketPart } from '../workspace/docket';
+import type { DocketCount } from '../workspace/docket';
 import { needGlyphs } from '../terminal/session-state';
 import { Glyph } from '../ui/Glyph';
 import styles from './RequestButtons.module.css';
@@ -28,14 +27,17 @@ function useHandOffFocus(onHandOff: () => void) {
 const titled = (name: string, shortcut: string | undefined) =>
   shortcut ? `${name} (${shortcut})` : name;
 
+const words = { blocked: 'waiting', ready: 'ready' } as const;
+
 export function DocketButton({
-  parts,
+  docket: { level, count },
   shortcut,
   onPress,
   onHandOffFocus,
-}: RequestButtonProps & { readonly parts: readonly DocketPart[] }) {
+}: RequestButtonProps & { readonly docket: DocketCount }) {
   const ref = useHandOffFocus(onHandOffFocus);
-  const name = `Next request: ${parts.map(({ count, word }) => `${count} ${word}`).join(', ')}`;
+  const word = words[level];
+  const name = `Next request: ${count} ${word}`;
   return (
     <button
       ref={ref}
@@ -45,35 +47,10 @@ export function DocketButton({
       title={titled(name, shortcut)}
       onClick={onPress}
     >
-      {parts.map(({ level, count, word }) => (
-        <span key={level} className={styles.part} data-part={level}>
-          <Glyph state={level === 'later' ? 'later' : needGlyphs[level]} />
-          <span className={styles.count}>{count}</span> <span className={styles.word}>{word}</span>
-        </span>
-      ))}
-    </button>
-  );
-}
-
-export function BackButton({
-  name,
-  shortcut,
-  onPress,
-  onHandOffFocus,
-}: RequestButtonProps & { readonly name: string }) {
-  const ref = useHandOffFocus(onHandOffFocus);
-  const label = `Back to ${name}`;
-  return (
-    <button
-      ref={ref}
-      type="button"
-      className={styles.back}
-      aria-label={label}
-      title={titled(label, shortcut)}
-      onClick={onPress}
-    >
-      <CornerUpLeft />
-      <span className={styles.backName}>{name}</span>
+      <span className={styles.part} data-part={level}>
+        <Glyph state={needGlyphs[level]} />
+        <span className={styles.count}>{count}</span> <span className={styles.word}>{word}</span>
+      </span>
     </button>
   );
 }

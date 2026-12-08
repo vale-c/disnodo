@@ -1,4 +1,5 @@
 .pane {
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -13,6 +14,72 @@
   height: 38px;
   padding: 0 var(--space-2) 0 var(--space-2);
   border-bottom: 1px solid var(--border-subtle);
+}
+
+.spacer {
+  flex: 1;
+  min-width: 0;
+}
+
+/* The preview's own row: where the page is, and the service that serves it. */
+.addressBar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  height: 38px;
+  padding: 0 var(--space-2);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+/* The address: quiet until it holds the keyboard. */
+.urlField {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  height: 26px;
+  margin: 0 var(--space-1);
+  padding: 0 var(--space-2);
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  background: var(--surface-hover);
+  cursor: text;
+}
+
+.urlField:focus-within {
+  border-color: var(--focus-ring);
+  background: var(--surface-raised);
+}
+
+.urlField[data-invalid] {
+  border-color: var(--state-danger);
+}
+
+.url {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  text-overflow: ellipsis;
+  user-select: text;
+}
+
+.url:focus {
+  color: var(--text-primary);
+}
+
+.url::placeholder {
+  color: var(--text-tertiary);
+  font-family: var(--font-ui);
+  font-size: var(--text-md);
 }
 
 .address {
@@ -37,6 +104,9 @@
 }
 
 .tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   height: 22px;
   padding: 0 var(--space-2);
   border: none;
@@ -60,9 +130,26 @@
   }
 }
 
+.count {
+  min-width: 16px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: var(--surface-hover);
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+  line-height: 15px;
+  text-align: center;
+}
+
+.tab[aria-selected='true'] .count {
+  background: var(--surface-selected);
+  color: var(--text-primary);
+}
+
 .changeSummary {
   display: flex;
-  flex: 1;
+  flex: 0 1 auto;
   align-items: center;
   gap: var(--space-2);
   min-width: 0;
@@ -272,6 +359,13 @@
   user-select: text;
 }
 
+/* A narrow panel keeps its views and drops the line counts the Changes tab repeats. */
+@container (max-width: 380px) {
+  .changeSummary {
+    display: none;
+  }
+}
+
 @media (prefers-color-scheme: dark) {
   .tabs {
     background: var(--surface-work);
@@ -280,4 +374,203 @@
   .tab[aria-selected='true'] {
     background: var(--surface-selected);
   }
+}
+
+/* Around a viewport narrower than the pane, the canvas shows, so the page's edges read. */
+.surface[data-framed] {
+  background: var(--surface-hover);
+}
+
+.viewportEdge {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  box-shadow: 0 0 0 1px var(--border-strong);
+}
+
+/* The viewport control: an icon, and the width the page gets once one is chosen. */
+.viewport {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+  transition:
+    background-color var(--duration-fast) ease,
+    color var(--duration-fast) ease;
+}
+
+.viewport svg {
+  width: 15px;
+  height: 15px;
+  stroke-width: 1.75;
+}
+
+.viewport[data-active],
+.viewport[data-popup-open] {
+  color: var(--text-primary);
+}
+
+.viewport[data-popup-open] {
+  background: var(--surface-selected);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .viewport:hover {
+    background: var(--surface-hover);
+    color: var(--text-primary);
+  }
+}
+
+.viewportSize {
+  display: inline-flex;
+  gap: 4px;
+  font-family: var(--font-mono);
+}
+
+.viewportScale {
+  color: var(--text-tertiary);
+}
+
+.viewportItem {
+  gap: var(--space-2);
+  padding-left: var(--space-2);
+}
+
+.viewportCheck {
+  display: inline-grid;
+  width: 14px;
+  place-items: center;
+}
+
+.viewportCheck svg {
+  width: 13px;
+  height: 13px;
+}
+
+.viewportWidth {
+  margin-left: auto;
+  padding-left: var(--space-4);
+  color: var(--text-tertiary);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+}
+
+/* The page's errors: a quiet count that only appears once there is one. */
+.pageErrors {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 3px;
+  height: 24px;
+  padding: 0 5px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--state-danger);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+  transition: background-color var(--duration-fast) ease;
+}
+
+.pageErrors svg {
+  width: 14px;
+  height: 14px;
+  stroke-width: 1.75;
+}
+
+.pageErrors[data-popup-open] {
+  background: var(--surface-selected);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .pageErrors:hover {
+    background: var(--surface-hover);
+  }
+}
+
+.errorsPositioner {
+  z-index: 2;
+  outline: none;
+}
+
+.errorsPopup {
+  display: flex;
+  flex-direction: column;
+  width: min(440px, calc(100vw - 32px));
+  max-height: min(420px, var(--available-height));
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-popover);
+  color: var(--text-secondary);
+  outline: none;
+}
+
+.errorsTitle {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--border-subtle);
+  color: var(--text-primary);
+  font-size: var(--text-sm);
+  font-weight: 500;
+}
+
+.errorsList {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: var(--space-1) 0;
+  overflow: auto;
+  list-style: none;
+}
+
+.errorsItem {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--space-2) var(--space-3);
+}
+
+.errorsItem + .errorsItem {
+  border-top: 1px solid var(--border-subtle);
+}
+
+.errorsMessage {
+  color: var(--state-danger);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.errorsMeta {
+  display: flex;
+  gap: var(--space-2);
+  color: var(--text-tertiary);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+}
+
+.errorsSource {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.errorsActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-top: 1px solid var(--border-subtle);
 }

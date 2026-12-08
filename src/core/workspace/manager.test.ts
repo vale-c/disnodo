@@ -67,6 +67,24 @@ describe('projects', () => {
     expect(first).toMatchObject({ name: 'project', base: 'main' });
   });
 
+  it('starts a new repository, and never clones or creates over a folder that exists', async () => {
+    const { fixture, manager } = await setUp();
+    const made = await manager.createProject('fresh', fixture.root);
+    expect(made).toMatchObject({ name: 'fresh', base: 'main' });
+
+    const kept = join(fixture.root, 'kept');
+    await mkdir(kept);
+    await writeFile(join(kept, 'notes.txt'), 'mine');
+    await expect(manager.createProject('kept', fixture.root)).rejects.toThrow(/already exists/);
+    await expect(
+      manager.cloneProject('https://example.invalid/someone/kept.git', fixture.root),
+    ).rejects.toThrow(/already exists/);
+    expect(await readFile(join(kept, 'notes.txt'), 'utf8')).toBe('mine');
+    await expect(manager.cloneProject('--upload-pack=x', fixture.root)).rejects.toThrow(
+      /not a repository URL/,
+    );
+  });
+
   it('refuses folders it cannot branch a workspace from', async () => {
     const { fixture, manager } = await setUp();
     const empty = join(fixture.root, 'empty');
@@ -693,7 +711,7 @@ PATH='${path}' exec git "$@"
     const created = await manager.createWorkspace(project.id, 'done');
     await waitFor(manager, created.id, { phase: 'running' });
     expect(existsSync(join(created.path, '.env'))).toBe(true);
-    expect(await manager.removal(created.id)).toEqual({ changes: [], locked: null });
+    expect(await manager.removal(created.id)).toMatchObject({ changes: [], locked: null });
     await manager.remove(created.id, null);
     expect(existsSync(created.path)).toBe(false);
     expect(await manager.workspaces()).toEqual([]);
@@ -708,16 +726,67 @@ PATH='${path}' exec git "$@"
     const { manager, project } = await approvedProject();
     const created = await manager.createWorkspace(project.id, 'dirty');
     await writeFile(join(created.path, 'draft.txt'), 'unsaved idea\n');
-    const { changes } = await manager.removal(created.id);
+    const { changes, fingerprint } = await manager.removal(created.id);
     expect(changes).toEqual(['?? draft.txt']);
     await expect(manager.remove(created.id, null)).rejects.toThrow(
       /uncommitted changes.*draft\.txt/,
     );
     await writeFile(join(created.path, 'later.txt'), 'written after the user looked\n');
-    await expect(manager.remove(created.id, changes)).rejects.toThrow(/moved on since you looked/);
+    await expect(manager.remove(created.id, fingerprint)).rejects.toThrow(
+      /moved on since you looked/,
+    );
     expect(existsSync(join(created.path, 'later.txt'))).toBe(true);
-    await manager.remove(created.id, (await manager.removal(created.id)).changes);
+    await manager.remove(created.id, (await manager.removal(created.id)).fingerprint);
     expect(existsSync(created.path)).toBe(false);
+  });
+
+  it('starts a workspace from a commit another checkout names', async () => {
+    const { manager, project } = await approvedProject();
+    const first = await manager.createWorkspace(project.id, 'first');
+    await writeFile(join(first.path, 'step-one.txt'), 'done\n');
+    await git(['add', 'step-one.txt'], { cwd: first.path, env: gitEnv });
+    await git(['commit', '-qm', 'step one'], { cwd: first.path, env: gitEnv });
+    const next = await manager.createWorkspace(project.id, 'next', undefined, {
+      ref: 'HEAD',
+      cwd: first.path,
+    });
+    expect(existsSync(join(next.path, 'step-one.txt'))).toBe(true);
+    await expect(
+      manager.createWorkspace(project.id, 'nowhere', undefined, {
+        ref: 'no-such',
+        cwd: first.path,
+      }),
+    ).rejects.toThrow(/no-such names no commit/);
+  });
+
+  it('refuses to discard a file whose contents changed since the user looked', async () => {
+    const { manager, project } = await approvedProject();
+    const created = await manager.createWorkspace(project.id, 'edited');
+    await writeFile(join(created.path, 'draft.txt'), 'first idea\n');
+    const seen = await manager.removal(created.id);
+    // Same `?? draft.txt` entry, different contents.
+    await writeFile(
+      join(created.path, 'draft.txt'),
+      'a better idea, written after the user looked\n',
+    );
+    await expect(manager.remove(created.id, seen.fingerprint)).rejects.toThrow(
+      /moved on since you looked/,
+    );
+    expect(existsSync(join(created.path, 'draft.txt'))).toBe(true);
+  });
+
+  it('checks the changes again once the workspace’s programs have stopped', async () => {
+    const { manager, project } = await approvedProject();
+    const created = await manager.createWorkspace(project.id, 'busy');
+    await writeFile(join(created.path, 'draft.txt'), 'shown to the user\n');
+    const seen = await manager.removal(created.id);
+    // A writer that gets its last words in while its terminal is closing.
+    await expect(
+      manager.remove(created.id, seen.fingerprint, async () => {
+        await writeFile(join(created.path, 'late.txt'), 'never shown\n');
+      }),
+    ).rejects.toThrow(/moved on since you looked/);
+    expect(existsSync(join(created.path, 'late.txt'))).toBe(true);
   });
 
   it('refuses to delete a locked worktree, even when discarding', async () => {
@@ -728,7 +797,9 @@ PATH='${path}' exec git "$@"
       env: gitEnv,
     });
     expect((await manager.removal(created.id)).locked).toBe('on a USB disk');
-    await expect(manager.remove(created.id, [])).rejects.toThrow(/locked: on a USB disk/);
+    await expect(
+      manager.remove(created.id, (await manager.removal(created.id)).fingerprint),
+    ).rejects.toThrow(/locked: on a USB disk/);
     expect(existsSync(created.path)).toBe(true);
     expect(await manager.workspaces()).toHaveLength(1);
   });

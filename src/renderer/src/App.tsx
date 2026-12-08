@@ -1,8 +1,8 @@
-import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
 import { Group, Panel, Separator, useDefaultLayout, usePanelRef } from 'react-resizable-panels';
 import type { PanelImperativeHandle } from 'react-resizable-panels';
 import { editorNames, type EditorId } from '@shared/editor';
-import type { CommandResult } from '@shared/ipc';
+import type { CommandResult, NotificationTarget } from '@shared/ipc';
 import {
   commandForKey,
   isSlotCommand,
@@ -22,20 +22,20 @@ import {
   type WorkspaceId,
   type WorkspaceInfo,
 } from '@shared/workspace';
-import type { AgentId } from '@shared/agents';
+import { canResume, type AgentId } from '@shared/agents';
 import styles from './App.module.css';
 import { platform, shortcutLabel } from './platform';
 import { usePreviewState } from './preview/usePreviewState';
 import type { DiffStyle } from './changes/ChangesView';
-import { useChangeSummaries } from './changes/useChanges';
-import { isRunning, RunPane, type RunTab, type RunView } from './run/RunPane';
+import { useChangeSummaries, usePullRequests } from './changes/useChanges';
+import { isRunning, panelTabs, RunPane, type PanelTab, type RunView } from './run/RunPane';
 import { CommandPalette, type PaletteCommand } from './shell/CommandPalette';
 import { Sidebar, type RowActions } from './shell/Sidebar';
-import { PeekFrame } from './shell/PeekFrame';
 import { TerminalPane } from './shell/TerminalPane';
 import { useRename, type RenameTarget } from './shell/useRename';
 import { useRowMenu } from './shell/useRowMenu';
 import { Welcome } from './shell/Welcome';
+import { AddProject } from './shell/AddProject';
 import { SettingsDialog } from './settings/SettingsDialog';
 import { useSettings } from './settings/useSettings';
 import { hasScreen, sessionToShow } from './terminal/session-state';
@@ -54,16 +54,17 @@ import {
   workspaceActionTitles,
   type WorkspaceAction,
 } from './workspace/actions';
-import type { Landing } from './workspace/attending';
+import { placeOf, type Landing } from './workspace/attending';
 import { docketRows } from './workspace/docket';
-import { NewWorkspace, type Task } from './workspace/NewWorkspace';
+import { NewWorkspace, startInBackground, type Task } from './workspace/NewWorkspace';
 import { PastSessionNote } from './workspace/PastSessionNote';
 import { noTrail, previousOf, trailTo } from './workspace/previous';
 import { resolveSelection, type Selection } from './workspace/selection';
 import { slotOf, slotOrder } from './workspace/slots';
 import { DeleteWorkspace } from './workspace/DeleteWorkspace';
 import { useAttending } from './workspace/useAttending';
-import { usePeek } from './workspace/usePeek';
+import { sessionArrivals, useDesktopNotifications } from './workspace/notify';
+import { useSeen, withoutSeen } from './workspace/seen';
 import { useAgents, useEditors, useWorkspaces } from './workspace/useWorkspaces';
 import { workspaceRow } from './workspace/workspace-row';
 import { WorkspaceNext, WorkspaceStart } from './workspace/WorkspaceStart';
@@ -74,6 +75,8 @@ const activeSessionsKey = 'disnodo:active-sessions';
 const initialSize = { cols: 80, rows: 24 };
 /** Whether diffs show unified or side by side, across launches. */
 const diffStyleKey = 'disnodo:diff-style';
+/** The panel's last chosen view, across workspaces and launches. Changes until one is chosen. */
+const panelTabKey = 'disnodo:panel-tab';
 /** How long a notice stays on screen. */
 const noticeMs = 8_000;
 /** A notice that only confirms covers the terminal's last lines, so it goes sooner. */
@@ -97,13 +100,8 @@ const commandTitles: Record<Exclude<AppCommandId, 'palette.toggle'>, string> = {
   'terminal.previous': 'Previous terminal',
   'terminal.focus': 'Focus terminal',
   'request.next': 'Next request',
-  // Not shown: `commandTitle` builds this one.
-  'request.back': 'Back',
-  // Not shown: `commandTitle` builds this one.
-  'request.later': 'Put off this request',
-  'request.peek': 'Peek at the next request',
   'sidebar.toggle': 'Toggle sidebar',
-  'preview.toggle': 'Toggle run pane',
+  'preview.toggle': 'Toggle side panel',
   'preview.reload': 'Reload preview',
   'preview.devtools': 'Preview developer tools',
   'changes.toggle': 'Show changes',
@@ -159,12 +157,32 @@ export function App() {
   );
   const [trail, setTrail] = useState(noTrail);
   const [runView, setRunView] = useState<RunView>('page');
-  const [runTab, setRunTab] = useState<RunTab>('run');
+  const [panelTab, setPanelTab] = useState<PanelTab>(() => {
+    const stored = localStorage.getItem(panelTabKey);
+    return panelTabs.find((tab) => tab === stored) ?? 'changes';
+  });
+  const choosePanelTab = (tab: PanelTab) => {
+    localStorage.setItem(panelTabKey, tab);
+    setPanelTab(tab);
+  };
+  /** Shows `tab` in the panel; when it already shows, the panel goes. */
+  const togglePanelTab = (tab: PanelTab) => {
+    if (panelTab === tab && !previewCollapsed) {
+      requestPanel('preview', 'collapse');
+      return;
+    }
+    choosePanelTab(tab);
+    requestPanel('preview', 'expand');
+  };
   const changeSummaries = useChangeSummaries();
   const [diffStyle, setDiffStyle] = useState<DiffStyle>(() =>
     localStorage.getItem(diffStyleKey) === 'split' ? 'split' : 'unified',
   );
   const [editingRecipe, setEditingRecipe] = useState(false);
+  const [focusAddress, setFocusAddress] = useState(false);
+  const clearFocusAddress = useCallback(() => {
+    setFocusAddress(false);
+  }, []);
   const [notice, setNotice] = useState<Notice>();
   const [focusRequest, setFocusRequest] = useState(0);
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -180,6 +198,13 @@ export function App() {
 
   const projects = catalog?.projects ?? [];
   const workspaces = catalog?.workspaces ?? [];
+  const hasOtherWork = workspaces.some((candidate) => !candidate.archived);
+  const pullRequests = usePullRequests(
+    workspaces
+      .filter((candidate) => !candidate.archived)
+      .map((candidate) => `${candidate.id}:${candidate.checkout.kind}`)
+      .join(),
+  );
   const allSessions = sessions ?? [];
   const order = slotOrder(projects, workspaces);
   const selection = resolveSelection(chosen, projects, workspaces);
@@ -281,7 +306,7 @@ export function App() {
     }
   };
 
-  const rows = new Map(
+  const reportedRows = new Map(
     workspaces.map((candidate) => [
       candidate.id,
       workspaceRow(
@@ -290,22 +315,27 @@ export function App() {
       ),
     ]),
   );
+  useDesktopNotifications(
+    catalog && sessions
+      ? sessionArrivals(
+          reportedRows,
+          new Map(workspaces.map((candidate) => [candidate.id, candidate.name])),
+          sessions,
+        )
+      : undefined,
+    settings.notify,
+    (notification) => {
+      api.notify(notification);
+    },
+  );
+  const seen = useSeen(reportedRows, placeOf(selection, activeId));
+  const rows = new Map([...reportedRows].map(([id, row]) => [id, withoutSeen(row, seen)] as const));
   const attending = useAttending({
     rows: docketRows(order, rows),
-    projects,
     selection,
     activeId,
-    sessions: allSessions,
     land,
   });
-
-  const peek = usePeek({
-    line: attending.docket.line,
-    sessions: allSessions,
-    selection,
-    activeId,
-  });
-  const peeked = peek.session;
 
   /** Runs a command, showing its failure if it has one. */
   const attempt = async <T,>(command: Promise<CommandResult<T>>): Promise<T | undefined> => {
@@ -317,9 +347,14 @@ export function App() {
   };
 
   /** Starts a session in a workspace, which becomes the one it shows. */
-  const startSession = async (workspaceId: WorkspaceId, agent?: AgentId, prompt?: string) => {
+  const startSession = async (
+    workspaceId: WorkspaceId,
+    agent?: AgentId,
+    prompt?: string,
+    resume?: TerminalSessionId,
+  ) => {
     const info = await attempt(
-      api.terminal.create({ workspaceId, size: initialSize, agent, prompt }),
+      api.terminal.create({ workspaceId, size: initialSize, agent, prompt, resume }),
     );
     if (!info) return false;
     setActiveSessions((now) => {
@@ -339,7 +374,7 @@ export function App() {
    * Types review comments into the workspace's agent and submits them: into the session on
    * screen when it is a running agent, else into the latest running agent.
    */
-  const sendReview = (text: string): boolean => {
+  const sendToAgent = (text: string, subject = 'the review'): boolean => {
     const running = workspaceSessions.filter(
       (session) => session.agent !== undefined && session.status.kind === 'running',
     );
@@ -347,14 +382,14 @@ export function App() {
     if (!target) {
       setNotice({
         tone: 'failure',
-        text: 'No agent is running in this workspace. Start one, then send the review.',
+        text: `No agent is running in this workspace. Start one, then send ${subject}.`,
       });
       return false;
     }
     api.terminal.paste(target.id, text, true);
     selectSession(target.id);
     focusTerminal();
-    setNotice({ tone: 'done', text: `Sent the review to ${target.title}.` });
+    setNotice({ tone: 'done', text: `Sent ${subject} to ${target.title}.` });
     return true;
   };
 
@@ -370,9 +405,12 @@ export function App() {
     if (next) selectSession(next.id);
   };
 
-  const addProject = async () => {
-    const added = await attempt(api.workspaces.addProject());
-    if (!added) return;
+  const [addingProject, setAddingProject] = useState(false);
+  const addProject = () => {
+    setAddingProject(true);
+  };
+  const added = async (project: ProjectInfo) => {
+    const added = project;
     const { workspaces: current } = await refresh();
     const existing = current.find(
       (candidate) => candidate.projectId === added.id && !candidate.archived,
@@ -383,8 +421,10 @@ export function App() {
 
   /** What is on screen now, for work that finishes later than the render that started it. */
   const onScreen = useRef(selection);
+  const latestSelectWorkspace = useRef(selectWorkspace);
   useLayoutEffect(() => {
     onScreen.current = selection;
+    latestSelectWorkspace.current = selectWorkspace;
   });
 
   const created = async (made: WorkspaceInfo, waited: boolean, task: Task | undefined) => {
@@ -393,7 +433,36 @@ export function App() {
     const shown = waited && now?.kind === 'new' && now.projectId === made.projectId;
     if (shown) selectWorkspace(made.id);
     // The task was asked for, so its agent starts even if the form was left meanwhile.
-    if (task && (await startSession(made.id, task.agent, task.prompt)) && shown) focusTerminal();
+    if (!task || !(await startSession(made.id, task.agent, task.prompt))) return;
+    if (shown) {
+      focusTerminal();
+      return;
+    }
+    setNotice({
+      tone: 'done',
+      text: `Started ${made.name} in the background.`,
+      action: {
+        id: 'open',
+        title: 'Open',
+        run: () => {
+          // Run renders later, when the workspace on screen is another one than now.
+          latestSelectWorkspace.current(made.id);
+        },
+      },
+    });
+  };
+
+  const [backgroundRequest, setBackgroundRequest] = useState(0);
+  /** Back to the work the new task form was opened from, with the keyboard in its terminal. */
+  const leaveForm = () => {
+    const back = previous && !previous.archived ? previous : undefined;
+    if (back) {
+      selectWorkspace(back.id);
+      return;
+    }
+    const fallback = resolveSelection(undefined, projects, workspaces);
+    if (fallback) choose(fallback);
+    focusTerminal();
   };
 
   const creationFailed = (name: string, error: string) => {
@@ -620,32 +689,12 @@ export function App() {
     // A command leaves no menu open over what it changes, and no name half edited.
     rowMenus.dismiss();
     renaming.end('done');
-    if (peeked) {
-      // The keyboard is in the peek, so a command about this terminal or this request means the peek.
-      switch (command) {
-        case 'terminal.close':
-        case 'terminal.focus':
-          peek.close(true);
-          return;
-        case 'request.later':
-          attending.later({ workspaceId: peeked.workspaceId, sessionId: peeked.id });
-          peek.close(true);
-          return;
-        case 'palette.toggle':
-          peek.close(true);
-          break;
-        default:
-          break;
-      }
-    }
     if (isSlotCommand(command)) {
       const slot = slotOfCommand(command);
       const target = slot && order[slot - 1];
       if (!target) return;
       setPaletteOpen(false);
-      // The key for the workspace behind a peek goes home to it.
-      if (peeked && target.id === workspace?.id) peek.close(true);
-      else visitWorkspace(target.id);
+      visitWorkspace(target.id);
       return;
     }
     if (command !== 'palette.toggle') setPaletteOpen(false);
@@ -657,7 +706,7 @@ export function App() {
         newWorkspace();
         break;
       case 'workspace.previous':
-        // Lands as Back does, and leaving for it makes this workspace the previous one.
+        // Leaving for it makes this workspace the previous one, so the key goes back and forth.
         if (previous) land({ selection: { kind: 'workspace', id: previous.id } });
         break;
       case 'terminal.new':
@@ -677,15 +726,6 @@ export function App() {
         break;
       case 'request.next':
         attending.next();
-        break;
-      case 'request.back':
-        attending.goBack();
-        break;
-      case 'request.later':
-        attending.later();
-        break;
-      case 'request.peek':
-        peek.advance();
         break;
       case 'sidebar.toggle':
         requestPanel('sidebar', 'toggle');
@@ -707,29 +747,26 @@ export function App() {
         if (defaultAgent) void newSession(defaultAgent.id);
         break;
       case 'changes.toggle':
-        setRunTab(runTab === 'changes' && !previewCollapsed ? 'run' : 'changes');
-        requestPanel('preview', 'expand');
+        togglePanelTab('changes');
         break;
     }
   };
 
   const onCommand = useEffectEvent(run);
-  /** Escape closes a peek and reaches no program. True when it did. */
-  const onEscape = useEffectEvent((): boolean => {
-    if (!peeked) return false;
-    peek.close(true);
-    return true;
+  /** The session the notification named, or its workspace once that session is gone. */
+  const onNotificationClicked = useEffectEvent(({ workspaceId, sessionId }: NotificationTarget) => {
+    const session = allSessions.find(
+      (candidate) => candidate.id === sessionId && candidate.workspaceId === workspaceId,
+    );
+    land({
+      selection: { kind: 'workspace', id: workspaceId },
+      ...(session && { sessionId: session.id }),
+    });
   });
 
   useEffect(() => {
     // Capture phase: application chords win over the focused terminal.
     const onKeyDown = (event: KeyboardEvent) => {
-      const bare = !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey;
-      if (event.code === 'Escape' && bare && onEscape()) {
-        event.preventDefault();
-        event.stopPropagation();
-        return;
-      }
       const command = commandForKey(
         {
           code: event.code,
@@ -749,9 +786,13 @@ export function App() {
     const stopNativeCommands = api.onCommand((command) => {
       onCommand(command);
     });
+    const stopNotificationClicks = api.onNotificationClicked((target) => {
+      onNotificationClicked(target);
+    });
     return () => {
       window.removeEventListener('keydown', onKeyDown, { capture: true });
       stopNativeCommands();
+      stopNotificationClicks();
     };
   }, [api]);
 
@@ -771,12 +812,6 @@ export function App() {
         return workspaceSessions.length > 0;
       case 'request.next':
         return attending.docket.line.length > 0;
-      case 'request.back':
-        return attending.back !== undefined;
-      case 'request.later':
-        return attending.laterTitle !== undefined;
-      case 'request.peek':
-        return peek.available;
       case 'preview.reload':
       case 'preview.devtools':
         return Boolean(page);
@@ -791,8 +826,6 @@ export function App() {
   const running = workspace !== undefined && isRunning(workspace.environment);
 
   const commandTitle = (command: PaletteCommandId): string => {
-    if (command === 'request.back') return `Back to ${attending.back?.name ?? ''}`;
-    if (command === 'request.later') return attending.laterTitle ?? commandTitles[command];
     return commandTitles[command];
   };
 
@@ -805,6 +838,9 @@ export function App() {
         run(command);
       },
     })),
+    ...contextual(startInBackground, selection?.kind === 'new' && project && hasOtherWork, () => {
+      setBackgroundRequest((request) => request + 1);
+    }),
     ...agents.flatMap((agent) =>
       contextual(`New ${agent.name} session`, usable, () => void newSession(agent.id)),
     ),
@@ -820,15 +856,28 @@ export function App() {
     ...(project ? rowActions.project(project) : [])
       .filter(({ id }) => id === 'forget')
       .map(({ id, title, run: act }) => ({ id: `project.${id}`, title, run: act })),
-    ...contextual(runView === 'page' ? 'Show output' : 'Show page', usable && page, () => {
+    ...contextual('Show files', usable, () => {
+      togglePanelTab('files');
+    }),
+    ...contextual('Show preview', usable, () => {
+      togglePanelTab('preview');
+    }),
+    ...contextual('Open an address in the preview', usable, () => {
+      choosePanelTab('preview');
+      requestPanel('preview', 'expand');
+      setFocusAddress(true);
+    }),
+    ...contextual(runView === 'page' ? 'Show logs' : 'Show page', usable && page, () => {
       setRunView(runView === 'page' ? 'output' : 'page');
+      choosePanelTab('preview');
       requestPanel('preview', 'expand');
     }),
     ...contextual('Edit recipe', project?.recipe.kind === 'approved' && !running, () => {
       setEditingRecipe(true);
+      choosePanelTab('preview');
       requestPanel('preview', 'expand');
     }),
-    { id: 'project.add', title: 'Add project', run: () => void addProject() },
+    { id: 'project.add', title: 'Add project', run: addProject },
     ...editorChoices(editors).map(({ id, title }) => ({
       id: `editor.${id}`,
       title,
@@ -867,10 +916,18 @@ export function App() {
     />
   );
 
-  const peekFrame = peeked && (
-    <PeekFrame
-      workspace={workspaces.find(({ id }) => id === peeked.workspaceId)?.name ?? ''}
-      session={peeked}
+  const addDialog = (
+    <AddProject
+      open={addingProject}
+      onClose={() => {
+        setAddingProject(false);
+      }}
+      onAdded={(project) => {
+        // Closed now, not on the dialog's close event: the first project swaps the welcome
+        // screen for the app, and a picker mounted there must not open again.
+        setAddingProject(false);
+        void added(project);
+      }}
     />
   );
 
@@ -878,18 +935,15 @@ export function App() {
   if (projects.length === 0) {
     return (
       <>
-        <Welcome notice={notice} onAddProject={() => void addProject()} />
+        <Welcome notice={notice} onAddProject={addProject} />
         {palette}
+        {addDialog}
       </>
     );
   }
 
-  const hasOtherWork = workspaces.some((candidate) => !candidate.archived);
-
   return (
     <div className={styles.app}>
-      {/* Before the panels: the terminal laid over it must come later in the tree to anchor to it. */}
-      {peekFrame}
       <Group
         id="main"
         className={styles.group}
@@ -915,7 +969,8 @@ export function App() {
             sessions={allSessions}
             rows={rows}
             changes={changeSummaries}
-            deferred={attending.deferred}
+            pullRequests={pullRequests}
+            seen={seen}
             selection={selection}
             activeSessionId={activeId}
             onSelectWorkspace={selectWorkspace}
@@ -927,7 +982,7 @@ export function App() {
               commit: commitRename,
               end: renaming.end,
             }}
-            onAddProject={() => void addProject()}
+            onAddProject={addProject}
             onOpenPalette={() => {
               setPaletteOpen(true);
             }}
@@ -941,13 +996,11 @@ export function App() {
           <TerminalPane
             sessions={allSessions}
             activeId={activeId}
-            peekId={peeked?.id}
             context={workspace?.name ?? project?.name}
             focusRequest={focusRequest}
             docket={attending.docket}
-            back={attending.back}
+            seen={seen}
             onNext={attending.next}
-            onBack={attending.goBack}
             onFocusTerminal={focusTerminal}
             onOpenLink={(address) => void openLink(address)}
             sidebarCollapsed={sidebarCollapsed}
@@ -966,6 +1019,19 @@ export function App() {
                 key={activeSession.id}
                 session={activeSession}
                 onClose={() => void closeSession(activeSession.id)}
+                onResume={
+                  usable && canResume(activeSession)
+                    ? () =>
+                        void startSession(
+                          workspace.id,
+                          undefined,
+                          undefined,
+                          activeSession.id,
+                        ).then((started) => {
+                          if (started) focusTerminal();
+                        })
+                    : undefined
+                }
               >
                 <WorkspaceNext
                   workspace={workspace}
@@ -984,6 +1050,8 @@ export function App() {
                 defaultAgent={defaultAgent?.id}
                 onCreated={(made, waited, task) => void created(made, waited, task)}
                 onAbandonedFailure={creationFailed}
+                onBackground={hasOtherWork ? leaveForm : undefined}
+                backgroundRequest={backgroundRequest}
                 onCancel={
                   hasOtherWork
                     ? () => {
@@ -997,7 +1065,12 @@ export function App() {
               workspace && (
                 <WorkspaceStart
                   workspace={workspace}
-                  agents={agents}
+                  // The default agent leads, so the first agent button is the usual choice.
+                  agents={
+                    defaultAgent
+                      ? [defaultAgent, ...agents.filter((agent) => agent !== defaultAgent)]
+                      : agents
+                  }
                   onStart={(agent) => void newSession(agent)}
                   onRestore={() => void actOn(workspace, 'restore')}
                   onForget={() => void actOn(workspace, 'forget')}
@@ -1033,11 +1106,10 @@ export function App() {
         <Separator className={styles.separator} />
         <Panel
           id="preview-panel"
-          className={styles.runPanel}
           style={panelStyle}
           panelRef={previewRef}
           defaultSize="42%"
-          minSize={240}
+          minSize={280}
           collapsible
           onResize={(size) => {
             setPreviewCollapsed(size.inPixels === 0);
@@ -1050,8 +1122,11 @@ export function App() {
             preview={preview}
             view={runView}
             onViewChange={setRunView}
-            tab={runTab}
-            onTabChange={setRunTab}
+            tab={panelTab}
+            onTabChange={choosePanelTab}
+            changeSummary={workspace && changeSummaries[workspace.id]}
+            focusAddress={focusAddress}
+            onAddressFocused={clearFocusAddress}
             diffStyle={diffStyle}
             onDiffStyleChange={(style) => {
               localStorage.setItem(diffStyleKey, style);
@@ -1061,13 +1136,14 @@ export function App() {
             onEditRecipe={setEditingRecipe}
             // A press on the native page reaches no element here, so it could not end a menu.
             overlay={
-              peeked
-                ? 'full'
-                : paletteOpen || rowMenus.row || deleting || settingsOpen
-                  ? 'partial'
-                  : 'none'
+              paletteOpen || rowMenus.row || deleting || settingsOpen || addingProject
+                ? 'partial'
+                : 'none'
             }
-            onSendReview={sendReview}
+            onSendToAgent={sendToAgent}
+            onFinish={(action) => {
+              if (workspace) void actOn(workspace, action);
+            }}
             onCollapse={() => {
               requestPanel('preview', 'collapse');
             }}
@@ -1075,6 +1151,7 @@ export function App() {
         </Panel>
       </Group>
       {palette}
+      {addDialog}
       <SettingsDialog
         open={settingsOpen}
         onClose={() => {

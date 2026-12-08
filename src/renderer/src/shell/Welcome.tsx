@@ -14,12 +14,12 @@ export function Welcome({ notice, onAddProject }: WelcomeProps) {
       <div className={styles.view}>
         <h1 className={styles.title}>Add a project</h1>
         <p className={styles.detail}>
-          Choose any folder in a Git repository. Each workspace gets its own worktree and branch, so
-          your checkout stays as it is.
+          Open a repository on this computer, clone one, or start a new one. Each workspace gets its
+          own worktree and branch, so your checkout stays as it is.
         </p>
         <div className={styles.actions}>
           <Button variant="primary" onClick={onAddProject}>
-            Choose folder…
+            Add a project…
           </Button>
         </div>
         {notice?.tone === 'failure' && (

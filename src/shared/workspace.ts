@@ -200,6 +200,8 @@ export function workspaceSlug(name: string): string {
 export interface Removal {
   /** Uncommitted paths Git reports in the worktree, as `XY path` from `git status --porcelain`. */
   readonly changes: readonly string[];
+  /** Identifies those changes and their contents; deleting with it discards exactly them. */
+  readonly fingerprint: string;
   /** Why Git has the worktree locked, '' for a lock without a reason; null when unlocked. */
   readonly locked: string | null;
   /** Jobs running in the workspace's terminals, which deleting ends. */
@@ -233,6 +235,19 @@ export interface WorkspaceChanges extends ChangeSummary {
   /** The patch leaves out some files because the change set is too large. */
   readonly truncated: boolean;
 }
+
+/** The workspace's files, Git's ignored ones aside, as paths relative to its checkout. */
+export interface WorkspaceFiles {
+  readonly paths: readonly string[];
+  /** The checkout holds more files than are listed. */
+  readonly truncated: boolean;
+}
+
+/** One file of a workspace, read to be looked at. */
+export type FileContent =
+  | { readonly kind: 'text'; readonly text: string }
+  | { readonly kind: 'binary' }
+  | { readonly kind: 'too-large'; readonly size: number };
 
 /** A workspace branch's pull request on GitHub, as `gh` reports it. */
 export interface PullRequestInfo {

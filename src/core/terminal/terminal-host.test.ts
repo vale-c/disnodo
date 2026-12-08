@@ -12,6 +12,7 @@ import { Catalog } from '../workspace/catalog';
 import { KeptSessions, type KeptSessionStore, type PastSessionInfo } from './kept-sessions';
 import { TerminalHost, terminalEnvironment } from './terminal-host';
 import type { TerminalSession, TerminalSink } from './terminal-session';
+import { pasteText } from './terminal-session';
 
 const aTimestamp = expect.any(Number) as number;
 
@@ -19,9 +20,7 @@ const workspaceId = 'test-workspace' as WorkspaceId;
 
 const hosts: TerminalHost[] = [];
 
-function createHost(
-  options: { readonly quietAfterMs?: number; readonly keptSessions?: KeptSessionStore } = {},
-): TerminalHost {
+function createHost(options: { readonly keptSessions?: KeptSessionStore } = {}): TerminalHost {
   const host = new TerminalHost({
     baseEnv: { ...process.env, PS1: '$ ' },
     platform: 'linux',
@@ -106,6 +105,31 @@ describe('TerminalHost', () => {
     session.write('stty size\r');
     await until(() => sink.output.includes('41 132'));
     expect(host.list()[0]?.size).toEqual({ cols: 132, rows: 41 });
+  });
+
+  it('keeps pasted text inside the paste, whatever it holds', async () => {
+    const host = createHost();
+    // Nested, the end marker survives a single removal: ESC [ 2 0 ESC [ 2 0 1 ~ 1 ~.
+    const hostile = 'a\x1b[20\x1b[201~1~b\r\x15c\x03\nd';
+    const delivered = '\x1b[200~' + pasteText(hostile) + '\x1b[201~';
+    const info = host.create({
+      workspaceId,
+      cwd: tmpdir(),
+      size: { cols: 80, rows: 24 },
+      command: sh(
+        `stty raw -echo; printf '\\033[?2004h'; head -c ${Buffer.byteLength(delivered)} | od -An -tx1`,
+      ),
+    });
+    const session = host.get(info.id)!;
+    const sink = new Recorder();
+    session.attach(sink);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    session.paste(hostile, false);
+    await until(() => sink.exitStatus !== undefined);
+    const bytes = ((sink.snapshot ?? '') + sink.output).replace(/\s+/g, ' ');
+    expect(bytes).toContain(Buffer.from(delivered).toString('hex').replace(/(..)/g, '$1 ').trim());
+    // ESC only opens and closes the paste; no carriage return or other control key gets through.
+    expect(pasteText(hostile)).toBe('a[20[201~1~b\nc\nd');
   });
 
   it('passes binary input through byte for byte', async () => {
@@ -224,7 +248,7 @@ describe('TerminalHost', () => {
     });
     if (info.status.kind !== 'running') throw new Error('expected a running session');
     const pid = info.status.pid;
-    host.close(info.id);
+    void host.close(info.id);
     expect(host.list()).toEqual([]);
     await until(() => !isAlive(pid));
   });
@@ -719,42 +743,8 @@ describe('program status', () => {
     expect(host.list()[0]?.endedDuring).toBeUndefined();
   });
 
-  it('notices a working program that goes quiet, and its next output ends the silence', async () => {
-    const host = createHost({ quietAfterMs: 300 });
-    const before = Date.now();
-    const info = host.create({
-      workspaceId,
-      cwd: tmpdir(),
-      size,
-      command: sh(`printf '${report('state=working')}'; read line; echo answered; sleep 30`),
-    });
-    const session = host.get(info.id)!;
-    expect(host.list()[0]?.quietSince).toBeUndefined();
-    await until(() => host.list()[0]?.quietSince !== undefined);
-    const since = host.list()[0]?.quietSince ?? 0;
-    expect(since).toBeGreaterThanOrEqual(before);
-    expect(Date.now() - since).toBeGreaterThanOrEqual(300);
-
-    session.write('go\r');
-    await until(() => host.list()[0]?.quietSince === undefined);
-  });
-
-  it('clears the silence when the program that was quiet ends', async () => {
-    const host = createHost({ quietAfterMs: 100 });
-    host.create({
-      workspaceId,
-      cwd: tmpdir(),
-      size,
-      command: sh(`printf '${report('state=working')}'; sleep 2`),
-    });
-    await until(() => host.list()[0]?.quietSince !== undefined);
-    await until(() => host.list()[0]?.status.kind === 'exited');
-    expect(host.list()[0]?.programs.some((record) => record.state === 'working')).toBe(false);
-    expect(host.list()[0]?.quietSince).toBeUndefined();
-  });
-
-  it('does not call a program quiet unless it says it is working', async () => {
-    const host = createHost({ quietAfterMs: 100 });
+  it('keeps a blocked record across foreground checks while its job runs', async () => {
+    const host = createHost();
     const info = host.create({
       workspaceId,
       cwd: tmpdir(),
@@ -769,7 +759,6 @@ describe('program status', () => {
     // Past two foreground checks, which run once a second.
     await new Promise((resolve) => setTimeout(resolve, 2_300));
     expect(host.list()[0]?.programs).toHaveLength(1);
-    expect(host.list()[0]?.quietSince).toBeUndefined();
   });
 
   it('notifies once for a program repeating the same report on every redraw', async () => {
@@ -817,7 +806,7 @@ describe('kept sessions', () => {
     folders.push(folder);
     const file = join(folder, 'agent.sh');
     await writeFile(file, script);
-    return { command: { file: '/bin/sh', args: [file] }, agent: 'claude' as const };
+    return { command: { file: '/bin/sh', args: [file] }, agent: 'gemini' as const };
   };
 
   function openStore(): KeptSessions {
@@ -846,7 +835,7 @@ describe('kept sessions', () => {
     size,
     status: { kind: 'past', lastSeen: 'blocked' },
     createdAt: 1,
-    agent: 'claude',
+    agent: 'gemini',
     programs: [{ id: '', state: 'done', message: 'Rebased', source: 'agent', since: 1 }],
   };
 
@@ -881,11 +870,11 @@ describe('kept sessions', () => {
     expect(host.list()[0]).toEqual(past);
     expect(host.get(past.id)).toBeUndefined();
 
-    host.close(past.id);
+    void host.close(past.id);
     expect(host.list().map(({ id }) => id)).toEqual([live.id]);
     expect(store.all()).toEqual([]);
     expect(changes.length).toBeGreaterThan(1);
-    host.close(past.id);
+    void host.close(past.id);
   });
 
   it('keeps a session that reported a result, and drops the row when it is closed', async () => {
@@ -904,7 +893,7 @@ describe('kept sessions', () => {
       programs: [{ state: 'done', message: 'Rebased', source: 'agent' }],
     });
 
-    host.close(info.id);
+    void host.close(info.id);
     expect(store.all()).toEqual([]);
   });
 

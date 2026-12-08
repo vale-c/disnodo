@@ -26,12 +26,16 @@ const schemas = {
   none: z.undefined(),
   workspace: z.object({ id: workspaceId }),
   ship: z.object({ id: workspaceId, message: z.string().max(20_000).nullable() }),
-  discardFile: z.object({ id: workspaceId, path: z.string().min(1).max(4_096) }),
+  // A path inside the checkout; the manager refuses one that leaves it.
+  file: z.object({ id: workspaceId, path: z.string().min(1).max(4_096) }),
   delete: z.object({
     id: workspaceId,
-    discard: z.array(z.string().max(8_192)).max(100_000).nullable(),
+    // The fingerprint of the changes the user saw and chose to lose; null for none.
+    discard: z.string().max(128).nullable(),
   }),
   project: z.object({ id: projectId }),
+  clone: z.object({ source: z.string().min(1).max(2048) }),
+  newProject: z.object({ name: z.string().min(1).max(100) }),
   rename: z.object({ id: workspaceId, name: z.string().max(workspaceNameLimit) }),
   move: z.object({ id: workspaceId, towards: z.enum(['start', 'end']) }),
   editor: z.object({ editor }),
@@ -58,6 +62,8 @@ const schemas = {
 /** Coalesces bursts of state changes, and output per workspace, into one notification. */
 const invalidationDelayMs = 50;
 const outputDelayMs = 100;
+/** How long deleting waits for the workspace's terminals to exit after hanging them up. */
+const terminalExitGraceMs = 5_000;
 
 interface WorkspaceBridgeOptions {
   readonly manager: WorkspaceManager;
@@ -93,10 +99,20 @@ export function registerWorkspaceBridge(router: IpcRouter, options: WorkspaceBri
     return mayEndJobsIn([id], { kind, name }, contents);
   };
 
-  const closeSessionsOf = (id: WorkspaceId) => {
-    for (const session of terminals.list()) {
-      if (session.workspaceId === id) terminalBridge.close(session.id);
-    }
+  /** Closes the workspace's terminals. Resolves true once their processes have all exited. */
+  const closeSessionsOf = (id: WorkspaceId): Promise<boolean> => {
+    const exits = terminals
+      .list()
+      .filter((session) => session.workspaceId === id)
+      .map((session) => terminalBridge.close(session.id));
+    return Promise.race([
+      Promise.all(exits).then(() => true),
+      new Promise<false>((resolve) =>
+        setTimeout(() => {
+          resolve(false);
+        }, terminalExitGraceMs).unref(),
+      ),
+    ]);
   };
 
   router.handle(channels.projectList, schemas.none, () => manager.projects());
@@ -104,6 +120,22 @@ export function registerWorkspaceBridge(router: IpcRouter, options: WorkspaceBri
     attempt(async () => {
       const folder = await chooseFolder(contents);
       return folder === undefined ? null : manager.addProject(folder);
+    }),
+  );
+  router.handle(channels.projectClone, schemas.clone, ({ source }, contents) =>
+    attempt(async () => {
+      const parent = await chooseParent(contents, 'Clone here', preferences.get('clone-parent'));
+      if (parent === undefined) return null;
+      preferences.set('clone-parent', parent);
+      return manager.cloneProject(source, parent);
+    }),
+  );
+  router.handle(channels.projectCreate, schemas.newProject, ({ name }, contents) =>
+    attempt(async () => {
+      const parent = await chooseParent(contents, 'Create here', preferences.get('clone-parent'));
+      if (parent === undefined) return null;
+      preferences.set('clone-parent', parent);
+      return manager.createProject(name, parent);
     }),
   );
   router.handle(channels.projectForget, schemas.project, ({ id }, contents) =>
@@ -114,7 +146,7 @@ export function registerWorkspaceBridge(router: IpcRouter, options: WorkspaceBri
       if (!(await mayEndJobsIn(ids, { kind: 'forget', name }, contents))) return null;
       // As for one workspace: sessions end before the records go.
       return manager.forgetProject(id, (workspaces) => {
-        for (const workspace of workspaces) closeSessionsOf(workspace);
+        for (const workspace of workspaces) void closeSessionsOf(workspace);
       });
     }),
   );
@@ -147,12 +179,12 @@ export function registerWorkspaceBridge(router: IpcRouter, options: WorkspaceBri
       // A server in one of its terminals may hold the workspace's ports, so they end first.
       for (const session of terminals.list()) {
         if (session.workspaceId === id && terminals.get(session.id)) {
-          terminalBridge.close(session.id);
+          void terminalBridge.close(session.id);
         }
       }
       // What earlier runs left goes only now: a refused archive keeps it.
       await manager.archive(id, () => {
-        closeSessionsOf(id);
+        void closeSessionsOf(id);
       });
       return true;
     }),
@@ -168,7 +200,7 @@ export function registerWorkspaceBridge(router: IpcRouter, options: WorkspaceBri
       if (!(await mayEndJobsOf(id, 'forget', contents))) return;
       // Sessions end before the record goes, so none can write for a workspace that is gone.
       await manager.forget(id, () => {
-        closeSessionsOf(id);
+        void closeSessionsOf(id);
       });
     }),
   );
@@ -184,8 +216,13 @@ export function registerWorkspaceBridge(router: IpcRouter, options: WorkspaceBri
   // The window asked first, naming the changes and the jobs that deleting ends.
   router.handle(channels.workspaceDelete, schemas.delete, ({ id, discard }) =>
     attempt(() =>
-      manager.remove(id, discard, () => {
-        closeSessionsOf(id);
+      // Writers stop before the manager checks the changes again and removes the folder.
+      manager.remove(id, discard, async () => {
+        if (!(await closeSessionsOf(id))) {
+          throw new Error(
+            'A program in the workspace’s terminals did not end, so nothing was deleted. End it, then delete the workspace again.',
+          );
+        }
       }),
     ),
   );
@@ -195,13 +232,20 @@ export function registerWorkspaceBridge(router: IpcRouter, options: WorkspaceBri
   router.handle(channels.workspaceShip, schemas.ship, ({ id, message }) =>
     attempt(() => manager.ship(id, message)),
   );
-  router.handle(channels.workspaceDiscardFile, schemas.discardFile, ({ id, path }) =>
+  router.handle(channels.workspaceDiscardFile, schemas.file, ({ id, path }) =>
     attempt(() => manager.discardFile(id, path)),
+  );
+  router.handle(channels.workspaceFiles, schemas.workspace, ({ id }) =>
+    attempt(() => manager.files(id)),
+  );
+  router.handle(channels.workspaceReadFile, schemas.file, ({ id, path }) =>
+    attempt(() => manager.readFile(id, path)),
   );
   router.handle(channels.workspaceChanges, schemas.workspace, ({ id }) =>
     attempt(() => manager.changes(id)),
   );
   router.handle(channels.workspaceChangeSummaries, schemas.none, () => manager.changeSummaries());
+  router.handle(channels.workspacePullRequests, schemas.none, () => manager.pullRequests());
   router.handle(channels.workspaceRename, schemas.rename, ({ id, name }) =>
     attempt(() => {
       manager.rename(id, name);
@@ -307,6 +351,25 @@ function outcome(result: StartResult | SetupResult | Refusal): StartOutcome {
     default:
       return 'started';
   }
+}
+
+/** The folder a new or cloned project goes in; it opens where the last one went. */
+async function chooseParent(
+  contents: WebContents,
+  buttonLabel: string,
+  last: string | undefined,
+): Promise<string | undefined> {
+  const window = BrowserWindow.fromWebContents(contents);
+  const options: Electron.OpenDialogOptions = {
+    title: 'Where should the project go?',
+    buttonLabel,
+    properties: ['openDirectory', 'createDirectory'],
+    ...(last ? { defaultPath: last } : {}),
+  };
+  const { canceled, filePaths } = await (window
+    ? dialog.showOpenDialog(window, options)
+    : dialog.showOpenDialog(options));
+  return canceled ? undefined : filePaths[0];
 }
 
 async function chooseFolder(contents: WebContents): Promise<string | undefined> {

@@ -7,7 +7,6 @@ import {
   docketOf,
   nextRequest,
   requestsAt,
-  toggleLater,
   type DocketRow,
   type Place,
   type Request,
@@ -60,96 +59,56 @@ const place = (workspaceId: string, sessionId?: string): Place => ({
 });
 
 describe('docketOf', () => {
-  it('lists blocked, then ready, then claims, each by arrival', () => {
-    const { line } = docketOf(
-      [
-        row(
-          'a',
-          need('a-claim', 'claim', 1, 's1'),
-          need('a-result', 'result', 2, 's1'),
-          need('a-approve', 'approve', 9, 's1'),
-        ),
-        row('b', need('b-error', 'error', 1, 's2'), need('b-answer', 'answer', 5, 's2')),
-      ],
-      none,
-    );
-    expect(keys(line)).toEqual(['b-answer', 'a-approve', 'b-error', 'a-result', 'a-claim']);
+  it('lists blocked, then ready, each by arrival', () => {
+    const { line } = docketOf([
+      row('a', need('a-result', 'result', 2, 's1'), need('a-approve', 'approve', 9, 's1')),
+      row('b', need('b-error', 'error', 1, 's2'), need('b-answer', 'answer', 5, 's2')),
+    ]);
+    expect(keys(line)).toEqual(['b-answer', 'a-approve', 'b-error', 'a-result']);
   });
 
   it('orders arrival ahead of sidebar order, and sidebar order breaks a tie', () => {
-    const { line } = docketOf(
-      [
-        row('a', need('a-late', 'approve', 8, 's1')),
-        row('b', need('b-early', 'approve', 2, 's2')),
-        row('c', need('c-tie', 'approve', 8, 's3')),
-      ],
-      none,
-    );
+    const { line } = docketOf([
+      row('a', need('a-late', 'approve', 8, 's1')),
+      row('b', need('b-early', 'approve', 2, 's2')),
+      row('c', need('c-tie', 'approve', 8, 's3')),
+    ]);
     expect(keys(line)).toEqual(['b-early', 'a-late', 'c-tie']);
   });
 
   it('breaks a tie in one row by the order the row lists its needs', () => {
-    const { line } = docketOf(
-      [row('a', need('first', 'answer', 4, 's1'), need('second', 'approve', 4, 's1'))],
-      none,
-    );
+    const { line } = docketOf([
+      row('a', need('first', 'answer', 4, 's1'), need('second', 'approve', 4, 's1')),
+    ]);
     expect(keys(line)).toEqual(['first', 'second']);
   });
 
-  it('puts every deferred request after the ones that are not, in the same order', () => {
-    const rows = [
-      row('a', need('a-approve', 'approve', 1, 's1'), need('a-result', 'result', 2, 's1')),
-      row('b', need('b-approve', 'approve', 3, 's2'), need('b-claim', 'claim', 4, 's2')),
-    ];
-    const { line } = docketOf(rows, new Set(['a-approve', 'b-claim']));
-    expect(keys(line)).toEqual(['b-approve', 'a-result', 'a-approve', 'b-claim']);
-    expect(line.map(({ deferred }) => deferred)).toEqual([false, false, true, true]);
-  });
-
-  it('counts requests that are not deferred, and deferred ones apart', () => {
-    const rows = [
-      row(
-        'a',
-        need('a1', 'approve', 1, 's1'),
-        need('a2', 'input', 2, 's1'),
-        need('a3', 'result', 3, 's1'),
-        need('a4', 'claim', 4, 's1'),
-      ),
-      row('b', need('b1', 'error', 5, 's2'), need('b2', 'server', 6)),
-    ];
-    const docket = docketOf(rows, new Set(['a2', 'b2']));
-    expect([docket.blocked, docket.ready, docket.later]).toEqual([1, 2, 2]);
-  });
-
-  it('never counts a claim, deferred or not, though it stays in the line', () => {
-    const rows = [row('a', need('claim', 'claim', 1, 's1'))];
-    for (const deferred of [none, new Set(['claim'])]) {
-      const docket = docketOf(rows, deferred);
-      expect(docket.line).toHaveLength(1);
-      expect([docket.blocked, docket.ready, docket.later]).toEqual([0, 0, 0]);
-    }
-  });
-
   it('carries each need to its workspace, and skips rows that are not usable', () => {
-    const { line } = docketOf(
-      [
-        { workspace: workspace('gone'), row: { kind: 'archived' } },
-        { workspace: workspace('lost'), row: { kind: 'unavailable', text: 'missing' } },
-        row('a', need('a1', 'approve', 1, 's1')),
-      ],
-      none,
-    );
+    const { line } = docketOf([
+      { workspace: workspace('gone'), row: { kind: 'archived' } },
+      { workspace: workspace('lost'), row: { kind: 'unavailable', text: 'missing' } },
+      row('a', need('a1', 'approve', 1, 's1')),
+    ]);
     expect(line.map(({ key, workspaceId }) => [key, workspaceId])).toEqual([['a1', 'a']]);
   });
 
-  it('ignores a deferred key that matches no request, and is empty for no rows', () => {
-    expect(docketOf([], new Set(['ghost']))).toEqual({ line: [], blocked: 0, ready: 0, later: 0 });
+  it('counts blocked and ready requests', () => {
+    const docket = docketOf([
+      row('a', need('a1', 'approve', 1, 's1'), need('a2', 'result', 2, 's1')),
+      row('b', need('b2', 'server', 4)),
+    ]);
+    expect(docket.line).toHaveLength(3);
+    expect([docket.blocked, docket.ready]).toEqual([1, 2]);
+  });
+
+  it('is empty for no rows', () => {
+    expect(docketOf([])).toEqual({ line: [], blocked: 0, ready: 0 });
   });
 });
 
 describe('atPlace and requestsAt', () => {
-  const session = { ...need('k', 'approve', 1, 's1'), workspaceId: ws('a'), deferred: false };
-  const environment = { ...need('e', 'server', 1), workspaceId: ws('a'), deferred: false };
+  const session = { ...need('k', 'approve', 1, 's1'), workspaceId: ws('a') };
+  const environment = { ...need('e', 'server', 1), workspaceId: ws('a') };
 
   it('holds a session request on the shown session of its workspace only', () => {
     expect(atPlace(session, place('a', 's1'))).toBe(true);
@@ -169,8 +128,8 @@ describe('atPlace and requestsAt', () => {
     expect(atPlace(environment, undefined)).toBe(false);
   });
 
-  it('lists what is on screen, deferred ones included, in line order', () => {
-    const second = { ...session, key: 'k2', deferred: true };
+  it('lists what is on screen, in line order', () => {
+    const second = { ...session, key: 'k2' };
     expect(keys(requestsAt([session, environment, second], place('a', 's1')))).toEqual([
       'k',
       'e',
@@ -186,7 +145,7 @@ describe('nextRequest', () => {
     row('b', need('b-approve', 'approve', 2, 's2')),
     row('c', need('c-answer', 'answer', 3, 's3'), need('c-server', 'server', 4)),
   ];
-  const lineOf = (deferred: readonly string[] = []) => docketOf(rows, new Set(deferred)).line;
+  const lineOf = () => docketOf(rows).line;
 
   it('shows the first request in line order from a place with none', () => {
     const line = lineOf();
@@ -215,7 +174,7 @@ describe('nextRequest', () => {
   });
 
   it('lands a request with no session on its workspace', () => {
-    const line = docketOf([row('a', need('env', 'server', 1))], none).line;
+    const line = docketOf([row('a', need('env', 'server', 1))]).line;
     const first = nextRequest(line, none, undefined);
     expect(first?.request.key).toBe('env');
     expect(nextRequest(line, first?.shown ?? none, place('a'))?.request.key).toBe('env');
@@ -230,13 +189,10 @@ describe('nextRequest', () => {
   });
 
   it('counts both requests of a session as shown once it lands there', () => {
-    const line = docketOf(
-      [
-        row('a', need('x', 'approve', 1, 's1'), need('y', 'approve', 2, 's1')),
-        row('b', need('z', 'approve', 3, 's2')),
-      ],
-      none,
-    ).line;
+    const line = docketOf([
+      row('a', need('x', 'approve', 1, 's1'), need('y', 'approve', 2, 's1')),
+      row('b', need('z', 'approve', 3, 's2')),
+    ]).line;
     const first = nextRequest(line, none, undefined);
     expect(first?.request.key).toBe('x');
     expect([...(first?.shown ?? [])].sort()).toEqual(['x', 'y']);
@@ -258,124 +214,30 @@ describe('nextRequest', () => {
   });
 
   it('lands on the first request when every one is on screen', () => {
-    const line = docketOf(
-      [row('a', need('x', 'approve', 1, 's1'), need('y', 'result', 2, 's1'))],
-      none,
-    ).line;
+    const line = docketOf([
+      row('a', need('x', 'approve', 1, 's1'), need('y', 'result', 2, 's1')),
+    ]).line;
     expect(nextRequest(line, none, place('a', 's1'))?.request.key).toBe('x');
   });
 
   it('reaches a blocked request that arose after Next passed its place before the ready ones', () => {
-    const before = docketOf(
-      [
-        row('a', need('a-approve', 'approve', 1, 's1')),
-        row('b', need('b-result', 'result', 2, 's2')),
-      ],
-      none,
-    ).line;
+    const before = docketOf([
+      row('a', need('a-approve', 'approve', 1, 's1')),
+      row('b', need('b-result', 'result', 2, 's2')),
+    ]).line;
     const first = nextRequest(before, none, undefined);
     expect(first?.request.key).toBe('a-approve');
-    const after = docketOf(
-      [
-        row('a', need('a-approve', 'approve', 1, 's1'), need('a-new', 'approve', 9, 's1')),
-        row('b', need('b-result', 'result', 2, 's2')),
-      ],
-      none,
-    ).line;
+    const after = docketOf([
+      row('a', need('a-approve', 'approve', 1, 's1'), need('a-new', 'approve', 9, 's1')),
+      row('b', need('b-result', 'result', 2, 's2')),
+    ]).line;
     expect(nextRequest(after, first?.shown ?? none, place('b', 's2'))?.request.key).toBe('a-new');
-  });
-
-  it('never shows a deferred request while another is open', () => {
-    const line = lineOf(['a-approve', 'b-approve', 'c-answer', 'c-server']);
-    expect(keys(line)).toEqual(['a-result', 'a-approve', 'b-approve', 'c-answer', 'c-server']);
-    expect(nextRequest(line, none, undefined)?.request.key).toBe('a-result');
-    // The only open request is on screen: Next stays, and never goes to a deferred one.
-    expect(nextRequest(line, none, place('a', 's1'))?.request.key).toBe('a-result');
-    expect(nextRequest(line, new Set(['a-result']), place('z'))?.request.key).toBe('a-result');
-  });
-
-  it('shows deferred requests, in line order, once nothing else is open', () => {
-    const line = lineOf(keys(lineOf()));
-    expect(line.every(({ deferred }) => deferred)).toBe(true);
-    const first = nextRequest(line, none, undefined);
-    expect(first?.request.key).toBe('a-approve');
-    expect(nextRequest(line, first?.shown ?? none, place('a', 's1'))?.request.key).toBe(
-      'b-approve',
-    );
-  });
-
-  it('counts a claim as open, so deferred requests wait behind it', () => {
-    const line = docketOf(
-      [row('a', need('blocked', 'approve', 1, 's1'), need('claim', 'claim', 2, 's1'))],
-      new Set(['blocked']),
-    ).line;
-    expect(nextRequest(line, none, undefined)?.request.key).toBe('claim');
   });
 
   it('does not change the set it was given', () => {
     const shown = new Set(['a-approve']);
     nextRequest(lineOf(), shown, place('b', 's2'));
     expect([...shown]).toEqual(['a-approve']);
-  });
-});
-
-describe('toggleLater', () => {
-  const rows = [
-    row(
-      'a',
-      need('a1', 'approve', 1, 's1'),
-      need('a2', 'result', 2, 's1'),
-      need('a-env', 'server', 3),
-    ),
-    row('b', need('b1', 'approve', 4, 's2')),
-  ];
-  const lineOf = (deferred: ReadonlySet<string>) => docketOf(rows, deferred).line;
-
-  it('defers every request on screen', () => {
-    const next = toggleLater(lineOf(none), place('a', 's1'), none);
-    expect([...next].sort()).toEqual(['a-env', 'a1', 'a2']);
-  });
-
-  it('defers them all when only some are deferred', () => {
-    const deferred = new Set(['a1']);
-    const next = toggleLater(lineOf(deferred), place('a', 's1'), deferred);
-    expect([...next].sort()).toEqual(['a-env', 'a1', 'a2']);
-  });
-
-  it('takes them all back up when each is deferred, and leaves the others', () => {
-    const deferred = new Set(['a1', 'a2', 'a-env', 'b1']);
-    const next = toggleLater(lineOf(deferred), place('a', 's1'), deferred);
-    expect([...next]).toEqual(['b1']);
-  });
-
-  it('leaves what is not on screen alone', () => {
-    const deferred = new Set(['b1']);
-    const next = toggleLater(lineOf(deferred), place('a', 's1'), deferred);
-    expect(next.has('b1')).toBe(true);
-  });
-
-  it('defers a claim along with the rest, though it is never counted', () => {
-    const line = docketOf([row('a', need('claim', 'claim', 1, 's1'))], none).line;
-    expect([...toggleLater(line, place('a', 's1'), none)]).toEqual(['claim']);
-  });
-
-  it('keeps a key it cannot see in the line, which is empty while the lists load', () => {
-    const deferred = new Set(['a1', 'unseen']);
-    const next = toggleLater(lineOf(deferred), place('b', 's2'), deferred);
-    expect([...next].sort()).toEqual(['a1', 'b1', 'unseen']);
-  });
-
-  it('does not change the set it was given', () => {
-    const deferred = new Set(['a1', 'closed']);
-    toggleLater(lineOf(deferred), place('a', 's1'), deferred);
-    expect([...deferred]).toEqual(['a1', 'closed']);
-  });
-
-  it('is undone by pressing it again', () => {
-    const line = lineOf(none);
-    const deferred = toggleLater(line, place('b', 's2'), none);
-    const again = toggleLater(lineOf(deferred), place('b', 's2'), deferred);
-    expect(again.size).toBe(0);
   });
 });
 
@@ -428,70 +290,11 @@ describe('the docket over random worlds', () => {
 
   const placeOfRequest = (request: Request): Place => place(request.workspaceId, request.sessionId);
 
-  it('never drops a request that is put off, and keeps the counts and the order honest', () => {
-    for (let seed = 1; seed <= runs; seed += 1) {
-      const next = random(seed);
-      const { rows, places } = world(next);
-      const at = `seed ${seed}`;
-      const initial = docketOf(rows, none).line;
-      const openKeys = new Set(keys(initial));
-      let deferred: ReadonlySet<string> = new Set(
-        initial.filter(() => next() < 0.3).map(({ key }) => key),
-      );
-      let shown: ReadonlySet<string> = none;
-      let here: Place | undefined =
-        next() < 0.2 ? undefined : places[Math.floor(next() * places.length)];
-
-      for (let step = 0; step < 25; step += 1) {
-        const docket = docketOf(rows, deferred);
-        const label = `${at}, step ${step}`;
-        expect(
-          new Set(keys(docket.line)),
-          `${label}: putting off drops nothing from the line`,
-        ).toEqual(openKeys);
-        const counted = docket.line.filter(({ kind }) => needKinds[kind].level !== 'claim');
-        expect(
-          docket.blocked + docket.ready + docket.later,
-          `${label}: the counts add up to the requests that are not claims`,
-        ).toBe(counted.length);
-
-        const operation = next();
-        if (operation < 0.5) {
-          const result = nextRequest(docket.line, shown, here);
-          if (docket.line.length === 0) {
-            expect(result, label).toBeUndefined();
-            continue;
-          }
-          if (result === undefined) throw new Error(`${label}: no request from a non-empty line`);
-          const open = docket.line.filter(({ deferred: later }) => !later);
-          if (open.length > 0)
-            expect(
-              result.request.deferred,
-              `${label}: a deferred request waits while anything else is open`,
-            ).toBe(false);
-          const seen = new Set([...shown, ...keys(requestsAt(docket.line, here))]);
-          if (open.some(({ key, kind }) => !seen.has(key) && needKinds[kind].level === 'blocked')) {
-            expect(
-              needKinds[result.request.kind].level,
-              `${label}: a blocked request that is not shown comes before any ready one or claim`,
-            ).toBe('blocked');
-          }
-          shown = result.shown;
-          here = placeOfRequest(result.request);
-        } else if (operation < 0.8) {
-          deferred = toggleLater(docket.line, here, deferred);
-        } else {
-          here = next() < 0.15 ? undefined : places[Math.floor(next() * places.length)];
-        }
-      }
-    }
-  });
-
-  it('visits every request before any place twice, with nothing deferred', () => {
+  it('visits every request before any place twice', () => {
     for (let seed = 1; seed <= runs; seed += 1) {
       const next = random(seed * 7919);
       const { rows, places } = world(next);
-      const { line } = docketOf(rows, none);
+      const { line } = docketOf(rows);
       const at = `seed ${seed * 7919}`;
       const empty = [undefined, ...places].filter((start) => requestsAt(line, start).length === 0);
       let here = empty[Math.floor(next() * empty.length)];
@@ -519,12 +322,7 @@ describe('the docket over random worlds', () => {
     for (let seed = 1; seed <= runs; seed += 1) {
       const next = random(seed * 104729);
       const { rows, places } = world(next);
-      const deferred = new Set(
-        docketOf(rows, none)
-          .line.filter(() => next() < 0.4)
-          .map(({ key }) => key),
-      );
-      const { line } = docketOf(rows, deferred);
+      const { line } = docketOf(rows);
       const empty = [undefined, ...places].filter((start) => requestsAt(line, start).length === 0);
       const start = empty[Math.floor(next() * empty.length)];
       expect(nextRequest(line, none, start)?.request, `seed ${seed * 104729}`).toBe(line[0]);

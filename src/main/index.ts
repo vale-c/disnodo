@@ -1,7 +1,9 @@
+import { randomUUID } from 'node:crypto';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { BrowserWindow, app, dialog, nativeTheme } from 'electron';
 import { agentCommand, agentLaunch } from '../core/agents/agents';
+import { agentProvider, isAgentId } from '@shared/agents';
 import { agentArgs, applyTheme, registerSettingsBridge } from './settings-bridge';
 import { loginShellEnvironment } from '../core/process/shell-environment';
 import { openDatabase } from '../core/storage/database';
@@ -20,8 +22,10 @@ import { notifyPreviewChanged, registerPreviewBridge } from './preview-bridge';
 import { installQuitFlow } from './quit';
 import { applyAppSessionPolicy, applyGlobalWebContentsPolicy } from './security';
 import { registerTerminalBridge, type TerminalLauncher } from './terminal-bridge';
+import { Delegation } from './delegation';
 import { rememberPlace, savedPlace } from './window-place';
 import { registerWorkspaceBridge } from './workspace-bridge';
+import icon from '../../build/icon.png?asset';
 
 // The dev server URL is only honoured for unpackaged builds so an inherited
 // environment variable can never point a shipped app at foreign content.
@@ -69,6 +73,8 @@ function openMainWindow(
     minHeight: 480,
     show: false,
     title: 'Disnodo',
+    // macOS and Windows take the icon from the packaged app; Linux takes it from the window.
+    ...(process.platform === 'linux' ? { icon } : {}),
     autoHideMenuBar: true,
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#16171a' : '#f2f3f6',
     webPreferences: {
@@ -124,15 +130,31 @@ function openMainWindow(
   preview = windowPreview;
 }
 
+/**
+ * The address the developer last entered, by workspace. It holds over the service's page, so a
+ * server started by hand previews too, and a route entered by hand stays when the service moves.
+ */
+const enteredAddresses = new Map<WorkspaceId, string>();
+
 /** The preview follows the shown workspace's page, clearing the moment it goes away. */
 function syncPreview(manager: WorkspaceManager): void {
   const state = shownWorkspace === null ? undefined : manager.environmentState(shownWorkspace);
   const page = state?.phase === 'running' ? state.page : null;
+  const url =
+    (shownWorkspace === null ? undefined : enteredAddresses.get(shownWorkspace)) ?? page?.url;
   previewTarget =
-    shownWorkspace !== null && page
-      ? { url: page.url, partition: `persist:workspace-${shownWorkspace}` }
+    shownWorkspace !== null && url
+      ? { url, partition: `persist:workspace-${shownWorkspace}` }
       : null;
   preview?.setTarget(previewTarget);
+}
+
+/** Loads an address the developer entered for the shown workspace. */
+function openAddress(url: string): void {
+  if (shownWorkspace === null) return;
+  enteredAddresses.set(shownWorkspace, url);
+  previewTarget = { url, partition: `persist:workspace-${shownWorkspace}` };
+  preview?.open(previewTarget);
 }
 
 /** State written by a newer Disnodo, or damaged, is shown and kept, never reset. */
@@ -201,15 +223,25 @@ if (!app.requestSingleInstanceLock()) {
     const router = new IpcRouter(rendererOrigin);
     registerAppBridge(router, () => mainWindow);
     registerSettingsBridge(router, preferences);
-    const launch: TerminalLauncher = async ({ workspaceId, size, agent, prompt }) => {
+    const launch: TerminalLauncher = async ({ workspaceId, size, agent, prompt, resume }) => {
       const cwd = workspaces.checkoutPath(workspaceId);
       const baseEnv = await environment;
       const shell = defaultShell(baseEnv, process.platform);
+      // An agent that takes an id from us starts under one, so it can be resumed by it.
+      const sessionId =
+        agent === undefined
+          ? undefined
+          : resume
+            ? resume.id
+            : agentProvider(agent).resume?.assign
+              ? randomUUID()
+              : undefined;
       return {
         workspaceId,
         cwd,
         size,
         baseEnv,
+        ...(delegation && { env: delegation.envFor(workspaceId, baseEnv['PATH']) }),
         ...(agent === undefined
           ? {}
           : {
@@ -217,11 +249,35 @@ if (!app.requestSingleInstanceLock()) {
                 command: (await agentCommand(baseEnv, agent)) ?? undefined,
                 extra: agentArgs(preferences, agent),
                 prompt,
+                sessionId,
+                resume: resume !== undefined,
               }),
               agent,
+              ...(sessionId !== undefined && { resumeId: sessionId }),
             }),
       };
     };
+    // Not on Windows, whose sockets are named pipes; nor when the socket cannot open.
+    const delegation =
+      process.platform === 'win32'
+        ? undefined
+        : new Delegation({
+            dir: app.getPath('userData'),
+            cliPath: join(import.meta.dirname, 'cli.js'),
+            host,
+            manager: workspaces,
+            launch: (request) => launch(request),
+            defaultAgent: () => {
+              const chosen = preferences.get('agent');
+              return chosen !== undefined && isAgentId(chosen) ? chosen : 'claude';
+            },
+          });
+    void delegation?.start().catch((error: unknown) => {
+      console.error('[delegation] the control socket did not open', error);
+    });
+    app.on('will-quit', () => {
+      delegation?.dispose();
+    });
     const terminalBridge = registerTerminalBridge(router, host, launch);
     registerWorkspaceBridge(router, {
       manager: workspaces,
@@ -236,6 +292,9 @@ if (!app.requestSingleInstanceLock()) {
       (workspaceId) => {
         shownWorkspace = workspaceId;
         syncPreview(workspaces);
+      },
+      (url) => {
+        openAddress(url);
       },
     );
     workspaces.onChange(() => {

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { SettingsChange } from '../../../preload/api';
-import type { Settings } from '@shared/settings';
+import { defaultNotify, type Settings } from '@shared/settings';
 import { currentAppearance, setAppearance } from '../theme';
 
 const initial: Settings = {
@@ -8,6 +8,7 @@ const initial: Settings = {
   agent: null,
   agentArgs: {},
   appearance: currentAppearance(),
+  notify: defaultNotify,
 };
 
 /** The runtime's settings, and a way to change them that answers with an error or nothing. */

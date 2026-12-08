@@ -1,5 +1,6 @@
-import { randomUUID } from 'node:crypto';
-import { realpath, rmdir, stat } from 'node:fs/promises';
+import { createHash, randomUUID } from 'node:crypto';
+import { createReadStream } from 'node:fs';
+import { lstat, readlink, realpath, rmdir, stat } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import {
@@ -21,8 +22,11 @@ import {
   type Removal,
   type WorkspaceId,
   type WorkspaceChanges,
+  type WorkspaceFiles,
+  type FileContent,
   type WorkspaceInfo,
   type ShipState,
+  type PullRequestInfo,
 } from '@shared/workspace';
 import {
   WorkspaceEnvironment,
@@ -46,7 +50,9 @@ import {
 } from '../environment/recipe';
 import { suggestRecipe } from '../environment/suggest';
 import { changeSummary, discardFile, workspaceChanges } from '../git/changes';
-import { ship, shipState } from '../git/ship';
+import { listFiles, readWorkspaceFile } from '../git/files';
+import { pullRequestsByBranch, ship, shipState } from '../git/ship';
+import { cloneTarget } from '@shared/clone';
 import {
   addWorktree,
   AlreadyExists,
@@ -159,6 +165,48 @@ export class WorkspaceManager {
   }
 
   /** Adds the repository containing `folder`, or returns it if it is already added. */
+  /**
+   * Clones a repository into a new folder under `parent` and adds it. Refuses a folder that
+   * already exists, so nothing of the user's is written over.
+   */
+  async cloneProject(source: string, parent: string): Promise<ProjectInfo> {
+    const target = cloneTarget(source);
+    if (!target) {
+      throw new WorkspaceError(
+        'That is not a repository URL. Paste an https or ssh URL, or owner/repo for GitHub.',
+      );
+    }
+    const folder = join(parent, target.name);
+    if (!(await isGone(folder))) {
+      throw new WorkspaceError(`${folder} already exists. Add it as a folder, or clone elsewhere.`);
+    }
+    await git(['clone', '--', target.url, folder], {
+      cwd: parent,
+      env: await this.#gitEnv(),
+      timeoutMs: 10 * 60_000,
+    });
+    return this.addProject(folder);
+  }
+
+  /**
+   * Starts a new repository named `name` under `parent`, with one empty commit so workspaces
+   * have something to branch from, and adds it.
+   */
+  async createProject(name: string, parent: string): Promise<ProjectInfo> {
+    const folderName = name.trim();
+    if (!/^[\w][\w.-]*$/.test(folderName) || folderName.length > 100) {
+      throw new WorkspaceError('Use letters, digits, dots, dashes and underscores for the name.');
+    }
+    const folder = join(parent, folderName);
+    if (!(await isGone(folder))) {
+      throw new WorkspaceError(`${folder} already exists. Add it as a folder instead.`);
+    }
+    const env = await this.#gitEnv();
+    await git(['init', '-q', '-b', 'main', '--', folder], { cwd: parent, env });
+    await git(['commit', '-q', '--allow-empty', '-m', 'Initial commit'], { cwd: folder, env });
+    return this.addProject(folder);
+  }
+
   async addProject(folder: string): Promise<ProjectInfo> {
     const { root, name } = await resolveRepository(folder, await this.#gitEnv());
     const project = this.#catalog.addProject({
@@ -380,6 +428,8 @@ export class WorkspaceManager {
     projectId: ProjectId,
     name: string,
     existing?: string,
+    /** For a new branch: a commit as `cwd`'s checkout names it, rather than the project's HEAD. */
+    base?: { readonly ref: string; readonly cwd: string },
   ): Promise<WorkspaceInfo> {
     const project = this.#project(projectId);
     const trimmed = name.trim();
@@ -389,7 +439,7 @@ export class WorkspaceManager {
     const env = await this.#gitEnv();
     const baseCommit =
       existing === undefined
-        ? (await git(['rev-parse', '--verify', 'HEAD^{commit}'], { cwd: project.root, env })).trim()
+        ? await this.#commit(base?.ref ?? 'HEAD', base?.cwd ?? project.root, env)
         : await this.#freeBranch(project, existing, env);
     const record: WorkspaceRecord = {
       id: randomUUID() as WorkspaceId,
@@ -577,19 +627,20 @@ export class WorkspaceManager {
   async removal(id: WorkspaceId): Promise<Omit<Removal, 'jobs'>> {
     const { record, project } = this.#deletable(id);
     const entry = await this.#worktreeEntry(record, project);
-    return { changes: await this.#changes(record.path), locked: entry.locked ?? null };
+    return { ...(await this.#changeState(record.path)), locked: entry.locked ?? null };
   }
 
   /**
    * Deletes the workspace's worktree folder and forgets the workspace. The branch stays. With
-   * uncommitted changes it refuses, unless `discard` names exactly the changes there are now,
-   * which the user saw and chose to lose. It never deletes a locked worktree, and acts only on
-   * a folder Git lists as a worktree of the project. `beforeRemoval` runs once nothing refuses.
+   * uncommitted changes it refuses, unless `discard` is the fingerprint `removal` gave for the
+   * changes the user saw and chose to lose, and they are still those changes, contents and all,
+   * once `beforeRemoval` has stopped the workspace's programs. It never deletes a locked
+   * worktree, and acts only on a folder Git lists as a worktree of the project.
    */
   async remove(
     id: WorkspaceId,
-    discard: readonly string[] | null,
-    beforeRemoval?: () => void,
+    discard: string | null,
+    beforeRemoval?: () => void | Promise<void>,
   ): Promise<void> {
     const { record, project } = this.#deletable(id);
     await this.#closingAs(id, 'deleted', async () => {
@@ -599,21 +650,23 @@ export class WorkspaceManager {
           `Git has ${record.name}'s worktree locked${entry.locked ? `: ${entry.locked}` : ''}. Unlock it with git worktree unlock, then delete it again.`,
         );
       }
-      const changes = await this.#changes(record.path);
-      if (changes.length > 0 && discard === null) {
+      const seen = await this.#changeState(record.path);
+      if (seen.changes.length > 0 && discard === null) {
         throw new WorkspaceError(
-          `${record.name} has uncommitted changes, so it was not deleted: ${changes.join(', ')}.`,
+          `${record.name} has uncommitted changes, so it was not deleted: ${seen.changes.join(', ')}.`,
         );
       }
-      if (discard !== null && !sameItems(changes, discard)) {
-        throw new WorkspaceError(
-          `${record.name}'s changes moved on since you looked, so nothing was deleted. Look again before deleting it.`,
-        );
-      }
+      const movedOn = new WorkspaceError(
+        `${record.name}'s changes moved on since you looked, so nothing was deleted. Look again before deleting it.`,
+      );
+      if (discard !== null && discard !== seen.fingerprint) throw movedOn;
       // Terminals end first: a server in one may hold the workspace's ports.
-      beforeRemoval?.();
+      await beforeRemoval?.();
       await this.#stopCompletely(id, 'delete the workspace');
       this.#environments.delete(id);
+      // What the stopped programs wrote last is checked too: the user saw only what came before.
+      const { changes, fingerprint } = await this.#changeState(record.path);
+      if (fingerprint !== seen.fingerprint) throw movedOn;
       // The one force: it discards only the changes the user was shown and chose to lose.
       // eslint-disable-next-line no-restricted-syntax
       const force = changes.length > 0 ? ['--force'] : [];
@@ -659,6 +712,28 @@ export class WorkspaceManager {
       );
     }
     return entry;
+  }
+
+  /**
+   * Uncommitted changes in a worktree, with a fingerprint of their entries and the contents of
+   * each changed path, so an edit to a file that was already changed shows as a change too.
+   */
+  async #changeState(path: string): Promise<{ changes: string[]; fingerprint: string }> {
+    const changes = await this.#changes(path);
+    const hash = createHash('sha256');
+    for (const change of changes) {
+      hash.update(`${change}\0${await contentFingerprint(join(path, change.slice(3)))}\0`);
+    }
+    return { changes, fingerprint: hash.digest('hex') };
+  }
+
+  /** The commit `ref` names in the checkout at `cwd`. */
+  async #commit(ref: string, cwd: string, env: NodeJS.ProcessEnv): Promise<string> {
+    try {
+      return (await git(['rev-parse', '--verify', `${ref}^{commit}`], { cwd, env })).trim();
+    } catch (error) {
+      throw new WorkspaceError(`${ref} names no commit in ${cwd}.`, { cause: error });
+    }
   }
 
   /** Uncommitted changes in a worktree, ignored files aside, as `XY path`. */
@@ -715,9 +790,24 @@ export class WorkspaceManager {
     return ship({ cwd, env, base }, message);
   }
 
+  /** The checkout's files, ignored ones aside. */
+  async files(id: WorkspaceId): Promise<WorkspaceFiles> {
+    return listFiles(this.checkoutPath(id), await this.#gitEnv());
+  }
+
+  /** One file of the checkout, to look at; nothing outside the checkout is read. */
+  async readFile(id: WorkspaceId, path: string): Promise<FileContent> {
+    return readWorkspaceFile(this.checkoutPath(id), path);
+  }
+
   /** Puts one changed file back as it is at the merge-base. Its changes are lost. */
   async discardFile(id: WorkspaceId, path: string): Promise<void> {
     await discardFile(await this.#changeOptions(id), path);
+  }
+
+  /** One workspace's changed files and lines. */
+  async changeSummary(id: WorkspaceId): Promise<ChangeSummary> {
+    return changeSummary(await this.#changeOptions(id));
   }
 
   /** Changed files and lines for every active workspace with a checkout. */
@@ -738,6 +828,37 @@ export class WorkspaceManager {
       }),
     );
     return summaries;
+  }
+
+  /**
+   * The newest pull request of each active workspace's branch, read with one `gh` call per
+   * project. A project `gh` cannot reach shows none.
+   */
+  async pullRequests(): Promise<Partial<Record<WorkspaceId, PullRequestInfo>>> {
+    const found: Partial<Record<WorkspaceId, PullRequestInfo>> = {};
+    const byProject = new Map<ProjectId, { id: WorkspaceId; branch: string }[]>();
+    for (const record of this.#catalog.workspaces()) {
+      const checkout = this.#checkouts.get(record.id);
+      if (record.archivedAt !== null || checkout?.kind !== 'ready' || !checkout.branch) continue;
+      const list = byProject.get(record.projectId) ?? [];
+      list.push({ id: record.id, branch: checkout.branch });
+      byProject.set(record.projectId, list);
+    }
+    const env = await this.#gitEnv();
+    await Promise.all(
+      [...byProject].map(async ([projectId, workspaces]) => {
+        try {
+          const prs = await pullRequestsByBranch({ cwd: this.#project(projectId).root, env });
+          for (const { id, branch } of workspaces) {
+            const pr = prs.get(branch);
+            if (pr) found[id] = pr;
+          }
+        } catch {
+          // No gh, no GitHub remote or no network: the rows show no pull request.
+        }
+      }),
+    );
+    return found;
   }
 
   async #changeOptions(id: WorkspaceId) {
@@ -947,8 +1068,13 @@ function isGone(folder: string): Promise<boolean> {
   );
 }
 
-function sameItems(a: readonly string[], b: readonly string[]): boolean {
-  if (a.length !== b.length) return false;
-  const sorted = [...b].sort();
-  return [...a].sort().every((item, index) => item === sorted[index]);
+/** What is at `path` now: a file's mode and contents, a link's target, or that nothing is. */
+async function contentFingerprint(path: string): Promise<string> {
+  const stats = await lstat(path).catch(() => null);
+  if (!stats) return 'missing';
+  if (stats.isSymbolicLink()) return `link ${await readlink(path)}`;
+  if (!stats.isFile()) return `other ${stats.mode}`;
+  const hash = createHash('sha256');
+  for await (const chunk of createReadStream(path)) hash.update(chunk as Buffer);
+  return `file ${stats.mode} ${hash.digest('hex')}`;
 }
