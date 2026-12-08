@@ -233,12 +233,11 @@ export class TerminalSession {
     const job = this.#foreground();
     // While the agent Disnodo launched still runs, it is the session's own program, whatever
     // process group the shell gave it (macOS's bash 3.2 gives its -c command a job of its own).
-    // A job the agent starts in a group of its own is still named.
+    // A job the agent starts in a group of its own is still named, where the group can be read.
     if (
-      job?.group !== undefined &&
       this.#info.agent !== undefined &&
       !this.#launchEnded &&
-      processStat(job.group)?.ppid === this.#pty.pid
+      (job?.group === undefined || processStat(job.group)?.ppid === this.#pty.pid)
     ) {
       return undefined;
     }
