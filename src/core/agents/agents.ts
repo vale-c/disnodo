@@ -17,11 +17,11 @@ export async function agentCommand(env: NodeJS.ProcessEnv, id: AgentId): Promise
 export async function availableAgents(env: NodeJS.ProcessEnv): Promise<AgentInfo[]> {
   const found = await Promise.all(
     agentProviders.map(async (provider): Promise<AgentInfo | null> => {
-      if (!(await agentCommand(env, provider.id))) return null;
+      if ('retired' in provider || !(await agentCommand(env, provider.id))) return null;
       const models =
         provider.id === 'codex'
           ? await codexModels(env['CODEX_HOME'] ?? join(homedir(), '.codex'))
-          : ('model' in provider && provider.model.choices) || [];
+          : ('model' in provider && 'choices' in provider.model && provider.model.choices) || [];
       return { id: provider.id, name: provider.name, models };
     }),
   );

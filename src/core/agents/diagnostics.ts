@@ -24,11 +24,13 @@ export async function diagnoseProviders(
   timeoutMs = versionTimeoutMs,
 ): Promise<ProviderDiagnosis[]> {
   return Promise.all(
-    agentProviders.map(async ({ id, name, commands }) => ({
-      id,
-      name,
-      install: await diagnoseInstall(env, commands, timeoutMs),
-    })),
+    agentProviders
+      .filter((provider) => !('retired' in provider))
+      .map(async ({ id, name, commands }) => ({
+        id,
+        name,
+        install: await diagnoseInstall(env, commands, timeoutMs),
+      })),
   );
 }
 
