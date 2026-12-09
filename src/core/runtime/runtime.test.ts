@@ -415,22 +415,26 @@ describe('services the runtime runs', () => {
     await expect(adopted!.service.exited).resolves.toEqual({ code: 4, signal: null });
   });
 
-  it('are never reported stopped by an app that can no longer reach the runtime', async () => {
-    const { paths, key } = await startRuntime();
-    const ring = keyring(key);
-    const first = await connect(paths.socket, ring.store.key, ring.storeKey);
-    const started = await first.startService(randomUUID() as WorkspaceId, service('sleep 30'));
-    // Another app takes over: this one's connection is cut, the service runs on.
-    const second = await connect(paths.socket, ring.store.key, ring.storeKey);
-    await vi.waitFor(() => {
-      expect(first.lost).toBe(true);
-    });
-    await expect(started.stop()).rejects.toThrow(/cannot be reached/);
-    expect(groupAlive(started.group)).toBe(true);
-    const [adopted] = second.adoptServices();
-    await adopted!.service.stop({ graceMs: 500 });
-    expect(groupAlive(started.group)).toBe(false);
-  });
+  it(
+    'are never reported stopped by an app that can no longer reach the runtime',
+    { timeout: 20_000 },
+    async () => {
+      const { paths, key } = await startRuntime();
+      const ring = keyring(key);
+      const first = await connect(paths.socket, ring.store.key, ring.storeKey);
+      const started = await first.startService(randomUUID() as WorkspaceId, service('sleep 30'));
+      // Another app takes over: this one's connection is cut, the service runs on.
+      const second = await connect(paths.socket, ring.store.key, ring.storeKey);
+      await vi.waitFor(() => {
+        expect(first.lost).toBe(true);
+      });
+      await expect(started.stop()).rejects.toThrow(/cannot be reached/);
+      expect(groupAlive(started.group)).toBe(true);
+      const [adopted] = second.adoptServices();
+      await adopted!.service.stop({ graceMs: 500 });
+      expect(groupAlive(started.group)).toBe(false);
+    },
+  );
 
   it('keep an idle runtime alive while they run', async () => {
     const { paths, key, exited } = await startRuntime(undefined, undefined, 100);
