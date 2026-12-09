@@ -876,8 +876,9 @@ describe('services the session runtime kept', { timeout: 40_000 }, () => {
     const service = await kept();
     const adopting = manager.adoptServices([{ workspaceId: created.id, service }]);
     await manager.archive(created.id);
+    // Stopped before the archive reports done, not some time after.
+    expect(groupAlive(service.group)).toBe(false);
     await adopting;
-    await expect.poll(() => groupAlive(service.group)).toBe(false);
     expect(await workspace(manager, created.id)).toMatchObject({ archived: true });
   });
 

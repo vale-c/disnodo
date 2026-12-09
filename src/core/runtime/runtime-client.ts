@@ -74,6 +74,8 @@ export class RuntimeConnection {
   #unadopted: readonly AdoptedService[];
   readonly #lostListeners = new Set<(reason: string) => void>();
   #seq = 0;
+  /** Whether the host took in the sessions the runtime held when the app connected. */
+  #sessionsAdopted = false;
   #attachment = 0;
   /** Sessions being started, counted as held so an idle upgrade does not cut one off. */
   #creating = 0;
@@ -144,12 +146,20 @@ export class RuntimeConnection {
     const messages: RuntimeMessage[] = [];
     let wake: (() => void) | undefined;
     let closed = false;
+    // One reader for the whole connection: a message split across chunks is never cut in two
+    // where the handshake ends.
+    let deliver = (message: RuntimeMessage) => {
+      messages.push(message);
+      wake?.();
+    };
     const reader = lineReader(
       (line) => {
         const message = parseMessage(line);
-        if (message) messages.push(message);
-        else socket.destroy();
-        wake?.();
+        if (message) deliver(message);
+        else {
+          socket.destroy();
+          wake?.();
+        }
       },
       () => {
         socket.destroy();
@@ -189,14 +199,13 @@ export class RuntimeConnection {
       if (ready.t !== 'ready') throw new Error('The runtime did not become ready.');
       const nextKey = Buffer.from(ready.nextKey, 'hex');
       if (nextKey.length !== keyLength) throw new Error('The runtime sent a malformed key.');
-      socket.off('data', reader);
       const connection = new RuntimeConnection(
         socket,
         ready.runtime,
         ready.sessions,
         ready.services,
       );
-      connection.#listen(messages);
+      deliver = connection.#listen(messages);
       try {
         await options.storeKey(nextKey);
         // Only now may the runtime forget the old key: the next run of the app holds the new one.
@@ -211,27 +220,16 @@ export class RuntimeConnection {
     }
   }
 
-  #listen(early: RuntimeMessage[]): void {
+  /** Takes the messages that arrived with `ready`, and returns what takes each one after. */
+  #listen(early: RuntimeMessage[]): (message: RuntimeMessage) => void {
     const handle = (message: RuntimeMessage) => {
       this.#receive(message);
     };
-    for (const message of early) handle(message);
-    this.#socket.on(
-      'data',
-      lineReader(
-        (line) => {
-          const message = parseMessage(line);
-          if (message) handle(message);
-          else this.#socket.destroy();
-        },
-        () => {
-          this.#socket.destroy();
-        },
-      ),
-    );
+    for (const message of early.splice(0)) handle(message);
     this.#socket.once('close', () => {
       this.#lose(this.#lost ?? 'The session runtime stopped.');
     });
+    return handle;
   }
 
   #receive(message: RuntimeMessage): void {
@@ -332,6 +330,7 @@ export class RuntimeConnection {
 
   /** The sessions the runtime held when the app connected, for the host to adopt. */
   adopt(changed: (id: TerminalSessionId) => void): RemoteSession[] {
+    this.#sessionsAdopted = true;
     return this.initialSessions.map((info) => {
       const session = new RemoteSession(this, info, () => {
         changed(info.id);
@@ -395,7 +394,8 @@ export class RuntimeConnection {
    * starting. A runtime that holds none can be replaced.
    */
   get held(): number {
-    return this.#sessions.size + this.#services.size + this.#creating;
+    const unadopted = this.#sessionsAdopted ? 0 : this.initialSessions.length;
+    return this.#sessions.size + unadopted + this.#services.size + this.#creating;
   }
 
   get lost(): boolean {
