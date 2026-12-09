@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { setTimeout as delay } from 'node:timers/promises';
 import { connect as connectTls, type TLSSocket } from 'node:tls';
 import type {
   AgentDelivery,
@@ -596,6 +597,11 @@ export interface AdoptedService {
 
 /** How long the runtime may take to stop a service past its grace period: SIGKILL, then a wait. */
 const killAllowanceMs = 2_000;
+/**
+ * How long a service's group may outlive a runtime that died: its lifeline sends SIGTERM, then
+ * SIGKILL five seconds later (`supervisorScript`).
+ */
+const lifelineMs = 7_000;
 /** Bytes of a service's output kept, as the runtime keeps them. */
 const serviceOutputLimit = 256 * 1024;
 
@@ -642,15 +648,20 @@ class RemoteService implements ServiceProcess {
 
   /**
    * Stops the service's whole group in the runtime, which then forgets it. Without the runtime it
-   * is stopped only if its group is already gone: the group is the runtime's to signal, and a
-   * stop that did not happen is never reported as done.
+   * counts as stopped only once its group is gone, which the lifeline of a runtime that died sees
+   * to within `lifelineMs`: the group is the runtime's to signal, and a stop that did not happen
+   * is never reported as done.
    */
   async stop({ graceMs = 5_000 }: { graceMs?: number } = {}): Promise<StopResult> {
     if (this.#connection.lost) {
-      if (groupAlive(this.group)) {
-        throw new Error(
-          'The session runtime that runs this service cannot be reached. Quit and stop all sessions ends it.',
-        );
+      const deadline = Date.now() + lifelineMs;
+      while (groupAlive(this.group)) {
+        if (Date.now() >= deadline) {
+          throw new Error(
+            'The session runtime that runs this service cannot be reached. Quit and stop all sessions ends it.',
+          );
+        }
+        await delay(100);
       }
       return { escalated: false };
     }
