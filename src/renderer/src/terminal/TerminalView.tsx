@@ -19,6 +19,8 @@ interface TerminalViewProps {
   readonly shown: boolean;
   /** Takes keyboard focus whenever this changes while it is shown. */
   readonly focusRequest: number;
+  /** Takes the keyboard on arriving too (default). Otherwise only a new request moves it. */
+  readonly focusOnShow?: boolean;
   /** The user followed a link in the output. The runtime decides whether it opens. */
   readonly onOpenLink: (address: string) => void;
 }
@@ -81,7 +83,8 @@ function readTheme(): ITheme {
  * xterm.js and acknowledged once parsed; nothing streams through React state.
  */
 export function TerminalView(props: TerminalViewProps) {
-  const { sessionId, shown, focusRequest, onOpenLink } = props;
+  const { sessionId, shown, focusRequest, focusOnShow = true, onOpenLink } = props;
+  const mountedRequest = useRef(focusRequest);
   const containerRef = useRef<HTMLDivElement>(null);
   const terminalRef = useRef<Terminal | null>(null);
   const [exit, setExit] = useState<TerminalExit | null>(null);
@@ -238,8 +241,10 @@ export function TerminalView(props: TerminalViewProps) {
 
   // Only on arriving or on request.
   useEffect(() => {
-    if (shown) terminalRef.current?.focus();
-  }, [shown, focusRequest]);
+    if (shown && (focusOnShow || focusRequest !== mountedRequest.current)) {
+      terminalRef.current?.focus();
+    }
+  }, [shown, focusRequest, focusOnShow]);
 
   return (
     <div className={styles.root} hidden={!shown}>

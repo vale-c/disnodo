@@ -38,6 +38,8 @@ interface SidebarProps {
   readonly seen: ReadonlySet<string>;
   readonly selection: Selection | undefined;
   readonly activeSessionId: TerminalSessionId | undefined;
+  /** Sessions that show in a dock's Terminal tab rather than the centre. */
+  readonly dockedSessionIds: ReadonlySet<TerminalSessionId>;
   readonly onSelectWorkspace: (id: WorkspaceId) => void;
   readonly onSelectSession: (id: TerminalSessionId) => void;
   /** What can be done to each object. A row's menu lists all of it, and its buttons run entries of it. */
@@ -303,6 +305,9 @@ function WorkspaceItem(
           {own.map((session) => {
             const line = sessionLine(session, seen);
             const active = session.id === activeSessionId;
+            const status = line.text === 'running' ? undefined : line.text;
+            const where = props.dockedSessionIds.has(session.id) ? 'in dock' : undefined;
+            const note = [status, where].filter(Boolean).join(' · ');
             const sessionActions = props.actions.session(session);
             const close = pick(sessionActions, 'close');
             const sessionField = renameField(
@@ -314,7 +319,7 @@ function WorkspaceItem(
               <>
                 <Glyph state={line.glyph} label={line.text} />
                 {sessionField ?? <span className={styles.itemTitle}>{session.title}</span>}
-                {line.text !== 'running' && <span className={styles.itemStatus}>{line.text}</span>}
+                {note && <span className={styles.itemStatus}>{note}</span>}
               </>
             );
             return (
