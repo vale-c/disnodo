@@ -14,7 +14,7 @@ import {
 } from 'node:fs';
 import { createConnection, createServer, type Server, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { isAbsolute, join } from 'node:path';
 import { z } from 'zod';
 import { protocolVersion, type RuntimeIdentity } from './protocol';
 
@@ -39,7 +39,8 @@ export function runtimePaths(dir: string, protocol = protocolVersion): RuntimePa
     // A long user data path: the socket goes to a private folder named after it, in the user's
     // runtime folder where there is one, which no other user can enter and nothing cleans by age.
     const hash = createHash('sha256').update(dir).digest('hex').slice(0, 16);
-    const base = process.env['XDG_RUNTIME_DIR'] ?? tmpdir();
+    const xdg = process.env['XDG_RUNTIME_DIR'];
+    const base = xdg && isAbsolute(xdg) ? xdg : tmpdir();
     socketDir = join(base, `disnodo-${process.getuid?.() ?? 'user'}-${hash}`);
   }
   return {

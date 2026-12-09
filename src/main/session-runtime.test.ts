@@ -105,3 +105,22 @@ it('leaves a runtime whose socket was removed, and its key, alone', async () => 
   expect(session.persistent).toBe(false);
   expect(readFileSync(keyFile, 'utf8')).toBe(stored);
 });
+
+it('takes in again, on reconnecting, the sessions a lost connection showed as ended', async () => {
+  const key = randomBytes(32);
+  const { keyFile, runtime } = await withRuntime(key);
+  writeFileSync(keyFile, key.toString('hex'));
+  const connected = vi.fn();
+  runtime.onConnected(connected);
+  const session = await start(runtime);
+  cleanups.push(() => session.end(200));
+  expect(session.persistent).toBe(true);
+  // The connection goes while the runtime keeps the session.
+  runtime.connection?.close();
+  const next = await start(runtime);
+  cleanups.push(() => next.end(200));
+  const ids = connected.mock.calls.map(([connection]) =>
+    (connection as RuntimeConnection).initialSessions.map(({ id }) => id),
+  );
+  expect(ids).toEqual([[], [session.info.id]]);
+});
