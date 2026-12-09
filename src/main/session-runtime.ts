@@ -39,10 +39,22 @@ export async function persistenceUnavailable(): Promise<string | undefined> {
   if (process.platform === 'win32') return 'Not available on Windows yet.';
   if (insecureKeysForTests()) return undefined;
   if (!(await safeStorage.isAsyncEncryptionAvailable())) return 'No system keychain is available.';
-  if (process.platform === 'linux' && safeStorage.getSelectedStorageBackend() === 'basic_text') {
-    return 'No system keyring (such as GNOME Keyring or KWallet) is running.';
+  // On Linux, the backend Chromium reports is not what encrypts: it uses a keyring that runs even
+  // with its plain-text store selected, and its built-in key when none answers, whatever is
+  // selected. Only an encryption shows which.
+  const sealed = await safeStorage.encryptStringAsync('disnodo').catch(() => undefined);
+  if (!sealed || !sealedByKeyring(sealed)) {
+    return 'No system keyring (such as GNOME Keyring or KWallet) is running and unlocked.';
   }
   return undefined;
+}
+
+/**
+ * Whether `sealed` was encrypted with a key a keyring holds. On Linux Chromium marks those `v11`;
+ * `v10` is its built-in key, no better than plain text.
+ */
+function sealedByKeyring(sealed: Buffer): boolean {
+  return process.platform !== 'linux' || sealed.subarray(0, 3).toString('latin1') === 'v11';
 }
 
 /**
@@ -71,6 +83,10 @@ class KeyFile {
     } catch {
       return undefined;
     }
+    if (!insecureKeysForTests() && !sealedByKeyring(stored)) {
+      console.error('[runtime] the stored key was not encrypted by a keyring');
+      return undefined;
+    }
     try {
       const hex = insecureKeysForTests()
         ? stored.toString('utf8')
@@ -88,6 +104,9 @@ class KeyFile {
     const stored = insecureKeysForTests()
       ? Buffer.from(hex)
       : await safeStorage.encryptStringAsync(hex);
+    if (!insecureKeysForTests() && !sealedByKeyring(stored)) {
+      throw new Error('No system keyring encrypted the key.');
+    }
     const temp = `${this.#path}.${process.pid}`;
     writeFileSync(temp, stored, { mode: 0o600 });
     renameSync(temp, this.#path);
