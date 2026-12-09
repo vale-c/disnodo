@@ -17,6 +17,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { WorkspaceId, WorkspaceInfo } from '@shared/workspace';
 import { createFixture, fixtureRecipe, gitEnv, type Fixture } from '../environment/fixture';
 import { isPortFree } from '../environment/ports';
+import { OwnedProcess } from '../process/owned-process';
 import { recipePath } from '../environment/recipe';
 import { git } from '../git/git';
 import { openDatabase } from '../storage/database';
@@ -832,6 +833,81 @@ PATH='${path}' exec git "$@"
     ).rejects.toThrow(/locked: on a USB disk/);
     expect(existsSync(created.path)).toBe(true);
     expect(await manager.workspaces()).toHaveLength(1);
+  });
+});
+
+describe('services the session runtime kept', { timeout: 40_000 }, () => {
+  /** A service as the runtime would hand one back: a real process group. */
+  async function kept(command = 'echo kept; sleep 30') {
+    const service = await OwnedProcess.start({
+      command,
+      cwd: tmpdir(),
+      env: { PATH: process.env['PATH'] ?? '/usr/bin:/bin' },
+    });
+    cleanups.push(() => service.stop({ graceMs: 200 }));
+    return service;
+  }
+  const groupAlive = (group: number) => {
+    try {
+      process.kill(-group, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  it('shows a kept service as running, with what it wrote', async () => {
+    const { fixture, manager } = await setUp();
+    const project = await manager.addProject(fixture.project);
+    const created = await manager.createWorkspace(project.id, 'kept');
+    const service = await kept();
+    await expect.poll(() => service.output).toContain('kept');
+    await manager.adoptServices([{ workspaceId: created.id, service }]);
+    await waitFor(manager, created.id, { phase: 'running' });
+    expect(manager.output(created.id, 0).text).toContain('kept');
+    expect(await manager.stop(created.id)).toMatchObject({ kind: 'stopped' });
+    expect(groupAlive(service.group)).toBe(false);
+  });
+
+  it('stops a kept service whose workspace is archived while it is taken in', async () => {
+    const { fixture, manager } = await setUp();
+    const project = await manager.addProject(fixture.project);
+    const created = await manager.createWorkspace(project.id, 'archived');
+    const service = await kept();
+    const adopting = manager.adoptServices([{ workspaceId: created.id, service }]);
+    await manager.archive(created.id);
+    await adopting;
+    await expect.poll(() => groupAlive(service.group)).toBe(false);
+    expect(await workspace(manager, created.id)).toMatchObject({ archived: true });
+  });
+
+  it('stops a kept service when another already runs in its workspace', async () => {
+    const { fixture, manager } = await setUp();
+    const project = await manager.addProject(fixture.project);
+    const [info] = await manager.projects();
+    await manager.approveRecipe(
+      project.id,
+      info?.recipe.kind === 'unapproved' ? info.recipe.fingerprint : '',
+    );
+    const created = await manager.createWorkspace(project.id, 'twice');
+    await waitFor(manager, created.id, { phase: 'running' });
+    const service = await kept();
+    await manager.adoptServices([{ workspaceId: created.id, service }]);
+    expect(groupAlive(service.group)).toBe(false);
+    expect(await workspace(manager, created.id)).toMatchObject({
+      environment: { phase: 'running' },
+    });
+  });
+
+  it('shows a kept service that ended as exited, with how it ended', async () => {
+    const { fixture, manager } = await setUp();
+    const project = await manager.addProject(fixture.project);
+    const created = await manager.createWorkspace(project.id, 'ended');
+    const service = await kept('echo crashed; exit 3');
+    await service.exited;
+    await manager.adoptServices([{ workspaceId: created.id, service }]);
+    await waitFor(manager, created.id, { phase: 'exited', exit: { code: 3 } });
+    expect(manager.output(created.id, 0).text).toContain('crashed');
   });
 });
 

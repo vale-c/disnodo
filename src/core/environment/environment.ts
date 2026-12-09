@@ -134,15 +134,14 @@ export class WorkspaceEnvironment {
 
   /**
    * Takes in a service the persistent runtime kept running while the app was closed, as if this
-   * environment had started it. Ignored when one already runs here.
+   * environment had started it. Resolves false, taking nothing, when another already runs here.
    */
-  adopt(service: ServiceProcess): Promise<void> {
+  adopt(service: ServiceProcess): Promise<boolean> {
     return this.#serialized(() => {
-      if (!this.service) {
-        this.#append(service.output);
-        this.#watch(service);
-      }
-      return Promise.resolve();
+      if (this.service) return Promise.resolve(false);
+      this.#append(service.output);
+      this.#watch(service);
+      return Promise.resolve(true);
     });
   }
 

@@ -75,6 +75,8 @@ export const startLocalService: ServiceStarter = (_workspaceId, spec) => OwnedPr
 
 /** Bytes of combined stdout/stderr kept for diagnostics. */
 const outputLimit = 256 * 1024;
+/** How often a group left behind by a command that exited is looked at. */
+const groupWatchMs = 250;
 /** How long an exit waits for output: processes left in the group may hold the pipes open. */
 const drainLimitMs = 250;
 
@@ -107,6 +109,7 @@ export class OwnedProcess implements ServiceProcess {
       child.once('exit', (code, signal) => {
         const exit = { code, signal };
         this.#exit = exit;
+        this.#watchGroup();
         // 'exit' can arrive before the last output is read; let the pipes drain first.
         void drained([child.stdout, child.stderr]).then(() => {
           resolve(exit);
@@ -169,6 +172,27 @@ export class OwnedProcess implements ServiceProcess {
       throw new Error(`Process group ${this.#group} survived SIGKILL`);
     }
     return { escalated: true };
+  }
+
+  /**
+   * Once the command has exited, its group ID belongs to nobody as soon as the last process it
+   * left behind ends, and may then be given to unrelated processes. Looked at until then, so a
+   * later stop knows the group is gone instead of signalling whoever holds the ID.
+   */
+  #watchGroup(): void {
+    const gone = () => {
+      try {
+        return !this.#signal(0);
+      } catch {
+        // A member that cannot be signalled is alive.
+        return false;
+      }
+    };
+    if (gone()) return;
+    const timer = setInterval(() => {
+      if (gone()) clearInterval(timer);
+    }, groupWatchMs);
+    timer.unref();
   }
 
   /** Signals the group unless it is known to be gone; false when it no longer exists. */

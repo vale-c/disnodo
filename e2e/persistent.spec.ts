@@ -302,6 +302,7 @@ test.describe('sessions that keep running', () => {
       await third.window.evaluate((id) => window.disnodo.workspaces.start(id), workspace.id);
       expect(await page(third)).toBe(port);
       const [restarted] = serverPids();
+      expect(restarted).toBeDefined();
 
       // Nothing the runtime ran outlives it, even when it is killed outright.
       await answerConfirmations(third.app, 0);
@@ -314,6 +315,7 @@ test.describe('sessions that keep running', () => {
       await third.window.evaluate((id) => window.disnodo.workspaces.start(id), workspace.id);
       expect(await page(third)).toBe(port);
       const [last] = serverPids();
+      expect(last).toBeDefined();
       expect(ancestors(last!)).toContain(runtimePid(third.userDataDir));
       await answerConfirmations(third.app, 0);
       const stopped = once(third.app.process(), 'exit');
