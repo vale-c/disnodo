@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { chmod, mkdir, rm, writeFile } from 'node:fs/promises';
 import { createServer, type Server, type Socket } from 'node:net';
 import { delimiter, dirname, join } from 'node:path';
@@ -82,6 +82,13 @@ export interface Caller {
   succeeds?: TerminalSessionId | undefined;
 }
 
+interface Holder extends Caller {
+  /** Its session has been seen running, so a token whose session is gone was revoked. */
+  seen: boolean;
+}
+
+const tokenHash = (token: string) => createHash('sha256').update(token).digest('hex');
+
 export interface DelegationOptions {
   /** Where the socket and the `disnodo` command live. */
   readonly dir: string;
@@ -89,7 +96,7 @@ export interface DelegationOptions {
   readonly cliPath: string;
   readonly host: TerminalHost;
   readonly manager: WorkspaceManager;
-  /** Keeps which session delegated what across runs; never a token. */
+  /** Keeps which session delegated what, and token hashes, across runs; never a token. */
   readonly store: DelegationStore;
   readonly launch: TerminalLauncher;
   readonly defaultAgent: () => AgentId;
@@ -99,13 +106,15 @@ export interface DelegationOptions {
  * Lets an agent in a Disnodo terminal hand work to another agent: a new workspace in its own
  * project, an agent started there on a task, and that agent's state, screen and input after.
  * The `disnodo` command talks to this over a socket only the user can open. Each terminal gets
- * its own token, and a token reaches only the work its terminal's session delegated. After a
- * restart, that work is reached again only from the same agent session, resumed.
+ * its own token, and a token reaches only the work its terminal's session delegated. A token
+ * lasts as long as its session runs, through restarts of the app while the persistent runtime
+ * keeps the session; it is revoked once the session ends. Otherwise, after a restart, the work
+ * is reached again only from the same agent session, resumed.
  */
 export class Delegation {
   readonly #options: DelegationOptions;
-  /** Token → the terminal that holds it. Tokens live only as long as the app. */
-  readonly #callers = new Map<string, Caller>();
+  /** A token's SHA-256 → the terminal that holds it. */
+  readonly #callers = new Map<string, Holder>();
   /** Everything delegated, oldest first. */
   #delegates: Delegate[] = [];
   #server: Server | undefined;
@@ -126,7 +135,14 @@ export class Delegation {
   /** Variables for a new terminal: its token, the socket, and the command. */
   envFor(caller: Caller, path: string | undefined): Record<string, string> {
     const token = randomBytes(24).toString('hex');
-    this.#callers.set(token, { ...caller });
+    const hash = tokenHash(token);
+    this.#callers.set(hash, { ...caller, seen: false });
+    try {
+      this.#options.store.issue({ hash, ...caller });
+    } catch (error) {
+      // The token still works in this run; only a restart forgets it.
+      console.error('[delegation] keeping a terminal’s token failed', error);
+    }
     return {
       [delegationEnv.socket]: this.socketPath,
       [delegationEnv.token]: token,
@@ -161,6 +177,7 @@ export class Delegation {
     // Work is seen as it happens: a turn can start and end between two looks.
     const { host } = this.#options;
     this.#unsubscribe = host.onChange(() => {
+      this.#revokeEnded();
       void this.#settleSuccessions();
       const working = new Set(
         host
@@ -188,6 +205,12 @@ export class Delegation {
       for (const parent of new Set(links.map(({ parentSession }) => parentSession))) {
         if (!sessions.has(parent)) store.forget(parent);
       }
+      // A token outlives the app only with its session, which the persistent runtime kept.
+      for (const caller of store.callers()) {
+        if (sessions.get(caller.sessionId) === 'running') {
+          this.#callers.set(caller.hash, { ...caller, seen: true });
+        } else store.revoke(caller.hash);
+      }
     } catch (error) {
       console.error('[delegation] the delegated work of earlier runs cannot be read', error);
     }
@@ -201,13 +224,32 @@ export class Delegation {
       }));
   }
 
+  /** Revokes the token of each terminal whose session has ended or was closed. */
+  #revokeEnded(): void {
+    const sessions = new Map(
+      this.#options.host.list().map((session) => [session.id, session.status.kind]),
+    );
+    for (const [hash, caller] of this.#callers) {
+      const kind = sessions.get(caller.sessionId);
+      if (kind === 'running') caller.seen = true;
+      // Not yet started is not ended.
+      if (kind === 'running' || (kind === undefined && !caller.seen)) continue;
+      this.#callers.delete(hash);
+      try {
+        this.#options.store.revoke(hash);
+      } catch (error) {
+        console.error('[delegation] revoking an ended terminal’s token failed', error);
+      }
+    }
+  }
+
   /**
    * A resumed session takes the place of the one it resumes once it runs: as the session that
    * delegated, and as a delegate. A launch that never started a session passes nothing on.
    */
   async #settleSuccessions(): Promise<void> {
     const { host, store } = this.#options;
-    for (const caller of this.#callers.values()) {
+    for (const [hash, caller] of this.#callers) {
       const past = caller.succeeds;
       const session = past === undefined ? undefined : host.get(caller.sessionId);
       // A resume that failed leaves its terminal a shell, which must not take the work over.
@@ -223,6 +265,7 @@ export class Delegation {
       }
       try {
         store.succeed(past, caller.sessionId);
+        store.settle(hash);
       } catch (error) {
         console.error('[delegation] keeping a resumed session’s delegated work failed', error);
       }
@@ -259,7 +302,9 @@ export class Delegation {
       const parsed = request.safeParse(JSON.parse(line));
       if (!parsed.success) return { ok: false, error: 'Disnodo did not understand the request.' };
       const { token } = parsed.data;
-      const caller = this.#callers.get(token);
+      // A session's change is announced late; its token goes the moment it has ended.
+      this.#revokeEnded();
+      const caller = this.#callers.get(tokenHash(token));
       if (!caller) return { ok: false, error: 'This terminal was not started by this Disnodo.' };
       await this.#settleSuccessions();
       return { ok: true, value: await this.#handle(caller.sessionId, caller, parsed.data.request) };

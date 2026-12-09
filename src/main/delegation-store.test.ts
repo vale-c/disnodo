@@ -27,6 +27,7 @@ describe('KeptDelegations', () => {
         VALUES ('parent', 'p', 'parent', 'parent', '/repo/a', 'x', 1),
                ('child', 'p', 'child', 'child', '/repo/b', 'x', 2),
                ('other', 'p', 'other', 'other', '/repo/c', 'x', 3);
+      DROP TABLE delegation_tokens;
       DROP TABLE delegations;
       PRAGMA user_version = 5;
     `);

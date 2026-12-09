@@ -15,6 +15,15 @@ export interface DelegationLink {
   readonly askedAt: number;
 }
 
+/** A terminal given a delegation token, kept by the token's hash. */
+export interface KeptCaller {
+  /** SHA-256 of the token, in hex. The token itself is never stored. */
+  readonly hash: string;
+  readonly workspaceId: WorkspaceId;
+  readonly sessionId: TerminalSessionId;
+  readonly succeeds?: TerminalSessionId | undefined;
+}
+
 export interface DelegationStore {
   /** Every link, oldest first. */
   all(): DelegationLink[];
@@ -24,6 +33,12 @@ export interface DelegationStore {
   succeed(past: TerminalSessionId, next: TerminalSessionId): void;
   /** Drops the work `parentSession` delegated. */
   forget(parentSession: TerminalSessionId): void;
+  /** Every terminal holding a token that has not been revoked. */
+  callers(): KeptCaller[];
+  issue(caller: KeptCaller): void;
+  /** The terminal took the place of the session it resumes. */
+  settle(hash: string): void;
+  revoke(hash: string): void;
 }
 
 /** Links in the app's database. A workspace's deletion drops the links it is part of. */
@@ -86,5 +101,36 @@ export class KeptDelegations implements DelegationStore {
 
   forget(parentSession: TerminalSessionId): void {
     this.#db.prepare('DELETE FROM delegations WHERE parent_session = ?').run(parentSession);
+  }
+
+  callers(): KeptCaller[] {
+    return this.#db
+      .prepare('SELECT token_hash, workspace_id, session_id, succeeds FROM delegation_tokens')
+      .all()
+      .map((row) => ({
+        hash: String(row['token_hash']),
+        workspaceId: String(row['workspace_id']) as WorkspaceId,
+        sessionId: String(row['session_id']) as TerminalSessionId,
+        ...(row['succeeds'] !== null && {
+          succeeds: String(row['succeeds']) as TerminalSessionId,
+        }),
+      }));
+  }
+
+  issue(caller: KeptCaller): void {
+    this.#db
+      .prepare(
+        `INSERT INTO delegation_tokens (token_hash, workspace_id, session_id, succeeds, created_at)
+         VALUES (?, ?, ?, ?, ?)`,
+      )
+      .run(caller.hash, caller.workspaceId, caller.sessionId, caller.succeeds ?? null, Date.now());
+  }
+
+  settle(hash: string): void {
+    this.#db.prepare('UPDATE delegation_tokens SET succeeds = NULL WHERE token_hash = ?').run(hash);
+  }
+
+  revoke(hash: string): void {
+    this.#db.prepare('DELETE FROM delegation_tokens WHERE token_hash = ?').run(hash);
   }
 }
