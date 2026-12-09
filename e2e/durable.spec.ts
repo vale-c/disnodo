@@ -119,25 +119,21 @@ const anywhere = (page: Page, glyph: string) =>
 
 /**
  * Nothing reads as working or waiting, every seed keeps its record, and every seed is named as it
- * is kept. A SIGKILL can lose the window's last stored selection, so the next run may show a
- * result's own terminal, and a result on screen is seen: its row is checked by its record alone.
+ * is kept. A SIGKILL can lose the window's last stored selection, so the next run may show any
+ * seed's own terminal, and a seed on screen is seen: its row is checked by its record alone.
  */
 async function expectKept(page: Page, names: readonly SeedName[], where: string): Promise<void> {
   for (const name of names) {
     const row = rowOf(page, name);
-    // A result on screen reads as nothing, since looking at it cleared it.
+    const shown = async () => (await row.getAttribute('aria-current')) === 'true';
+    // A seed on screen reads as nothing, since looking at it cleared it.
     const read = async () => {
       const text = await reading(row, name);
-      const shown = (await row.getAttribute('aria-current')) === 'true';
-      return shown && text === '' && seeds[name].kept.startsWith('result')
-        ? seeds[name].kept
-        : text;
+      return (await shown()) && text === '' ? seeds[name].kept : text;
     };
     await expect.poll(read, { message: `${name}, ${where}` }).toBe(seeds[name].kept);
     const needs = await row.getAttribute('data-needs');
-    expect(needs === 'ready' || (needs === 'none' && seeds[name].kept.startsWith('result'))).toBe(
-      true,
-    );
+    expect(needs === 'ready' || (needs === 'none' && (await shown()))).toBe(true);
   }
   for (const glyph of ['active', 'paused', 'attention'])
     await expect(anywhere(page, glyph), `${glyph}, ${where}`).toHaveCount(0);
