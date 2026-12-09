@@ -387,30 +387,30 @@ interface RuntimeCommand {
 
 const systemdRun = ['/usr/bin/systemd-run', '/bin/systemd-run'].find((path) => existsSync(path));
 
+/** The private AppImage the runtime becomes, once it has closed what the app left open. */
+const handOffVariable = 'DISNODO_RUNTIME_EXEC';
+
 function runtimeCommand(
   options: SessionRuntimeOptions,
   paths: RuntimePaths,
   scope = true,
 ): RuntimeCommand {
-  let file = process.execPath;
-  let args = [options.script];
-  const appImage = process.env['APPIMAGE'];
-  if (process.platform === 'linux' && appImage) {
-    // The window's AppImage mount ends with the app, and anything still running from it then
-    // crashes. A private copy of the AppImage gives the runtime a mount of its own, which a
-    // replaced or updated AppImage file does not touch.
-    file = privateAppImage(appImage, paths, options.build);
-    args = [
-      '-e',
-      `require(require('path').join(process.resourcesPath, 'app.asar/out/main/runtime.js'))`,
-    ];
-  }
   const env: Record<string, string> = {
     ...(process.env as Record<string, string>),
     ELECTRON_RUN_AS_NODE: '1',
     DISNODO_RUNTIME_DIR: paths.dir,
     DISNODO_RUNTIME_BUILD: options.build,
   };
+  const appImage = process.env['APPIMAGE'];
+  if (process.platform === 'linux' && appImage) {
+    // The window's AppImage mount ends with the app, and anything still running from it then
+    // crashes. A private copy of the AppImage gives the runtime a mount of its own, which a
+    // replaced or updated AppImage file does not touch. The runtime starts from the app's own
+    // executable only to close what the app left open, then becomes that copy: a descriptor
+    // inherited by the copy's mount would hold the app's mount, and its process, for as long
+    // as the runtime runs.
+    env[handOffVariable] = privateAppImage(appImage, paths, options.build);
+  }
   const userManager =
     process.env['XDG_RUNTIME_DIR'] &&
     existsSync(join(process.env['XDG_RUNTIME_DIR'], 'systemd/private'));
@@ -418,12 +418,21 @@ function runtimeCommand(
     const unit = `disnodo-runtime-${randomBytes(4).toString('hex')}`;
     return {
       file: systemdRun,
-      args: ['--user', '--scope', '--collect', '--quiet', `--unit=${unit}`, '--', file, ...args],
+      args: [
+        '--user',
+        '--scope',
+        '--collect',
+        '--quiet',
+        `--unit=${unit}`,
+        '--',
+        process.execPath,
+        options.script,
+      ],
       env,
       scoped: true,
     };
   }
-  return { file, args, env, scoped: false };
+  return { file: process.execPath, args: [options.script], env, scoped: false };
 }
 
 /** Copies the AppImage once per build, as a reflink where the file system allows. */
@@ -460,7 +469,10 @@ async function startDetached(
   }
   const log = openSync(paths.log, 'a', 0o600);
   // Listed last, so it names what the child will hold, the log aside.
-  const inherited = inheritableDescriptors([dirname(process.execPath), process.resourcesPath]);
+  // Under an AppImage, everything: the runtime leaves the app's files before it becomes its copy.
+  const inherited = inheritableDescriptors(
+    command.env[handOffVariable] ? [] : [dirname(process.execPath), process.resourcesPath],
+  );
   const child = spawn(command.file, [...command.args], {
     detached: true,
     stdio: ['pipe', log, log],
