@@ -6,6 +6,7 @@ import {
   type TLSSocket,
 } from 'node:tls';
 import type { TerminalSessionId } from '@shared/terminal';
+import { OwnedProcess } from '../process/owned-process';
 import { TerminalSession, type TerminalAttachment } from '../terminal/terminal-session';
 import { claimEndpoint, removeIdentity, writeIdentity, type RuntimePaths } from './endpoint';
 import {
@@ -21,7 +22,15 @@ import {
   type Call,
   type RuntimeIdentity,
   type RuntimeMessage,
+  type ServiceInfo,
 } from './protocol';
+
+/** A recipe's service the runtime runs: its process group dies with the runtime. */
+interface HostedService {
+  readonly id: string;
+  readonly workspaceId: ServiceInfo['workspaceId'];
+  readonly owned: OwnedProcess;
+}
 
 export interface RuntimeServerOptions {
   readonly paths: RuntimePaths;
@@ -38,13 +47,16 @@ export interface RuntimeServerOptions {
 }
 
 /**
- * The persistent runtime: holds terminal sessions while the app comes and goes. One app
- * controls it at a time, and only after both have proved they hold the same key. It exits once
- * it has no sessions and no app, or when the app asks it to stop everything.
+ * The persistent runtime: holds terminal sessions and recipe services while the app comes and
+ * goes. One app controls it at a time, and only after both have proved they hold the same key. It
+ * exits once it has no sessions, no running service and no app, or when the app asks it to stop
+ * everything.
  */
 export class RuntimeServer {
   readonly #options: RuntimeServerOptions;
   readonly #sessions = new Map<TerminalSessionId, TerminalSession>();
+  /** Running, or exited and kept until the app stops them, so it can say how they ended. */
+  readonly #services = new Map<string, HostedService>();
   /** Keys that authenticate: the current one, and the next while the app stores it. */
   #keys: Buffer[];
   #controller: Controller | undefined;
@@ -104,11 +116,16 @@ export class RuntimeServer {
   async stop(graceMs = 2_000): Promise<void> {
     if (this.#stopping) return;
     this.#stopping = true;
-    this.#log('stopping', this.#sessions.size, 'sessions');
+    this.#log('stopping', this.#sessions.size, 'sessions and', this.#services.size, 'services');
     clearTimeout(this.#idleTimer);
     const sessions = [...this.#sessions.values()];
+    const services = [...this.#services.values()];
     this.#sessions.clear();
-    await Promise.all(sessions.map((session) => session.end(graceMs)));
+    this.#services.clear();
+    await Promise.all([
+      ...sessions.map((session) => session.end(graceMs)),
+      ...services.map(({ owned }) => owned.stop({ graceMs }).catch(() => undefined)),
+    ]);
     this.#exit();
   }
 
@@ -123,9 +140,24 @@ export class RuntimeServer {
     clearTimeout(this.#idleTimer);
     if (this.#stopping || this.#sessions.size > 0 || this.#controller) return;
     this.#idleTimer = setTimeout(() => {
-      this.#log('idle: no sessions and no app');
+      // A service, or what it left in its group, ends without a word to the runtime: look again.
+      if (this.#runsServices()) {
+        this.#checkIdle();
+        return;
+      }
+      this.#log('idle: no sessions, no services and no app');
       void this.stop();
     }, this.#options.idleMs ?? 30_000);
+  }
+
+  #isStopping(): boolean {
+    return this.#stopping;
+  }
+
+  #runsServices(): boolean {
+    return [...this.#services.values()].some(
+      ({ owned }) => owned.exit === undefined || owned.isGroupAlive(),
+    );
   }
 
   #accept(raw: Socket): void {
@@ -195,6 +227,7 @@ export class RuntimeServer {
             t: 'ready',
             runtime: this.identity,
             sessions: [...this.#sessions.values()].map((session) => session.info),
+            services: [...this.#services.values()].map(serviceInfo),
             nextKey: nextKey.toString('hex'),
           });
         },
@@ -232,7 +265,7 @@ export class RuntimeServer {
       previous.send({ t: 'replaced' });
       previous.close();
     }
-    this.#log('app connected;', this.#sessions.size, 'sessions');
+    this.#log('app connected;', this.#sessions.size, 'sessions,', this.#services.size, 'services');
     return controller;
   }
 
@@ -265,6 +298,40 @@ export class RuntimeServer {
       this.#controller?.send({ t: 'gone', id });
       this.#checkIdle();
     });
+  }
+
+  async startService(request: Extract<Call, { op: 'serviceStart' }>): Promise<ServiceInfo> {
+    if (this.#stopping) throw new Error('The runtime is stopping.');
+    if (this.#services.has(request.id)) throw new Error(`Service ${request.id} exists`);
+    const { workspaceId, command, cwd, env } = request.spec;
+    const owned = await OwnedProcess.start({ command, cwd, env });
+    // Stopped while it started: it must not outlive the runtime's own stop. A call, not a property
+    // read: the compiler would otherwise assume the await cannot change it.
+    if (this.#isStopping()) {
+      await owned.stop().catch(() => undefined);
+      throw new Error('The runtime is stopping.');
+    }
+    const service: HostedService = { id: request.id, workspaceId, owned };
+    this.#services.set(request.id, service);
+    owned.onOutput((text) => {
+      this.#controller?.send({ t: 'serviceOutput', id: request.id, text });
+    });
+    void owned.exited.then((exit) => {
+      if (this.#services.get(request.id) !== service) return;
+      this.#controller?.send({ t: 'serviceExit', id: request.id, exit });
+    });
+    this.#log('started service', request.id, 'group', owned.group);
+    return serviceInfo(service);
+  }
+
+  /** Stops the service's whole group and forgets it. A service already forgotten is stopped. */
+  async stopService(id: string, graceMs: number): Promise<{ escalated: boolean }> {
+    const service = this.#services.get(id);
+    if (!service) return { escalated: false };
+    const result = await service.owned.stop({ graceMs });
+    if (this.#services.get(id) === service) this.#services.delete(id);
+    this.#checkIdle();
+    return result;
   }
 
   #log(...args: unknown[]): void {
@@ -402,10 +469,18 @@ class Controller {
           return session.ended;
         });
         return null;
+      case 'serviceStart':
+        return runtime.startService(request);
+      case 'serviceStop':
+        return runtime.stopService(request.id, request.graceMs);
       case 'shutdown':
         // Answered first: the app waits for the socket to close as the sign everything ended.
         setImmediate(() => void runtime.stop());
         return null;
     }
   }
+}
+
+function serviceInfo({ id, workspaceId, owned }: HostedService): ServiceInfo {
+  return { id, workspaceId, group: owned.group, output: owned.output, exit: owned.exit ?? null };
 }

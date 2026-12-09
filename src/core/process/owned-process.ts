@@ -2,6 +2,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
 import type { Readable } from 'node:stream';
 import { setTimeout as delay } from 'node:timers/promises';
+import type { WorkspaceId } from '@shared/workspace';
 import { liveGroupMembers } from './inspect';
 
 /**
@@ -47,6 +48,31 @@ export interface StopResult {
   readonly escalated: boolean;
 }
 
+/**
+ * A recipe's running service as its environment uses it: started here, or held by the
+ * persistent runtime so it keeps running while the app is closed.
+ */
+export interface ServiceProcess {
+  /** Held by the persistent runtime, so a quit that keeps sessions running keeps it too. */
+  readonly persistent: boolean;
+  readonly group: number;
+  readonly exit: ProcessExit | undefined;
+  readonly exited: Promise<ProcessExit>;
+  /** The most recent combined output, bounded. */
+  readonly output: string;
+  onOutput(listener: (chunk: string) => void): () => void;
+  stop(options?: { graceMs?: number }): Promise<StopResult>;
+}
+
+/** Starts a workspace's service, here or in the persistent runtime. */
+export type ServiceStarter = (
+  workspaceId: WorkspaceId,
+  spec: OwnedProcessSpec,
+) => Promise<ServiceProcess>;
+
+/** Starts a service in the app, which ends it when the app exits. */
+export const startLocalService: ServiceStarter = (_workspaceId, spec) => OwnedProcess.start(spec);
+
 /** Bytes of combined stdout/stderr kept for diagnostics. */
 const outputLimit = 256 * 1024;
 /** How long an exit waits for output: processes left in the group may hold the pipes open. */
@@ -57,7 +83,8 @@ const drainLimitMs = 250;
  * bare PID, so stopping it also stops everything it started in that group.
  * POSIX only.
  */
-export class OwnedProcess {
+export class OwnedProcess implements ServiceProcess {
+  readonly persistent = false;
   readonly #group: number;
   readonly #listeners = new Set<(chunk: string) => void>();
   #output = '';
