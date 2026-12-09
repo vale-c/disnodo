@@ -12,7 +12,7 @@ import { useReview } from '../changes/review';
 import { ShipBar } from '../changes/ShipBar';
 import { useChanges } from '../changes/useChanges';
 import { FilesView } from '../files/FilesView';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { exitedCleanly } from '@shared/attention';
 import { originOf } from '@shared/origin';
 import type { CommandResult } from '@shared/ipc';
@@ -78,6 +78,10 @@ interface RunPaneProps {
    * no agent can take it. `subject` names it in the notice.
    */
   readonly onSendToAgent: (text: string, subject?: string) => Promise<boolean>;
+  /** The dock's own shell, shown in its Terminal tab. */
+  readonly terminal: ReactNode;
+  /** What the Terminal tab holds, for the list of tools. */
+  readonly terminalLine: string | undefined;
   /** Archive or delete the workspace, offered once its pull request merged. */
   readonly onFinish: (action: 'archive' | 'delete') => void;
 }
@@ -300,6 +304,7 @@ export function RunPane(props: RunPaneProps) {
           workspace={workspace}
           changes={changes.kind === 'ready' ? changes.changes : props.changeSummary}
           browser={status}
+          terminal={props.terminalLine}
           onOpen={props.onTabChange}
         />
       )}
@@ -403,6 +408,7 @@ export function RunPane(props: RunPaneProps) {
           />
         </>
       )}
+      {tab === 'terminal' && <div className={styles.terminal}>{props.terminal}</div>}
       {tab === 'files' && (
         <FilesView
           workspaceId={workspace.id}
