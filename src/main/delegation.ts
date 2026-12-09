@@ -291,7 +291,7 @@ export class Delegation {
           request.from === undefined ? undefined : { ref: request.from, cwd: from.path },
         );
         const agent = request.agent ?? this.#options.defaultAgent();
-        const session = host.create(
+        const session = await host.create(
           await launch({
             workspaceId: workspace.id,
             size: delegateSize,
@@ -330,7 +330,7 @@ export class Delegation {
       case 'show': {
         const { delegate, workspace } = await this.#find(owner, request.target);
         const status = await this.#status(delegate, workspace);
-        const screen = host.get(delegate.sessionId)?.screenText(request.lines ?? defaultLines);
+        const screen = await host.get(delegate.sessionId)?.screenText(request.lines ?? defaultLines);
         return { ...status, screen: screen ?? '' };
       }
       case 'send': {

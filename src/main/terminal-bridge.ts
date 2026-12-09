@@ -135,7 +135,7 @@ export function registerTerminalBridge(
         throw new Error('An install runs on its own.');
       if (request.install !== undefined && process.platform === 'win32')
         throw new Error('Installing agents from Disnodo works on macOS and Linux only.');
-      if (resume === undefined) return host.create(await launch(request));
+      if (resume === undefined) return await host.create(await launch(request));
       const past = host.list().find(({ id }) => id === resume);
       if (
         resuming.has(resume) ||
@@ -149,7 +149,7 @@ export function registerTerminalBridge(
       resuming.add(resume);
       let info;
       try {
-        info = host.create(
+        info = await host.create(
           await launch({
             ...request,
             agent: past.agent,
@@ -234,7 +234,7 @@ export function registerTerminalBridge(
     requireSession(id).kill();
   });
   router.handle(channels.terminalClose, schemas.session, async ({ id }, contents) => {
-    const job = host.get(id)?.foregroundJob;
+    const job = await host.get(id)?.foregroundJob();
     if (job !== undefined && !(await confirmEnding(contents, { kind: 'close-terminal', job }))) {
       return false;
     }

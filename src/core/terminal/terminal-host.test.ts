@@ -12,7 +12,7 @@ import { openDatabase } from '../storage/database';
 import { Catalog } from '../workspace/catalog';
 import { KeptSessions, type KeptSessionStore, type PastSessionInfo } from './kept-sessions';
 import { TerminalHost, terminalEnvironment } from './terminal-host';
-import type { TerminalSession, TerminalSink } from './terminal-session';
+import type { HostedSession, TerminalSink } from './terminal-session';
 import { pasteText } from './terminal-session';
 
 const aTimestamp = expect.any(Number) as number;
@@ -60,9 +60,12 @@ class Recorder implements TerminalSink {
   }
 }
 
-async function until(predicate: () => boolean, timeoutMs = 5_000): Promise<void> {
+async function until(
+  predicate: () => boolean | Promise<boolean>,
+  timeoutMs = 5_000,
+): Promise<void> {
   const deadline = Date.now() + timeoutMs;
-  while (!predicate()) {
+  while (!(await predicate())) {
     if (Date.now() > deadline) throw new Error('Timed out waiting for condition');
     await new Promise((resolve) => setTimeout(resolve, 20));
   }
@@ -73,7 +76,7 @@ const sh = (script: string) => ({ file: '/bin/sh', args: ['-c', script] });
 describe('TerminalHost', () => {
   it('streams output and reports the exit status', async () => {
     const host = createHost();
-    const info = host.create({
+    const info = await host.create({
       workspaceId,
       cwd: tmpdir(),
       size: { cols: 80, rows: 24 },
@@ -90,7 +93,7 @@ describe('TerminalHost', () => {
 
   it('makes resizes visible to the process', async () => {
     const host = createHost();
-    const info = host.create({
+    const info = await host.create({
       workspaceId,
       cwd: tmpdir(),
       size: { cols: 80, rows: 24 },
@@ -113,7 +116,7 @@ describe('TerminalHost', () => {
     // Nested, the end marker survives a single removal: ESC [ 2 0 ESC [ 2 0 1 ~ 1 ~.
     const hostile = 'a\x1b[20\x1b[201~1~b\r\x15c\x03\nd';
     const delivered = '\x1b[200~' + pasteText(hostile) + '\x1b[201~';
-    const info = host.create({
+    const info = await host.create({
       workspaceId,
       cwd: tmpdir(),
       size: { cols: 80, rows: 24 },
@@ -135,7 +138,7 @@ describe('TerminalHost', () => {
 
   it('passes binary input through byte for byte', async () => {
     const host = createHost();
-    const info = host.create({
+    const info = await host.create({
       workspaceId,
       cwd: tmpdir(),
       size: { cols: 80, rows: 24 },
@@ -154,7 +157,7 @@ describe('TerminalHost', () => {
 
   it('replays the screen to a new attachment and stops feeding a detached one', async () => {
     const host = createHost();
-    const info = host.create({
+    const info = await host.create({
       workspaceId,
       cwd: tmpdir(),
       size: { cols: 80, rows: 24 },
@@ -180,7 +183,7 @@ describe('TerminalHost', () => {
 
   it('neither loses nor duplicates output produced while attaching', async () => {
     const host = createHost();
-    const info = host.create({
+    const info = await host.create({
       workspaceId,
       cwd: tmpdir(),
       size: { cols: 40, rows: 10 },
@@ -218,7 +221,7 @@ describe('TerminalHost', () => {
 
   it('pauses the process while a consumer falls behind, bounding buffered output', async () => {
     const host = createHost();
-    const info = host.create({
+    const info = await host.create({
       workspaceId,
       cwd: tmpdir(),
       size: { cols: 80, rows: 24 },
@@ -242,7 +245,7 @@ describe('TerminalHost', () => {
 
   it('closing a session hangs up its process', async () => {
     const host = createHost();
-    const info = host.create({
+    const info = await host.create({
       workspaceId,
       cwd: tmpdir(),
       size: { cols: 80, rows: 24 },
@@ -257,16 +260,17 @@ describe('TerminalHost', () => {
 
   it('shuts down only once every process has exited, killing those that ignore the hangup', async () => {
     const host = createHost();
-    const pids = [sh('sleep 60'), sh("trap '' HUP; exec sleep 60")].map((command) => {
-      const info = host.create({
+    const pids: number[] = [];
+    for (const command of [sh('sleep 60'), sh("trap '' HUP; exec sleep 60")]) {
+      const info = await host.create({
         workspaceId,
         cwd: tmpdir(),
         size: { cols: 80, rows: 24 },
         command,
       });
       if (info.status.kind !== 'running') throw new Error('expected a running session');
-      return info.status.pid;
-    });
+      pids.push(info.status.pid);
+    }
     await new Promise((resolve) => setTimeout(resolve, 200));
     await host.shutdown({ graceMs: 300 });
     expect(host.list()).toEqual([]);
@@ -275,25 +279,25 @@ describe('TerminalHost', () => {
 
   it('names the foreground job only while one runs in the shell', async () => {
     const host = createHost();
-    const info = host.create({
+    const info = await host.create({
       workspaceId,
       cwd: tmpdir(),
       size: { cols: 80, rows: 24 },
       command: { file: '/bin/sh', args: [] },
     });
     const session = host.get(info.id)!;
-    await until(() => session.foregroundJob === undefined);
-    expect(host.foregroundJobs()).toEqual([]);
+    await until(async () => (await session.foregroundJob()) === undefined);
+    expect(await host.runningJobs()).toEqual([]);
     session.write('sleep 30\r');
-    await until(() => session.foregroundJob === 'sleep');
-    expect(host.foregroundJobs()).toEqual(['sleep']);
+    await until(async () => (await session.foregroundJob()) === 'sleep');
+    expect(await host.runningJobs()).toEqual(['sleep']);
     session.write('\x03');
-    await until(() => session.foregroundJob === undefined);
+    await until(async () => (await session.foregroundJob()) === undefined);
   });
 
   it('treats a shell started through a wrapper as idle', async () => {
     const host = createHost();
-    const info = host.create({
+    const info = await host.create({
       workspaceId,
       cwd: tmpdir(),
       size: { cols: 80, rows: 24 },
@@ -302,14 +306,18 @@ describe('TerminalHost', () => {
     });
     const session = host.get(info.id)!;
     await new Promise((resolve) => setTimeout(resolve, 300));
-    expect(session.foregroundJob).toBeUndefined();
+    expect(await session.foregroundJob()).toBeUndefined();
   });
 
-  it('rejects a working directory that does not exist', () => {
+  it('rejects a working directory that does not exist', async () => {
     const host = createHost();
-    expect(() =>
-      host.create({ workspaceId, cwd: '/definitely/not/here', size: { cols: 80, rows: 24 } }),
-    ).toThrow(/Not a directory/);
+    await expect(
+      host.create({
+        workspaceId,
+        cwd: '/definitely/not/here',
+        size: { cols: 80, rows: 24 },
+      }),
+    ).rejects.toThrow(/Not a directory/);
   });
 });
 
@@ -324,7 +332,7 @@ describe('reattaching', () => {
       // Hidden cursor and a steady bar cursor.
       '\\033[?25l\\033[6 q',
     ].join('');
-    const info = host.create({
+    const info = await host.create({
       workspaceId,
       cwd: tmpdir(),
       size: { cols: 40, rows: 10 },
@@ -364,7 +372,7 @@ describe('reattaching', () => {
   it('places text after an emoji where the program that printed it expects', async () => {
     const host = createHost();
     // Full-screen programs position text by column and count an emoji as two cells.
-    const info = host.create({
+    const info = await host.create({
       workspaceId,
       cwd: tmpdir(),
       size: { cols: 40, rows: 10 },
@@ -392,7 +400,7 @@ describe('reattaching', () => {
 
   it('forgets modes the program turned off', async () => {
     const host = createHost();
-    const info = host.create({
+    const info = await host.create({
       workspaceId,
       cwd: tmpdir(),
       size: { cols: 40, rows: 10 },
@@ -424,9 +432,9 @@ describe('program status', () => {
 
   /** Answers device-attributes queries a moment after seeing them, as the renderer's terminal does. */
   class RendererLike extends Recorder {
-    readonly #session: TerminalSession;
+    readonly #session: HostedSession;
 
-    constructor(session: TerminalSession) {
+    constructor(session: HostedSession) {
       super();
       this.#session = session;
     }
@@ -445,7 +453,7 @@ describe('program status', () => {
   it('answers a support query before the renderer answers the query sent after it', async () => {
     const host = createHost();
     const session = host.get(
-      host.create({ workspaceId, cwd: tmpdir(), size, command: fixture }).id,
+      (await host.create({ workspaceId, cwd: tmpdir(), size, command: fixture })).id,
     )!;
     const renderer = new RendererLike(session);
     session.attach(renderer);
@@ -456,7 +464,7 @@ describe('program status', () => {
   it('keeps what a program reports and drops its unfinished records when it exits', async () => {
     const host = createHost();
     const before = Date.now();
-    host.create({
+    await host.create({
       workspaceId,
       cwd: tmpdir(),
       size,
@@ -479,7 +487,7 @@ describe('program status', () => {
 
   it('drops what a killed agent reported once the shell has the foreground again', async () => {
     const host = createHost();
-    const info = host.create({
+    const info = await host.create({
       workspaceId,
       cwd: tmpdir(),
       size,
@@ -500,7 +508,7 @@ describe('program status', () => {
 
   it('drops what an agent reported once another job takes the foreground', async () => {
     const host = createHost();
-    const info = host.create({
+    const info = await host.create({
       workspaceId,
       cwd: tmpdir(),
       size,
@@ -509,12 +517,15 @@ describe('program status', () => {
     const session = host.get(info.id)!;
     session.write(`sh -c 'printf "${report('state=working')}"; sleep 0.4'; sleep 5\r`);
     await until(() => host.list()[0]?.programs.length === 1);
-    await until(() => session.foregroundJob === 'sleep' && host.list()[0]?.programs.length === 0);
+    await until(
+      async () =>
+        (await session.foregroundJob()) === 'sleep' && host.list()[0]?.programs.length === 0,
+    );
   });
 
   it('keeps what an agent reports while a child it started has the terminal', async () => {
     const host = createHost();
-    const info = host.create({
+    const info = await host.create({
       workspaceId,
       cwd: tmpdir(),
       size,
@@ -537,7 +548,7 @@ describe('program status', () => {
 
   it('drops what an agent reported once another job takes a nested shell', async () => {
     const host = createHost();
-    const info = host.create({
+    const info = await host.create({
       workspaceId,
       cwd: tmpdir(),
       size,
@@ -547,12 +558,15 @@ describe('program status', () => {
     session.write('bash --norc --noprofile -i\r');
     session.write(`sh -c 'printf "${report('state=working')}"; sleep 0.4'; sleep 5\r`);
     await until(() => host.list()[0]?.programs.length === 1);
-    await until(() => session.foregroundJob === 'sleep' && host.list()[0]?.programs.length === 0);
+    await until(
+      async () =>
+        (await session.foregroundJob()) === 'sleep' && host.list()[0]?.programs.length === 0,
+    );
   });
 
   it('drops what an agent reported once an unrelated job reports', async () => {
     const host = createHost();
-    const info = host.create({
+    const info = await host.create({
       workspaceId,
       cwd: tmpdir(),
       size,
@@ -579,7 +593,7 @@ describe('program status', () => {
 
   it('credits a report to the agent only until its launch shell replaces itself', async () => {
     const host = createHost();
-    const info = agentSession(
+    const info = await agentSession(
       host,
       `sh -c 'printf "${report('state=done:id=turn:app=claude')}"; sleep 0.5'`,
     );
@@ -590,7 +604,10 @@ describe('program status', () => {
       { id: 'turn', state: 'done', source: 'agent' },
     ]);
 
-    await until(() => session.foregroundJob === undefined && host.list()[0]?.programs.length === 1);
+    await until(
+      async () =>
+        (await session.foregroundJob()) === undefined && host.list()[0]?.programs.length === 1,
+    );
     session.write(`printf '${report('state=error:id=turn')}${report('state=blocked:id=late')}'\r`);
     await until(() => host.list()[0]?.programs.length === 3);
     expect(host.list()[0]?.programs).toMatchObject([
@@ -612,7 +629,7 @@ describe('program status', () => {
   it('stops crediting the agent once its launch shell is gone, even if no report was there to see it', async () => {
     const host = createHost();
     // The agent exits at once and reports nothing.
-    const info = agentSession(host, 'true');
+    const info = await agentSession(host, 'true');
     const session = host.get(info.id)!;
     // Past the launch check, which runs once a second.
     await new Promise((resolve) => setTimeout(resolve, 1_300));
@@ -631,11 +648,11 @@ describe('program status', () => {
     const host = createHost();
     const dir = await mkdtemp(join(tmpdir(), 'disnodo-send-'));
     try {
-      const running = host.get(agentSession(host, 'cat').id)!;
+      const running = host.get((await agentSession(host, 'cat')).id)!;
       expect(await running.sendToAgent('hello')).toEqual({ sent: true });
 
       // The agent exits at once; its terminal is now a shell that would run the text.
-      const ended = host.get(agentSession(host, 'true').id)!;
+      const ended = host.get((await agentSession(host, 'true')).id)!;
       const ran = join(dir, 'ran');
       expect(await ended.sendToAgent(`touch '${ran}'`)).toEqual({ sent: false, reason: 'ended' });
       const marker = join(dir, 'shell-ran');
@@ -651,7 +668,7 @@ describe('program status', () => {
     const host = createHost();
     // The kernel runs the script as `/bin/sh <script> <arguments>`, and the script
     // replaces itself with bash, its own flags in front of the arguments it was given.
-    host.create({
+    await host.create({
       workspaceId,
       cwd: tmpdir(),
       size,
@@ -674,7 +691,7 @@ describe('program status', () => {
     const host = createHost();
     const directory = await mkdtemp(join(tmpdir(), 'disnodo-forged-'));
     try {
-      const info = host.create({
+      const info = await host.create({
         workspaceId,
         cwd: directory,
         size,
@@ -709,7 +726,10 @@ describe('program status', () => {
     'notices an agent killed while its last report said %s',
     async (_name, body, during) => {
       const host = createHost();
-      const info = agentSession(host, `sh -c 'printf "${report(body)}"; sleep 0.4; kill -9 $$'`);
+      const info = await agentSession(
+        host,
+        `sh -c 'printf "${report(body)}"; sleep 0.4; kill -9 $$'`,
+      );
       const session = host.get(info.id)!;
       await until(() => host.list()[0]?.programs.length === 1);
       expect(host.list()[0]?.endedDuring).toBeUndefined();
@@ -728,7 +748,7 @@ describe('program status', () => {
 
   it('notices an agent session whose terminal process exits in the middle of a turn', async () => {
     const host = createHost();
-    host.create({
+    await host.create({
       workspaceId,
       cwd: tmpdir(),
       size,
@@ -750,7 +770,7 @@ describe('program status', () => {
 
   it('does not notice an agent whose turn ended before its job did', async () => {
     const host = createHost();
-    agentSession(
+    await agentSession(
       host,
       `sh -c 'printf "${report('state=working')}${report('state=done')}"; sleep 0.3'`,
     );
@@ -764,7 +784,7 @@ describe('program status', () => {
 
   it('ignores a prompt mark printed while the launch process is still alive', async () => {
     const host = createHost();
-    agentSession(
+    await agentSession(
       host,
       `sh -c 'printf "${report('state=working')}"; sleep 0.3; printf "\\033]133;A\\007"; sleep 1.5'`,
     );
@@ -777,7 +797,7 @@ describe('program status', () => {
 
   it('keeps a blocked record across foreground checks while its job runs', async () => {
     const host = createHost();
-    const info = host.create({
+    const info = await host.create({
       workspaceId,
       cwd: tmpdir(),
       size,
@@ -798,7 +818,7 @@ describe('program status', () => {
     let changes = 0;
     host.onChange(() => (changes += 1));
     const burst = report('state=working').repeat(50);
-    host.create({
+    await host.create({
       workspaceId,
       cwd: tmpdir(),
       size,
@@ -815,7 +835,12 @@ describe('program status', () => {
     let changes = 0;
     host.onChange(() => (changes += 1));
     const burst = (report('state=working') + report('state=idle')).repeat(200);
-    host.create({ workspaceId, cwd: tmpdir(), size, command: sh(`printf '${burst}'; sleep 5`) });
+    await host.create({
+      workspaceId,
+      cwd: tmpdir(),
+      size,
+      command: sh(`printf '${burst}'; sleep 5`),
+    });
     await until(() => host.list()[0]?.programs[0]?.state === 'idle');
     await new Promise((resolve) => setTimeout(resolve, 200));
     // A macOS PTY hands the burst over in more reads than Linux does; 400 reports still make a handful.
@@ -895,13 +920,13 @@ describe('kept sessions', () => {
     }
   }
 
-  it('lists sessions from before this run first, with no process, and closes them for good', () => {
+  it('lists sessions from before this run first, with no process, and closes them for good', async () => {
     const store = openStore();
     store.put(past);
     const host = createHost({ keptSessions: store });
     const changes: number[] = [];
     host.onChange(() => changes.push(1));
-    const live = host.create({ workspaceId, cwd: tmpdir(), size, command: sh('sleep 5') });
+    const live = await host.create({ workspaceId, cwd: tmpdir(), size, command: sh('sleep 5') });
 
     expect(host.list().map(({ id }) => id)).toEqual([past.id, live.id]);
     expect(host.list()[0]).toEqual(past);
@@ -917,7 +942,7 @@ describe('kept sessions', () => {
   it('keeps a session that reported a result, and drops the row when it is closed', async () => {
     const store = openStore();
     const host = createHost({ keptSessions: store });
-    const info = host.create({
+    const info = await host.create({
       workspaceId,
       cwd: tmpdir(),
       size,
@@ -937,7 +962,7 @@ describe('kept sessions', () => {
   it('drops the row once the agent has moved on and nothing remains', async () => {
     const counting = new CountingStore(openStore());
     const host = createHost({ keptSessions: counting });
-    host.create({
+    await host.create({
       workspaceId,
       cwd: tmpdir(),
       size,
@@ -954,7 +979,7 @@ describe('kept sessions', () => {
   it('keeps an agent that was mid-turn as `lastSeen`, and a later relaunch lists it', async () => {
     const store = openStore();
     const host = createHost({ keptSessions: store });
-    host.create({
+    await host.create({
       workspaceId,
       cwd: tmpdir(),
       size,
@@ -972,7 +997,7 @@ describe('kept sessions', () => {
   it('writes nothing for a plain session, an idle agent, or a title that changes', async () => {
     const counting = new CountingStore(openStore());
     const host = createHost({ keptSessions: counting });
-    host.create({
+    await host.create({
       workspaceId,
       cwd: tmpdir(),
       size,
@@ -980,7 +1005,7 @@ describe('kept sessions', () => {
         `printf '${report('state=idle')}'; for n in 1 2 3 4 5 6 7 8 9 10 11 12; do printf '\\033]0;title '$n'\\007'; sleep 0.06; done; sleep 30`,
       )),
     });
-    host.create({ workspaceId, cwd: tmpdir(), size, command: sh('sleep 30') });
+    await host.create({ workspaceId, cwd: tmpdir(), size, command: sh('sleep 30') });
     await until(() => host.list().some((session) => session.title === 'title 12'));
     expect(counting.puts).toBe(0);
     expect(counting.deletes).toBe(0);
@@ -989,7 +1014,7 @@ describe('kept sessions', () => {
   it('writes once for a record, not for the title changes after it, and stores the last title at shutdown', async () => {
     const counting = new CountingStore(openStore());
     const host = createHost({ keptSessions: counting });
-    host.create({
+    await host.create({
       workspaceId,
       cwd: tmpdir(),
       size,
@@ -1008,7 +1033,7 @@ describe('kept sessions', () => {
   it("holds a given name over the program's titles, stores it at once, and returns the program's title when cleared", async () => {
     const counting = new CountingStore(openStore());
     const host = createHost({ keptSessions: counting });
-    const info = host.create({
+    const info = await host.create({
       workspaceId,
       cwd: tmpdir(),
       size,
@@ -1045,7 +1070,7 @@ describe('kept sessions', () => {
     const store = openStore();
     const host = createHost({ keptSessions: store });
     // On hangup it clears every record and lingers, as an agent that tidies up would.
-    host.create({
+    await host.create({
       workspaceId,
       cwd: tmpdir(),
       size,
@@ -1053,7 +1078,7 @@ describe('kept sessions', () => {
         `trap 'printf "${report('state=clear')}"; sleep 0.5; exit 0' HUP; printf '${report('state=done:msg=UmViYXNlZA==')}${report('state=working:id=turn')}'; while :; do sleep 0.1; done`,
       )),
     });
-    host.create({
+    await host.create({
       workspaceId,
       cwd: tmpdir(),
       size,
@@ -1069,7 +1094,7 @@ describe('kept sessions', () => {
   it('keeps a report that arrived just before the host shut down', async () => {
     const store = openStore();
     const host = createHost({ keptSessions: store });
-    const info = host.create({
+    const info = await host.create({
       workspaceId,
       cwd: tmpdir(),
       size,
@@ -1100,7 +1125,7 @@ describe('kept sessions', () => {
     console.error = (...args: unknown[]) => errors.push(args);
     try {
       const host = createHost({ keptSessions: failingOnce });
-      host.create({
+      await host.create({
         workspaceId,
         cwd: tmpdir(),
         size,

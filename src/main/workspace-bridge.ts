@@ -95,15 +95,12 @@ export function registerWorkspaceBridge(router: IpcRouter, options: WorkspaceBri
   const { manager, terminals, terminalBridge, preferences } = options;
 
   /** Asks first when the action would end jobs running in the workspaces' terminals. */
-  const mayEndJobsIn = (
+  const mayEndJobsIn = async (
     ids: readonly WorkspaceId[],
     ending: { kind: 'archive' | 'forget'; name: string },
     contents: WebContents,
-  ): boolean | Promise<boolean> => {
-    const jobs = terminals
-      .list()
-      .filter((session) => ids.includes(session.workspaceId))
-      .flatMap((session) => terminals.get(session.id)?.foregroundJob ?? []);
+  ): Promise<boolean> => {
+    const jobs = await terminals.runningJobs((session) => ids.includes(session.workspaceId));
     return jobs.length === 0 || confirmEnding(contents, { ...ending, jobs });
   };
   const mayEndJobsOf = async (
@@ -222,10 +219,7 @@ export function registerWorkspaceBridge(router: IpcRouter, options: WorkspaceBri
   );
   router.handle(channels.workspaceRemoval, schemas.workspace, ({ id }) =>
     attempt(async () => {
-      const jobs = terminals
-        .list()
-        .filter((session) => session.workspaceId === id)
-        .flatMap((session) => terminals.get(session.id)?.foregroundJob ?? []);
+      const jobs = await terminals.runningJobs((session) => session.workspaceId === id);
       return { ...(await manager.removal(id)), jobs };
     }),
   );
