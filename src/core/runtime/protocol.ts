@@ -1,4 +1,4 @@
-import { createHmac, timingSafeEqual } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { agentIds } from '@shared/agents';
 import type {
@@ -10,7 +10,7 @@ import type {
 import type { WorkspaceId } from '@shared/workspace';
 
 /**
- * The persistent runtime's wire protocol: one JSON message per line over a Unix socket.
+ * The persistent runtime's wire protocol: one JSON message per line, over TLS on a Unix socket.
  *
  * Bump it only for a change an older runtime or app cannot read. Additions that both sides can
  * ignore keep it. It is part of the socket's name, so an app never talks to a runtime that speaks
@@ -21,33 +21,38 @@ export const protocolVersion = 1;
 /** A line longer than this is not one the app sends: pasted input is capped well below it. */
 export const maxLineLength = 32 * 1024 * 1024;
 
+/** Before the app has said hello, nothing longer is expected. */
+export const maxHelloLength = 1024;
+
 /** Bytes of the shared key that authenticates the app to the runtime and the runtime to the app. */
 export const keyLength = 32;
 
 /**
- * Proof of the key without revealing it: an HMAC over both sides' nonces, in an order and with a
- * role that make a proof useless in the other direction or another handshake.
+ * TLS 1.2 with the key as a pre-shared key and an ephemeral ECDH exchange. Each side proves the
+ * key in the handshake, everything after is encrypted and authenticated, so a process that sits
+ * between them on the socket reads and changes nothing, and a recorded stream stays unreadable
+ * even once the key is known. OpenSSL and Electron's BoringSSL both offer this suite.
  */
-export function proof(key: Buffer, role: 'runtime' | 'app', mine: string, theirs: string): string {
-  return createHmac('sha256', key)
-    .update(`disnodo-runtime\n${role}\n${mine}\n${theirs}`)
-    .digest('hex');
+export const tlsOptions = {
+  minVersion: 'TLSv1.2',
+  maxVersion: 'TLSv1.2',
+  ciphers: 'ECDHE-PSK-CHACHA20-POLY1305',
+} as const;
+
+/** Names a key in the handshake without revealing it, so the runtime knows which one to use. */
+export function keyId(key: Buffer): string {
+  return createHash('sha256')
+    .update('disnodo-runtime-key\n')
+    .update(key)
+    .digest('hex')
+    .slice(0, 32);
 }
 
-export function proofMatches(expected: string, given: string): boolean {
-  const a = Buffer.from(expected, 'hex');
-  const b = Buffer.from(given, 'hex');
-  return a.length === b.length && a.length > 0 && timingSafeEqual(a, b);
-}
-
-const nonce = z.string().regex(/^[0-9a-f]{64}$/);
-const hex = z.string().regex(/^[0-9a-f]{64}$/);
 const sessionId = z.uuid().transform((id) => id as TerminalSessionId);
 const size = z.object({ cols: z.number().int().positive(), rows: z.number().int().positive() });
 
-/** What the app sends before it is authenticated. Anything else closes the connection. */
-export const hello = z.object({ t: z.literal('hello'), protocol: z.number().int(), nonce });
-export const auth = z.object({ t: z.literal('auth'), proof: hex });
+/** The app's first message once TLS is up. Anything else closes the connection. */
+export const hello = z.object({ t: z.literal('hello'), protocol: z.number().int() });
 
 export const launchSpec = z.object({
   file: z.string().min(1),
@@ -90,15 +95,8 @@ export const call = z.intersection(
 export type Call = z.output<typeof call>;
 export type CallOf<Op extends Call['op']> = Omit<Extract<Call, { op: Op }>, 't' | 'seq'>;
 
-/** What the runtime sends. The app trusts it only after the runtime has proved the key. */
+/** What the runtime sends, over TLS the runtime could only complete holding the key. */
 export type RuntimeMessage =
-  | {
-      readonly t: 'challenge';
-      readonly protocol: number;
-      readonly nonce: string;
-      /** One proof per key the runtime accepts: the current one, and one being rotated in. */
-      readonly proofs: readonly string[];
-    }
   | { readonly t: 'refused'; readonly reason: string }
   | {
       readonly t: 'ready';
@@ -134,18 +132,29 @@ export interface CallResult {
   readonly create: TerminalSessionInfo;
 }
 
-/** Splits a byte stream into lines, refusing one longer than `maxLineLength`. */
-export function lineReader(onLine: (line: string) => void, onOverflow: () => void) {
+/**
+ * Splits a byte stream into lines, refusing one longer than `limit()`, which may shrink or grow
+ * as the connection moves on. Each chunk is searched once.
+ */
+export function lineReader(
+  onLine: (line: string) => void,
+  onOverflow: () => void,
+  limit: () => number = () => maxLineLength,
+) {
   let pending = '';
   return (chunk: Buffer | string): void => {
+    const start = pending.length;
     pending += typeof chunk === 'string' ? chunk : chunk.toString('utf8');
-    let index;
-    while ((index = pending.indexOf('\n')) !== -1) {
-      const line = pending.slice(0, index);
-      pending = pending.slice(index + 1);
+    let from = 0;
+    let index = pending.indexOf('\n', start);
+    while (index !== -1) {
+      const line = pending.slice(from, index);
+      from = index + 1;
       if (line) onLine(line);
+      index = pending.indexOf('\n', from);
     }
-    if (pending.length > maxLineLength) {
+    pending = pending.slice(from);
+    if (pending.length > limit()) {
       pending = '';
       onOverflow();
     }

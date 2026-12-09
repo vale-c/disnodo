@@ -20,6 +20,7 @@ import { safeStorage } from 'electron';
 import { inheritableDescriptors } from '../core/runtime/descriptors';
 import {
   otherRuntimes,
+  runtimeDiedHere,
   preparePrivateDir,
   probe,
   readIdentity,
@@ -28,7 +29,7 @@ import {
 } from '../core/runtime/endpoint';
 import { keyLength, protocolVersion, type RuntimeIdentity } from '../core/runtime/protocol';
 import { RuntimeAuthError, RuntimeConnection } from '../core/runtime/runtime-client';
-import type { SessionSpawner } from '../core/terminal/terminal-host';
+import { spawnLocal, type SessionSpawner } from '../core/terminal/terminal-host';
 
 /**
  * Why sessions cannot outlive the app here, or undefined when they can. Reconnecting after a
@@ -120,6 +121,9 @@ export class SessionRuntime {
   #connection: RuntimeConnection | undefined;
   #connecting: Promise<RuntimeConnection> | undefined;
   readonly #lostListeners = new Set<(reason: string) => void>();
+  /** Said once a run: the runtime could not be used, so new sessions run in the app. */
+  #onUnavailable: ((reason: string) => void) | undefined;
+  #saidUnavailable = false;
 
   constructor(options: SessionRuntimeOptions) {
     this.#options = options;
@@ -135,16 +139,23 @@ export class SessionRuntime {
   async reconnect(): Promise<{
     readonly connection?: RuntimeConnection;
     readonly unreachable: readonly UnreachableRuntime[];
+    /** A runtime stopped without cleaning up while the app was closed: its sessions ended. */
+    readonly died: boolean;
   }> {
     const unreachable: UnreachableRuntime[] = otherRuntimes(this.#paths.dir).map((runtime) => ({
       runtime,
       why: 'older-version',
     }));
-    if ((await probe(this.#paths.socket)) === 'dead') return { unreachable };
+    if ((await probe(this.#paths.socket)) === 'dead') {
+      // Its socket is gone but the process runs: it holds sessions no app can reach.
+      const orphan = readIdentity(this.#paths.identity);
+      if (orphan) unreachable.push({ runtime: orphan, why: 'unresponsive' });
+      return { unreachable, died: !orphan && runtimeDiedHere(this.#paths.identity) };
+    }
     const key = await this.#keys.load();
     try {
       if (!key) throw new RuntimeAuthError('No key is stored for the running runtime.');
-      return { connection: await this.#open(key), unreachable };
+      return { connection: await this.#open(key), unreachable, died: false };
     } catch (error) {
       console.error('[runtime] reconnecting to the session runtime failed', error);
       const runtime = readIdentity(this.#paths.identity);
@@ -154,15 +165,34 @@ export class SessionRuntime {
           why: error instanceof RuntimeAuthError ? 'key-mismatch' : 'unresponsive',
         });
       }
-      return { unreachable };
+      return { unreachable, died: false };
     }
   }
 
-  /** Starts sessions in the runtime, starting or upgrading the runtime first when needed. */
+  /**
+   * Starts sessions in the runtime, starting or upgrading the runtime first when needed. Where the
+   * runtime cannot be used, the session runs in the app instead, and that is said once.
+   */
   readonly spawner: SessionSpawner = async (id, spec, size, onChange) => {
-    const connection = await this.#ensure();
+    let connection: RuntimeConnection;
+    try {
+      connection = await this.#ensure();
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      console.error('[runtime] the session runtime cannot be used:', reason);
+      if (!this.#saidUnavailable) {
+        this.#saidUnavailable = true;
+        this.#onUnavailable?.(reason);
+      }
+      return spawnLocal(id, spec, size, onChange);
+    }
     return connection.spawner(id, spec, size, onChange);
   };
+
+  /** Called once when new sessions start in the app because the runtime cannot be used. */
+  onUnavailable(listener: (reason: string) => void): void {
+    this.#onUnavailable = listener;
+  }
 
   /** Called when the runtime stops while the app still uses it. */
   onLost(listener: (reason: string) => void): void {
@@ -222,6 +252,11 @@ export class SessionRuntime {
       const key = await this.#keys.load();
       if (!key) throw new Error('A session runtime runs that this app has no key for.');
       return this.#open(key);
+    }
+    // Its socket was removed but it runs: starting another would leave its sessions unreachable
+    // for good, and overwrite the key that could still reach them.
+    if (readIdentity(this.#paths.identity)) {
+      throw new Error('A session runtime runs whose socket is gone.');
     }
     preparePrivateDir(this.#paths.dir);
     const key = randomBytes(keyLength);

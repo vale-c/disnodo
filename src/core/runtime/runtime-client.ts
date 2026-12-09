@@ -1,5 +1,4 @@
-import { randomBytes } from 'node:crypto';
-import { createConnection, type Socket } from 'node:net';
+import { connect as connectTls, type TLSSocket } from 'node:tls';
 import type {
   AgentDelivery,
   TerminalSessionId,
@@ -14,11 +13,11 @@ import type {
   TerminalSink,
 } from '../terminal/terminal-session';
 import {
+  keyId,
   keyLength,
   lineReader,
-  proof,
-  proofMatches,
   protocolVersion,
+  tlsOptions,
   type Call,
   type RuntimeIdentity,
   type RuntimeMessage,
@@ -43,17 +42,25 @@ interface Pending {
 }
 
 /**
+ * How long a call may go unanswered before the runtime is taken for lost. A runtime that is alive
+ * but stuck must not hold a quit, or a new terminal, forever.
+ */
+const callTimeoutMs = 5_000;
+
+/**
  * The app's authenticated connection to the persistent runtime. Both sides prove the key before
  * anything else, so the app never feeds a terminal to, or reads one from, an impostor.
  */
 export class RuntimeConnection {
-  readonly #socket: Socket;
+  readonly #socket: TLSSocket;
   readonly #pending = new Map<number, Pending>();
   readonly #sessions = new Map<TerminalSessionId, RemoteSession>();
   readonly #sinks = new Map<number, TerminalSink>();
   readonly #lostListeners = new Set<(reason: string) => void>();
   #seq = 0;
   #attachment = 0;
+  /** Sessions being started, counted as held so an idle upgrade does not cut one off. */
+  #creating = 0;
   #lost: string | undefined;
   #lostNotified = false;
   readonly runtime: RuntimeIdentity;
@@ -61,7 +68,7 @@ export class RuntimeConnection {
   readonly initialSessions: readonly TerminalSessionInfo[];
 
   private constructor(
-    socket: Socket,
+    socket: TLSSocket,
     runtime: RuntimeIdentity,
     sessions: readonly TerminalSessionInfo[],
   ) {
@@ -72,21 +79,51 @@ export class RuntimeConnection {
 
   /** Connects and authenticates, or rejects: `RuntimeAuthError` when the key is not the runtime's. */
   static async connect(options: ConnectOptions): Promise<RuntimeConnection> {
-    const socket = await new Promise<Socket>((resolve, reject) => {
-      const connection = createConnection(options.socket);
+    const socket = await new Promise<TLSSocket>((resolve, reject) => {
+      let reached = false;
+      const connection = connectTls({
+        ...tlsOptions,
+        path: options.socket,
+        // There is no certificate: the pre-shared key authenticates the runtime.
+        checkServerIdentity: () => undefined,
+        pskCallback: () => ({ psk: options.key, identity: keyId(options.key) }),
+      });
       connection.once('connect', () => {
-        connection.off('error', reject);
+        reached = true;
+      });
+      connection.once('secureConnect', () => {
+        connection.off('error', fail);
         resolve(connection);
       });
-      connection.once('error', reject);
+      // Something listens but cannot complete the handshake: it does not hold this key.
+      const fail = (error: Error) => {
+        connection.destroy();
+        reject(
+          reached
+            ? new RuntimeAuthError(`The runtime does not accept this key: ${error.message}`)
+            : error,
+        );
+      };
+      connection.once('error', fail);
+      const timer = setTimeout(() => {
+        fail(new Error('The handshake timed out.'));
+      }, options.timeoutMs ?? 5_000);
+      timer.unref();
+      connection.once('close', () => {
+        clearTimeout(timer);
+      });
+      connection.once('secureConnect', () => {
+        clearTimeout(timer);
+      });
     });
-    const nonce = randomBytes(32).toString('hex');
     const messages: RuntimeMessage[] = [];
     let wake: (() => void) | undefined;
     let closed = false;
     const reader = lineReader(
       (line) => {
-        messages.push(JSON.parse(line) as RuntimeMessage);
+        const message = parseMessage(line);
+        if (message) messages.push(message);
+        else socket.destroy();
         wake?.();
       },
       () => {
@@ -122,14 +159,7 @@ export class RuntimeConnection {
     };
     const send = (message: object) => socket.write(`${JSON.stringify(message)}\n`);
     try {
-      send({ t: 'hello', protocol: protocolVersion, nonce });
-      const challenge = await next();
-      if (challenge.t !== 'challenge') throw new Error('The runtime skipped its challenge.');
-      const expected = proof(options.key, 'runtime', challenge.nonce, nonce);
-      if (!challenge.proofs.some((given) => proofMatches(expected, given))) {
-        throw new RuntimeAuthError('The runtime could not prove it holds the key.');
-      }
-      send({ t: 'auth', proof: proof(options.key, 'app', nonce, challenge.nonce) });
+      send({ t: 'hello', protocol: protocolVersion });
       const ready = await next();
       if (ready.t !== 'ready') throw new Error('The runtime did not become ready.');
       const nextKey = Buffer.from(ready.nextKey, 'hex');
@@ -160,7 +190,9 @@ export class RuntimeConnection {
       'data',
       lineReader(
         (line) => {
-          handle(JSON.parse(line) as RuntimeMessage);
+          const message = parseMessage(line);
+          if (message) handle(message);
+          else this.#socket.destroy();
         },
         () => {
           this.#socket.destroy();
@@ -207,11 +239,25 @@ export class RuntimeConnection {
 
   call<Op extends Call['op']>(
     request: { op: Op } & Omit<Extract<Call, { op: Op }>, 't' | 'seq' | 'op'>,
+    timeoutMs = callTimeoutMs,
   ): Promise<unknown> {
     if (this.#lost !== undefined) return Promise.reject(new Error(this.#lost));
     const seq = this.#seq++;
     return new Promise((resolve, reject) => {
-      this.#pending.set(seq, { resolve, reject });
+      const timer = setTimeout(() => {
+        this.#socket.destroy();
+        this.#lose('The session runtime stopped answering.');
+      }, timeoutMs);
+      this.#pending.set(seq, {
+        resolve: (value) => {
+          clearTimeout(timer);
+          resolve(value);
+        },
+        reject: (error) => {
+          clearTimeout(timer);
+          reject(error);
+        },
+      });
       this.#socket.write(`${JSON.stringify({ ...request, t: 'call', seq })}\n`);
     });
   }
@@ -227,15 +273,20 @@ export class RuntimeConnection {
 
   /** Starts sessions in the runtime. */
   readonly spawner: SessionSpawner = async (id, spec, size, onChange) => {
-    const info = (await this.call({
-      op: 'create',
-      id,
-      spec: specForWire(spec),
-      size,
-    })) as TerminalSessionInfo;
-    const session = new RemoteSession(this, info, onChange);
-    this.#sessions.set(id, session);
-    return session;
+    this.#creating += 1;
+    try {
+      const info = (await this.call({
+        op: 'create',
+        id,
+        spec: specForWire(spec),
+        size,
+      })) as TerminalSessionInfo;
+      const session = new RemoteSession(this, info, onChange);
+      this.#sessions.set(id, session);
+      return session;
+    } finally {
+      this.#creating -= 1;
+    }
   };
 
   /** The sessions the runtime held when the app connected, for the host to adopt. */
@@ -270,9 +321,9 @@ export class RuntimeConnection {
     return () => this.#lostListeners.delete(listener);
   }
 
-  /** Sessions the runtime holds for this app, running or exited and not yet closed. */
+  /** Sessions the runtime holds for this app, running, exited and not yet closed, or starting. */
   get sessionCount(): number {
-    return this.#sessions.size;
+    return this.#sessions.size + this.#creating;
   }
 
   get lost(): boolean {
@@ -288,7 +339,10 @@ export class RuntimeConnection {
       }),
     );
     await this.call({ op: 'shutdown' }).catch(() => undefined);
+    // It hangs up every session first, each given two seconds.
+    const timer = setTimeout(() => this.#socket.destroy(), 10_000);
     await closed;
+    clearTimeout(timer);
   }
 
   /** Leaves the runtime and its sessions running. */
@@ -324,6 +378,18 @@ function specForWire(spec: LaunchSpec): Extract<Call, { op: 'create' }>['spec'] 
 }
 
 /** A session the runtime holds, as the app sees it. */
+/** A line from the runtime, or undefined when it is not a message: the stream is then dropped. */
+function parseMessage(line: string): RuntimeMessage | undefined {
+  try {
+    const message: unknown = JSON.parse(line);
+    return typeof message === 'object' && message !== null && 't' in message
+      ? (message as RuntimeMessage)
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export class RemoteSession implements HostedSession {
   readonly persistent = true;
   readonly #connection: RuntimeConnection;
@@ -436,7 +502,9 @@ export class RemoteSession implements HostedSession {
 
   async end(graceMs: number): Promise<void> {
     if (!this.#connection.lost) {
-      await this.#connection.call({ op: 'end', id: this.#info.id, graceMs }).catch(() => undefined);
+      await this.#connection
+        .call({ op: 'end', id: this.#info.id, graceMs }, graceMs + callTimeoutMs)
+        .catch(() => undefined);
     }
     this.#resolveEnded();
   }

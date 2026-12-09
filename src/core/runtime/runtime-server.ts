@@ -1,17 +1,23 @@
 import { randomBytes } from 'node:crypto';
 import type { Socket } from 'node:net';
+import {
+  createServer as createTlsServer,
+  type Server as TlsServer,
+  type TLSSocket,
+} from 'node:tls';
 import type { TerminalSessionId } from '@shared/terminal';
 import { TerminalSession, type TerminalAttachment } from '../terminal/terminal-session';
 import { claimEndpoint, removeIdentity, writeIdentity, type RuntimePaths } from './endpoint';
 import {
-  auth,
   call,
   hello,
+  keyId,
   keyLength,
   lineReader,
-  proof,
-  proofMatches,
+  maxHelloLength,
+  maxLineLength,
   protocolVersion,
+  tlsOptions,
   type Call,
   type RuntimeIdentity,
   type RuntimeMessage,
@@ -45,6 +51,10 @@ export class RuntimeServer {
   #release: (() => void) | undefined;
   #idleTimer: NodeJS.Timeout | undefined;
   #stopping = false;
+  /** Completes TLS on each accepted connection; it does not listen itself. */
+  readonly #tls: TlsServer;
+  /** The key each connection's handshake proved. */
+  readonly #proven = new WeakMap<TLSSocket, Buffer>();
   readonly identity: RuntimeIdentity;
 
   constructor(options: RuntimeServerOptions) {
@@ -58,6 +68,23 @@ export class RuntimeServer {
       build: options.build,
       startedAt: Date.now(),
     };
+    this.#tls = createTlsServer({
+      ...tlsOptions,
+      handshakeTimeout: options.handshakeMs ?? 5_000,
+      pskCallback: (socket, identity) => {
+        const key = this.#keys.find((candidate) => keyId(candidate) === identity);
+        if (!key) return null;
+        this.#proven.set(socket, key);
+        return key;
+      },
+    });
+    this.#tls.on('secureConnection', (socket) => {
+      this.#serve(socket);
+    });
+    this.#tls.on('tlsClientError', (error, socket) => {
+      this.#log('refused a connection:', error.message);
+      socket.destroy();
+    });
   }
 
   /** Listens, or resolves false when another runtime already serves this socket. */
@@ -101,10 +128,19 @@ export class RuntimeServer {
     }, this.#options.idleMs ?? 30_000);
   }
 
-  #accept(socket: Socket): void {
-    const nonce = randomBytes(32).toString('hex');
-    let state: 'hello' | 'auth' | 'ready' = 'hello';
-    let appNonce = '';
+  #accept(raw: Socket): void {
+    if (this.#stopping) {
+      raw.destroy();
+      return;
+    }
+    raw.on('error', () => undefined);
+    this.#tls.emit('connection', raw);
+  }
+
+  /** A connection whose TLS handshake proved one of the keys. */
+  #serve(socket: TLSSocket): void {
+    const proven = this.#proven.get(socket);
+    let state: 'hello' | 'ready' = 'hello';
     let controller: Controller | undefined;
     const send = (message: RuntimeMessage) => {
       if (!socket.destroyed) socket.write(`${JSON.stringify(message)}\n`);
@@ -115,7 +151,10 @@ export class RuntimeServer {
       socket.destroy();
     };
     const timer = setTimeout(() => {
-      if (state !== 'ready') refuse('handshake timed out');
+      if (state !== 'ready') {
+        this.#log('dropped a connection that did not authenticate in time');
+        socket.destroy();
+      }
     }, this.#options.handshakeMs ?? 5_000);
     socket.on(
       'data',
@@ -130,53 +169,38 @@ export class RuntimeServer {
           }
           if (state === 'ready') {
             controller?.receive(message);
-          } else if (state === 'hello') {
-            const parsed = hello.safeParse(message);
-            if (!parsed.success) {
-              refuse('expected hello');
-              return;
-            }
-            if (parsed.data.protocol !== protocolVersion) {
-              refuse('protocol mismatch');
-              return;
-            }
-            appNonce = parsed.data.nonce;
-            state = 'auth';
-            send({
-              t: 'challenge',
-              protocol: protocolVersion,
-              nonce,
-              proofs: this.#keys.map((key) => proof(key, 'runtime', nonce, appNonce)),
-            });
-          } else {
-            const parsed = auth.safeParse(message);
-            const key =
-              parsed.success &&
-              this.#keys.find((candidate) =>
-                proofMatches(proof(candidate, 'app', appNonce, nonce), parsed.data.proof),
-              );
-            if (!key) {
-              this.#log('refused a connection that did not prove the key');
-              refuse('not authorized');
-              return;
-            }
-            clearTimeout(timer);
-            state = 'ready';
-            // The key the app proved is the one it holds; a pending one it never stored is dropped.
-            const nextKey = randomBytes(keyLength);
-            this.#keys = [key, nextKey];
-            controller = this.#takeControl(socket, send, nextKey);
-            send({
-              t: 'ready',
-              runtime: this.identity,
-              sessions: [...this.#sessions.values()].map((session) => session.info),
-              nextKey: nextKey.toString('hex'),
-            });
+            return;
           }
+          const parsed = hello.safeParse(message);
+          if (!parsed.success || !proven) {
+            refuse('expected hello');
+            return;
+          }
+          if (parsed.data.protocol !== protocolVersion) {
+            refuse('protocol mismatch');
+            return;
+          }
+          if (this.#stopping) {
+            refuse('stopping');
+            return;
+          }
+          clearTimeout(timer);
+          state = 'ready';
+          // The key the app proved is the one it holds; a pending one it never stored is dropped.
+          const nextKey = randomBytes(keyLength);
+          this.#keys = [proven, nextKey];
+          controller = this.#takeControl(socket, send, nextKey);
+          send({
+            t: 'ready',
+            runtime: this.identity,
+            sessions: [...this.#sessions.values()].map((session) => session.info),
+            nextKey: nextKey.toString('hex'),
+          });
         },
         () => {
           refuse('message too long');
         },
+        () => (state === 'ready' ? maxLineLength : maxHelloLength),
       ),
     );
     socket.on('error', () => undefined);
