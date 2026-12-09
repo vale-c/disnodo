@@ -9,7 +9,7 @@ import {
   showPreviewTab,
   waitForPreview,
 } from './preview-helpers';
-import { testShellEnv } from './terminal-helpers';
+import { killSessions, testShellEnv, typeInTerminal, waitForTerminal } from './terminal-helpers';
 import { launchWorkspace, nodeCommand, viteCommand } from './workspace';
 
 /** A workspace whose approved recipe serves the preview fixture with Vite. */
@@ -120,6 +120,43 @@ test('closing the window with the preview open quits cleanly', async () => {
     expect(await exited).toEqual([0, null]);
   } finally {
     await launched.close();
+  }
+});
+
+test('a server started in a workspace terminal is offered in the browser, and no other program is', async () => {
+  // Listening outside the workspace, as another program on the machine would.
+  const outside = createServer((_request, response) => response.end('outside'));
+  outside.listen(0, '127.0.0.1');
+  await once(outside, 'listening');
+  const outsidePort = (outside.address() as AddressInfo).port;
+  const launched = await launchWorkspace(testShellEnv);
+  try {
+    const { window: page } = launched;
+    await typeInTerminal(
+      page,
+      nodeCommand(
+        `const s = require('http').createServer((q, r) => { r.setHeader('content-type', 'text/html'); r.end('<h1 id=hand>by hand</h1>'); }); s.listen(0, '127.0.0.1', () => console.log('listening on ' + s.address().port))`,
+      ),
+    );
+    const [, port] = await waitForTerminal(page, /listening on (\d+)/);
+    await page.getByRole('tab', { name: /^Browser/ }).click();
+    const servers = page.getByRole('region', { name: 'Servers in this workspace' });
+    const server = servers.getByRole('button', { name: new RegExp(`localhost:${port}`) });
+    await expect(server).toBeVisible({ timeout: 10_000 });
+    await expect(
+      servers.getByRole('button', { name: new RegExp(`:${outsidePort}\\b`) }),
+    ).toHaveCount(0);
+
+    await server.click();
+    await expect(page.getByRole('textbox', { name: 'Address' })).toHaveValue(`localhost:${port}`);
+    await waitForPreview(page);
+    await expect
+      .poll(() => evaluateInPreview(launched.app, `document.querySelector('#hand')?.textContent`))
+      .toBe('by hand');
+  } finally {
+    await killSessions(launched.window);
+    await launched.close();
+    outside.close();
   }
 });
 

@@ -30,7 +30,7 @@ Disnodo leaves out ports that its own runtime listens on. Chromium opens listene
 
 The probe backs off from 150 ms to 1 s between looks. New output cuts the second half of each wait short, because servers print as they start listening. On a Vite fixture that answers 170 ms after it starts, the page is found a median of 266 ms after the click.
 
-An address typed into Browser's field replaces the service's page for that workspace and holds when the service restarts. It may be any loopback address, so a server started by hand previews without a recipe.
+An address typed into Browser's field replaces the service's page for that workspace and holds when the service restarts. It may be any loopback address, so a server started by hand previews without a recipe. While Browser has no page, it lists the ports that processes in the workspace's own terminal sessions listen on (read from `/proc` on Linux and `lsof` on macOS), checked every two seconds while the list shows. A server another program started is never listed, even on the same machine.
 
 These alternatives were rejected:
 

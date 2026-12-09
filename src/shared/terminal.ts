@@ -66,6 +66,16 @@ export type ProgramRecord = ReportedProgram & {
   readonly since: number;
 };
 
+/** A loopback port that a process started from a terminal listens on. */
+export interface TerminalServer {
+  readonly port: number;
+  /** '127.0.0.1' or '::1'. */
+  readonly host: string;
+  readonly sessionId: TerminalSessionId;
+  /** The terminal's title, which says what started it. */
+  readonly title: string;
+}
+
 export interface TerminalSessionInfo {
   readonly id: TerminalSessionId;
   /** The workspace whose checkout the session started in. */

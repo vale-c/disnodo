@@ -7,11 +7,13 @@ import type {
   AgentDelivery,
   TerminalEvent,
   TerminalSessionId,
+  TerminalServer,
   TerminalSize,
 } from '@shared/terminal';
 import type { WorkspaceId } from '@shared/workspace';
 import { agentIds, canResume, type AgentId } from '@shared/agents';
 import { followUpGate } from '@shared/follow-up';
+import { sessionListeners } from '../core/environment/listeners';
 import { confirmEnding } from './confirmation';
 import { attempt, type IpcRouter } from './ipc';
 
@@ -33,6 +35,7 @@ const schemas = {
     install: z.enum(agentIds).optional(),
   }),
   session: sessionRequest,
+  servers: z.object({ workspaceId: z.uuid().transform((id) => id as WorkspaceId) }),
   // A program's title can be long, and the user may keep most of it; the session cuts the name.
   rename: z.object({ id: sessionId, name: z.string().max(4_096) }),
   input: z.object({
@@ -163,6 +166,26 @@ export function registerTerminalBridge(
     }),
   );
   router.handle(channels.terminalList, schemas.none, () => host.list());
+  router.handle(channels.terminalServers, schemas.servers, async ({ workspaceId }) => {
+    const running = host
+      .list()
+      .filter(
+        (session) => session.workspaceId === workspaceId && session.status.kind === 'running',
+      );
+    const found = await Promise.all(
+      running.map(async (session) => {
+        // A terminal's shell leads a session of its own, which every job it starts stays in.
+        const pid = session.status.kind === 'running' ? session.status.pid : 0;
+        const listeners = await sessionListeners(pid).catch(() => []);
+        return listeners.map((listener): TerminalServer => ({
+          ...listener,
+          sessionId: session.id,
+          title: session.title,
+        }));
+      }),
+    );
+    return found.flat().sort((a, b) => a.port - b.port);
+  });
   router.handle(channels.terminalAttach, schemas.session, ({ id }, contents) => {
     const byId = attachmentsFor(contents);
     byId.get(id)?.detach();
