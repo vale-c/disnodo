@@ -2,7 +2,11 @@
  * The persistent session runtime's entry point. The app starts it detached, as its own
  * executable in Node mode, and hands it the shared key on stdin. It must not import Electron.
  */
-import { closeInherited, type Descriptor } from '../core/runtime/descriptors';
+import {
+  closeInherited,
+  inheritableDescriptors,
+  type Descriptor,
+} from '../core/runtime/descriptors';
 import { runtimePaths } from '../core/runtime/endpoint';
 import { keyLength } from '../core/runtime/protocol';
 import { RuntimeServer } from '../core/runtime/runtime-server';
@@ -55,14 +59,14 @@ function closeWhatTheAppLeft(): void {
 
 /**
  * Under an AppImage, the app starts this from its own mount, which must end with the app. Having
- * closed what the app left open, this becomes the runtime of the AppImage's private copy, whose
- * mount then holds nothing of the app's. Its pid, scope, stdin and log stay the same.
+ * closed every descriptor an exec would pass on, this becomes the runtime of the AppImage's
+ * private copy, whose mount then holds nothing of the app's. Its pid, scope, stdin and log stay.
  */
 function handOff(): void {
   const copy = process.env['DISNODO_RUNTIME_EXEC'];
   if (!copy) return;
   delete process.env['DISNODO_RUNTIME_EXEC'];
-  closeWhatTheAppLeft();
+  delete process.env['DISNODO_RUNTIME_INHERITED'];
   // What the app's AppImage set for itself; the copy sets its own.
   const appDir = process.env['APPDIR'];
   delete process.env['APPDIR'];
@@ -76,6 +80,9 @@ function handOff(): void {
   else delete process.env['LD_LIBRARY_PATH'];
   if (process.execve === undefined) throw new Error('this Electron cannot replace its process');
   log('becomes', copy);
+  // Everything an exec would pass on: what the app left, and what this process opened itself,
+  // such as the app's asar and V8 snapshot. Only stdin, with the key, and the log go along.
+  closeInherited(inheritableDescriptors([]));
   process.execve(
     copy,
     [

@@ -469,10 +469,7 @@ async function startDetached(
   }
   const log = openSync(paths.log, 'a', 0o600);
   // Listed last, so it names what the child will hold, the log aside.
-  // Under an AppImage, everything: the runtime leaves the app's files before it becomes its copy.
-  const inherited = inheritableDescriptors(
-    command.env[handOffVariable] ? [] : [dirname(process.execPath), process.resourcesPath],
-  );
+  const inherited = inheritableDescriptors([dirname(process.execPath), process.resourcesPath]);
   const child = spawn(command.file, [...command.args], {
     detached: true,
     stdio: ['pipe', log, log],
