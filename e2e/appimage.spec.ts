@@ -1,7 +1,6 @@
 import { once } from 'node:events';
 import {
   copyFileSync,
-  existsSync,
   readdirSync,
   readFileSync,
   readlinkSync,
@@ -14,76 +13,83 @@ import { expect, test, type Page } from '@playwright/test';
 import { isolatedBus } from './keyring';
 import { launchApp, type LaunchedApp } from './launch';
 import { answerConfirmations } from './quit-helpers';
+import { killRuntimes, runtimesFor } from './runtime-helpers';
 import { isProcessAlive, testShellEnv, typeInTerminal, waitForTerminal } from './terminal-helpers';
 import { addProject, createRepo, createWorkspace, openTerminal } from './workspace';
 
 // The packaged AppImage with sessions that keep running: a crash of the app, an AppImage replaced
 // while sessions run (renamed over while the app runs, overwritten in place while it is down),
 // reconnection to the same shells by another build, several busy sessions at once, a terminal
-// query answered while detached, the runtime's own systemd scope, and what the runtime costs.
-// Run with two AppImages of different commits:
+// query answered while detached, the runtime's own systemd scope, nothing of the app's mount held
+// by the runtime, and what the runtime costs. Run with two AppImages of different commits:
 //   DISNODO_TEST_APPIMAGE=A.AppImage DISNODO_TEST_APPIMAGE_NEXT=B.AppImage \
 //     pnpm playwright test e2e/appimage.spec.ts
-// Each copy lives beside A, never in /tmp. The keyring is a GNOME Keyring of the test's own.
+// Copies live beside A, never in /tmp. The keyring is a GNOME Keyring of the test's own.
 
 const first = process.env['DISNODO_TEST_APPIMAGE'];
 const next = process.env['DISNODO_TEST_APPIMAGE_NEXT'];
 test.skip(!first || !next, 'Set DISNODO_TEST_APPIMAGE and DISNODO_TEST_APPIMAGE_NEXT.');
 
+/** Sessions open at once, all but one printing all the time. */
 const busy = 4;
 
-interface Proc {
-  readonly pid: number;
-  readonly exe: string;
-  readonly cmdline: string[];
-}
+const parentOf = (pid: number) =>
+  Number(readFileSync(`/proc/${pid}/stat`, 'utf8').split(') ')[1]!.split(' ')[1]);
 
-function processes(): Proc[] {
-  return readdirSync('/proc').flatMap((entry) => {
-    if (!/^\d+$/.test(entry)) return [];
-    try {
-      return [
-        {
-          pid: Number(entry),
-          exe: readlinkSync(`/proc/${entry}/exe`),
-          cmdline: readFileSync(`/proc/${entry}/cmdline`, 'utf8').split('\0'),
-        },
-      ];
-    } catch {
-      return [];
-    }
-  });
-}
-
-/** The app's main process: the packaged executable, not a Chromium helper, under `root`. */
+/** The app's main process under `root`: the packaged executable, not a Chromium helper. */
 function appMainPid(root: number): number {
-  const parent = (pid: number) =>
-    Number(readFileSync(`/proc/${pid}/stat`, 'utf8').split(') ')[1]!.split(' ')[1]);
   const under = (pid: number): boolean => {
-    for (let at = pid; at > 1; at = parent(at)) if (at === root) return true;
+    for (let at = pid; at > 1; at = parentOf(at)) if (at === root) return true;
     return false;
   };
-  const main = processes().filter(
-    ({ pid, exe, cmdline }) =>
-      exe.endsWith('/disnodo') && !cmdline.some((arg) => arg.startsWith('--type=')) && under(pid),
-  );
-  expect(main).toHaveLength(1);
-  return main[0]!.pid;
-}
-
-/** Runtimes of this user data folder, by the environment each started with. */
-function runtimesFor(userDataDir: string): number[] {
-  const marker = `DISNODO_RUNTIME_DIR=${join(userDataDir, 'runtime')}\0`;
-  return processes().flatMap(({ pid }) => {
+  const main = readdirSync('/proc').flatMap((entry) => {
+    if (!/^\d+$/.test(entry)) return [];
     try {
-      return readFileSync(`/proc/${pid}/environ`, 'latin1').includes(marker) ? [pid] : [];
+      const exe = readlinkSync(`/proc/${entry}/exe`);
+      const args = readFileSync(`/proc/${entry}/cmdline`, 'utf8').split('\0');
+      const pid = Number(entry);
+      return exe.endsWith('/disnodo') &&
+        !args.some((arg) => arg.startsWith('--type=')) &&
+        under(pid)
+        ? [pid]
+        : [];
     } catch {
       return [];
     }
   });
+  expect(main).toHaveLength(1);
+  return main[0]!;
 }
 
-/** What the runtime costs, from the kernel's own accounting. */
+/** The runtime, by the identity file it writes. */
+const runtimeOf = (userDataDir: string) =>
+  (
+    JSON.parse(readFileSync(join(userDataDir, 'runtime', 'runtime-v1.json'), 'utf8')) as {
+      pid: number;
+    }
+  ).pid;
+
+/** Every file a process holds or maps on an AppImage mount. */
+function onMounts(pid: number): string[] {
+  const fds = readdirSync(`/proc/${pid}/fd`).map((fd) => {
+    try {
+      return readlinkSync(`/proc/${pid}/fd/${fd}`);
+    } catch {
+      return '';
+    }
+  });
+  const maps = readFileSync(`/proc/${pid}/maps`, 'utf8')
+    .split('\n')
+    .map((line) => line.split(/\s+/)[5] ?? '');
+  return [...fds, ...maps].filter((path) => path.startsWith('/tmp/.mount_'));
+}
+
+const mounted = (dir: string) =>
+  readFileSync('/proc/self/mountinfo', 'utf8')
+    .split('\n')
+    .some((line) => line.split(' ')[4] === dir);
+
+/** What a process costs, from the kernel's own accounting. */
 function cost(pid: number) {
   const rollup = readFileSync(`/proc/${pid}/smaps_rollup`, 'utf8');
   const kb = (field: string) => Number(new RegExp(`^${field}:\\s+(\\d+)`, 'm').exec(rollup)?.[1]);
@@ -120,7 +126,6 @@ test('the AppImage keeps sessions through a crash and a replaced AppImage', asyn
   copyFileSync(first!, installed);
   const userDataDir = join(work, 'state');
   const bus = await isolatedBus();
-  await bus.startKeyring();
   const env = { ...testShellEnv, DBUS_SESSION_BUS_ADDRESS: bus.address };
   const repo = await createRepo();
   const runs: LaunchedApp[] = [];
@@ -129,18 +134,24 @@ test('the AppImage keeps sessions through a crash and a replaced AppImage', asyn
     runs.push(run);
     return run;
   };
+  /** A SIGKILL of the app's main process: its AppImage then exits and its mount goes. */
   const crash = async (run: LaunchedApp) => {
+    const appMain = appMainPid(run.app.process().pid!);
+    const mount = dirname(readlinkSync(`/proc/${appMain}/exe`));
     const exited = once(run.app.process(), 'exit');
-    process.kill(appMainPid(run.app.process().pid!), 'SIGKILL');
+    process.kill(appMain, 'SIGKILL');
     await exited;
+    await expect.poll(() => mounted(mount)).toBe(false);
   };
   const evidence: Record<string, unknown> = {};
   try {
+    await bus.startKeyring();
     const a = await launch();
     expect(await a.app.evaluate(({ app }) => app.isPackaged)).toBe(true);
-    expect(
-      await a.window.evaluate(() => window.disnodo.settings.set({ persistentSessions: true })),
-    ).toMatchObject({ ok: true });
+    const set = await a.window.evaluate(() =>
+      window.disnodo.settings.set({ persistentSessions: true }),
+    );
+    expect(set).toMatchObject({ ok: true });
     const project = await addProject(a, repo.root);
     const workspace = await createWorkspace(a.window, project, 'Kept work');
     await a.window.getByRole('navigation').getByText('Kept work', { exact: true }).click();
@@ -169,34 +180,39 @@ test('the AppImage keeps sessions through a crash and a replaced AppImage', asyn
     }
     await expect.poll(() => counters.every(({ file }) => count(file) > 5)).toBe(true);
 
-    const [runtime, ...others] = runtimesFor(userDataDir);
-    expect(others).toEqual([]);
-    expect(runtime).toBeDefined();
+    // The runtime runs from its own copy's mount, in a scope of its own, holding nothing of the
+    // app's mount: neither it nor the process that serves its copy's mount.
+    const runtime = runtimeOf(userDataDir);
+    const server = parentOf(runtime);
     const exe = readlinkSync(`/proc/${runtime}/exe`);
     const appMain = appMainPid(a.app.process().pid!);
-    evidence['runtimeExe'] = exe;
-    evidence['appExe'] = readlinkSync(`/proc/${appMain}/exe`);
-    // The runtime runs from its own mount of its own copy, not the app's.
-    expect(exe).not.toBe(evidence['appExe']);
-    expect(exe.startsWith(dirname(evidence['appExe'] as string))).toBe(false);
+    const appMount = dirname(readlinkSync(`/proc/${appMain}/exe`));
+    const ownMount = dirname(exe);
+    expect(ownMount).not.toBe(appMount);
+    for (const pid of [runtime, server]) {
+      expect(onMounts(pid).filter((path) => !path.startsWith(ownMount))).toEqual([]);
+    }
     const cgroup = (pid: number) => readFileSync(`/proc/${pid}/cgroup`, 'utf8').trim();
-    evidence['runtimeCgroup'] = cgroup(runtime!);
+    evidence['runtimeCgroup'] = cgroup(runtime);
     evidence['appCgroup'] = cgroup(appMain);
-    expect(cgroup(runtime!)).toMatch(/\/disnodo-runtime-[0-9a-f]+\.scope$/);
-    expect(cgroup(runtime!)).not.toBe(cgroup(appMain));
-    for (const { pid } of shells) expect(cgroup(pid)).toBe(cgroup(runtime!));
+    expect(cgroup(runtime)).toMatch(/\/disnodo-runtime-[0-9a-f]+\.scope$/);
+    expect(cgroup(server)).toBe(cgroup(runtime));
+    expect(cgroup(runtime)).not.toBe(cgroup(appMain));
+    for (const { pid } of shells) expect(cgroup(pid)).toBe(cgroup(runtime));
 
     // What the runtime costs with the sessions busy, over ten seconds.
-    const before = cost(runtime!);
+    const before = cost(runtime);
     await new Promise((resolve) => setTimeout(resolve, 10_000));
-    const after = cost(runtime!);
-    evidence['runtimeCost'] = {
+    const after = cost(runtime);
+    const copies = join(userDataDir, 'runtime', 'app');
+    evidence['runtime'] = {
       ...after,
-      cpuPercent: ((after.cpuTicks - before.cpuTicks) / 100 / 10) * 100,
+      cpuPercent: (after.cpuTicks - before.cpuTicks) / 10,
       busySessions: counters.length,
-      copyBytes: statSync(exe.replace(/\/tmp\/.mount_[^/]+.*/, '') === exe ? exe : exe).size,
     };
-    evidence['appMainRssKb'] = cost(appMain).rssKb;
+    evidence['mountServer'] = cost(server);
+    evidence['app'] = cost(appMain);
+    evidence['copyBytes'] = readdirSync(copies).map((name) => statSync(join(copies, name)).size);
 
     // A terminal query asked while no window is attached is answered by the runtime.
     await typeInTerminal(
@@ -217,7 +233,6 @@ test('the AppImage keeps sessions through a crash and a replaced AppImage', asyn
     // The next build reconnects to the same shells, still counting, and types into them.
     const b = await launch();
     await expect.poll(() => sessions(b.window)).toEqual(shells);
-    expect(runtimesFor(userDataDir)).toEqual([runtime]);
     await b.window.getByRole('navigation').getByText('Kept work', { exact: true }).click();
     await waitForTerminal(b.window, /DA-answered/);
     await typeInTerminal(b.window, 'echo "again-$$"');
@@ -229,14 +244,15 @@ test('the AppImage keeps sessions through a crash and a replaced AppImage', asyn
     );
     expect(more.ok).toBe(true);
     await expect.poll(async () => (await sessions(b.window)).length).toBe(busy + 1);
-    expect(runtimesFor(userDataDir)).toEqual([runtime]);
+    expect(runtimeOf(userDataDir)).toBe(runtime);
+    expect(runtimesFor(userDataDir).sort()).toEqual([runtime, server].sort());
 
     // Overwritten in place while the app is down: the runtime's own copy is untouched.
     await crash(b);
     copyFileSync(first!, installed);
     const c = await launch();
     await expect.poll(async () => (await sessions(c.window)).length).toBe(busy + 1);
-    expect(runtimesFor(userDataDir)).toEqual([runtime]);
+    expect(runtimesFor(userDataDir).sort()).toEqual([runtime, server].sort());
     counters.forEach(({ file }) => {
       expect(count(file)).toBeGreaterThan(50);
     });
@@ -248,18 +264,13 @@ test('the AppImage keeps sessions through a crash and a replaced AppImage', asyn
     await stopped;
     for (const { pid } of shells) await expect.poll(() => isProcessAlive(pid)).toBe(false);
     await expect.poll(() => runtimesFor(userDataDir)).toEqual([]);
-    await expect
-      .poll(() =>
-        readFileSync('/proc/self/mountinfo', 'utf8').includes(exe.split('/').slice(0, 3).join('/')),
-      )
-      .toBe(false);
-    test.info().annotations.push({ type: 'evidence', description: JSON.stringify(evidence) });
+    await expect.poll(() => mounted(ownMount)).toBe(false);
     console.log(`evidence ${JSON.stringify(evidence)}`);
   } finally {
     for (const run of runs) await run.close().catch(() => undefined);
-    for (const pid of runtimesFor(userDataDir)) process.kill(pid, 'SIGKILL');
+    killRuntimes(userDataDir);
     await bus.close();
     await repo.remove();
-    if (existsSync(work)) await rm(work, { recursive: true, force: true });
+    await rm(work, { recursive: true, force: true });
   }
 });

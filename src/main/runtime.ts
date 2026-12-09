@@ -53,7 +53,42 @@ function closeWhatTheAppLeft(): void {
   log('closed', closeInherited(descriptors), 'descriptors left open by the app');
 }
 
+/**
+ * Under an AppImage, the app starts this from its own mount, which must end with the app. Having
+ * closed what the app left open, this becomes the runtime of the AppImage's private copy, whose
+ * mount then holds nothing of the app's. Its pid, scope, stdin and log stay the same.
+ */
+function handOff(): void {
+  const copy = process.env['DISNODO_RUNTIME_EXEC'];
+  if (!copy) return;
+  delete process.env['DISNODO_RUNTIME_EXEC'];
+  closeWhatTheAppLeft();
+  // What the app's AppImage set for itself; the copy sets its own.
+  const appDir = process.env['APPDIR'];
+  delete process.env['APPDIR'];
+  delete process.env['APPIMAGE'];
+  delete process.env['ARGV0'];
+  delete process.env['OWD'];
+  const libraries = process.env['LD_LIBRARY_PATH']
+    ?.split(':')
+    .filter((dir) => dir !== '' && (appDir === undefined || !dir.startsWith(appDir)));
+  if (libraries?.length) process.env['LD_LIBRARY_PATH'] = libraries.join(':');
+  else delete process.env['LD_LIBRARY_PATH'];
+  if (process.execve === undefined) throw new Error('this Electron cannot replace its process');
+  log('becomes', copy);
+  process.execve(
+    copy,
+    [
+      copy,
+      '-e',
+      `require(require('path').join(process.resourcesPath, 'app.asar/out/main/runtime.js'))`,
+    ],
+    process.env,
+  );
+}
+
 async function main(): Promise<void> {
+  handOff();
   closeWhatTheAppLeft();
   const dir = process.env['DISNODO_RUNTIME_DIR'];
   if (!dir) throw new Error('DISNODO_RUNTIME_DIR is not set');
