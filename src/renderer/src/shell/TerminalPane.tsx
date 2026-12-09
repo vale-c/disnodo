@@ -28,6 +28,8 @@ interface TerminalPaneProps {
   readonly previewCollapsed: boolean;
   /** Absent when no terminal can open here. */
   readonly onNewTerminal: (() => void) | undefined;
+  /** The workspace's service: Run, or where it runs and how to stop it. */
+  readonly service?: ReactNode;
   readonly onShowSidebar: () => void;
   readonly onShowPreview: () => void;
   /** Shown when no session is active, or the active one has no screen. */
@@ -49,6 +51,7 @@ export function TerminalPane({
   sidebarCollapsed,
   previewCollapsed,
   onNewTerminal,
+  service,
   onShowSidebar,
   onShowPreview,
   children,
@@ -90,6 +93,7 @@ export function TerminalPane({
             onHandOffFocus={onFocusTerminal}
           />
         )}
+        {service}
         {onNewTerminal && (
           <IconButton
             label="New terminal"

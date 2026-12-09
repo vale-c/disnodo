@@ -1,0 +1,164 @@
+/* One hairline group: what the service is, Stop while it runs, and the menu of the rest. */
+.control {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: stretch;
+  min-width: 0;
+  height: 26px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  color: var(--text-secondary);
+}
+
+.main,
+.part {
+  display: inline-flex;
+  align-items: center;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: var(--text-sm);
+  transition: transform var(--duration-fast) var(--ease-out);
+}
+
+.main {
+  gap: 6px;
+  min-width: 0;
+  padding: 0 var(--space-2);
+  border-radius: calc(var(--radius-md) - 1px) 0 0 calc(var(--radius-md) - 1px);
+  font-weight: 550;
+}
+
+.main[data-mono] .text {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-weight: 400;
+}
+
+.text {
+  max-width: 22ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.part {
+  justify-content: center;
+  width: 24px;
+  border-left: 1px solid var(--border-subtle);
+}
+
+.part:last-child {
+  border-radius: 0 calc(var(--radius-md) - 1px) calc(var(--radius-md) - 1px) 0;
+}
+
+.main:active,
+.part:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.main:focus-visible,
+.part:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+.part:disabled {
+  opacity: 0.5;
+}
+
+.part[data-popup-open] {
+  background: var(--surface-selected);
+  color: var(--text-primary);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .main:hover,
+  .part:hover:not(:disabled) {
+    background: var(--surface-hover);
+    color: var(--text-primary);
+  }
+}
+
+.play {
+  width: 11px;
+  height: 11px;
+  fill: currentColor;
+  stroke-width: 2;
+}
+
+.stop {
+  width: 9px;
+  height: 9px;
+  fill: currentColor;
+  stroke-width: 0;
+}
+
+.chevron {
+  width: 13px;
+  height: 13px;
+  stroke-width: 2;
+}
+
+/* How the project runs, beside the control that asked for it. */
+.positioner {
+  z-index: 3;
+  outline: none;
+}
+
+.popup {
+  display: flex;
+  flex-direction: column;
+  width: min(420px, calc(100vw - 32px));
+  max-height: min(560px, var(--available-height));
+  overflow-y: auto;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-popover);
+  outline: none;
+  transform-origin: var(--transform-origin);
+  transition:
+    opacity 150ms var(--ease-out),
+    transform 150ms var(--ease-out);
+}
+
+.popup[data-starting-style],
+.popup[data-ending-style] {
+  opacity: 0;
+  transform: scale(0.97);
+}
+
+.ask {
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  border-top: 1px solid var(--border-subtle);
+  color: var(--text-tertiary);
+  font-size: var(--text-sm);
+}
+
+.link {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--text-primary);
+  font: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--border-strong);
+  text-underline-offset: 3px;
+}
+
+.link:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .main,
+  .part,
+  .popup {
+    transition: none;
+  }
+}

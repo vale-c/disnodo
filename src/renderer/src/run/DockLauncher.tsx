@@ -4,7 +4,7 @@ import type { ChangeSummary, WorkspaceInfo } from '@shared/workspace';
 import { LineCounts } from '../changes/ChangesView';
 import { Glyph } from '../ui/Glyph';
 import { panelTabs, tabTitles, type PanelTab } from './dock';
-import type { ToolbarStatus } from './RunPane';
+import type { ToolbarStatus } from './service-status';
 import styles from './DockLauncher.module.css';
 
 interface DockLauncherProps {
