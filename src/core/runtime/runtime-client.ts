@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+import { setTimeout as delay } from 'node:timers/promises';
 import { connect as connectTls, type TLSSocket } from 'node:tls';
 import type {
   AgentDelivery,
@@ -5,6 +7,13 @@ import type {
   TerminalSessionInfo,
   TerminalSize,
 } from '@shared/terminal';
+import type { WorkspaceId } from '@shared/workspace';
+import type {
+  OwnedProcessSpec,
+  ProcessExit,
+  ServiceProcess,
+  StopResult,
+} from '../process/owned-process';
 import type { SessionSpawner } from '../terminal/terminal-host';
 import type {
   HostedSession,
@@ -21,6 +30,7 @@ import {
   type Call,
   type RuntimeIdentity,
   type RuntimeMessage,
+  type ServiceInfo,
 } from './protocol';
 
 export class RuntimeAuthError extends Error {}
@@ -56,8 +66,16 @@ export class RuntimeConnection {
   readonly #pending = new Map<number, Pending>();
   readonly #sessions = new Map<TerminalSessionId, RemoteSession>();
   readonly #sinks = new Map<number, TerminalSink>();
+  readonly #services = new Map<string, RemoteService>();
+  /**
+   * Services the runtime ran when the app connected, until they are adopted. Registered at once,
+   * so output and an exit that arrive before adoption are kept.
+   */
+  #unadopted: readonly AdoptedService[];
   readonly #lostListeners = new Set<(reason: string) => void>();
   #seq = 0;
+  /** Whether the host took in the sessions the runtime held when the app connected. */
+  #sessionsAdopted = false;
   #attachment = 0;
   /** Sessions being started, counted as held so an idle upgrade does not cut one off. */
   #creating = 0;
@@ -66,15 +84,23 @@ export class RuntimeConnection {
   readonly runtime: RuntimeIdentity;
   /** What the runtime held when the app connected. */
   readonly initialSessions: readonly TerminalSessionInfo[];
+  /** Whether the runtime runs recipe services; one built before it could does not. */
+  readonly runsServices: boolean;
 
   private constructor(
     socket: TLSSocket,
     runtime: RuntimeIdentity,
     sessions: readonly TerminalSessionInfo[],
+    services: readonly ServiceInfo[] | undefined,
   ) {
     this.#socket = socket;
     this.runtime = runtime;
     this.initialSessions = sessions;
+    this.runsServices = services !== undefined;
+    this.#unadopted = (services ?? []).map((info) => ({
+      workspaceId: info.workspaceId,
+      service: this.#service(info),
+    }));
   }
 
   /** Connects and authenticates, or rejects: `RuntimeAuthError` when the key is not the runtime's. */
@@ -120,12 +146,20 @@ export class RuntimeConnection {
     const messages: RuntimeMessage[] = [];
     let wake: (() => void) | undefined;
     let closed = false;
+    // One reader for the whole connection: a message split across chunks is never cut in two
+    // where the handshake ends.
+    let deliver = (message: RuntimeMessage) => {
+      messages.push(message);
+      wake?.();
+    };
     const reader = lineReader(
       (line) => {
         const message = parseMessage(line);
-        if (message) messages.push(message);
-        else socket.destroy();
-        wake?.();
+        if (message) deliver(message);
+        else {
+          socket.destroy();
+          wake?.();
+        }
       },
       () => {
         socket.destroy();
@@ -165,9 +199,13 @@ export class RuntimeConnection {
       if (ready.t !== 'ready') throw new Error('The runtime did not become ready.');
       const nextKey = Buffer.from(ready.nextKey, 'hex');
       if (nextKey.length !== keyLength) throw new Error('The runtime sent a malformed key.');
-      socket.off('data', reader);
-      const connection = new RuntimeConnection(socket, ready.runtime, ready.sessions);
-      connection.#listen(messages);
+      const connection = new RuntimeConnection(
+        socket,
+        ready.runtime,
+        ready.sessions,
+        ready.services,
+      );
+      deliver = connection.#listen(messages);
       try {
         await options.storeKey(nextKey);
         // Only now may the runtime forget the old key: the next run of the app holds the new one.
@@ -182,27 +220,16 @@ export class RuntimeConnection {
     }
   }
 
-  #listen(early: RuntimeMessage[]): void {
+  /** Takes the messages that arrived with `ready`, and returns what takes each one after. */
+  #listen(early: RuntimeMessage[]): (message: RuntimeMessage) => void {
     const handle = (message: RuntimeMessage) => {
       this.#receive(message);
     };
-    for (const message of early) handle(message);
-    this.#socket.on(
-      'data',
-      lineReader(
-        (line) => {
-          const message = parseMessage(line);
-          if (message) handle(message);
-          else this.#socket.destroy();
-        },
-        () => {
-          this.#socket.destroy();
-        },
-      ),
-    );
+    for (const message of early.splice(0)) handle(message);
     this.#socket.once('close', () => {
       this.#lose(this.#lost ?? 'The session runtime stopped.');
     });
+    return handle;
   }
 
   #receive(message: RuntimeMessage): void {
@@ -229,6 +256,12 @@ export class RuntimeConnection {
         return;
       case 'exit':
         this.#sinks.get(message.attachment)?.exit(message.exit);
+        return;
+      case 'serviceOutput':
+        this.#services.get(message.id)?.received(message.text);
+        return;
+      case 'serviceExit':
+        this.#services.get(message.id)?.ended(message.exit);
         return;
       case 'replaced':
         this.#lost = 'Another Disnodo window took over the session runtime.';
@@ -297,6 +330,7 @@ export class RuntimeConnection {
 
   /** The sessions the runtime held when the app connected, for the host to adopt. */
   adopt(changed: (id: TerminalSessionId) => void): RemoteSession[] {
+    this.#sessionsAdopted = true;
     return this.initialSessions.map((info) => {
       const session = new RemoteSession(this, info, () => {
         changed(info.id);
@@ -304,6 +338,34 @@ export class RuntimeConnection {
       this.#sessions.set(info.id, session);
       return session;
     });
+  }
+
+  /** Starts a recipe's service in the runtime, which keeps it running while the app is closed. */
+  async startService(workspaceId: WorkspaceId, spec: OwnedProcessSpec): Promise<ServiceProcess> {
+    this.#creating += 1;
+    try {
+      const info = (await this.call({
+        op: 'serviceStart',
+        id: randomUUID(),
+        spec: { workspaceId, command: spec.command, cwd: spec.cwd, env: { ...spec.env } },
+      })) as ServiceInfo;
+      return this.#service(info);
+    } finally {
+      this.#creating -= 1;
+    }
+  }
+
+  /** The services the runtime ran when the app connected, each handed out once. */
+  adoptServices(): readonly AdoptedService[] {
+    const services = this.#unadopted;
+    this.#unadopted = [];
+    return services;
+  }
+
+  #service(info: ServiceInfo): RemoteService {
+    const service = new RemoteService(this, info, () => this.#services.delete(info.id));
+    this.#services.set(info.id, service);
+    return service;
   }
 
   attach(id: TerminalSessionId, sink: TerminalSink): TerminalAttachment {
@@ -327,9 +389,13 @@ export class RuntimeConnection {
     return () => this.#lostListeners.delete(listener);
   }
 
-  /** Sessions the runtime holds for this app, running, exited and not yet closed, or starting. */
-  get sessionCount(): number {
-    return this.#sessions.size + this.#creating;
+  /**
+   * Sessions and services the runtime holds for this app, running, exited and not yet closed, or
+   * starting. A runtime that holds none can be replaced.
+   */
+  get held(): number {
+    const unadopted = this.#sessionsAdopted ? 0 : this.initialSessions.length;
+    return this.#sessions.size + unadopted + this.#services.size + this.#creating;
   }
 
   get lost(): boolean {
@@ -356,6 +422,7 @@ export class RuntimeConnection {
     this.#lost ??= 'The app disconnected from the session runtime.';
     // Left running on purpose, so not shown as ended.
     this.#sessions.clear();
+    this.#services.clear();
     this.#lostNotified = true;
     this.#socket.end();
   }
@@ -370,6 +437,8 @@ export class RuntimeConnection {
     this.#sinks.clear();
     for (const session of this.#sessions.values()) session.lost();
     this.#sessions.clear();
+    for (const service of this.#services.values()) service.lost();
+    this.#services.clear();
     if (first) for (const listener of this.#lostListeners) listener(reason);
   }
 }
@@ -518,5 +587,120 @@ export class RemoteSession implements HostedSession {
   dispose(): void {
     if (!this.#connection.lost) this.#connection.send({ op: 'dispose', id: this.#info.id });
     else this.#resolveEnded();
+  }
+}
+
+export interface AdoptedService {
+  readonly workspaceId: WorkspaceId;
+  readonly service: ServiceProcess;
+}
+
+/** How long the runtime may take to stop a service past its grace period: SIGKILL, then a wait. */
+const killAllowanceMs = 2_000;
+/**
+ * How long a service's group may outlive a runtime that died: its lifeline sends SIGTERM, then
+ * SIGKILL five seconds later (`supervisorScript`).
+ */
+const lifelineMs = 7_000;
+/** Bytes of a service's output kept, as the runtime keeps them. */
+const serviceOutputLimit = 256 * 1024;
+
+/**
+ * A recipe's service the runtime runs, as the app sees it. Its process group belongs to the
+ * runtime: it ends with the runtime, and only the runtime signals it.
+ */
+class RemoteService implements ServiceProcess {
+  readonly persistent = true;
+  readonly group: number;
+  readonly exited: Promise<ProcessExit>;
+  readonly #connection: RuntimeConnection;
+  readonly #id: string;
+  readonly #forget: () => void;
+  readonly #listeners = new Set<(chunk: string) => void>();
+  #output: string;
+  #exit: ProcessExit | undefined;
+  #resolveExited!: (exit: ProcessExit) => void;
+
+  constructor(connection: RuntimeConnection, info: ServiceInfo, forget: () => void) {
+    this.#connection = connection;
+    this.#id = info.id;
+    this.#forget = forget;
+    this.group = info.group;
+    this.#output = info.output;
+    this.exited = new Promise((resolve) => {
+      this.#resolveExited = resolve;
+    });
+    if (info.exit) this.ended(info.exit);
+  }
+
+  get exit(): ProcessExit | undefined {
+    return this.#exit;
+  }
+
+  get output(): string {
+    return this.#output;
+  }
+
+  onOutput(listener: (chunk: string) => void): () => void {
+    this.#listeners.add(listener);
+    return () => this.#listeners.delete(listener);
+  }
+
+  /**
+   * Stops the service's whole group in the runtime, which then forgets it. Without the runtime it
+   * counts as stopped only once its group is gone, which the lifeline of a runtime that died sees
+   * to within `lifelineMs`: the group is the runtime's to signal, and a stop that did not happen
+   * is never reported as done.
+   */
+  async stop({ graceMs = 5_000 }: { graceMs?: number } = {}): Promise<StopResult> {
+    if (this.#connection.lost) {
+      const deadline = Date.now() + lifelineMs;
+      while (groupAlive(this.group)) {
+        if (Date.now() >= deadline) {
+          throw new Error(
+            'The session runtime that runs this service cannot be reached. Quit and stop all sessions ends it.',
+          );
+        }
+        await delay(100);
+      }
+      return { escalated: false };
+    }
+    const result = (await this.#connection.call(
+      { op: 'serviceStop', id: this.#id, graceMs },
+      graceMs + killAllowanceMs + callTimeoutMs,
+    )) as StopResult;
+    this.#forget();
+    return result;
+  }
+
+  /** For the connection: output the service wrote. */
+  received(text: string): void {
+    this.#output = (this.#output + text).slice(-serviceOutputLimit);
+    for (const listener of this.#listeners) listener(text);
+  }
+
+  /** For the connection: the service's command exited. */
+  ended(exit: ProcessExit): void {
+    if (this.#exit) return;
+    this.#exit = exit;
+    this.#resolveExited(exit);
+  }
+
+  /**
+   * The runtime is gone. Its lifeline then ends the service's group, as the kernel hangs up a
+   * terminal whose holder exits. Shown as ended, the way a lost session is.
+   */
+  lost(): void {
+    this.ended({ code: null, signal: 'SIGHUP' });
+  }
+}
+
+/** Whether any process remains in the group: signal 0 checks without signalling. */
+function groupAlive(group: number): boolean {
+  try {
+    process.kill(-group, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'EPERM';
   }
 }

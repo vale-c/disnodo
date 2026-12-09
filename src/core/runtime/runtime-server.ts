@@ -6,6 +6,7 @@ import {
   type TLSSocket,
 } from 'node:tls';
 import type { TerminalSessionId } from '@shared/terminal';
+import { OwnedProcess } from '../process/owned-process';
 import { TerminalSession, type TerminalAttachment } from '../terminal/terminal-session';
 import { claimEndpoint, removeIdentity, writeIdentity, type RuntimePaths } from './endpoint';
 import {
@@ -21,7 +22,23 @@ import {
   type Call,
   type RuntimeIdentity,
   type RuntimeMessage,
+  type ServiceInfo,
 } from './protocol';
+
+/** Bytes of unread messages past which a service's live output is no longer sent to the app. */
+const maxOutputBacklog = 4 * 1024 * 1024;
+
+/** Told to the app where it missed a service's output. */
+const skippedNotice = '\n[Disnodo skipped output it could not show in time]\n';
+/** How much of a service's log goes with its exit when the app missed some of its output. */
+const finalOutputBytes = 16 * 1024;
+
+/** A recipe's service the runtime runs: its process group dies with the runtime. */
+interface HostedService {
+  readonly id: string;
+  readonly workspaceId: ServiceInfo['workspaceId'];
+  readonly owned: OwnedProcess;
+}
 
 export interface RuntimeServerOptions {
   readonly paths: RuntimePaths;
@@ -38,13 +55,19 @@ export interface RuntimeServerOptions {
 }
 
 /**
- * The persistent runtime: holds terminal sessions while the app comes and goes. One app
- * controls it at a time, and only after both have proved they hold the same key. It exits once
- * it has no sessions and no app, or when the app asks it to stop everything.
+ * The persistent runtime: holds terminal sessions and recipe services while the app comes and
+ * goes. One app controls it at a time, and only after both have proved they hold the same key. It
+ * exits once it has no sessions, no running service and no app, or when the app asks it to stop
+ * everything.
  */
 export class RuntimeServer {
   readonly #options: RuntimeServerOptions;
   readonly #sessions = new Map<TerminalSessionId, TerminalSession>();
+  /**
+   * Running, or exited and kept until the app takes in how they ended: the runtime stays for that
+   * even with no app, so a service that ended while Disnodo was closed is never lost without a word.
+   */
+  readonly #services = new Map<string, HostedService>();
   /** Keys that authenticate: the current one, and the next while the app stores it. */
   #keys: Buffer[];
   #controller: Controller | undefined;
@@ -104,11 +127,16 @@ export class RuntimeServer {
   async stop(graceMs = 2_000): Promise<void> {
     if (this.#stopping) return;
     this.#stopping = true;
-    this.#log('stopping', this.#sessions.size, 'sessions');
+    this.#log('stopping', this.#sessions.size, 'sessions and', this.#services.size, 'services');
     clearTimeout(this.#idleTimer);
     const sessions = [...this.#sessions.values()];
+    const services = [...this.#services.values()];
     this.#sessions.clear();
-    await Promise.all(sessions.map((session) => session.end(graceMs)));
+    this.#services.clear();
+    await Promise.all([
+      ...sessions.map((session) => session.end(graceMs)),
+      ...services.map(({ owned }) => owned.stop({ graceMs }).catch(() => undefined)),
+    ]);
     this.#exit();
   }
 
@@ -123,9 +151,18 @@ export class RuntimeServer {
     clearTimeout(this.#idleTimer);
     if (this.#stopping || this.#sessions.size > 0 || this.#controller) return;
     this.#idleTimer = setTimeout(() => {
-      this.#log('idle: no sessions and no app');
+      // A service that runs, or that ended and whose outcome the app has not taken in, holds it.
+      if (this.#services.size > 0) {
+        this.#checkIdle();
+        return;
+      }
+      this.#log('idle: no sessions, no services and no app');
       void this.stop();
     }, this.#options.idleMs ?? 30_000);
+  }
+
+  #isStopping(): boolean {
+    return this.#stopping;
   }
 
   #accept(raw: Socket): void {
@@ -195,6 +232,7 @@ export class RuntimeServer {
             t: 'ready',
             runtime: this.identity,
             sessions: [...this.#sessions.values()].map((session) => session.info),
+            services: [...this.#services.values()].map(serviceInfo),
             nextKey: nextKey.toString('hex'),
           });
         },
@@ -232,7 +270,7 @@ export class RuntimeServer {
       previous.send({ t: 'replaced' });
       previous.close();
     }
-    this.#log('app connected;', this.#sessions.size, 'sessions');
+    this.#log('app connected;', this.#sessions.size, 'sessions,', this.#services.size, 'services');
     return controller;
   }
 
@@ -267,6 +305,60 @@ export class RuntimeServer {
     });
   }
 
+  async startService(request: Extract<Call, { op: 'serviceStart' }>): Promise<ServiceInfo> {
+    if (this.#stopping) throw new Error('The runtime is stopping.');
+    if (this.#services.has(request.id)) throw new Error(`Service ${request.id} exists`);
+    const { workspaceId, command, cwd, env } = request.spec;
+    const owned = await OwnedProcess.start({ command, cwd, env });
+    // Stopped while it started: it must not outlive the runtime's own stop. A call, not a property
+    // read: the compiler would otherwise assume the await cannot change it.
+    if (this.#isStopping()) {
+      await owned.stop().catch(() => undefined);
+      throw new Error('The runtime is stopping.');
+    }
+    const service: HostedService = { id: request.id, workspaceId, owned };
+    this.#services.set(request.id, service);
+    // An app that stops reading does not make the runtime hold its output without bound: past
+    // the backlog, live output is skipped, and the app is told so when it can read again. The last
+    // 256 KB stay in the service's log, and its end goes with the exit.
+    let skippedFor: Controller | undefined;
+    const send = (controller: Controller, text: string) => {
+      controller.send({ t: 'serviceOutput', id: request.id, text });
+    };
+    owned.onOutput((text) => {
+      const controller = this.#controller;
+      if (!controller) return;
+      if (controller.backlog >= maxOutputBacklog) {
+        skippedFor = controller;
+        return;
+      }
+      if (skippedFor === controller) send(controller, skippedNotice);
+      skippedFor = undefined;
+      send(controller, text);
+    });
+    void owned.exited.then((exit) => {
+      if (this.#services.get(request.id) !== service) return;
+      const controller = this.#controller;
+      if (!controller) return;
+      if (skippedFor === controller) {
+        send(controller, `${skippedNotice}${owned.output.slice(-finalOutputBytes)}`);
+      }
+      controller.send({ t: 'serviceExit', id: request.id, exit });
+    });
+    this.#log('started service', request.id, 'group', owned.group);
+    return serviceInfo(service);
+  }
+
+  /** Stops the service's whole group and forgets it. A service already forgotten is stopped. */
+  async stopService(id: string, graceMs: number): Promise<{ escalated: boolean }> {
+    const service = this.#services.get(id);
+    if (!service) return { escalated: false };
+    const result = await service.owned.stop({ graceMs });
+    if (this.#services.get(id) === service) this.#services.delete(id);
+    this.#checkIdle();
+    return result;
+  }
+
   #log(...args: unknown[]): void {
     this.#options.log?.(...args);
   }
@@ -290,6 +382,11 @@ class Controller {
     this.#socket = socket;
     this.send = send;
     this.#rotated = rotated;
+  }
+
+  /** Bytes written to the app that it has not read yet. */
+  get backlog(): number {
+    return this.#socket.writableLength;
   }
 
   close(): void {
@@ -402,10 +499,18 @@ class Controller {
           return session.ended;
         });
         return null;
+      case 'serviceStart':
+        return runtime.startService(request);
+      case 'serviceStop':
+        return runtime.stopService(request.id, request.graceMs);
       case 'shutdown':
         // Answered first: the app waits for the socket to close as the sign everything ended.
         setImmediate(() => void runtime.stop());
         return null;
     }
   }
+}
+
+function serviceInfo({ id, workspaceId, owned }: HostedService): ServiceInfo {
+  return { id, workspaceId, group: owned.group, output: owned.output, exit: owned.exit ?? null };
 }

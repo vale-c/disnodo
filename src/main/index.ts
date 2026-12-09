@@ -18,6 +18,7 @@ import { openDatabase } from '../core/storage/database';
 import { Preferences } from '../core/storage/preferences';
 import { KeptSessions } from '../core/terminal/kept-sessions';
 import { KeptDelegations } from './delegation-store';
+import { startLocalService } from '../core/process/owned-process';
 import { defaultShell, spawnLocal, TerminalHost } from '../core/terminal/terminal-host';
 import { WorkspaceManager } from '../core/workspace/manager';
 import { channels } from '@shared/ipc';
@@ -201,7 +202,7 @@ async function offerToStop(runtime: SessionRuntime, found: readonly UnreachableR
   const options = {
     type: 'warning' as const,
     message: 'Sessions from an earlier run are still running',
-    detail: `${why}\n\nThey keep running until they end or are stopped. Stopping them hangs up their terminals.`,
+    detail: `${why}\n\nThey keep running until they end or are stopped, with any dev servers they kept, which Disnodo cannot show or stop until then. Stopping them hangs up their terminals and ends those servers.`,
     buttons: ['Stop Them', 'Leave Running'],
     defaultId: 1,
     cancelId: 1,
@@ -258,7 +259,7 @@ if (!app.requestSingleInstanceLock()) {
     shutdown: async (everything) => {
       const stopAll = everything || !keepSessions();
       runtime?.prepareToQuit();
-      await Promise.allSettled([terminals?.shutdown({ stopAll }), manager?.shutdown()]);
+      await Promise.allSettled([terminals?.shutdown({ stopAll }), manager?.shutdown({ stopAll })]);
       if (stopAll)
         await runtime?.stopAll().catch((error: unknown) => {
           console.error('[runtime] stopping the session runtime failed', error);
@@ -304,6 +305,8 @@ if (!app.requestSingleInstanceLock()) {
     // reads the session list, whatever the setting is now.
     runtime?.onConnected((connection) => {
       host.adopt((changed) => connection.adopt(changed));
+      // At startup the services wait for the workspaces, which open after the sessions.
+      if (manager) void manager.adoptServices(connection.adoptServices());
     });
     const reconnected = runtime ? await runtime.reconnect() : undefined;
     runtime?.onUnavailable((reason) => {
@@ -321,8 +324,14 @@ if (!app.requestSingleInstanceLock()) {
         detail: `The process that held them stopped. ${reason}`,
       });
     });
-    const workspaces = new WorkspaceManager({ db, workspacesRoot, environment });
+    const workspaces = new WorkspaceManager({
+      db,
+      workspacesRoot,
+      environment,
+      startService: () => (runtime && keepSessions() ? runtime.serviceStarter : startLocalService),
+    });
     manager = workspaces;
+    if (runtime?.connection) void workspaces.adoptServices(runtime.connection.adoptServices());
     registerAppProtocol();
     applyAppSessionPolicy(rendererOrigin);
     installApplicationMenu();
