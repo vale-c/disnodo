@@ -930,6 +930,43 @@ describe('services the session runtime kept', { timeout: 40_000 }, () => {
     await adopting;
   });
 
+  it('makes an archive during a stop of a kept service wait for that stop, and fail with it', async () => {
+    const { fixture, manager } = await setUp();
+    const project = await manager.addProject(fixture.project);
+    const created = await manager.createWorkspace(project.id, 'slow');
+    const real = await kept();
+    let fail!: (error: Error) => void;
+    let first = true;
+    const service: ServiceProcess = {
+      persistent: true,
+      group: real.group,
+      exited: real.exited,
+      get exit() {
+        return real.exit;
+      },
+      get output() {
+        return real.output;
+      },
+      onOutput: (listener) => real.onOutput(listener),
+      stop: (options) => {
+        if (!first) return real.stop(options);
+        first = false;
+        return new Promise((_, reject) => (fail = reject));
+      },
+    };
+    const adopting = manager.adoptServices([{ workspaceId: created.id, service }]);
+    const stopping = manager.stop(created.id);
+    const archiving = manager.archive(created.id);
+    fail(new Error('The runtime cannot be reached.'));
+    await expect(stopping).rejects.toThrow(/cannot be reached/);
+    await expect(archiving).rejects.toThrow(/cannot be reached/);
+    expect(await workspace(manager, created.id)).toMatchObject({ archived: false });
+    expect(groupAlive(real.group)).toBe(true);
+    await manager.archive(created.id);
+    expect(groupAlive(real.group)).toBe(false);
+    await adopting;
+  });
+
   it('takes no kept service in under a running setup, and a stop still cancels the setup at once', async () => {
     const { fixture, manager } = await setUp();
     await fixture.writeRecipe({ ...fixtureRecipe, setup: 'sleep 30' });
