@@ -85,6 +85,7 @@ test('a failed check and a review comment reach the agent from the pull requestâ
     await openTerminal(page, 'Claude Code');
     await waitForTerminal(page, /status protocol supported/);
 
+    await page.getByRole('tab', { name: /^Changes/ }).click();
     const pr = page.getByRole('group', { name: 'Pull request #7' });
     await pr.getByRole('button', { name: 'checks fail' }).click();
     const failures = page.getByRole('dialog', { name: '1 check fails' });

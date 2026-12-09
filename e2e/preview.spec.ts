@@ -135,7 +135,7 @@ test('a server started by hand previews from the address bar, with history, and 
   const launched = await launchWorkspace(testShellEnv);
   try {
     const { app, window: page } = launched;
-    await page.getByRole('tab', { name: /^Preview/ }).click();
+    await page.getByRole('tab', { name: /^Browser/ }).click();
     const address = page.getByRole('textbox', { name: 'Address' });
     await address.fill(String(port));
     await address.press('Enter');

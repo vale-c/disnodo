@@ -28,7 +28,8 @@ import { platform, shortcutLabel } from './platform';
 import { usePreviewState } from './preview/usePreviewState';
 import type { DiffStyle } from './changes/ChangesView';
 import { useChangeSummaries, usePullRequests } from './changes/useChanges';
-import { isRunning, panelTabs, RunPane, type PanelTab, type RunView } from './run/RunPane';
+import { panelTabs, type PanelTab } from './run/dock';
+import { isRunning, RunPane, type RunView } from './run/RunPane';
 import { CommandPalette, type PaletteCommand } from './shell/CommandPalette';
 import { Sidebar, type RowActions } from './shell/Sidebar';
 import { TerminalPane } from './shell/TerminalPane';
@@ -80,8 +81,10 @@ const activeSessionsKey = 'disnodo:active-sessions';
 const initialSize = { cols: 80, rows: 24 };
 /** Whether diffs show unified or side by side, across launches. */
 const diffStyleKey = 'disnodo:diff-style';
-/** The panel's last chosen view, across workspaces and launches. Changes until one is chosen. */
-const panelTabKey = 'disnodo:panel-tab';
+/** Per workspace, the dock's view; a workspace without one opens on the dock's list of tools. */
+const dockTabsKey = 'disnodo:dock-tabs';
+/** Whether the developer keeps the dock open. It shows only beside a workspace that can use it. */
+const dockOpenKey = 'disnodo:dock-open';
 /** How long a notice stays on screen. */
 const noticeMs = 8_000;
 /** A notice that only confirms covers the terminal's last lines, so it goes sooner. */
@@ -106,10 +109,10 @@ const commandTitles: Record<Exclude<AppCommandId, 'palette.toggle'>, string> = {
   'terminal.focus': 'Focus terminal',
   'request.next': 'Next request',
   'sidebar.toggle': 'Toggle sidebar',
-  'preview.toggle': 'Toggle side panel',
-  'preview.reload': 'Reload preview',
-  'preview.devtools': 'Preview developer tools',
-  'preview.inspect': 'Inspect an element in the preview',
+  'preview.toggle': 'Toggle dock',
+  'preview.reload': 'Reload page',
+  'preview.devtools': 'Browser developer tools',
+  'preview.inspect': 'Inspect an element in the browser',
   'changes.toggle': 'Show changes',
   'settings.open': 'Settings',
   'agent.new': 'New agent session',
@@ -121,8 +124,8 @@ const panelStyle = { overflow: 'hidden', position: 'relative' } as const;
 
 type PaletteCommandId = keyof typeof commandTitles;
 
+/** A move of the sidebar. The dock follows the developer's wish and the workspace instead. */
 interface PanelRequest {
-  readonly panel: 'sidebar' | 'preview';
   readonly action: 'toggle' | 'expand' | 'collapse';
 }
 
@@ -164,22 +167,15 @@ export function App() {
   );
   const [trail, setTrail] = useState(noTrail);
   const [runView, setRunView] = useState<RunView>('page');
-  const [panelTab, setPanelTab] = useState<PanelTab>(() => {
-    const stored = localStorage.getItem(panelTabKey);
-    return panelTabs.find((tab) => tab === stored) ?? 'changes';
-  });
-  const choosePanelTab = (tab: PanelTab) => {
-    localStorage.setItem(panelTabKey, tab);
-    setPanelTab(tab);
-  };
-  /** Shows `tab` in the panel; when it already shows, the panel goes. */
-  const togglePanelTab = (tab: PanelTab) => {
-    if (panelTab === tab && !previewCollapsed) {
-      requestPanel('preview', 'collapse');
-      return;
-    }
-    choosePanelTab(tab);
-    requestPanel('preview', 'expand');
+  const [dockTabs, setDockTabs] = useState<Readonly<Record<string, PanelTab>>>(() =>
+    readStored(localStorage, dockTabsKey, {}),
+  );
+  const [dockWanted, setDockWanted] = useState(
+    () => readStored<unknown>(localStorage, dockOpenKey, true) !== false,
+  );
+  const wantDock = (open: boolean) => {
+    localStorage.setItem(dockOpenKey, JSON.stringify(open));
+    setDockWanted(open);
   };
   const changeSummaries = useChangeSummaries();
   const [diffStyle, setDiffStyle] = useState<DiffStyle>(() =>
@@ -207,7 +203,6 @@ export function App() {
   /** The session whose follow-up field asked for the keyboard and has not had it yet. */
   const [followUpFocus, setFollowUpFocus] = useState<TerminalSessionId>();
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
-  const [previewCollapsed, setPreviewCollapsed] = useState(false);
   const [panelRequest, setPanelRequest] = useState<PanelRequest>();
   const sidebarRef = usePanelRef();
   const previewRef = usePanelRef();
@@ -244,6 +239,25 @@ export function App() {
   const previousId = previousOf(trail, workspace?.id);
   const previous = workspaces.find((candidate) => candidate.id === previousId);
   const page = workspace?.environment.phase === 'running' ? workspace.environment.page : null;
+  /** The dock beside the terminal shows only while a workspace can use it, and stays as left. */
+  const dockShown = Boolean(usable) && dockWanted;
+  const stored = workspace && dockTabs[workspace.id];
+  const dockTab = panelTabs.find((tab) => tab === stored);
+  /** Shows `tab` in the dock of `id`, the workspace on screen unless named. */
+  const showDockTab = (tab: PanelTab, id = workspace?.id) => {
+    if (!id) return;
+    setDockTabs((now) => {
+      const next = { ...now, [id]: tab };
+      localStorage.setItem(dockTabsKey, JSON.stringify(next));
+      return next;
+    });
+    wantDock(true);
+  };
+  /** Shows `tab` in the dock; when it already shows, the dock goes. */
+  const toggleDockTab = (tab: PanelTab) => {
+    if (dockTab === tab && dockShown) wantDock(false);
+    else showDockTab(tab);
+  };
 
   useEffect(() => {
     api.preview.show(shownWorkspace);
@@ -251,10 +265,11 @@ export function App() {
 
   // Panels move from an effect, so commands built during render never touch their handles.
   useEffect(() => {
-    if (!panelRequest) return;
-    const panel = panelRequest.panel === 'sidebar' ? sidebarRef : previewRef;
-    apply(panel.current, panelRequest.action);
-  }, [panelRequest, sidebarRef, previewRef]);
+    if (panelRequest) apply(sidebarRef.current, panelRequest.action);
+  }, [panelRequest, sidebarRef]);
+  useEffect(() => {
+    apply(previewRef.current, dockShown ? 'expand' : 'collapse');
+  }, [dockShown, previewRef]);
 
   useEffect(() => {
     if (!notice) return;
@@ -270,8 +285,8 @@ export function App() {
     };
   }, [notice]);
 
-  const requestPanel = (panel: PanelRequest['panel'], action: PanelRequest['action']) => {
-    setPanelRequest({ panel, action });
+  const requestPanel = (action: PanelRequest['action']) => {
+    setPanelRequest({ action });
   };
 
   const focusTerminal = () => {
@@ -320,7 +335,7 @@ export function App() {
     else choose(target);
     if (output) {
       setRunView('output');
-      requestPanel('preview', 'expand');
+      if (target.kind === 'workspace') showDockTab('preview', target.id);
     }
   };
 
@@ -573,7 +588,7 @@ export function App() {
 
   /** Edits a name where it is read, which needs its row on screen. */
   const beginRename = (target: RenameTarget) => {
-    if (sidebarCollapsed) requestPanel('sidebar', 'expand');
+    if (sidebarCollapsed) requestPanel('expand');
     // The menu that offered it ends first, so the keyboard is back where the edit returns it.
     rowMenus.dismiss();
     renaming.begin(target);
@@ -917,11 +932,11 @@ export function App() {
         attending.next();
         break;
       case 'sidebar.toggle':
-        requestPanel('sidebar', 'toggle');
+        requestPanel('toggle');
         focusTerminal();
         break;
       case 'preview.toggle':
-        requestPanel('preview', 'toggle');
+        if (usable) wantDock(!dockShown);
         break;
       case 'preview.reload':
         void api.preview.reload();
@@ -935,8 +950,7 @@ export function App() {
           break;
         }
         if (!usable || !preview?.target) break;
-        choosePanelTab('preview');
-        requestPanel('preview', 'expand');
+        showDockTab('preview');
         setRunView('page');
         setEditingRecipe(false);
         setInspectRequest((request) => request + 1);
@@ -951,7 +965,7 @@ export function App() {
         if (activeSession && canFollowUp(activeSession)) composeFollowUp(activeSession);
         break;
       case 'changes.toggle':
-        togglePanelTab('changes');
+        if (usable) toggleDockTab('changes');
         break;
     }
   };
@@ -1079,25 +1093,22 @@ export function App() {
       .filter(({ id }) => id === 'forget')
       .map(({ id, title, run: act }) => ({ id: `project.${id}`, title, run: act })),
     ...contextual('Show files', usable, () => {
-      togglePanelTab('files');
+      toggleDockTab('files');
     }),
-    ...contextual('Show preview', usable, () => {
-      togglePanelTab('preview');
+    ...contextual('Show browser', usable, () => {
+      toggleDockTab('preview');
     }),
-    ...contextual('Open an address in the preview', usable, () => {
-      choosePanelTab('preview');
-      requestPanel('preview', 'expand');
+    ...contextual('Open an address in the browser', usable, () => {
+      showDockTab('preview');
       setFocusAddress(true);
     }),
     ...contextual(runView === 'page' ? 'Show logs' : 'Show page', usable && page, () => {
       setRunView(runView === 'page' ? 'output' : 'page');
-      choosePanelTab('preview');
-      requestPanel('preview', 'expand');
+      showDockTab('preview');
     }),
     ...contextual('Edit recipe', project?.recipe.kind === 'approved' && !running, () => {
       setEditingRecipe(true);
-      choosePanelTab('preview');
-      requestPanel('preview', 'expand');
+      showDockTab('preview');
     }),
     { id: 'project.add', title: 'Add project', run: addProject },
     ...editorChoices(editors).map(({ id, title }) => ({
@@ -1279,13 +1290,13 @@ export function App() {
             onFocusTerminal={focusTerminal}
             onOpenLink={(address) => void openLink(address)}
             sidebarCollapsed={sidebarCollapsed}
-            previewCollapsed={previewCollapsed}
+            previewCollapsed={Boolean(usable) && !dockShown}
             onNewTerminal={usable ? () => void newSession() : undefined}
             onShowSidebar={() => {
-              requestPanel('sidebar', 'expand');
+              requestPanel('expand');
             }}
             onShowPreview={() => {
-              requestPanel('preview', 'expand');
+              wantDock(true);
             }}
             footer={followUpBar}
           >
@@ -1383,7 +1394,8 @@ export function App() {
             </p>
           )}
         </Panel>
-        <Separator className={styles.separator} />
+        {/* Nothing to drag open beside a workspace that cannot use the dock. */}
+        <Separator className={styles.separator} disabled={!usable} />
         <Panel
           id="preview-panel"
           style={panelStyle}
@@ -1392,43 +1404,54 @@ export function App() {
           minSize={280}
           collapsible
           onResize={(size) => {
-            setPreviewCollapsed(size.inPixels === 0);
+            // Only a workspace's dock carries the developer's wish; elsewhere it is put away.
+            const open = size.inPixels > 0;
+            if (usable && open !== dockWanted) wantDock(open);
           }}
         >
-          <RunPane
-            key={workspace?.id ?? project?.id}
-            project={project}
-            workspace={workspace}
-            preview={preview}
-            view={runView}
-            onViewChange={setRunView}
-            tab={panelTab}
-            onTabChange={choosePanelTab}
-            changeSummary={workspace && changeSummaries[workspace.id]}
-            focusAddress={focusAddress}
-            onAddressFocused={clearFocusAddress}
-            inspectRequest={inspectRequest}
-            diffStyle={diffStyle}
-            onDiffStyleChange={(style) => {
-              localStorage.setItem(diffStyleKey, style);
-              setDiffStyle(style);
-            }}
-            editingRecipe={editingRecipe}
-            onEditRecipe={setEditingRecipe}
-            // A press on the native page reaches no element here, so it could not end a menu.
-            overlay={
-              paletteOpen || rowMenus.row || deleting || settingsOpen || addingProject || handingOff
-                ? 'partial'
-                : 'none'
-            }
-            onSendToAgent={sendToAgent}
-            onFinish={(action) => {
-              if (workspace) void actOn(workspace, action);
-            }}
-            onCollapse={() => {
-              requestPanel('preview', 'collapse');
-            }}
-          />
+          {usable && (
+            <RunPane
+              key={workspace.id}
+              project={project}
+              workspace={workspace}
+              preview={preview}
+              view={runView}
+              onViewChange={setRunView}
+              tab={dockTab}
+              onTabChange={(tab) => {
+                showDockTab(tab);
+              }}
+              changeSummary={changeSummaries[workspace.id]}
+              focusAddress={focusAddress}
+              onAddressFocused={clearFocusAddress}
+              inspectRequest={inspectRequest}
+              diffStyle={diffStyle}
+              onDiffStyleChange={(style) => {
+                localStorage.setItem(diffStyleKey, style);
+                setDiffStyle(style);
+              }}
+              editingRecipe={editingRecipe}
+              onEditRecipe={setEditingRecipe}
+              // A press on the native page reaches no element here, so it could not end a menu.
+              overlay={
+                paletteOpen ||
+                rowMenus.row ||
+                deleting ||
+                settingsOpen ||
+                addingProject ||
+                handingOff
+                  ? 'partial'
+                  : 'none'
+              }
+              onSendToAgent={sendToAgent}
+              onFinish={(action) => {
+                void actOn(workspace, action);
+              }}
+              onCollapse={() => {
+                wantDock(false);
+              }}
+            />
+          )}
         </Panel>
       </Group>
       {palette}

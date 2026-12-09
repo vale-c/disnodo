@@ -7,7 +7,7 @@ import type { PreviewState } from '../src/shared/preview';
  * only once it has a place on screen, so this shows the panel's Preview first.
  */
 export async function waitForPreview(page: Page): Promise<PreviewState> {
-  const tab = page.getByRole('tab', { name: /^Preview/ });
+  const tab = page.getByRole('tab', { name: /^Browser/ });
   // The panel can render a moment after the workspace does; a count taken before that is 0.
   await tab.waitFor();
   if ((await tab.getAttribute('aria-selected')) !== 'true') await showPreviewTab(page);
@@ -26,7 +26,7 @@ export async function waitForPreview(page: Page): Promise<PreviewState> {
 
 /** Shows the Preview view of the workspace panel; Changes is the panel's first view. */
 export async function showPreviewTab(page: Page): Promise<void> {
-  const tab = page.getByRole('tab', { name: /^Preview/ });
+  const tab = page.getByRole('tab', { name: /^Browser/ });
   await tab.click();
   await expect(tab).toHaveAttribute('aria-selected', 'true');
 }
