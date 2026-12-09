@@ -46,10 +46,12 @@ function appMainPid(root: number): number {
     if (!/^\d+$/.test(entry)) return [];
     try {
       const exe = readlinkSync(`/proc/${entry}/exe`);
-      const args = readFileSync(`/proc/${entry}/cmdline`, 'utf8').split('\0');
+      // A Chromium helper rewrites its command line into one string.
+      const args = readFileSync(`/proc/${entry}/cmdline`, 'utf8');
       const pid = Number(entry);
       return exe.endsWith('/disnodo') &&
-        !args.some((arg) => arg.startsWith('--type=')) &&
+        !args.includes('--type=') &&
+        !args.includes('runtime.js') &&
         under(pid)
         ? [pid]
         : [];
@@ -268,6 +270,11 @@ test('the AppImage keeps sessions through a crash and a replaced AppImage', asyn
     console.log(`evidence ${JSON.stringify(evidence)}`);
   } finally {
     for (const run of runs) await run.close().catch(() => undefined);
+    // Asked first, so the copy's mount is undone by its own process rather than left stale.
+    for (const pid of runtimesFor(userDataDir)) process.kill(pid, 'SIGTERM');
+    const deadline = Date.now() + 5_000;
+    while (runtimesFor(userDataDir).length > 0 && Date.now() < deadline)
+      await new Promise((resolve) => setTimeout(resolve, 100));
     killRuntimes(userDataDir);
     await bus.close();
     await repo.remove();
