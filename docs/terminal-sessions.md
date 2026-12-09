@@ -6,6 +6,8 @@ This page explains how Disnodo keeps terminals alive, what survives each kind of
 
 `TerminalHost` in the main process owns each terminal as a node-pty process. A headless xterm.js mirror in `TerminalSession` reads the same output and keeps the screen, 5,000 lines of scrollback, and the terminal modes, such as mouse reporting and the cursor style. When a window attaches, the main process sends a serialized snapshot of the mirror and then streams live output. The renderer only draws. It holds no session state that a reload could lose.
 
+A window's terminal answers a program's queries, such as device attributes and the cursor position. While no window is attached, the mirror answers them instead, so a program that waits for an answer does not stall during a reload. A query that arrives within the moment a window attaches or detaches can get two answers or none.
+
 ## What survives each interruption
 
 | Interruption | Shell and its jobs | Screen and scrollback | Agent status records |

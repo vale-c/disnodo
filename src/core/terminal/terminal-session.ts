@@ -199,6 +199,12 @@ export class TerminalSession {
     if (spec.agent !== undefined) this.#watchLaunch();
     if (spec.paste) this.#pasteWhenSettled(spec.paste);
 
+    // With no window attached, nobody else answers a program's terminal queries (device
+    // attributes, cursor position, mode reports), and a program that waits for the answer
+    // stalls. An attached window's own terminal answers them instead.
+    this.#mirror.onData((reply) => {
+      if (this.#attached.size === 0) this.write(reply);
+    });
     this.#mirror.onTitleChange((title) => {
       this.#programTitle = programTitle(title, spec.cwd) || this.#program;
       if (this.#givenName === undefined) this.#update({ title: this.#programTitle });
