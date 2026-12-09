@@ -17,7 +17,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { WorkspaceId, WorkspaceInfo } from '@shared/workspace';
 import { createFixture, fixtureRecipe, gitEnv, type Fixture } from '../environment/fixture';
 import { isPortFree } from '../environment/ports';
-import { OwnedProcess } from '../process/owned-process';
+import { OwnedProcess, type ServiceProcess } from '../process/owned-process';
 import { recipePath } from '../environment/recipe';
 import { git } from '../git/git';
 import { openDatabase } from '../storage/database';
@@ -898,6 +898,56 @@ describe('services the session runtime kept', { timeout: 40_000 }, () => {
     expect(await workspace(manager, created.id)).toMatchObject({
       environment: { phase: 'running' },
     });
+  });
+
+  it('reports nothing stopped when a kept service cannot be stopped', async () => {
+    const { fixture, manager } = await setUp();
+    const project = await manager.addProject(fixture.project);
+    const created = await manager.createWorkspace(project.id, 'stuck');
+    const real = await kept();
+    let refuse = true;
+    const service: ServiceProcess = {
+      persistent: true,
+      group: real.group,
+      exited: real.exited,
+      get exit() {
+        return real.exit;
+      },
+      get output() {
+        return real.output;
+      },
+      onOutput: (listener) => real.onOutput(listener),
+      stop: (options) =>
+        refuse ? Promise.reject(new Error('The runtime cannot be reached.')) : real.stop(options),
+    };
+    const adopting = manager.adoptServices([{ workspaceId: created.id, service }]);
+    await expect(manager.stop(created.id)).rejects.toThrow(/cannot be reached/);
+    await expect(manager.archive(created.id)).rejects.toThrow(/cannot be reached/);
+    expect(groupAlive(real.group)).toBe(true);
+    refuse = false;
+    await manager.archive(created.id);
+    expect(groupAlive(real.group)).toBe(false);
+    await adopting;
+  });
+
+  it('takes no kept service in under a running setup, and a stop still cancels the setup at once', async () => {
+    const { fixture, manager } = await setUp();
+    await fixture.writeRecipe({ ...fixtureRecipe, setup: 'sleep 30' });
+    const project = await manager.addProject(fixture.project);
+    const [info] = await manager.projects();
+    await manager.approveRecipe(
+      project.id,
+      info?.recipe.kind === 'unapproved' ? info.recipe.fingerprint : '',
+    );
+    const created = await manager.createWorkspace(project.id, 'setting up');
+    await waitFor(manager, created.id, { phase: 'setting-up' });
+    const service = await kept();
+    await manager.adoptServices([{ workspaceId: created.id, service }]);
+    expect(groupAlive(service.group)).toBe(false);
+    const asked = Date.now();
+    await manager.stop(created.id);
+    expect(Date.now() - asked).toBeLessThan(5_000);
+    expect(await workspace(manager, created.id)).toMatchObject({ environment: { phase: 'idle' } });
   });
 
   it('shows a kept service that ended as exited, with how it ended', async () => {

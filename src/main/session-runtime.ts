@@ -366,7 +366,7 @@ export class SessionRuntime {
       // Nothing to keep: start this build's runtime instead.
       this.#connection = undefined;
       await connection.shutdown();
-      return this.#ensure();
+      return this.#start();
     }
     this.#onConnected?.(connection);
     return connection;

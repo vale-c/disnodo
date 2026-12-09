@@ -170,3 +170,28 @@ it('keeps a runtime of another build that holds sessions, rather than replacing 
   expect(found.connection?.initialSessions.map(({ id }) => id)).toEqual([kept.info.id]);
   expect(readIdentity(paths.identity)?.pid).toBe(process.pid);
 });
+
+it('replaces an idle runtime of another build without waiting on itself', async () => {
+  const userData = mkdtempSync(join(tmpdir(), 'rt-app-'));
+  cleanups.push(() => {
+    rmSync(userData, { recursive: true, force: true });
+  });
+  const dir = join(userData, 'runtime');
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const paths = runtimePaths(dir);
+  const key = randomBytes(32);
+  const server = new RuntimeServer({ paths, key, build: 'older', idleMs: 60_000 });
+  expect(await server.start()).toBe(true);
+  cleanups.push(() => server.stop(200));
+  writeFileSync(join(dir, 'runtime-v1.key'), key.toString('hex'));
+  // This build's runtime cannot start here, so the session runs in the app: what matters is
+  // that the start ends at all once the idle older runtime is gone.
+  const runtime = new SessionRuntime({ userData, build: 'newer', script: '/nowhere/runtime.js' });
+  cleanups.push(() => {
+    runtime.disconnect();
+  });
+  const session = await start(runtime);
+  cleanups.push(() => session.end(200));
+  expect(session.persistent).toBe(false);
+  expect(await probe(paths.socket)).toBe('dead');
+}, 20_000);
