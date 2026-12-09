@@ -967,6 +967,50 @@ describe('services the session runtime kept', { timeout: 40_000 }, () => {
     await adopting;
   });
 
+  it('keeps a kept service it failed to stop for a later archive, even when it was being taken in', async () => {
+    const { fixture, manager } = await setUp();
+    const project = await manager.addProject(fixture.project);
+    const created = await manager.createWorkspace(project.id, 'unreachable');
+    const real = await kept();
+    let refuse = true;
+    let fail!: (error: Error) => void;
+    let first = true;
+    const service: ServiceProcess = {
+      persistent: true,
+      group: real.group,
+      exited: real.exited,
+      get exit() {
+        return real.exit;
+      },
+      get output() {
+        return real.output;
+      },
+      onOutput: (listener) => real.onOutput(listener),
+      stop: (options) => {
+        if (first) {
+          first = false;
+          return new Promise((_, reject) => (fail = reject));
+        }
+        return refuse
+          ? Promise.reject(new Error('The runtime cannot be reached.'))
+          : real.stop(options);
+      },
+    };
+    const adopting = manager.adoptServices([{ workspaceId: created.id, service }]);
+    const archiving = manager.archive(created.id);
+    // Taking it in now waits on the archive's stop.
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    fail(new Error('The runtime cannot be reached.'));
+    await expect(archiving).rejects.toThrow(/cannot be reached/);
+    await adopting;
+    await expect(manager.archive(created.id)).rejects.toThrow(/cannot be reached/);
+    expect(await workspace(manager, created.id)).toMatchObject({ archived: false });
+    expect(groupAlive(real.group)).toBe(true);
+    refuse = false;
+    await manager.archive(created.id);
+    expect(groupAlive(real.group)).toBe(false);
+  });
+
   it('takes no kept service in under a running setup, and a stop still cancels the setup at once', async () => {
     const { fixture, manager } = await setUp();
     await fixture.writeRecipe({ ...fixtureRecipe, setup: 'sleep 30' });
