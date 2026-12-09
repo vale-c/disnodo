@@ -102,6 +102,16 @@ const mounted = (dir: string) =>
           ) === dir,
     );
 
+/** The processes that run `file`. */
+const running = (file: string) =>
+  readdirSync('/proc').filter((entry) => {
+    try {
+      return /^\d+$/.test(entry) && readlinkSync(`/proc/${entry}/exe`) === file;
+    } catch {
+      return false;
+    }
+  });
+
 /** What a process costs, from the kernel's own accounting. */
 function cost(pid: number) {
   const rollup = readFileSync(`/proc/${pid}/smaps_rollup`, 'utf8');
@@ -157,6 +167,8 @@ test('the AppImage keeps sessions through a crash and a replaced AppImage', asyn
     process.kill(appMain, 'SIGKILL');
     await exited;
     await expect.poll(() => mounted(mount)).toBe(false);
+    // The process that served the mount may still run the file for a moment after unmounting it.
+    await expect.poll(() => running(installed)).toEqual([]);
   };
   const evidence: Record<string, unknown> = {};
   try {
