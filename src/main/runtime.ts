@@ -2,6 +2,7 @@
  * The persistent session runtime's entry point. The app starts it detached, as its own
  * executable in Node mode, and hands it the shared key on stdin. It must not import Electron.
  */
+import { accessSync, constants } from 'node:fs';
 import {
   closeInherited,
   inheritableDescriptors,
@@ -75,10 +76,16 @@ function handOff(): void {
   delete process.env['OWD'];
   const libraries = process.env['LD_LIBRARY_PATH']
     ?.split(':')
-    .filter((dir) => dir !== '' && (appDir === undefined || !dir.startsWith(appDir)));
+    .filter(
+      (dir) =>
+        dir !== '' && (appDir === undefined || (dir !== appDir && !dir.startsWith(`${appDir}/`))),
+    );
   if (libraries?.length) process.env['LD_LIBRARY_PATH'] = libraries.join(':');
   else delete process.env['LD_LIBRARY_PATH'];
   if (process.execve === undefined) throw new Error('this Electron cannot replace its process');
+  // An exec that fails aborts Electron outright, with a core dump; a copy that is missing, or on a
+  // filesystem mounted noexec, is refused here instead, and the app runs its sessions itself.
+  accessSync(copy, constants.X_OK);
   log('becomes', copy);
   // Everything an exec would pass on: what the app left, and what this process opened itself,
   // such as the app's asar and V8 snapshot. Only stdin, with the key, and the log go along.

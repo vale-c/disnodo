@@ -401,6 +401,8 @@ function runtimeCommand(
     DISNODO_RUNTIME_DIR: paths.dir,
     DISNODO_RUNTIME_BUILD: options.build,
   };
+  // Only this app asks for a hand-off, never an environment it inherited.
+  delete env['DISNODO_RUNTIME_EXEC'];
   const appImage = process.env['APPIMAGE'];
   if (process.platform === 'linux' && appImage) {
     // The window's AppImage mount ends with the app, and anything still running from it then
