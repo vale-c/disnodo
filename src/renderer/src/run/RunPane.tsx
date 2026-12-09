@@ -3,10 +3,8 @@ import {
   Columns2,
   Ellipsis,
   PanelRightClose,
-  Play,
   Rows2,
   ScrollText,
-  Square,
   SquareMousePointer,
 } from 'lucide-react';
 import { ChangesView, LineCounts, type DiffStyle } from '../changes/ChangesView';
@@ -34,15 +32,15 @@ import { IconButton } from '../ui/IconButton';
 import menuStyles from '../ui/RowMenu.module.css';
 import { useWorkspaceOutput } from '../workspace/useWorkspaceOutput';
 import { serviceState } from '../workspace/workspace-row';
-import { AddressBar, displayUrl } from './AddressBar';
+import { AddressBar } from './AddressBar';
 import { InspectBar, InspectProblem } from './InspectBar';
 import type { MissingTool } from '@shared/missing-tool';
 import { MissingToolNote, missingFor } from './MissingToolNote';
 import { OutputView } from './OutputView';
 import { PageErrors } from './PageErrors';
 import { PreviewSurface, type Overlay } from './PreviewSurface';
-import { RecipeForm } from './RecipeForm';
 import { DockLauncher } from './DockLauncher';
+import { toolbarStatus, useElapsed } from './service-status';
 import { panelTabs, tabTitles, type PanelTab } from './dock';
 import { useViewport, ViewportMenu } from './ViewportMenu';
 import styles from './RunPane.module.css';
@@ -62,8 +60,10 @@ interface RunPaneProps {
   readonly changeSummary: ChangeSummary | undefined;
   readonly diffStyle: DiffStyle;
   readonly onDiffStyleChange: (style: DiffStyle) => void;
-  readonly editingRecipe: boolean;
-  readonly onEditRecipe: (editing: boolean) => void;
+  /** Runs the workspace's service, or asks how it runs first; the header's Run does the same. */
+  readonly onRun: () => void;
+  /** Opens how the project runs, for review or a change. */
+  readonly onEditRun: () => void;
   /** An overlay covers the pane; the native view must step aside for it. */
   readonly overlay: Overlay;
   readonly onCollapse: () => void;
@@ -90,7 +90,7 @@ const pageHintAfterSeconds = 15;
  * stay with the browser, out of the way until they are wanted.
  */
 export function RunPane(props: RunPaneProps) {
-  const { project, workspace, preview, view, editingRecipe } = props;
+  const { project, workspace, preview, view } = props;
   const api = window.disnodo.workspaces;
   const environment = workspace.environment;
   const output = useWorkspaceOutput(workspace.id);
@@ -113,16 +113,14 @@ export function RunPane(props: RunPaneProps) {
   const approved = recipe?.kind === 'approved' ? recipe.recipe : undefined;
   const running = isRunning(environment);
   const page = environment.phase === 'running' ? environment.page : null;
-  const reviewing =
-    project !== undefined && !running && (editingRecipe || recipe?.kind !== 'approved');
   // A recipe that changed since its approval, or cannot be read, asks for a look. One that was
-  // never approved waits until the developer sets it up.
+  // never approved waits until the developer runs the workspace.
   const recipeNeedsAttention =
     recipe?.kind === 'invalid' || (recipe?.kind === 'unapproved' && recipe.changed);
   const { tab } = props;
   // Any page the browser loads shows: the service's, or a server the developer started.
   const browsing = Boolean(preview?.target);
-  const showsPage = browsing && view === 'page' && !editingRecipe && tab === 'preview';
+  const showsPage = browsing && view === 'page' && tab === 'preview';
   // Read for the list of tools too, so it says what changed before Changes is opened.
   const changes = useChanges(tab !== 'preview' ? workspace.id : undefined);
   const review = useReview(workspace.id);
@@ -174,17 +172,16 @@ export function RunPane(props: RunPaneProps) {
     setPending(undefined);
     if (!result.ok) setError(result.error);
   };
-  const start = () => void act(() => api.start(workspace.id));
   const stop = () => void act(() => api.stop(workspace.id));
   const setup = () => void act(() => api.setup(workspace.id));
 
-  // A recipe nobody has set up yet is not a problem to flag: only one that changed, or one open
-  // for editing, reads as needing review.
+  // A recipe nobody has set up yet is not a problem to flag: only one that changed reads as
+  // needing review.
   const status = toolbarStatus({
     environment,
     page,
     preview,
-    reviewing: reviewing && (recipeNeedsAttention || editingRecipe),
+    reviewing: recipeNeedsAttention,
     elapsed,
   });
   const fileCount =
@@ -192,11 +189,9 @@ export function RunPane(props: RunPaneProps) {
   // The preview's tab carries the service's state, so it reads from any tab.
   const previewGlyph: GlyphState | undefined = recipeNeedsAttention
     ? 'attention'
-    : reviewing
+    : environment.phase === 'idle' || (environment.phase === 'exited' && status.glyph === 'idle')
       ? undefined
-      : environment.phase === 'idle' || (environment.phase === 'exited' && status.glyph === 'idle')
-        ? undefined
-        : serviceState(environment).glyph;
+      : serviceState(environment).glyph;
 
   const more = [
     // Opens the service's page; an address entered by hand is not the service's to open.
@@ -215,31 +210,6 @@ export function RunPane(props: RunPaneProps) {
             id: 'devtools',
             title: 'Browser developer tools',
             run: () => void window.disnodo.preview.toggleDevTools(),
-          },
-        ]
-      : []),
-    ...(approved?.setup && !running
-      ? [{ id: 'setup', title: workspace.prepared ? 'Run setup again' : 'Run setup', run: setup }]
-      : []),
-    ...(recipe && recipe.kind !== 'approved' && showsPage
-      ? [
-          {
-            id: 'review',
-            title: 'Review recipe',
-            run: () => {
-              props.onEditRecipe(true);
-            },
-          },
-        ]
-      : []),
-    ...(recipe?.kind === 'approved' && !running && !editingRecipe
-      ? [
-          {
-            id: 'recipe',
-            title: 'Edit recipe',
-            run: () => {
-              props.onEditRecipe(true);
-            },
           },
         ]
       : []),
@@ -335,12 +305,11 @@ export function RunPane(props: RunPaneProps) {
         <div className={styles.addressBar}>
           <AddressBar
             preview={preview}
-            status={reviewing && !recipeNeedsAttention ? notRunning : status}
+            status={status}
             focusRequested={props.focusAddress}
             onFocused={props.onAddressFocused}
             onOpen={() => {
               props.onViewChange('page');
-              props.onEditRecipe(false);
             }}
           />
           {showsPage && (
@@ -372,7 +341,7 @@ export function RunPane(props: RunPaneProps) {
               onOpenChange={setErrorsOpen}
             />
           )}
-          {browsing && !editingRecipe && (
+          {browsing && (
             <IconButton
               label={view === 'page' ? 'Show logs' : 'Show page'}
               aria-pressed={view === 'output'}
@@ -383,26 +352,11 @@ export function RunPane(props: RunPaneProps) {
               <ScrollText />
             </IconButton>
           )}
-          {running ? (
-            <IconButton
-              label="Stop service"
-              disabled={waiting || environment.phase === 'stopping'}
-              onClick={stop}
-            >
-              <Square />
-            </IconButton>
-          ) : (
-            approved?.run && (
-              <IconButton label="Start service" disabled={waiting} onClick={start}>
-                <Play />
-              </IconButton>
-            )
-          )}
           {more.length > 0 && (
             <Menu.Root open={menuOpen} onOpenChange={setMenuOpen}>
               <Menu.Trigger
                 render={
-                  <IconButton label="More preview actions">
+                  <IconButton label="More browser actions">
                     <Ellipsis />
                   </IconButton>
                 }
@@ -488,40 +442,24 @@ export function RunPane(props: RunPaneProps) {
           </>
         ) : (
           <div className={styles.body}>
-            {!project ? null : reviewing && !editingRecipe && !recipeNeedsAttention ? (
+            {!project ? null : !running && !approved ? (
               <div className={styles.status}>
-                <p className={styles.headline}>Nothing to show yet</p>
+                <p className={styles.headline}>
+                  {recipeNeedsAttention
+                    ? `How ${project.name} runs changed`
+                    : 'Nothing to show yet'}
+                </p>
                 <p className={styles.detail}>
-                  Enter the address of a server you started above, or set up how {project.name} runs
-                  so each workspace can start its own.
+                  {recipeNeedsAttention
+                    ? 'Review it before this workspace runs again.'
+                    : `Enter the address of a server you started above, or run this workspace’s own copy of ${project.name}.`}
                 </p>
                 <div className={styles.actions}>
-                  <Button
-                    onClick={() => {
-                      props.onEditRecipe(true);
-                    }}
-                  >
-                    Set up how it runs
+                  <Button onClick={recipeNeedsAttention ? props.onEditRun : props.onRun}>
+                    {recipeNeedsAttention ? 'Review' : 'Run'}
                   </Button>
                 </div>
               </div>
-            ) : reviewing ? (
-              <RecipeForm
-                key={`${project.id}:${project.recipeRevision ?? ''}:${recipe?.kind ?? ''}`}
-                project={project}
-                workspace={workspace}
-                onCancel={
-                  editingRecipe
-                    ? () => {
-                        props.onEditRecipe(false);
-                      }
-                    : undefined
-                }
-                onApproved={(startNow) => {
-                  props.onEditRecipe(false);
-                  if (startNow) start();
-                }}
-              />
             ) : (
               <>
                 <EnvironmentDetail
@@ -531,12 +469,10 @@ export function RunPane(props: RunPaneProps) {
                   recipe={approved}
                   elapsed={elapsed}
                   waiting={waiting}
-                  onStart={start}
+                  onStart={props.onRun}
                   onStop={stop}
                   onSetup={setup}
-                  onEditRecipe={() => {
-                    props.onEditRecipe(true);
-                  }}
+                  onEditRun={props.onEditRun}
                 />
                 {error && (
                   <p className={styles.error} role="alert">
@@ -553,7 +489,6 @@ export function RunPane(props: RunPaneProps) {
 }
 
 const off = { kind: 'off' } as const;
-const notRunning = { glyph: 'idle', text: 'Not running', label: 'not running' } as const;
 
 export function isRunning(environment: EnvironmentState): boolean {
   return (
@@ -573,7 +508,7 @@ interface EnvironmentDetailProps {
   readonly onStart: () => void;
   readonly onStop: () => void;
   readonly onSetup: () => void;
-  readonly onEditRecipe: () => void;
+  readonly onEditRun: () => void;
 }
 
 /** What the environment is doing, in a sentence, and the action that moves it on. */
@@ -587,12 +522,12 @@ function EnvironmentDetail({
   onStart,
   onStop,
   onSetup,
-  onEditRecipe,
+  onEditRun,
 }: EnvironmentDetailProps) {
   const port = workspace.ports[0];
   const edit = (
-    <Button variant="quiet" disabled={waiting} onClick={onEditRecipe}>
-      Edit recipe
+    <Button variant="quiet" disabled={waiting} onClick={onEditRun}>
+      Edit how it runs
     </Button>
   );
   const startButton = (label: string) => (
@@ -618,7 +553,7 @@ function EnvironmentDetail({
           </p>
           <div className={styles.actions}>
             {recipe.run
-              ? startButton('Start')
+              ? startButton('Run')
               : !workspace.prepared &&
                 recipe.setup && (
                   <Button variant="primary" disabled={waiting} onClick={onSetup}>
@@ -672,7 +607,7 @@ function EnvironmentDetail({
             </p>
           )}
           <div className={styles.actions}>
-            {startButton('Start again')}
+            {startButton('Run again')}
             {edit}
           </div>
         </div>
@@ -681,9 +616,9 @@ function EnvironmentDetail({
       return (
         <div className={styles.status}>
           <p className={styles.detail}>
-            Another program is using {portList(environment.ports)}. Stop it, then start again.
+            Another program is using {portList(environment.ports)}. Stop it, then run again.
           </p>
-          <div className={styles.actions}>{startButton('Start')}</div>
+          <div className={styles.actions}>{startButton('Run')}</div>
         </div>
       );
     case 'ports-still-bound':
@@ -732,75 +667,4 @@ function describeExit(exit: { code: number | null; signal: string | null }): str
 
 function portList(ports: readonly number[]): string {
   return ports.length === 1 ? `port ${ports[0]}` : `ports ${ports.join(', ')}`;
-}
-
-export interface ToolbarStatus {
-  readonly glyph: GlyphState;
-  readonly text: string;
-  /** Accessible name for the glyph. */
-  readonly label: string;
-  readonly mono?: boolean;
-}
-
-function toolbarStatus({
-  environment,
-  page,
-  preview,
-  reviewing,
-  elapsed,
-}: {
-  environment: EnvironmentState;
-  page: { url: string } | null;
-  preview: PreviewState | null | undefined;
-  reviewing: boolean;
-  elapsed: number;
-}): ToolbarStatus {
-  const { glyph } = serviceState(environment);
-  if (page) {
-    if (preview?.error)
-      return { glyph: 'failure', text: displayUrl(page.url), label: 'failed to load', mono: true };
-    const url = preview?.url ?? page.url;
-    return {
-      glyph: preview?.loading ? 'active' : 'live',
-      text: displayUrl(url),
-      label: 'running',
-      mono: true,
-    };
-  }
-  const seconds = ` · ${elapsed}s`;
-  switch (environment.phase) {
-    case 'idle':
-      return reviewing
-        ? { glyph: 'attention', text: 'Recipe needs review', label: 'needs review' }
-        : { glyph, text: 'Not running', label: 'not running' };
-    case 'setting-up':
-      return { glyph, text: `Setting up${seconds}`, label: 'setting up' };
-    case 'setup-failed':
-      return { glyph, text: 'Setup failed', label: 'setup failed' };
-    case 'running':
-      return { glyph, text: `Waiting for a page${seconds}`, label: 'starting' };
-    case 'stopping':
-      return { glyph, text: 'Stopping', label: 'stopping' };
-    case 'exited':
-      return { glyph, text: 'Exited', label: 'exited' };
-    case 'port-conflict':
-      return { glyph, text: 'Ports in use', label: 'ports in use' };
-    case 'ports-still-bound':
-      return { glyph, text: 'Ports still held', label: 'ports held' };
-  }
-}
-
-/** Whole seconds since `since`, ticking while it is set. */
-function useElapsed(since: number | undefined): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (since === undefined) return;
-    const timer = setInterval(() => {
-      setNow(Date.now());
-    }, 1_000);
-    return () => {
-      clearInterval(timer);
-    };
-  }, [since]);
-  return since === undefined ? 0 : Math.max(0, Math.floor((now - since) / 1_000));
 }

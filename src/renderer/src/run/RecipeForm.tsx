@@ -100,7 +100,7 @@ export function RecipeForm({ project, workspace, onCancel, onApproved }: RecipeF
     else setError(result.error);
   };
 
-  const submitLabel = editing ? 'Save' : workspace ? 'Approve and start' : 'Approve';
+  const submitLabel = editing ? 'Save' : workspace ? 'Approve and run' : 'Approve';
 
   return (
     <form className={styles.recipe} onSubmit={(event) => void submit(event)}>
