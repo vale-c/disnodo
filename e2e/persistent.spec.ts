@@ -129,7 +129,7 @@ test.describe('sessions that keep running', () => {
       // A terminal query asked while no window is attached is answered by the runtime.
       await typeInTerminal(
         page,
-        `sleep 3; printf '\\033[c'; IFS= read -rs -t 5 -d c r && echo "DA-answered" || echo "DA-missing"`,
+        `sleep 3; printf '\\033[c'; IFS= read -rs -t 5 -d c r && echo "DA-""answered" || echo "DA-missing"`,
       );
       await killApp(first);
       for (const { pid } of shells) expect(isProcessAlive(pid)).toBe(true);

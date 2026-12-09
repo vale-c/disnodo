@@ -18,5 +18,14 @@ export function runtimesFor(userDataDir: string): number[] {
 
 /** Kills what a failed test left of this folder's runtime, so nothing outlives the test. */
 export function killRuntimes(userDataDir: string): void {
-  for (const pid of runtimesFor(userDataDir)) process.kill(pid, 'SIGKILL');
+  for (const pid of runtimesFor(userDataDir)) signal(pid, 'SIGKILL');
+}
+
+/** Signals `pid`, which may have exited since it was found. */
+export function signal(pid: number, name: NodeJS.Signals): void {
+  try {
+    process.kill(pid, name);
+  } catch {
+    // Gone already.
+  }
 }
