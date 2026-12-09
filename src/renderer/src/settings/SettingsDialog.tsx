@@ -119,7 +119,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
                 label="Keep running after quit"
                 hint={
                   settings.persistentSessions.unavailable ??
-                  'New terminals and agents keep running when Disnodo quits or crashes, and come back when it opens. Experimental.'
+                  'New terminals, agents and dev servers keep running when Disnodo quits or crashes, and come back when it opens. Experimental.'
                 }
               >
                 {settings.persistentSessions.unavailable === undefined && (

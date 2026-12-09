@@ -37,6 +37,5 @@ None of this is new access. Without the runtime, the same process can already ed
 
 The security work this needs is done: authentication, key storage and rotation, revocation, the keyring requirement, and cross-session scoping. On Linux, what remains is the accepted residual risk above, because the Secret Service cannot do better. These still stand in the way of default-on:
 
-- Services started from a project's recipe end with the app. Until they keep running too, persistence covers terminals and agents, not the whole workspace.
 - Packaged macOS builds have not yet been checked with persistence: crash, reconnect and update.
 - Windows has no runtime.
