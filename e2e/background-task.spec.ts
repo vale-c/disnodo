@@ -6,7 +6,7 @@ import { killSessions, typeInTerminal, waitForTerminal } from './terminal-helper
 import { launchWorkspace } from './workspace';
 
 const newTaskChord = process.platform === 'darwin' ? 'Meta+N' : 'Control+Shift+N';
-const backgroundChord = process.platform === 'darwin' ? 'Meta+Enter' : 'Control+Enter';
+const backgroundChord = 'Alt+Enter';
 const terminalFocus = (page: Page) =>
   page.locator('[data-testid="terminal"]:visible textarea:focus');
 
@@ -35,6 +35,8 @@ test('a task started in the background leaves the developer where they were', as
     const task = page.getByRole('textbox', { name: 'Task' });
     await expect(task).toBeFocused();
     await page.keyboard.type('Write the docs');
+    // Start is the form's one action; starting in the background is a key and a command.
+    await expect(page.getByRole('button', { name: /in background/ })).toHaveCount(0);
     await page.keyboard.press(backgroundChord);
 
     // Back in the terminal they had, keys and all, while the new row takes its place.
