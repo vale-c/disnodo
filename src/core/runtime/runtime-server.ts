@@ -28,6 +28,11 @@ import {
 /** Bytes of unread messages past which a service's live output is no longer sent to the app. */
 const maxOutputBacklog = 4 * 1024 * 1024;
 
+/** Told to the app where it missed a service's output. */
+const skippedNotice = '\n[Disnodo skipped output it could not show in time]\n';
+/** How much of a service's log goes with its exit when the app missed some of its output. */
+const finalOutputBytes = 16 * 1024;
+
 /** A recipe's service the runtime runs: its process group dies with the runtime. */
 interface HostedService {
   readonly id: string;
@@ -313,17 +318,32 @@ export class RuntimeServer {
     }
     const service: HostedService = { id: request.id, workspaceId, owned };
     this.#services.set(request.id, service);
+    // An app that stops reading does not make the runtime hold its output without bound: past
+    // the backlog, live output is skipped, and the app is told so when it can read again. The last
+    // 256 KB stay in the service's log, and its end goes with the exit.
+    let skippedFor: Controller | undefined;
+    const send = (controller: Controller, text: string) => {
+      controller.send({ t: 'serviceOutput', id: request.id, text });
+    };
     owned.onOutput((text) => {
-      // An app that stops reading does not make the runtime hold its output without bound: past
-      // the backlog, live output is dropped, and the last 256 KB stay in the service's log.
       const controller = this.#controller;
-      if (controller && controller.backlog < maxOutputBacklog) {
-        controller.send({ t: 'serviceOutput', id: request.id, text });
+      if (!controller) return;
+      if (controller.backlog >= maxOutputBacklog) {
+        skippedFor = controller;
+        return;
       }
+      if (skippedFor === controller) send(controller, skippedNotice);
+      skippedFor = undefined;
+      send(controller, text);
     });
     void owned.exited.then((exit) => {
       if (this.#services.get(request.id) !== service) return;
-      this.#controller?.send({ t: 'serviceExit', id: request.id, exit });
+      const controller = this.#controller;
+      if (!controller) return;
+      if (skippedFor === controller) {
+        send(controller, `${skippedNotice}${owned.output.slice(-finalOutputBytes)}`);
+      }
+      controller.send({ t: 'serviceExit', id: request.id, exit });
     });
     this.#log('started service', request.id, 'group', owned.group);
     return serviceInfo(service);

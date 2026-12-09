@@ -124,3 +124,49 @@ it('takes in again, on reconnecting, the sessions a lost connection showed as en
   );
   expect(ids).toEqual([[], [session.info.id]]);
 });
+
+it('keeps a runtime of another build that holds sessions, rather than replacing it', async () => {
+  const userData = mkdtempSync(join(tmpdir(), 'rt-app-'));
+  cleanups.push(() => {
+    rmSync(userData, { recursive: true, force: true });
+  });
+  const dir = join(userData, 'runtime');
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const paths = runtimePaths(dir);
+  const key = randomBytes(32);
+  const server = new RuntimeServer({ paths, key, build: 'older', idleMs: 60_000 });
+  expect(await server.start()).toBe(true);
+  cleanups.push(() => server.stop(200));
+  const keyFile = join(dir, 'runtime-v1.key');
+  const app = await RuntimeConnection.connect({
+    socket: paths.socket,
+    key,
+    storeKey: (next) => {
+      writeFileSync(keyFile, next.toString('hex'));
+      return Promise.resolve();
+    },
+  });
+  const kept = await app.spawner(
+    randomUUID() as TerminalSessionId,
+    {
+      file: '/bin/sh',
+      args: ['-c', 'sleep 30'],
+      cwd: homedir(),
+      env: { PATH: process.env['PATH'] ?? '/usr/bin:/bin' },
+      workspaceId: randomUUID() as WorkspaceId,
+    },
+    { cols: 80, rows: 24 },
+    () => undefined,
+  );
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  app.close();
+
+  const runtime = new SessionRuntime({ userData, build: 'newer', script: '/nowhere/runtime.js' });
+  cleanups.push(() => {
+    runtime.disconnect();
+  });
+  const found = await runtime.reconnect();
+  expect(found.connection?.runtime.build).toBe('older');
+  expect(found.connection?.initialSessions.map(({ id }) => id)).toEqual([kept.info.id]);
+  expect(readIdentity(paths.identity)?.pid).toBe(process.pid);
+});

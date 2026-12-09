@@ -202,7 +202,7 @@ async function offerToStop(runtime: SessionRuntime, found: readonly UnreachableR
   const options = {
     type: 'warning' as const,
     message: 'Sessions from an earlier run are still running',
-    detail: `${why}\n\nThey keep running until they end or are stopped. Stopping them hangs up their terminals.`,
+    detail: `${why}\n\nThey keep running until they end or are stopped, with any dev servers they kept, which Disnodo cannot show or stop until then. Stopping them hangs up their terminals and ends those servers.`,
     buttons: ['Stop Them', 'Leave Running'],
     defaultId: 1,
     cancelId: 1,

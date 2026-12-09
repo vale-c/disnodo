@@ -8,7 +8,9 @@ import type { TerminalSessionId, TerminalSessionInfo } from '@shared/terminal';
 import type { WorkspaceId } from '@shared/workspace';
 import { claimEndpoint, probe, readIdentity, runtimePaths } from './endpoint';
 import { RuntimeAuthError, RuntimeConnection } from './runtime-client';
+import { keyId, tlsOptions } from './protocol';
 import { RuntimeServer } from './runtime-server';
+import { createServer as createTlsServer } from 'node:tls';
 
 const cleanups: (() => unknown)[] = [];
 afterEach(async () => {
@@ -435,6 +437,43 @@ describe('services the runtime runs', () => {
       expect(groupAlive(started.group)).toBe(false);
     },
   );
+
+  it('lose no message that arrives in the same chunk as the handshake', async () => {
+    const dir = folder();
+    const socket = join(dir, 'split.sock');
+    const key = randomBytes(32);
+    const id = randomUUID();
+    const info = { id, workspaceId: randomUUID(), group: 999_999, output: '', exit: null };
+    const ready = JSON.stringify({
+      t: 'ready',
+      runtime: { pid: 1, protocol: 1, build: 'test', startedAt: 0 },
+      sessions: [],
+      services: [info],
+      nextKey: randomBytes(32).toString('hex'),
+    });
+    const output = JSON.stringify({ t: 'serviceOutput', id, text: 'split line' });
+    const server = createTlsServer({
+      ...tlsOptions,
+      pskCallback: (_socket, identity) => (identity === keyId(key) ? key : null),
+    });
+    server.on('secureConnection', (connection) => {
+      connection.once('data', () => {
+        // `ready` and half of the next message together, the rest a moment later.
+        connection.write(`${ready}\n${output.slice(0, 10)}`);
+        setTimeout(() => connection.write(`${output.slice(10)}\n`), 50);
+      });
+      connection.on('data', () => undefined);
+      connection.on('error', () => undefined);
+    });
+    await new Promise<void>((resolve) => server.listen(socket, resolve));
+    cleanups.push(() => new Promise((resolve) => server.close(resolve)));
+    const connection = await connect(socket, key);
+    const [adopted] = connection.adoptServices();
+    await vi.waitFor(() => {
+      expect(adopted?.service.output).toBe('split line');
+    });
+    expect(connection.lost).toBe(false);
+  });
 
   it('keep an idle runtime alive while they run', async () => {
     const { paths, key, exited } = await startRuntime(undefined, undefined, 100);
