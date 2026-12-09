@@ -31,6 +31,7 @@ const api: DisnodoApi = {
   terminal: {
     create: (request) => ipcRenderer.invoke(channels.terminalCreate, request),
     list: () => ipcRenderer.invoke(channels.terminalList),
+    servers: (workspaceId) => ipcRenderer.invoke(channels.terminalServers, { workspaceId }),
     attach: (id) => ipcRenderer.invoke(channels.terminalAttach, { id }),
     detach: (id) => ipcRenderer.invoke(channels.terminalDetach, { id }),
     input: (id, data) => {

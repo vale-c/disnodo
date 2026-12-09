@@ -14,6 +14,7 @@ import type {
   AgentDelivery,
   TerminalEvent,
   TerminalSessionId,
+  TerminalServer,
   TerminalSessionInfo,
   TerminalSize,
 } from '../shared/terminal';
@@ -42,6 +43,8 @@ import type { AgentId, AgentInfo, ProviderReport } from '../shared/agents';
 export interface TerminalApi {
   create(request: CreateTerminalRequest): Promise<CommandResult<TerminalSessionInfo>>;
   list(): Promise<TerminalSessionInfo[]>;
+  /** The local servers that the workspace's running terminals, and the jobs they started, serve. */
+  servers(workspaceId: WorkspaceId): Promise<TerminalServer[]>;
   /** Starts the session's event stream; the first event is a `reset`. */
   attach(id: TerminalSessionId): Promise<void>;
   detach(id: TerminalSessionId): Promise<void>;
