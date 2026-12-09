@@ -109,26 +109,31 @@ test('a folder becomes a running workspace through the window, and stops, archiv
   await expect(form).toContainText('fix-login from main');
   await expect(form).toContainText(`${launched.userDataDir}/workspaces/${project!.name}/fix-login`);
   await expect(form).not.toContainText('Starts the service.');
+  // Nothing beside the form asks about running the project before there is work.
+  await expect(run(page)).toHaveCount(0);
 
-  // The recipe waits behind a quiet offer; it is reviewed where it will run, and nothing
-  // runs before approval.
-  await run(page).getByRole('button', { name: 'Set up how it runs' }).click();
-  await expect(run(page)).toContainText('Nothing runs until you approve it.');
-  await run(page).getByRole('button', { name: 'Approve', exact: true }).click();
-  await expect(form).toContainText('Starts the service.');
-
-  const created = Date.now();
   await name.press('Enter');
   await page.getByRole('group', { name: 'Start a session' }).waitFor();
   const [workspace] = await workspaces(page);
   expect(workspace).toMatchObject({ name: 'Fix login', branch: 'fix-login', archived: false });
+  expect(workspace?.environment).toEqual({ phase: 'idle' });
   const worktree = worktreeOf(launched, project!, workspace!);
+
+  // The dock opens on its list of tools. The recipe waits in the browser behind a quiet
+  // offer, and nothing runs before approval.
+  await expect(run(page).getByRole('list', { name: 'Open' })).toBeVisible();
+  await run(page)
+    .getByRole('button', { name: /^Browser/ })
+    .click();
+  await run(page).getByRole('button', { name: 'Set up how it runs' }).click();
+  await expect(run(page)).toContainText('Nothing runs until you approve it.');
+  const created = Date.now();
+  await run(page).getByRole('button', { name: 'Approve and start' }).click();
   const port = await waitForPage(page, 'Fix login');
-  // The panel opens on Changes; the page loads once Preview shows it.
   await waitForPreview(page);
   test
     .info()
-    .annotations.push({ type: 'create to page', description: `${Date.now() - created} ms` });
+    .annotations.push({ type: 'approve to page', description: `${Date.now() - created} ms` });
   // The page is the one this workspace's service serves, on its leased port.
   expect(port).toBe(workspace!.ports[0]);
   await expect(run(page).getByRole('textbox', { name: 'Address' })).toHaveValue(
@@ -337,16 +342,19 @@ test('a package manager missing from the login shell’s PATH is named, with the
   }, repo.root);
   await page.getByRole('button', { name: /^Open a folder/ }).click();
 
+  await page.getByRole('textbox', { name: 'Workspace name' }).fill('Install');
+  await page.getByRole('textbox', { name: 'Workspace name' }).press('Enter');
+  await page.getByRole('group', { name: 'Start a session' }).waitFor();
+
   // The suggested recipe says what is missing and why, and approving stays open.
+  await showPreviewTab(page);
   await run(page).getByRole('button', { name: 'Set up how it runs' }).click();
   const note = run(page).getByRole('note', { name: 'pnpm not found' });
   await expect(note).toContainText('The project has pnpm-lock.yaml.');
   await expect(note).toContainText('Install pnpm.');
-  await run(page).getByRole('button', { name: 'Approve', exact: true }).click();
 
   // Setup fails with the missing command named, not a bare exit code.
-  await page.getByRole('textbox', { name: 'Workspace name' }).fill('Install');
-  await page.getByRole('textbox', { name: 'Workspace name' }).press('Enter');
+  await run(page).getByRole('button', { name: 'Approve and start' }).click();
   await expect
     .poll(async () => (await environmentOf(page, 'Install'))?.phase, { timeout: 15_000 })
     .toBe('setup-failed');

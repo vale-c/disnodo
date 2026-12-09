@@ -42,28 +42,21 @@ import { OutputView } from './OutputView';
 import { PageErrors } from './PageErrors';
 import { PreviewSurface, type Overlay } from './PreviewSurface';
 import { RecipeForm } from './RecipeForm';
+import { DockLauncher } from './DockLauncher';
+import { panelTabs, tabTitles, type PanelTab } from './dock';
 import { useViewport, ViewportMenu } from './ViewportMenu';
 import styles from './RunPane.module.css';
 
 export type RunView = 'page' | 'output';
-/** What the panel shows of the work: what changed, its files, or the running app. */
-export type PanelTab = 'changes' | 'files' | 'preview';
-export const panelTabs: readonly PanelTab[] = ['changes', 'files', 'preview'];
-
-const tabTitles: Record<PanelTab, string> = {
-  changes: 'Changes',
-  files: 'Files',
-  preview: 'Preview',
-};
-
 interface RunPaneProps {
   readonly project: ProjectInfo | undefined;
-  /** Undefined while a workspace is being named. */
-  readonly workspace: WorkspaceInfo | undefined;
+  /** A workspace whose checkout is ready; the dock is not shown beside any other. */
+  readonly workspace: WorkspaceInfo;
   readonly preview: PreviewState | null | undefined;
   readonly view: RunView;
   readonly onViewChange: (view: RunView) => void;
-  readonly tab: PanelTab;
+  /** Undefined until a view is chosen for this workspace: the dock then lists its tools. */
+  readonly tab: PanelTab | undefined;
   readonly onTabChange: (tab: PanelTab) => void;
   /** The workspace's change counts, for the Changes tab before it is opened. */
   readonly changeSummary: ChangeSummary | undefined;
@@ -92,20 +85,20 @@ interface RunPaneProps {
 const pageHintAfterSeconds = 15;
 
 /**
- * The workspace's companion beside the terminal: what the agent changed, the files it works
- * in, and the running application. The service that serves the preview, its recipe and its
- * output stay with the preview, out of the way until they are wanted.
+ * The dock beside the terminal: what the agent changed, the files it works in, and a browser
+ * for the running application. The service that serves the page, its recipe and its output
+ * stay with the browser, out of the way until they are wanted.
  */
 export function RunPane(props: RunPaneProps) {
   const { project, workspace, preview, view, editingRecipe } = props;
   const api = window.disnodo.workspaces;
-  const environment = workspace?.environment ?? idle;
-  const output = useWorkspaceOutput(workspace?.id);
+  const environment = workspace.environment;
+  const output = useWorkspaceOutput(workspace.id);
   const [pending, setPending] = useState<EnvironmentState['phase']>();
   const [error, setError] = useState<string>();
   const [menuOpen, setMenuOpen] = useState(false);
   const [viewportMenuOpen, setViewportMenuOpen] = useState(false);
-  const [viewport, setViewport] = useViewport(workspace?.id);
+  const [viewport, setViewport] = useViewport(workspace.id);
   const [frame, setFrame] = useState<ViewportFrame>();
   const [errorsOpen, setErrorsOpen] = useState(false);
   /** The file read in Files; kept while other tabs are shown. */
@@ -116,7 +109,6 @@ export function RunPane(props: RunPaneProps) {
 
   // An action is pending until the environment moves or the command answers.
   const waiting = pending !== undefined && pending === environment.phase;
-  const usable = workspace && !workspace.archived && workspace.checkout.kind === 'ready';
   const recipe = project?.recipe;
   const approved = recipe?.kind === 'approved' ? recipe.recipe : undefined;
   const running = isRunning(environment);
@@ -127,13 +119,13 @@ export function RunPane(props: RunPaneProps) {
   // never approved waits until the developer sets it up.
   const recipeNeedsAttention =
     recipe?.kind === 'invalid' || (recipe?.kind === 'unapproved' && recipe.changed);
-  // Without a usable checkout there is nothing to inspect, only what the service would do.
-  const tab: PanelTab = usable ? props.tab : 'preview';
-  // Any page the preview loads shows: the service's, or a server the developer started.
-  const browsing = Boolean(usable && preview?.target);
+  const { tab } = props;
+  // Any page the browser loads shows: the service's, or a server the developer started.
+  const browsing = Boolean(preview?.target);
   const showsPage = browsing && view === 'page' && !editingRecipe && tab === 'preview';
-  const changes = useChanges(usable && tab !== 'preview' ? workspace.id : undefined);
-  const review = useReview(workspace?.id);
+  // Read for the list of tools too, so it says what changed before Changes is opened.
+  const changes = useChanges(tab !== 'preview' ? workspace.id : undefined);
+  const review = useReview(workspace.id);
   const changed = useMemo(() => {
     const byPath = new Map<string, ChangedFile['status']>();
     if (changes.kind === 'ready') {
@@ -182,14 +174,13 @@ export function RunPane(props: RunPaneProps) {
     setPending(undefined);
     if (!result.ok) setError(result.error);
   };
-  const start = () => workspace && void act(() => api.start(workspace.id));
-  const stop = () => workspace && void act(() => api.stop(workspace.id));
-  const setup = () => workspace && void act(() => api.setup(workspace.id));
+  const start = () => void act(() => api.start(workspace.id));
+  const stop = () => void act(() => api.stop(workspace.id));
+  const setup = () => void act(() => api.setup(workspace.id));
 
   // A recipe nobody has set up yet is not a problem to flag: only one that changed, or one open
   // for editing, reads as needing review.
   const status = toolbarStatus({
-    workspace,
     environment,
     page,
     preview,
@@ -214,7 +205,7 @@ export function RunPane(props: RunPaneProps) {
           {
             id: 'open',
             title: 'Open in browser',
-            run: () => workspace && void api.openPage(workspace.id),
+            run: () => void api.openPage(workspace.id),
           },
         ]
       : []),
@@ -222,13 +213,13 @@ export function RunPane(props: RunPaneProps) {
       ? [
           {
             id: 'devtools',
-            title: 'Preview developer tools',
+            title: 'Browser developer tools',
             run: () => void window.disnodo.preview.toggleDevTools(),
           },
         ]
       : []),
     ...(approved?.setup && !running
-      ? [{ id: 'setup', title: workspace?.prepared ? 'Run setup again' : 'Run setup', run: setup }]
+      ? [{ id: 'setup', title: workspace.prepared ? 'Run setup again' : 'Run setup', run: setup }]
       : []),
     ...(recipe && recipe.kind !== 'approved' && showsPage
       ? [
@@ -257,42 +248,51 @@ export function RunPane(props: RunPaneProps) {
   return (
     <section className={`${styles.pane} panel-card`} aria-label="Workspace panel">
       <header className={styles.toolbar}>
-        {usable ? (
-          <div className={styles.tabs} role="tablist" aria-label="Workspace panel">
-            {panelTabs.map((each) => (
-              <button
-                key={each}
-                type="button"
-                role="tab"
-                className={styles.tab}
-                aria-selected={tab === each}
-                title={
-                  each === 'changes'
-                    ? `Changes (${shortcutLabel('changes.toggle')})`
-                    : tabTitles[each]
-                }
-                onClick={() => {
-                  props.onTabChange(each);
-                }}
-              >
-                {tabTitles[each]}
-                {each === 'changes' && fileCount !== undefined && fileCount > 0 && (
-                  <span className={styles.count}>{fileCount}</span>
-                )}
-                {each === 'preview' && previewGlyph && (
-                  <Glyph state={previewGlyph} label={status.label} />
-                )}
-              </button>
-            ))}
-          </div>
-        ) : (
-          <>
-            <Glyph state={status.glyph} label={status.label} />
-            <span className={styles.address} title={status.text}>
-              {status.text}
-            </span>
-          </>
-        )}
+        <div
+          className={styles.tabs}
+          role="tablist"
+          aria-label="Workspace panel"
+          onKeyDown={(event) => {
+            // Arrows move along the tabs and show each, as a tab list does.
+            const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
+            if (step === 0) return;
+            event.preventDefault();
+            const at = tab ? panelTabs.indexOf(tab) : step > 0 ? -1 : 0;
+            const next = panelTabs[(at + step + panelTabs.length) % panelTabs.length];
+            if (!next) return;
+            props.onTabChange(next);
+            event.currentTarget.querySelector<HTMLElement>(`[data-tab="${next}"]`)?.focus();
+          }}
+        >
+          {panelTabs.map((each) => (
+            <button
+              key={each}
+              type="button"
+              role="tab"
+              data-tab={each}
+              className={styles.tab}
+              aria-selected={tab === each}
+              // One stop in the tab order: the shown tab, or the first while none is.
+              tabIndex={tab === each || (!tab && each === panelTabs[0]) ? 0 : -1}
+              title={
+                each === 'changes'
+                  ? `Changes (${shortcutLabel('changes.toggle')})`
+                  : tabTitles[each]
+              }
+              onClick={() => {
+                props.onTabChange(each);
+              }}
+            >
+              {tabTitles[each]}
+              {each === 'changes' && fileCount !== undefined && fileCount > 0 && (
+                <span className={styles.count}>{fileCount}</span>
+              )}
+              {each === 'preview' && previewGlyph && (
+                <Glyph state={previewGlyph} label={status.label} />
+              )}
+            </button>
+          ))}
+        </div>
         <span className={styles.spacer} />
         {tab === 'changes' && changes.kind === 'ready' && changes.changes.fileCount > 0 && (
           <>
@@ -314,7 +314,7 @@ export function RunPane(props: RunPaneProps) {
           </>
         )}
         <IconButton
-          label="Hide panel"
+          label="Hide dock"
           shortcut={shortcutLabel('preview.toggle')}
           onClick={props.onCollapse}
         >
@@ -322,7 +322,16 @@ export function RunPane(props: RunPaneProps) {
         </IconButton>
       </header>
 
-      {usable && tab === 'preview' && (
+      {tab === undefined && (
+        <DockLauncher
+          workspace={workspace}
+          changes={changes.kind === 'ready' ? changes.changes : props.changeSummary}
+          browser={status}
+          onOpen={props.onTabChange}
+        />
+      )}
+
+      {tab === 'preview' && (
         <div className={styles.addressBar}>
           <AddressBar
             preview={preview}
@@ -414,7 +423,7 @@ export function RunPane(props: RunPaneProps) {
         </div>
       )}
 
-      {tab === 'changes' && workspace && (
+      {tab === 'changes' && (
         <>
           <ShipBar
             workspace={workspace}
@@ -437,7 +446,7 @@ export function RunPane(props: RunPaneProps) {
           />
         </>
       )}
-      {tab === 'files' && workspace && (
+      {tab === 'files' && (
         <FilesView
           workspaceId={workspace.id}
           changed={changed}
@@ -479,15 +488,12 @@ export function RunPane(props: RunPaneProps) {
           </>
         ) : (
           <div className={styles.body}>
-            {!project ? null : workspace && !usable ? (
-              <p className={styles.quiet}>Nothing runs in this workspace.</p>
-            ) : reviewing && !editingRecipe && !recipeNeedsAttention ? (
+            {!project ? null : reviewing && !editingRecipe && !recipeNeedsAttention ? (
               <div className={styles.status}>
-                <p className={styles.headline}>Nothing to preview yet</p>
+                <p className={styles.headline}>Nothing to show yet</p>
                 <p className={styles.detail}>
-                  {workspace
-                    ? `Enter the address of a server you started above, or set up how ${project.name} runs so each workspace can start its own.`
-                    : `Set up how ${project.name} runs, and each task can start its own copy of the app to preview here. Agents work without it.`}
+                  Enter the address of a server you started above, or set up how {project.name} runs
+                  so each workspace can start its own.
                 </p>
                 <div className={styles.actions}>
                   <Button
@@ -516,23 +522,6 @@ export function RunPane(props: RunPaneProps) {
                   if (startNow) start();
                 }}
               />
-            ) : !workspace ? (
-              approved && (
-                <div className={styles.status}>
-                  <p className={styles.detail}>Each new workspace in {project.name} runs:</p>
-                  <RecipeSummary recipe={approved} />
-                  <div className={styles.actions}>
-                    <Button
-                      variant="quiet"
-                      onClick={() => {
-                        props.onEditRecipe(true);
-                      }}
-                    >
-                      Edit recipe
-                    </Button>
-                  </div>
-                </div>
-              )
             ) : (
               <>
                 <EnvironmentDetail
@@ -563,7 +552,6 @@ export function RunPane(props: RunPaneProps) {
   );
 }
 
-const idle: EnvironmentState = { phase: 'idle' };
 const off = { kind: 'off' } as const;
 const notRunning = { glyph: 'idle', text: 'Not running', label: 'not running' } as const;
 
@@ -746,7 +734,7 @@ function portList(ports: readonly number[]): string {
   return ports.length === 1 ? `port ${ports[0]}` : `ports ${ports.join(', ')}`;
 }
 
-interface ToolbarStatus {
+export interface ToolbarStatus {
   readonly glyph: GlyphState;
   readonly text: string;
   /** Accessible name for the glyph. */
@@ -755,36 +743,18 @@ interface ToolbarStatus {
 }
 
 function toolbarStatus({
-  workspace,
   environment,
   page,
   preview,
   reviewing,
   elapsed,
 }: {
-  workspace: WorkspaceInfo | undefined;
   environment: EnvironmentState;
   page: { url: string } | null;
   preview: PreviewState | null | undefined;
   reviewing: boolean;
   elapsed: number;
 }): ToolbarStatus {
-  if (!workspace) {
-    return reviewing
-      ? { glyph: 'attention', text: 'Recipe needs review', label: 'needs review' }
-      : { glyph: 'idle', text: 'Not running', label: 'not running' };
-  }
-  if (workspace.archived) return { glyph: 'idle', text: 'Archived', label: 'archived' };
-  switch (workspace.checkout.kind) {
-    case 'missing':
-      return { glyph: 'unknown', text: 'Folder missing', label: 'missing' };
-    case 'incomplete':
-      return { glyph: 'unknown', text: 'Creation interrupted', label: 'interrupted' };
-    case 'unknown':
-      return { glyph: 'unknown', text: 'Not checked yet', label: 'not checked' };
-    case 'ready':
-      break;
-  }
   const { glyph } = serviceState(environment);
   if (page) {
     if (preview?.error)
