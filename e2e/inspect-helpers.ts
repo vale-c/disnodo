@@ -73,7 +73,7 @@ export async function pointAt(
 
 export async function openPage(launched: LaunchedWorkspace, port: number): Promise<Page> {
   const { window } = launched;
-  await window.getByRole('tab', { name: /^Preview/ }).click();
+  await window.getByRole('tab', { name: /^Browser/ }).click();
   const address = window.getByRole('textbox', { name: 'Address' });
   await address.fill(String(port));
   await address.press('Enter');
