@@ -2,6 +2,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
 import type { Readable } from 'node:stream';
 import { setTimeout as delay } from 'node:timers/promises';
+import type { WorkspaceId } from '@shared/workspace';
 import { liveGroupMembers } from './inspect';
 
 /**
@@ -47,8 +48,35 @@ export interface StopResult {
   readonly escalated: boolean;
 }
 
+/**
+ * A recipe's running service as its environment uses it: started here, or held by the
+ * persistent runtime so it keeps running while the app is closed.
+ */
+export interface ServiceProcess {
+  /** Held by the persistent runtime, so a quit that keeps sessions running keeps it too. */
+  readonly persistent: boolean;
+  readonly group: number;
+  readonly exit: ProcessExit | undefined;
+  readonly exited: Promise<ProcessExit>;
+  /** The most recent combined output, bounded. */
+  readonly output: string;
+  onOutput(listener: (chunk: string) => void): () => void;
+  stop(options?: { graceMs?: number }): Promise<StopResult>;
+}
+
+/** Starts a workspace's service, here or in the persistent runtime. */
+export type ServiceStarter = (
+  workspaceId: WorkspaceId,
+  spec: OwnedProcessSpec,
+) => Promise<ServiceProcess>;
+
+/** Starts a service in the app, which ends it when the app exits. */
+export const startLocalService: ServiceStarter = (_workspaceId, spec) => OwnedProcess.start(spec);
+
 /** Bytes of combined stdout/stderr kept for diagnostics. */
 const outputLimit = 256 * 1024;
+/** How often a group left behind by a command that exited is looked at. */
+const groupWatchMs = 250;
 /** How long an exit waits for output: processes left in the group may hold the pipes open. */
 const drainLimitMs = 250;
 
@@ -57,7 +85,8 @@ const drainLimitMs = 250;
  * bare PID, so stopping it also stops everything it started in that group.
  * POSIX only.
  */
-export class OwnedProcess {
+export class OwnedProcess implements ServiceProcess {
+  readonly persistent = false;
   readonly #group: number;
   readonly #listeners = new Set<(chunk: string) => void>();
   #output = '';
@@ -80,6 +109,7 @@ export class OwnedProcess {
       child.once('exit', (code, signal) => {
         const exit = { code, signal };
         this.#exit = exit;
+        this.#watchGroup();
         // 'exit' can arrive before the last output is read; let the pipes drain first.
         void drained([child.stdout, child.stderr]).then(() => {
           resolve(exit);
@@ -142,6 +172,27 @@ export class OwnedProcess {
       throw new Error(`Process group ${this.#group} survived SIGKILL`);
     }
     return { escalated: true };
+  }
+
+  /**
+   * Once the command has exited, its group ID belongs to nobody as soon as the last process it
+   * left behind ends, and may then be given to unrelated processes. Looked at until then, so a
+   * later stop knows the group is gone instead of signalling whoever holds the ID.
+   */
+  #watchGroup(): void {
+    const gone = () => {
+      try {
+        return !this.#signal(0);
+      } catch {
+        // A member that cannot be signalled is alive.
+        return false;
+      }
+    };
+    if (gone()) return;
+    const timer = setInterval(() => {
+      if (gone()) clearInterval(timer);
+    }, groupWatchMs);
+    timer.unref();
   }
 
   /** Signals the group unless it is known to be gone; false when it no longer exists. */

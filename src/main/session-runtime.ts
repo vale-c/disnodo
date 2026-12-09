@@ -17,6 +17,7 @@ import {
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { app, safeStorage } from 'electron';
+import { startLocalService, type ServiceStarter } from '../core/process/owned-process';
 import { inheritableDescriptors } from '../core/runtime/descriptors';
 import {
   otherRuntimes,
@@ -202,15 +203,26 @@ export class SessionRuntime {
     try {
       connection = await this.#ensure();
     } catch (error) {
-      const reason = error instanceof Error ? error.message : String(error);
-      console.error('[runtime] the session runtime cannot be used:', reason);
-      if (!this.#saidUnavailable) {
-        this.#saidUnavailable = true;
-        this.#onUnavailable?.(reason);
-      }
+      this.#unavailable(error);
       return spawnLocal(id, spec, size, onChange);
     }
     return connection.spawner(id, spec, size, onChange);
+  };
+
+  /**
+   * Starts a recipe's service in the runtime, like a session. A runtime built before it could run
+   * services, which still holds sessions, leaves the service to the app.
+   */
+  readonly serviceStarter: ServiceStarter = async (workspaceId, spec) => {
+    let connection: RuntimeConnection;
+    try {
+      connection = await this.#ensure();
+    } catch (error) {
+      this.#unavailable(error);
+      return startLocalService(workspaceId, spec);
+    }
+    if (!connection.runsServices) return startLocalService(workspaceId, spec);
+    return connection.startService(workspaceId, spec);
   };
 
   /** Called once when new sessions start in the app because the runtime cannot be used. */
@@ -288,6 +300,15 @@ export class SessionRuntime {
     runtimeDiedHere(this.#paths.identity);
   }
 
+  #unavailable(error: unknown): void {
+    const reason = error instanceof Error ? error.message : String(error);
+    console.error('[runtime] the session runtime cannot be used:', reason);
+    if (!this.#saidUnavailable) {
+      this.#saidUnavailable = true;
+      this.#onUnavailable?.(reason);
+    }
+  }
+
   get connection(): RuntimeConnection | undefined {
     return this.#connection;
   }
@@ -296,7 +317,7 @@ export class SessionRuntime {
     const current = this.#connection;
     if (current && !current.lost) {
       // A runtime of another build is replaced, but only while it holds nothing.
-      if (current.runtime.build === this.#options.build || current.sessionCount > 0) return current;
+      if (current.runtime.build === this.#options.build || current.held > 0) return current;
       console.log('[runtime] replacing an idle runtime of build', current.runtime.build);
       this.#connection = undefined;
       await current.shutdown();
@@ -341,14 +362,11 @@ export class SessionRuntime {
       for (const listener of this.#lostListeners) listener(reason);
     });
     this.#connection = connection;
-    if (
-      connection.runtime.build !== this.#options.build &&
-      connection.initialSessions.length === 0
-    ) {
+    if (connection.runtime.build !== this.#options.build && connection.held === 0) {
       // Nothing to keep: start this build's runtime instead.
       this.#connection = undefined;
       await connection.shutdown();
-      return this.#ensure();
+      return this.#start();
     }
     this.#onConnected?.(connection);
     return connection;

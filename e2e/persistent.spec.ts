@@ -13,7 +13,15 @@ import {
   typeInTerminal,
   waitForTerminal,
 } from './terminal-helpers';
-import { addProject, createRepo, createWorkspace, openTerminal } from './workspace';
+import { processesMentioning } from './preview-helpers';
+import {
+  addProject,
+  approveRecipe,
+  createRepo,
+  createWorkspace,
+  nodeCommand,
+  openTerminal,
+} from './workspace';
 
 // Sessions kept by the persistent runtime outlive the app: a SIGKILL of the app, a quit, and a
 // relaunch find the same shells, with their screens, still taking input. Stopping everything
@@ -181,6 +189,148 @@ test.describe('sessions that keep running', () => {
         for (const pid of runtimesFor(userDataDir)) process.kill(pid, 'SIGKILL');
         await rm(userDataDir, { recursive: true, force: true });
       }
+      await repo.remove();
+    }
+  });
+
+  test('a recipe service keeps running through a crash and a quit, and dies with its runtime', async () => {
+    test.setTimeout(150_000);
+    const marker = `kept-service-${process.pid}-${Date.now()}`;
+    const server = `/*${marker}*/ require('http').createServer((q, s) => s.end('kept')).listen(process.env.PORT, '127.0.0.1', () => console.log('serving ' + process.pid))`;
+    const repo = await createRepo({ recipe: { run: nodeCommand(server) } });
+    let userDataDir: string | undefined;
+    const runs: LaunchedApp[] = [];
+    const launch = async () => {
+      const run = await launchApp(env, {
+        keepUserData: true,
+        ...(userDataDir !== undefined && { userDataDir }),
+      });
+      userDataDir = run.userDataDir;
+      runs.push(run);
+      return run;
+    };
+    const environment = async (page: Page) => {
+      const [workspace] = await page.evaluate(() => window.disnodo.workspaces.list());
+      return workspace?.environment;
+    };
+    const page = async (run: LaunchedApp) => {
+      await expect
+        .poll(
+          async () => {
+            const state = await environment(run.window);
+            return state?.phase === 'running' ? state.page?.port : undefined;
+          },
+          { timeout: 30_000 },
+        )
+        .toBeDefined();
+      const state = await environment(run.window);
+      return (state as { page: { port: number } }).page.port;
+    };
+    // The server itself, not the shells that started it.
+    const serverPids = () =>
+      processesMentioning(marker).filter((found) => {
+        try {
+          return readlinkSync(`/proc/${found}/exe`).includes('electron');
+        } catch {
+          return false;
+        }
+      });
+    const answers = (port: number) =>
+      fetch(`http://127.0.0.1:${port}/`).then(
+        (response) => response.text(),
+        () => 'nothing',
+      );
+    try {
+      const first = await launch();
+      expect(
+        (
+          await first.window.evaluate(() =>
+            window.disnodo.settings.set({ persistentSessions: true }),
+          )
+        ).ok,
+      ).toBe(true);
+      const project = await addProject(first, repo.root);
+      await approveRecipe(first.window, project);
+      const workspace = await createWorkspace(first.window, project, 'Kept server');
+      await first.window.evaluate((id) => window.disnodo.workspaces.start(id), workspace.id);
+      const port = await page(first);
+      expect(port).toBe(workspace.ports[0]);
+      expect(await answers(port)).toBe('kept');
+      const [pid] = serverPids();
+      expect(pid).toBeDefined();
+      // The runtime runs it.
+      const runtime = runtimePid(first.userDataDir)!;
+      expect(runtime).toBeDefined();
+      const ancestors = (from: number) => {
+        const found: number[] = [];
+        for (let at = from; at > 1;) {
+          at = Number(readFileSync(`/proc/${at}/stat`, 'utf8').split(') ')[1]!.split(' ')[1]);
+          found.push(at);
+        }
+        return found;
+      };
+      expect(ancestors(pid!)).toContain(runtime);
+
+      // A crash of the app leaves it serving; the next run shows it as running, with its log.
+      await killApp(first);
+      expect(await answers(port)).toBe('kept');
+      const second = await launch();
+      expect(await page(second)).toBe(port);
+      const log = await second.window.evaluate(
+        (id) => window.disnodo.workspaces.output(id, 0),
+        workspace.id,
+      );
+      expect(log.text).toContain(`serving ${pid}`);
+
+      // A quit leaves it serving too, and the next run can stop and start it.
+      await answerConfirmations(second.app, 1);
+      const quit = once(second.app.process(), 'exit');
+      await second.app.evaluate(({ app }) => {
+        setImmediate(() => {
+          app.quit();
+        });
+      });
+      expect(await quit).toEqual([0, null]);
+      expect(isProcessAlive(pid!)).toBe(true);
+      const third = await launch();
+      expect(await page(third)).toBe(port);
+      expect(runtimesFor(third.userDataDir)).toEqual([runtime]);
+      expect(
+        await third.window.evaluate((id) => window.disnodo.workspaces.stop(id), workspace.id),
+      ).toMatchObject({ ok: true });
+      await expect.poll(() => isProcessAlive(pid!)).toBe(false);
+      await third.window.evaluate((id) => window.disnodo.workspaces.start(id), workspace.id);
+      expect(await page(third)).toBe(port);
+      const [restarted] = serverPids();
+      expect(restarted).toBeDefined();
+
+      // Nothing the runtime ran outlives it, even when it is killed outright.
+      await answerConfirmations(third.app, 0);
+      process.kill(runtime, 'SIGKILL');
+      await expect.poll(() => isProcessAlive(restarted!), { timeout: 15_000 }).toBe(false);
+      await expect.poll(async () => (await environment(third.window))?.phase).toBe('exited');
+      expect(await answers(port)).toBe('nothing');
+
+      // Started again, in a new runtime; quit and stop all ends it and the runtime.
+      await third.window.evaluate((id) => window.disnodo.workspaces.start(id), workspace.id);
+      expect(await page(third)).toBe(port);
+      const [last] = serverPids();
+      expect(last).toBeDefined();
+      expect(ancestors(last!)).toContain(runtimePid(third.userDataDir));
+      await answerConfirmations(third.app, 0);
+      const stopped = once(third.app.process(), 'exit');
+      await third.window.evaluate(() => window.disnodo.quitAndStopAll());
+      expect(await stopped).toEqual([0, null]);
+      await expect.poll(() => isProcessAlive(last!)).toBe(false);
+      await expect.poll(() => runtimesFor(third.userDataDir)).toEqual([]);
+      expect(await answers(port)).toBe('nothing');
+    } finally {
+      for (const run of runs) await run.close().catch(() => undefined);
+      if (userDataDir) {
+        for (const pid of runtimesFor(userDataDir)) process.kill(pid, 'SIGKILL');
+        await rm(userDataDir, { recursive: true, force: true });
+      }
+      for (const pid of processesMentioning(marker)) process.kill(pid, 'SIGKILL');
       await repo.remove();
     }
   });

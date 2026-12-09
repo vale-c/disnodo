@@ -45,11 +45,12 @@ These alternatives were rejected:
 | Archive | Asks before it ends terminal jobs, cancels setup and stops the service. Refuses while processes the service left behind still hold its ports. A start, setup or terminal that arrives meanwhile is refused. | Kept | Kept, with the service's output. Restore makes it active again and starts nothing. |
 | Delete | Stopped, as for Archive. | The folder is removed and the branch stays. Uncommitted work is refused unless the developer discards exactly what the question named. A locked worktree is refused. | Removed |
 | Forget | Allowed only when the folder is gone or its creation was interrupted. | The branch and any files left in the folder stay. | Removed |
-| Quit | Stopped, after Disnodo asks about running terminal jobs. | Kept | Kept |
-| Runtime crash | Ended by each supervisor once the runtime's lifeline pipe closes. | Kept | Kept |
-| Relaunch | Nothing starts. | Kept. A folder deleted outside Disnodo shows as missing, with Forget as the way out. Until Disnodo has checked a worktree, it offers no Forget. | Kept |
+| Quit | Stopped, after Disnodo asks about running terminal jobs. With **Keep running after quit** on, a service started while it was on keeps running in the session runtime. Setup is always cancelled. | Kept | Kept |
+| App crash | Ended by each supervisor once the app's lifeline pipe closes. A service the session runtime runs keeps running. | Kept | Kept |
+| Session runtime crash | Its services end by the same lifeline, which the runtime holds: `SIGTERM`, then `SIGKILL` after 5 seconds. Each reads as ended. | Kept | Kept |
+| Relaunch | Nothing starts. A service the session runtime kept shows as running again, with its page and the output it wrote meanwhile, or as exited if it ended while Disnodo was closed. | Kept. A folder deleted outside Disnodo shows as missing, with Forget as the way out. Until Disnodo has checked a worktree, it offers no Forget. | Kept |
 
-End-to-end tests cover every row: `e2e/workspaces.spec.ts`, and `e2e/preview.spec.ts` for quit. The refusals for held ports and unchecked worktrees have unit tests in `src/core/workspace/manager.test.ts`. Terminals follow [terminal-sessions.md](terminal-sessions.md).
+End-to-end tests cover every row: `e2e/workspaces.spec.ts`, `e2e/preview.spec.ts` for quit, and `e2e/persistent.spec.ts` for services the session runtime keeps. The refusals for held ports and unchecked worktrees have unit tests in `src/core/workspace/manager.test.ts`. Terminals follow [terminal-sessions.md](terminal-sessions.md).
 
 ## Limits
 
