@@ -232,4 +232,38 @@ test.describe('sessions that keep running', () => {
       await repo.remove();
     }
   });
+
+  test('quit and stop all ends a runtime that no longer answers, and everything it ran', async () => {
+    test.setTimeout(90_000);
+    const repo = await createRepo();
+    let userDataDir: string | undefined;
+    let run: LaunchedApp | undefined;
+    try {
+      run = await launchApp(env, { keepUserData: true });
+      userDataDir = run.userDataDir;
+      await run.window.evaluate(() => window.disnodo.settings.set({ persistentSessions: true }));
+      const project = await addProject(run, repo.root);
+      await createWorkspace(run.window, project, 'Kept work');
+      await showWorkspace(run.window, 'Kept work');
+      await openTerminal(run.window);
+      await expect.poll(async () => (await running(run!.window)).length).toBe(1);
+      const [shell] = await running(run.window);
+      const runtime = runtimePid(userDataDir)!;
+      // Stuck: it holds its socket and its sessions, and answers nothing, not even SIGTERM.
+      process.kill(runtime, 'SIGSTOP');
+      await answerConfirmations(run.app, 0);
+      const stopped = once(run.app.process(), 'exit');
+      await run.window.evaluate(() => window.disnodo.quitAndStopAll());
+      expect(await stopped).toEqual([0, null]);
+      await expect.poll(() => isProcessAlive(runtime)).toBe(false);
+      await expect.poll(() => isProcessAlive(shell!.pid)).toBe(false);
+    } finally {
+      await run?.close().catch(() => undefined);
+      if (userDataDir) {
+        for (const pid of runtimesFor(userDataDir)) process.kill(pid, 'SIGKILL');
+        await rm(userDataDir, { recursive: true, force: true });
+      }
+      await repo.remove();
+    }
+  });
 });

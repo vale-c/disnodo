@@ -162,6 +162,54 @@ describe('the runtime connection', () => {
     expect(wire.includes(ring.store.key.toString('hex'))).toBe(false);
   });
 
+  it('does not take a stall of the app itself for a runtime that stopped answering', async () => {
+    const { paths, key } = await startRuntime();
+    const hidden = `${paths.socket}.real`;
+    renameSync(paths.socket, hidden);
+    // Holds what the runtime sends while `held` is set, to hand it over at a chosen moment.
+    let held: Buffer[] | undefined;
+    let toApp: ((chunk: Buffer) => void) | undefined;
+    const relay = createServer((app) => {
+      const upstream = createConnection(hidden);
+      toApp = (chunk) => app.write(chunk);
+      upstream.on('data', (chunk) => {
+        if (held) held.push(chunk);
+        else app.write(chunk);
+      });
+      app.on('data', (chunk) => upstream.write(chunk));
+      app.on('close', () => upstream.destroy());
+    });
+    await new Promise<void>((resolve) => relay.listen(paths.socket, resolve));
+    cleanups.push(() => new Promise((resolve) => relay.close(resolve)));
+    const app = await connect(paths.socket, key);
+    const id = randomUUID() as TerminalSessionId;
+    await app.spawner(id, shell('sleep 30'), { cols: 80, rows: 24 }, () => undefined);
+    held = [];
+    const answer = app.call({ op: 'screenText', id, count: 5 }, 300);
+    await vi.waitFor(() => {
+      expect(held?.length).toBeGreaterThan(0);
+    });
+    // The answer reaches the app's socket, then the app's own event loop is stuck past the
+    // deadline before it reads it.
+    // As after a stall, the next turn of the event loop finds the deadline passed and the answer
+    // unread at once.
+    await new Promise<void>((resolve) => {
+      setTimeout(() => {
+        setImmediate(() => {
+          for (const chunk of held ?? []) toApp?.(chunk);
+          held = undefined;
+          const until = Date.now() + 500;
+          while (Date.now() < until) {
+            // Busy.
+          }
+          resolve();
+        });
+      }, 150);
+    });
+    await expect(answer).resolves.toBeTypeOf('string');
+    expect(app.lost).toBe(false);
+  });
+
   it('takes a runtime that stops answering for lost, rather than waiting on it forever', async () => {
     const { paths, key } = await startRuntime();
     const hidden = `${paths.socket}.real`;

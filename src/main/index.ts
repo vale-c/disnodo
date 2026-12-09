@@ -210,7 +210,7 @@ async function offerToStop(runtime: SessionRuntime, found: readonly UnreachableR
     ? await dialog.showMessageBox(mainWindow, options)
     : await dialog.showMessageBox(options);
   if (response !== 0) return;
-  for (const { runtime: identity } of found) runtime.stopUnreachable(identity);
+  await Promise.all(found.map(({ runtime: identity }) => runtime.stopUnreachable(identity)));
 }
 
 if (!app.requestSingleInstanceLock()) {
@@ -257,6 +257,7 @@ if (!app.requestSingleInstanceLock()) {
     },
     shutdown: async (everything) => {
       const stopAll = everything || !keepSessions();
+      runtime?.prepareToQuit();
       await Promise.allSettled([terminals?.shutdown({ stopAll }), manager?.shutdown()]);
       if (stopAll)
         await runtime?.stopAll().catch((error: unknown) => {
@@ -301,9 +302,10 @@ if (!app.requestSingleInstanceLock()) {
     terminals = host;
     // Sessions the runtime kept running while the app was closed come back before anything
     // reads the session list, whatever the setting is now.
+    runtime?.onConnected((connection) => {
+      host.adopt((changed) => connection.adopt(changed));
+    });
     const reconnected = runtime ? await runtime.reconnect() : undefined;
-    const kept = reconnected?.connection;
-    if (kept) host.adopt((changed) => kept.adopt(changed));
     runtime?.onUnavailable((reason) => {
       tell({
         type: 'warning',

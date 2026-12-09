@@ -150,7 +150,10 @@ export class TerminalHost {
       this.#changed(id);
     })) {
       const { id } = session.info;
-      if (this.#sessions.has(id)) continue;
+      // A session already here stays, unless it is one a lost connection to the runtime showed
+      // as ended: the runtime may still hold it, and now hands it back.
+      const here = this.#sessions.get(id);
+      if (here && !(here.persistent && here.info.status.kind !== 'running')) continue;
       this.#past.delete(id);
       this.#sessions.set(id, session);
       const left = remainsOf(session.info);
@@ -173,7 +176,8 @@ export class TerminalHost {
     const jobs = await Promise.all(
       [...this.#sessions.values()]
         .filter((session) => which(session.info))
-        .map((session) => session.foregroundJob()),
+        // A session whose runtime does not answer has no job to name; it must not stop a quit.
+        .map((session) => session.foregroundJob().catch(() => undefined)),
     );
     return jobs.flatMap((job) => job ?? []);
   }
