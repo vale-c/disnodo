@@ -9,8 +9,8 @@ export interface Listener {
   readonly host: string;
 }
 
-/** Processes whose sockets are listed: one process group, or one process. */
-type Holders = { readonly group: number } | { readonly pid: number };
+/** Processes whose sockets are listed: one process group, one session, or one process. */
+type Holders = { readonly group: number } | { readonly session: number } | { readonly pid: number };
 
 /**
  * The loopback-reachable TCP ports that processes in `group` listen on,
@@ -19,9 +19,22 @@ type Holders = { readonly group: number } | { readonly pid: number };
  * only have inherited. So a page found here is the group's own. Linux reads
  * procfs; macOS asks lsof, which is untested.
  */
-export async function ownedListeners(group: number): Promise<Listener[]> {
+export function ownedListeners(group: number): Promise<Listener[]> {
+  return heldListeners({ group });
+}
+
+/**
+ * The loopback-reachable TCP ports that processes in the session `session` listen on, lowest
+ * first: what a terminal's shell and every job it started serve, since a shell puts each job in
+ * a process group of its own but keeps them in its session. The runtime's own ports never show.
+ */
+export function sessionListeners(session: number): Promise<Listener[]> {
+  return heldListeners({ session });
+}
+
+async function heldListeners(holders: Holders): Promise<Listener[]> {
   const [listeners, inherited] = await Promise.all([
-    listenersOf({ group }),
+    listenersOf(holders),
     listenersOf({ pid: process.pid }),
   ]);
   const runtimePorts = new Set(inherited.map((listener) => listener.port));
@@ -42,7 +55,12 @@ function listenersOf(holders: Holders): Promise<Listener[]> {
 }
 
 async function procfsListeners(holders: Holders): Promise<Listener[]> {
-  const pids = 'pid' in holders ? [holders.pid] : await processesInGroup(holders.group);
+  const pids =
+    'pid' in holders
+      ? [holders.pid]
+      : 'group' in holders
+        ? await processesWith('group', holders.group)
+        : await processesWith('session', holders.session);
   const inodes = new Set((await Promise.all(pids.map(socketInodes))).flat());
   if (inodes.size === 0) return [];
   const listeners: Listener[] = [];
@@ -81,21 +99,23 @@ async function socketInodes(pid: number): Promise<string[]> {
 }
 
 /**
- * PIDs whose process group is `group`, from each /proc/<pid>/stat. Read
+ * PIDs whose process group or session is `id`, from each /proc/<pid>/stat. Read
  * concurrently: one read after another takes tens of milliseconds on a
  * desktop with a few hundred processes.
  */
-async function processesInGroup(group: number): Promise<number[]> {
+async function processesWith(field: 'group' | 'session', id: number): Promise<number[]> {
   const pids = (await readdir('/proc')).filter((entry) => /^\d+$/.test(entry)).map(Number);
-  const groups = await Promise.all(pids.map(groupOf));
-  return pids.filter((_, index) => groups[index] === group);
+  const ids = await Promise.all(pids.map((pid) => statField(pid, field)));
+  return pids.filter((_, index) => ids[index] === id);
 }
 
-async function groupOf(pid: number): Promise<number | undefined> {
+async function statField(pid: number, field: 'group' | 'session'): Promise<number | undefined> {
   try {
     const stat = await readFile(`/proc/${pid}/stat`, 'utf8');
-    // The command name is in parentheses and may contain anything, spaces included.
-    return Number(stat.slice(stat.lastIndexOf(')') + 2).split(' ')[2]);
+    // The command name is in parentheses and may contain anything, spaces included. After it
+    // come the state, the parent, the process group and the session.
+    const fields = stat.slice(stat.lastIndexOf(')') + 2).split(' ');
+    return Number(fields[field === 'group' ? 2 : 3]);
   } catch {
     // Exited meanwhile.
     return undefined;
@@ -144,8 +164,27 @@ function loopbackHost(address: string, family: 4 | 6): string | undefined {
 
 const execFileAsync = promisify(execFile);
 
+/** The processes of a session, from pgrep, where there is no procfs. */
+async function sessionProcesses(session: number): Promise<number[]> {
+  try {
+    const { stdout } = await execFileAsync('pgrep', ['-s', String(session)], { timeout: 2_000 });
+    return stdout.split('\n').filter(Boolean).map(Number);
+  } catch {
+    // pgrep exits 1 when it finds nothing.
+    return [];
+  }
+}
+
 async function lsofListeners(holders: Holders): Promise<Listener[]> {
-  const selector = 'pid' in holders ? ['-p', String(holders.pid)] : ['-g', String(holders.group)];
+  let selector: string[];
+  if ('pid' in holders) selector = ['-p', String(holders.pid)];
+  else if ('group' in holders) selector = ['-g', String(holders.group)];
+  else {
+    // lsof selects no session, so its processes are found first.
+    const pids = await sessionProcesses(holders.session);
+    if (pids.length === 0) return [];
+    selector = ['-p', pids.join(',')];
+  }
   let output: string;
   try {
     ({ stdout: output } = await execFileAsync(

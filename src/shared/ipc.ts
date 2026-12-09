@@ -17,6 +17,8 @@ export const channels = {
   terminalKill: 'terminal:kill',
   terminalClose: 'terminal:close',
   terminalRename: 'terminal:rename',
+  /** The local servers a workspace's terminals started. */
+  terminalServers: 'terminal:servers',
   /** Runtime → renderer: ordered output for attached sessions. */
   terminalEvent: 'terminal:event',
   /** Runtime → renderer: the session list changed; query it again. */

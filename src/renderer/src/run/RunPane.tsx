@@ -16,7 +16,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { exitedCleanly } from '@shared/attention';
 import { originOf } from '@shared/origin';
 import type { CommandResult } from '@shared/ipc';
-import type { PreviewState, ViewportFrame } from '@shared/preview';
+import { localAddress, type PreviewState, type ViewportFrame } from '@shared/preview';
 import type {
   ChangedFile,
   ChangeSummary,
@@ -41,6 +41,7 @@ import { PageErrors } from './PageErrors';
 import { PreviewSurface, type Overlay } from './PreviewSurface';
 import { DockLauncher } from './DockLauncher';
 import { toolbarStatus, useElapsed } from './service-status';
+import { TerminalServers, useTerminalServers } from './TerminalServers';
 import { panelTabs, tabTitles, type PanelTab } from './dock';
 import { useViewport, ViewportMenu } from './ViewportMenu';
 import styles from './RunPane.module.css';
@@ -135,6 +136,8 @@ export function RunPane(props: RunPaneProps) {
   const inspect = showsPage ? (preview?.inspect ?? off) : off;
   const inspectable = showsPage && !preview?.error;
   const previewApi = window.disnodo.preview;
+  // What the workspace's terminals serve, while the browser has no page to show instead.
+  const servers = useTerminalServers(workspace.id, tab === 'preview' && !showsPage && !page);
   const [inspectError, setInspectError] = useState<string>();
   const startInspecting = async () => {
     const result = await previewApi.inspect(true);
@@ -442,17 +445,28 @@ export function RunPane(props: RunPaneProps) {
           </>
         ) : (
           <div className={styles.body}>
+            <TerminalServers
+              servers={servers}
+              onOpen={(address) => {
+                props.onViewChange('page');
+                void previewApi.open(localAddress(address) ?? address);
+              }}
+            />
             {!project ? null : !running && !approved ? (
               <div className={styles.status}>
-                <p className={styles.headline}>
-                  {recipeNeedsAttention
-                    ? `How ${project.name} runs changed`
-                    : 'Nothing to show yet'}
-                </p>
+                {(recipeNeedsAttention || servers.length === 0) && (
+                  <p className={styles.headline}>
+                    {recipeNeedsAttention
+                      ? `How ${project.name} runs changed`
+                      : 'Nothing to show yet'}
+                  </p>
+                )}
                 <p className={styles.detail}>
                   {recipeNeedsAttention
                     ? 'Review it before this workspace runs again.'
-                    : `Enter the address of a server you started above, or run this workspace’s own copy of ${project.name}.`}
+                    : servers.length === 0
+                      ? `Type a server’s address in the bar above, or run this workspace’s own copy of ${project.name}.`
+                      : `You can also type another address above, or run this workspace’s own copy of ${project.name}.`}
                 </p>
                 <div className={styles.actions}>
                   <Button onClick={recipeNeedsAttention ? props.onEditRun : props.onRun}>
