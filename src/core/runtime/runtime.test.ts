@@ -327,6 +327,95 @@ describe('the runtime connection', () => {
   });
 });
 
+describe('services the runtime runs', () => {
+  const service = (command: string) => ({
+    command,
+    cwd: homedir(),
+    env: { PATH: process.env['PATH'] ?? '/usr/bin:/bin' },
+  });
+  const groupAlive = (group: number) => {
+    try {
+      process.kill(-group, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  it('keep running without an app, and the next app gets their output, their exit and their stop', async () => {
+    const { paths, key } = await startRuntime();
+    const ring = keyring(key);
+    const first = await connect(paths.socket, ring.store.key, ring.storeKey);
+    const workspaceId = randomUUID() as WorkspaceId;
+    const started = await first.startService(
+      workspaceId,
+      service('echo serving; sleep 30 & sleep 30'),
+    );
+    cleanups.push(() => {
+      if (groupAlive(started.group)) process.kill(-started.group, 'SIGKILL');
+    });
+    await vi.waitFor(() => {
+      expect(started.output).toContain('serving');
+    });
+    first.close();
+
+    const second = await connect(paths.socket, ring.store.key, ring.storeKey);
+    const [adopted] = second.adoptServices();
+    expect(adopted?.workspaceId).toBe(workspaceId);
+    expect(adopted?.service.group).toBe(started.group);
+    expect(adopted?.service.output).toContain('serving');
+    expect(adopted?.service.exit).toBeUndefined();
+    expect(second.adoptServices()).toEqual([]);
+    expect(second.held).toBe(1);
+
+    // The whole group stops, the background sleep too.
+    await adopted!.service.stop({ graceMs: 1_000 });
+    expect(groupAlive(started.group)).toBe(false);
+    await expect(adopted!.service.exited).resolves.toMatchObject({ code: null });
+    expect(second.held).toBe(0);
+  });
+
+  it('report how a service ended while no app was there', async () => {
+    const { paths, key } = await startRuntime();
+    const ring = keyring(key);
+    const first = await connect(paths.socket, ring.store.key, ring.storeKey);
+    await first.startService(randomUUID() as WorkspaceId, service('echo bye; exit 3'));
+    first.close();
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    const second = await connect(paths.socket, ring.store.key, ring.storeKey);
+    const [adopted] = second.adoptServices();
+    expect(adopted?.service.output).toContain('bye');
+    await expect(adopted!.service.exited).resolves.toEqual({ code: 3, signal: null });
+  });
+
+  it('keep an idle runtime alive while they run, and let it exit once they end', async () => {
+    const { paths, key, exited } = await startRuntime(undefined, undefined, 100);
+    const connection = await connect(paths.socket, key);
+    await connection.startService(randomUUID() as WorkspaceId, service('sleep 0.6'));
+    connection.close();
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(exited).not.toHaveBeenCalled();
+    await vi.waitFor(
+      () => {
+        expect(exited).toHaveBeenCalled();
+      },
+      { timeout: 3_000 },
+    );
+  });
+
+  it('end with everything else when the app stops it all', async () => {
+    const { paths, key, exited } = await startRuntime();
+    const connection = await connect(paths.socket, key);
+    const started = await connection.startService(
+      randomUUID() as WorkspaceId,
+      service('trap "" TERM; sleep 30 & sleep 30'),
+    );
+    await connection.shutdown();
+    expect(exited).toHaveBeenCalled();
+    expect(groupAlive(started.group)).toBe(false);
+  });
+});
+
 describe('the runtime socket', () => {
   it('is not taken from a runtime that answers', async () => {
     const { paths, key } = await startRuntime();

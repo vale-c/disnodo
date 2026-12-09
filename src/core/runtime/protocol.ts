@@ -8,6 +8,7 @@ import type {
   TerminalSessionInfo,
 } from '@shared/terminal';
 import type { WorkspaceId } from '@shared/workspace';
+import type { ProcessExit } from '../process/owned-process';
 
 /**
  * The persistent runtime's wire protocol: one JSON message per line, over TLS on a Unix socket.
@@ -68,6 +69,16 @@ export const launchSpec = z.object({
 
 const attachment = z.number().int().nonnegative();
 
+/** A recipe's service, which the runtime runs as a process group it owns. */
+export const serviceSpec = z.object({
+  workspaceId: z.uuid().transform((id) => id as WorkspaceId),
+  command: z.string().min(1),
+  cwd: z.string().min(1),
+  env: z.record(z.string(), z.string()),
+});
+export type ServiceSpec = z.output<typeof serviceSpec>;
+const serviceId = z.uuid();
+
 /** A call from the authenticated app. The runtime answers each with a `result`. */
 export const call = z.intersection(
   z.object({ t: z.literal('call'), seq: z.number().int().nonnegative() }),
@@ -89,6 +100,12 @@ export const call = z.intersection(
     z.object({ op: z.literal('ack'), attachment, chars: z.number().int().nonnegative() }),
     z.object({ op: z.literal('end'), id: sessionId, graceMs: z.number().int().nonnegative() }),
     z.object({ op: z.literal('dispose'), id: sessionId }),
+    z.object({ op: z.literal('serviceStart'), id: serviceId, spec: serviceSpec }),
+    z.object({
+      op: z.literal('serviceStop'),
+      id: serviceId,
+      graceMs: z.number().int().nonnegative(),
+    }),
     z.object({ op: z.literal('shutdown') }),
   ]),
 );
@@ -102,6 +119,8 @@ export type RuntimeMessage =
       readonly t: 'ready';
       readonly runtime: RuntimeIdentity;
       readonly sessions: readonly TerminalSessionInfo[];
+      /** The services it runs, running or exited. Absent from a runtime that runs none. */
+      readonly services?: readonly ServiceInfo[];
       /** The key to keep from now on. The old one works until the app confirms it stored this. */
       readonly nextKey: string;
     }
@@ -113,6 +132,8 @@ export type RuntimeMessage =
   | { readonly t: 'reset'; readonly attachment: number; readonly snapshot: string }
   | { readonly t: 'data'; readonly attachment: number; readonly data: string }
   | { readonly t: 'exit'; readonly attachment: number; readonly exit: TerminalExit }
+  | { readonly t: 'serviceOutput'; readonly id: string; readonly text: string }
+  | { readonly t: 'serviceExit'; readonly id: string; readonly exit: ProcessExit }
   /** Another app authenticated: this connection no longer controls the runtime. */
   | { readonly t: 'replaced' };
 
@@ -124,12 +145,23 @@ export interface RuntimeIdentity {
   readonly startedAt: number;
 }
 
+export interface ServiceInfo {
+  readonly id: string;
+  readonly workspaceId: WorkspaceId;
+  readonly group: number;
+  /** The most recent output, bounded. */
+  readonly output: string;
+  readonly exit: ProcessExit | null;
+}
+
 export interface CallResult {
   readonly foregroundJob: string | null;
   readonly screenText: string;
   readonly agentRunning: boolean;
   readonly sendToAgent: AgentDelivery;
   readonly create: TerminalSessionInfo;
+  readonly serviceStart: ServiceInfo;
+  readonly serviceStop: { readonly escalated: boolean };
 }
 
 /**

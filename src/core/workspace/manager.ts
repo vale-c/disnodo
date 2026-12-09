@@ -70,6 +70,11 @@ import {
   type WorktreeEntry,
 } from '../git/git';
 import { childEnvironment } from '../process/environment';
+import {
+  startLocalService,
+  type ServiceProcess,
+  type ServiceStarter,
+} from '../process/owned-process';
 import { inTransaction } from '../storage/database';
 import { Catalog, type ProjectRecord, type WorkspaceRecord } from './catalog';
 import { WorkspaceError } from './errors';
@@ -84,6 +89,8 @@ export interface WorkspaceManagerOptions {
   readonly environment: Promise<NodeJS.ProcessEnv>;
   readonly leases?: LeaseOptions;
   readonly home?: string;
+  /** Where services start, asked at each start: in the app unless it says otherwise. */
+  readonly startService?: () => ServiceStarter;
 }
 
 /** The way out when a workspace's name, or the branch or folder made from it, is taken. */
@@ -932,12 +939,37 @@ export class WorkspaceManager {
     return record.path;
   }
 
-  /** Stops every workspace's setup and service; resolves once all have settled. */
-  async shutdown(): Promise<void> {
-    const environments = [...this.#environments.values()];
+  /**
+   * Stops every workspace's setup and service, except services the persistent runtime keeps
+   * running unless `stopAll`; resolves once all have settled.
+   */
+  async shutdown({ stopAll = true }: { stopAll?: boolean } = {}): Promise<void> {
+    const environments = [...this.#environments.values()].filter(
+      (environment) => stopAll || !environment.service?.persistent,
+    );
     this.#changeListeners.clear();
     this.#outputListeners.clear();
     await Promise.allSettled(environments.map((environment) => environment.stop()));
+  }
+
+  /**
+   * Takes in the services the persistent runtime kept running while the app was closed. One whose
+   * workspace is gone or archived is stopped: nothing would show or stop it otherwise.
+   */
+  async adoptServices(
+    services: readonly { readonly workspaceId: WorkspaceId; readonly service: ServiceProcess }[],
+  ): Promise<void> {
+    await Promise.allSettled(
+      services.map(async ({ workspaceId, service }) => {
+        const record = this.#catalog.workspace(workspaceId);
+        const environment =
+          record?.archivedAt === null
+            ? await this.#environment(workspaceId).catch(() => undefined)
+            : undefined;
+        if (environment) await environment.adopt(service);
+        else await service.stop();
+      }),
+    );
   }
 
   onChange(listener: () => void): () => void {
@@ -965,6 +997,7 @@ export class WorkspaceManager {
       workspaceRoot: record.path,
       lease,
       baseEnv,
+      startService: (spec) => (this.#options.startService?.() ?? startLocalService)(id, spec),
       onSetupReady: (recipe) => {
         this.#catalog.setSetupFingerprint(id, setupFingerprintOf(recipe));
         this.#emitChange();
