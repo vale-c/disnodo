@@ -1,13 +1,15 @@
 name: CI
 
-# A pull request runs everything: checks, every end-to-end test and the packaged app, on the
-# result of merging it into master. A push to master repeats only the fast part, which catches
-# two pull requests that pass alone and break together. A change to documentation alone runs
-# the format check and nothing else.
+# A draft pull request runs only the checks and unit tests, so iterating on one costs little.
+# Once it is ready for review, it runs everything: checks, every end-to-end test and the packaged
+# app, on the result of merging it into master, and again on each push after that. A push to
+# master repeats only the fast part, which catches two pull requests that pass alone and break
+# together. A change to documentation alone runs the format check and nothing else.
 on:
   push:
     branches: [master]
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -31,7 +33,11 @@ jobs:
         id: scope
         env:
           BEFORE: ${{ github.event.before }}
+          DRAFT: ${{ github.event.pull_request.draft }}
         run: |
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] && [ "$DRAFT" != true ]; then
+            echo "full=true" >> "$GITHUB_OUTPUT"
+          fi
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then base=HEAD^1; else base=$BEFORE; fi
           if changed=$(git diff --name-only "$base" HEAD) && [ -n "$changed" ] &&
             ! grep -qvE '\.md$|^docs/|^\.github/readme/|^LICENSE$' <<<"$changed"; then
@@ -61,11 +67,11 @@ jobs:
 
       # The keyring tests run a GNOME Keyring of their own on a bus of their own.
       - name: Keyring for the end-to-end tests
-        if: steps.scope.outputs.app == 'true' && github.event_name == 'pull_request'
+        if: steps.scope.outputs.app == 'true' && steps.scope.outputs.full == 'true'
         run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends gnome-keyring dbus
 
       - name: End-to-end tests
-        if: steps.scope.outputs.app == 'true' && github.event_name == 'pull_request'
+        if: steps.scope.outputs.app == 'true' && steps.scope.outputs.full == 'true'
         run: pnpm test:e2e
 
       - name: Smoke tests
@@ -73,7 +79,7 @@ jobs:
         run: pnpm test:smoke
 
       - name: Package and run the packaged app
-        if: steps.scope.outputs.app == 'true'
+        if: steps.scope.outputs.app == 'true' && (steps.scope.outputs.full == 'true' || github.event_name == 'push')
         run: pnpm electron-builder --dir && DISNODO_TEST_PACKAGED=1 pnpm playwright test e2e/packaged.spec.ts
 
       - name: Upload end-to-end results
