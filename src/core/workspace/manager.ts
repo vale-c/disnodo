@@ -1010,8 +1010,9 @@ export class WorkspaceManager {
   }
 
   /**
-   * Hands the workspace's kept service, if one waits, to its environment; one that would not be
-   * shown there, or whose workspace closed meanwhile, is stopped. One that ended is shown as
+   * Hands the workspace's kept service, if one waits, to its environment. One that would not be
+   * shown there, or whose workspace closed meanwhile, is stopped, and stays waiting until a stop
+   * succeeds, so a later stop, archive or delete still reaches it. One that ended is shown as
    * ended, and the runtime then forgets it.
    */
   async #takeKept(id: WorkspaceId, environment: WorkspaceEnvironment): Promise<void> {
@@ -1022,16 +1023,18 @@ export class WorkspaceManager {
       kept = this.#kept.get(id);
     }
     if (!kept) return;
-    this.#kept.delete(id);
     const active = this.#catalog.workspace(id)?.archivedAt === null && !this.#closing.has(id);
-    if (!active || !environment.adopt(kept.service) || kept.service.exit) {
-      await this.#release(kept.service);
+    if (!active || !environment.adopt(kept.service)) {
+      await this.#releaseKept(id, kept);
+      return;
     }
+    this.#kept.delete(id);
+    if (kept.service.exit) await this.#release(kept.service);
   }
 
   /**
-   * Stops a kept service, sharing a stop already under way. A failed stop leaves it waiting, so a
-   * later stop or a start still reaches it, and fails every caller that waited on it.
+   * Stops a kept service, sharing a stop already under way, which every caller then waits on and
+   * fails with. A failed stop leaves the service waiting, so a later stop or start reaches it.
    */
   #stopKept(id: WorkspaceId, kept: KeptService): Promise<void> {
     kept.stopping ??= kept.service.stop().then(
@@ -1046,11 +1049,12 @@ export class WorkspaceManager {
     return kept.stopping;
   }
 
-  /** Stops a kept service nothing will show, unless something else took it or stops it. */
+  /** Stops a kept service nothing will show, unless something else took it meanwhile. */
   async #releaseKept(id: WorkspaceId, kept: KeptService): Promise<void> {
-    if (this.#kept.get(id) !== kept || kept.stopping) return;
-    this.#kept.delete(id);
-    await this.#release(kept.service);
+    if (this.#kept.get(id) !== kept) return;
+    await this.#stopKept(id, kept).catch((error: unknown) => {
+      console.error('[workspace] a kept service did not stop', error);
+    });
   }
 
   /** Stops a kept service no one will show, or lets the runtime forget one that ended. */
