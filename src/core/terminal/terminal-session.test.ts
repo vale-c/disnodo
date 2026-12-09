@@ -56,6 +56,51 @@ describe('ProgramStatus', () => {
   });
 });
 
+describe('terminal queries', () => {
+  const query = `printf '\\033[c'; IFS= read -t 3 -rs -d c reply; echo "reply=\${reply:+yes}\${reply:-none}"`;
+
+  it('are answered by the session while no window is attached', async () => {
+    const host = new TerminalHost({ baseEnv: process.env, platform: 'linux' });
+    try {
+      const { id } = host.create({
+        workspaceId: 'test-workspace' as WorkspaceId,
+        cwd: tmpdir(),
+        size: { cols: 80, rows: 24 },
+        command: { file: '/bin/bash', args: ['--norc', '--noprofile', '-c', query] },
+      });
+      await vi.waitFor(() => {
+        expect(host.get(id)?.screenText(5)).toContain('reply=yes');
+      }, 2_000);
+    } finally {
+      await host.shutdown({ graceMs: 200 });
+    }
+  });
+
+  it('are left to the attached window', async () => {
+    const host = new TerminalHost({ baseEnv: process.env, platform: 'linux' });
+    try {
+      const { id } = host.create({
+        workspaceId: 'test-workspace' as WorkspaceId,
+        cwd: tmpdir(),
+        size: { cols: 80, rows: 24 },
+        command: {
+          file: '/bin/bash',
+          args: ['--norc', '--noprofile', '-c', `sleep 0.3; ${query}`],
+        },
+      });
+      // A window that never answers: the session must not answer for it.
+      host
+        .get(id)
+        ?.attach({ reset: () => undefined, data: () => undefined, exit: () => undefined });
+      await vi.waitFor(() => {
+        expect(host.get(id)?.screenText(5)).toContain('reply=none');
+      }, 5_000);
+    } finally {
+      await host.shutdown({ graceMs: 200 });
+    }
+  });
+});
+
 describe('an agent session whose launch cannot be read for a while', () => {
   const agentSession = (host: TerminalHost, script: string) =>
     host.create({
