@@ -126,7 +126,7 @@ test('a folder becomes a running workspace through the window, and stops, archiv
   // The dock opens on its list of tools. Run asks how the project runs the first time, and
   // nothing runs before approval.
   await expect(run(page).getByRole('list', { name: 'Open' })).toBeVisible();
-  await service(page).getByRole('button', { name: 'Run', exact: true }).click();
+  await service(page).getByRole('button', { name: 'Run service' }).click();
   await expect(runSetup(page)).toContainText('Nothing runs until you approve it.');
   const created = Date.now();
   await runSetup(page).getByRole('button', { name: 'Approve and run' }).click();
@@ -152,8 +152,8 @@ test('a folder becomes a running workspace through the window, and stops, archiv
   await expect.poll(() => terminalText(page)).toContain(worktree);
 
   // Stopping ends every process of the service; stopping again is harmless.
-  await service(page).getByRole('button', { name: 'Stop' }).click();
-  await expect(service(page).getByRole('button', { name: 'Run', exact: true })).toBeVisible();
+  await service(page).getByRole('button', { name: 'Stop service' }).click();
+  await expect(service(page).getByRole('button', { name: 'Run service' })).toBeVisible();
   await expect.poll(() => processesMentioning(mode)).toEqual([]);
   await expect.poll(() => previewVisible(app)).toBe(false);
   expect(
@@ -194,8 +194,8 @@ test('a recipe changed on disk runs only after it is approved again', async () =
   await approveRecipe(page, project);
   const workspace = await createWorkspace(page, project, 'Changing');
   await waitForPage(page, 'Changing');
-  await service(page).getByRole('button', { name: 'Stop' }).click();
-  await expect(service(page).getByRole('button', { name: 'Run', exact: true })).toBeVisible();
+  await service(page).getByRole('button', { name: 'Stop service' }).click();
+  await expect(service(page).getByRole('button', { name: 'Run service' })).toBeVisible();
 
   await writeFile(
     join(repo.root, '.disnodo/environment.json'),
@@ -208,7 +208,7 @@ test('a recipe changed on disk runs only after it is approved again', async () =
   const refused = await page.evaluate((id) => window.disnodo.workspaces.start(id), workspace.id);
   expect(refused).toEqual({ ok: true, value: 'needs-approval' });
   await expect(service(page)).toContainText('Recipe needs review');
-  await expect(service(page).getByRole('button', { name: 'Run', exact: true })).toHaveCount(0);
+  await expect(service(page).getByRole('button', { name: 'Run service' })).toHaveCount(0);
   const ran = join(worktreeOf(launched, project, workspace), 'changed-recipe-ran');
   expect(existsSync(ran)).toBe(false);
   expect(processesMentioning(mode)).toEqual([]);
@@ -355,7 +355,7 @@ test('a package manager missing from the login shell’s PATH is named, with the
   await page.getByRole('group', { name: 'Start a session' }).waitFor();
 
   // The suggested recipe says what is missing and why, and approving stays open.
-  await service(page).getByRole('button', { name: 'Run', exact: true }).click();
+  await service(page).getByRole('button', { name: 'Run service' }).click();
   const note = runSetup(page).getByRole('note', { name: 'pnpm not found' });
   await expect(note).toContainText('The project has pnpm-lock.yaml.');
   await expect(note).toContainText('Install pnpm.');

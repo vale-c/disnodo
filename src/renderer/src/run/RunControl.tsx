@@ -38,6 +38,7 @@ interface RunControlProps {
 export function RunControl(props: RunControlProps) {
   const { project, workspace } = props;
   const anchor = useRef<HTMLDivElement>(null);
+  const main = useRef<HTMLButtonElement>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const environment = workspace.environment;
   const elapsed = useElapsed('since' in environment ? environment.since : undefined);
@@ -46,18 +47,23 @@ export function RunControl(props: RunControlProps) {
   const needsReview = recipe.kind === 'invalid' || (recipe.kind === 'unapproved' && recipe.changed);
   const running = isRunning(environment);
   const page = environment.phase === 'running' ? environment.page : null;
-  const status = toolbarStatus({
-    environment,
-    page,
-    preview: props.preview,
-    reviewing: needsReview,
-    elapsed,
-  });
+  // A recipe that needs review is the one thing to do while nothing runs, whatever ran before.
+  const status =
+    needsReview && !running
+      ? ({ glyph: 'attention', text: 'Recipe needs review', label: 'needs review' } as const)
+      : toolbarStatus({
+          environment,
+          page,
+          preview: props.preview,
+          reviewing: needsReview,
+          elapsed,
+        });
   // Idle reads as the action itself; any other state reads as where the service is.
   const idle =
     environment.phase === 'idle' || (environment.phase === 'exited' && status.glyph === 'idle');
 
   const items = [
+    ...(running ? [] : [{ id: 'run', title: workspaceActionTitle('start'), run: props.onRun }]),
     ...(environment.phase === 'running'
       ? [{ id: 'restart', title: workspaceActionTitle('restart'), run: props.onRestart }]
       : []),
@@ -66,7 +72,13 @@ export function RunControl(props: RunControlProps) {
       ? [{ id: 'open', title: workspaceActionTitle('open-page'), run: props.onOpenPage }]
       : []),
     ...(approved?.setup && !running
-      ? [{ id: 'setup', title: workspaceActionTitle('setup'), run: props.onSetup }]
+      ? [
+          {
+            id: 'setup',
+            title: workspace.prepared ? 'Run setup again' : 'Run setup',
+            run: props.onSetup,
+          },
+        ]
       : []),
     ...(environment.phase !== 'idle'
       ? [
@@ -93,8 +105,10 @@ export function RunControl(props: RunControlProps) {
       <div ref={anchor} className={styles.control} role="group" aria-label="Service">
         {idle && !needsReview ? (
           <button
+            ref={main}
             type="button"
             className={styles.main}
+            aria-label={workspaceActionTitle('start')}
             onClick={props.onRun}
             title={approved?.run ? `Run ${approved.run}` : `Set up how ${project.name} runs`}
           >
@@ -103,12 +117,13 @@ export function RunControl(props: RunControlProps) {
           </button>
         ) : (
           <button
+            ref={main}
             type="button"
             className={styles.main}
             data-mono={status.mono ? '' : undefined}
-            title={needsReview ? `Review how ${project.name} runs` : status.text}
+            title={needsReview && !running ? `Review how ${project.name} runs` : status.text}
             onClick={() => {
-              if (needsReview) props.onSetupOpenChange(true);
+              if (needsReview && !running) props.onSetupOpenChange(true);
               else props.onShow('page');
             }}
           >
@@ -153,11 +168,15 @@ export function RunControl(props: RunControlProps) {
           sideOffset={6}
           collisionPadding={8}
         >
-          <Popover.Popup className={styles.popup} aria-label={`How ${project.name} runs`}>
+          <Popover.Popup
+            className={styles.popup}
+            finalFocus={main}
+            aria-label={`How ${project.name} runs`}
+          >
             <RecipeForm
               key={`${project.id}:${project.recipeRevision ?? ''}:${recipe.kind}`}
               project={project}
-              workspace={workspace}
+              workspace={running ? undefined : workspace}
               onCancel={() => {
                 props.onSetupOpenChange(false);
               }}

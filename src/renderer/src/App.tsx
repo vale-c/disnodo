@@ -237,6 +237,11 @@ export function App() {
   const activeSession = sessionToShow(workspaceSessions, remembered ?? undefined);
   const activeId = activeSession?.id;
   const shownWorkspace = workspace?.id ?? null;
+  /** The workspace on screen now, for an answer that arrives after the developer moved on. */
+  const shownRef = useRef(shownWorkspace);
+  useLayoutEffect(() => {
+    shownRef.current = shownWorkspace;
+  });
   /** Where Previous workspace goes. Nowhere, once that workspace is forgotten. */
   const previousId = previousOf(trail, workspace?.id);
   const previous = workspaces.find((candidate) => candidate.id === previousId);
@@ -669,15 +674,21 @@ export function App() {
     await refreshEditors();
   };
 
-  /** Does one thing to a workspace. Every surface that offers the action runs it here. */
   /**
-   * Runs the workspace's service. The runtime decides whether there is an approved way to run:
-   * when there is none, or the one on disk changed, how it runs opens beside the header's Run.
+   * Runs the workspace's service. The runtime decides whether there is an approved way to run.
+   * When there is none, or the one on disk changed, it refuses before anything runs, and how it
+   * runs opens beside the header's Run, if that workspace is still the one on screen. A recipe
+   * without a run command answers only after its setup, so that answer is a notice, never a view.
    */
   const runService = async (target: WorkspaceInfo): Promise<void> => {
     const outcome = await attempt(api.workspaces.start(target.id));
     if (outcome === undefined || outcome === 'started') return;
-    if (target.id === workspace?.id) setRunSetupOpen(true);
+    if (outcome === 'no-run-command') {
+      setNotice({
+        tone: 'failure',
+        text: `How ${target.name} runs has no run command, so nothing serves a page.`,
+      });
+    } else if (target.id === shownRef.current) setRunSetupOpen(true);
     else
       setNotice({
         tone: 'failure',
@@ -695,11 +706,13 @@ export function App() {
         '"run", one command that starts the development server, which must listen on the port in $PORT;',
         'and "files", untracked files such as .env to copy into each worktree.',
         'Each command is one line. Do not run them: I review and approve the file in Disnodo.',
+        'If you cannot write outside this worktree, show me the file instead.',
       ].join(' '),
       'the request',
     );
   };
 
+  /** Does one thing to a workspace. Every surface that offers the action runs it here. */
   const actOn = async (target: WorkspaceInfo, action: WorkspaceAction): Promise<void> => {
     const { id, name } = target;
     if (isEditorAction(action)) {
@@ -716,7 +729,7 @@ export function App() {
         break;
       case 'restart': {
         const stopped = await api.workspaces.stop(id);
-        if (stopped.ok) await attempt(api.workspaces.start(id));
+        if (stopped.ok) await runService(target);
         else setNotice({ tone: 'failure', text: stopped.error });
         break;
       }
