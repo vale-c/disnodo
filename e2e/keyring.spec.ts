@@ -6,6 +6,7 @@ import { expect, test } from '@playwright/test';
 import { canIsolateKeyring, isolatedBus } from './keyring';
 import { launchApp, type LaunchedApp } from './launch';
 import { answerConfirmations } from './quit-helpers';
+import { killRuntimes } from './runtime-helpers';
 import { testShellEnv } from './terminal-helpers';
 import { addProject, createRepo, createWorkspace, openTerminal } from './workspace';
 
@@ -50,12 +51,12 @@ test('keeps no key without a keyring, even with a keyring backend selected', asy
 test('keeps the key in a keyring that runs, and in nothing else once it stops', async () => {
   test.setTimeout(120_000);
   const bus = await isolatedBus();
-  await bus.startKeyring();
   const env = { ...desktop, DBUS_SESSION_BUS_ADDRESS: bus.address };
   const repo = await createRepo();
   const runs: LaunchedApp[] = [];
   let userDataDir: string | undefined;
   try {
+    await bus.startKeyring();
     // Chromium reports its plain-text store on this desktop, yet encrypts with the keyring.
     const first = await launchApp(env, { keepUserData: true });
     runs.push(first);
@@ -85,7 +86,10 @@ test('keeps the key in a keyring that runs, and in nothing else once it stops', 
     expect(readFileSync(keyFile(userDataDir))).toEqual(key);
   } finally {
     for (const run of runs) await run.close().catch(() => undefined);
-    if (userDataDir) await rm(userDataDir, { recursive: true, force: true });
+    if (userDataDir) {
+      killRuntimes(userDataDir);
+      await rm(userDataDir, { recursive: true, force: true });
+    }
     await repo.remove();
     await bus.close();
   }

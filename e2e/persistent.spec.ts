@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import { launchApp, type LaunchedApp } from './launch';
 import { answerConfirmations, quitApp } from './quit-helpers';
+import { runtimesFor } from './runtime-helpers';
 import {
   isProcessAlive,
   terminalText,
@@ -48,21 +49,6 @@ function runtimePid(userDataDir: string): number | undefined {
   } catch {
     return undefined;
   }
-}
-
-/** Every process started as this folder's runtime, found by the environment it started with. */
-function runtimesFor(userDataDir: string): number[] {
-  const marker = `DISNODO_RUNTIME_DIR=${join(userDataDir, 'runtime')}\0`;
-  return readdirSync('/proc').flatMap((entry) => {
-    if (!/^\d+$/.test(entry)) return [];
-    try {
-      return readFileSync(`/proc/${entry}/environ`, 'latin1').includes(marker)
-        ? [Number(entry)]
-        : [];
-    } catch {
-      return [];
-    }
-  });
 }
 
 function openTargets(pid: number): string[] {
