@@ -31,11 +31,23 @@ const change = z
     // Checked value by value as it is read, so a bad field falls back rather than refusing all.
     appearance: z.record(z.string().max(40), z.unknown()),
     notify: z.object({ waits: z.boolean(), finishes: z.boolean() }).partial(),
+    persistentSessions: z.boolean(),
   })
   .partial();
 
+/**
+ * Whether new sessions go to the persistent runtime: turned on, and possible here. `unavailable`
+ * says why sessions cannot outlive the app on this machine, if they cannot.
+ */
+export function persistentSessionsOn(
+  preferences: Preferences,
+  unavailable: string | undefined,
+): boolean {
+  return preferences.get('persistent-sessions') === 'on' && unavailable === undefined;
+}
+
 /** The settings as stored, each value checked again as it is read. */
-export function readSettings(preferences: Preferences): Settings {
+export function readSettings(preferences: Preferences, unavailable: string | undefined): Settings {
   const theme = preferences.get('theme');
   const agent = preferences.get('agent');
   return {
@@ -51,6 +63,10 @@ export function readSettings(preferences: Preferences): Settings {
       }),
     ),
     agentLaunch: Object.fromEntries(agentIds.map((id) => [id, readLaunch(preferences, id)])),
+    persistentSessions: {
+      on: persistentSessionsOn(preferences, unavailable),
+      ...(unavailable !== undefined && { unavailable }),
+    },
   };
 }
 
@@ -113,11 +129,17 @@ export function agentArgs(preferences: Preferences, id: AgentId): string[] {
 
 /** Applies the stored theme to every window and page, before any window opens. */
 export function applyTheme(preferences: Preferences): void {
-  nativeTheme.themeSource = readSettings(preferences).theme;
+  nativeTheme.themeSource = readSettings(preferences, undefined).theme;
 }
 
-export function registerSettingsBridge(router: IpcRouter, preferences: Preferences): void {
-  router.handle(channels.settingsGet, z.undefined(), () => readSettings(preferences));
+export function registerSettingsBridge(
+  router: IpcRouter,
+  preferences: Preferences,
+  persistenceUnavailable: string | undefined,
+): void {
+  router.handle(channels.settingsGet, z.undefined(), () =>
+    readSettings(preferences, persistenceUnavailable),
+  );
   router.handle(channels.settingsSet, change, (update) =>
     attempt(() => {
       if (update.agentArgs) {
@@ -149,11 +171,17 @@ export function registerSettingsBridge(router: IpcRouter, preferences: Preferenc
         const next = parseNotify({ ...readNotify(preferences), ...update.notify });
         preferences.set('notify', JSON.stringify(next));
       }
+      if (update.persistentSessions !== undefined) {
+        if (update.persistentSessions && persistenceUnavailable !== undefined) {
+          throw new WorkspaceError(persistenceUnavailable);
+        }
+        preferences.set('persistent-sessions', update.persistentSessions ? 'on' : 'off');
+      }
       if (update.theme) {
         preferences.set('theme', update.theme);
         nativeTheme.themeSource = update.theme;
       }
-      return readSettings(preferences);
+      return readSettings(preferences, persistenceUnavailable);
     }),
   );
 }

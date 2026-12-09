@@ -97,6 +97,8 @@ export interface TerminalSessionInfo {
   readonly endedAt?: number;
   /** What programs in the terminal last reported about themselves, least recent first. */
   readonly programs: readonly ProgramRecord[];
+  /** Runs in the session runtime, so it keeps running when Disnodo quits. */
+  readonly persistent?: true;
 }
 
 /**

@@ -121,6 +121,7 @@ const commandTitles: Record<Exclude<AppCommandId, 'palette.toggle'>, string> = {
   'settings.open': 'Settings',
   'agent.new': 'New agent session',
   'agent.followUp': 'Queue a follow-up',
+  'app.quitAndStop': 'Quit and stop all sessions',
 };
 
 /** Panes manage their own scrolling; a scrollbar on a panel would steal space from the terminal. */
@@ -1056,6 +1057,9 @@ export function App() {
       case 'changes.toggle':
         if (usable) toggleDockTab('changes');
         break;
+      case 'app.quitAndStop':
+        void api.quitAndStopAll();
+        break;
     }
   };
 
@@ -1140,6 +1144,11 @@ export function App() {
         return Boolean(usable && preview?.target);
       case 'agent.followUp':
         return activeSession !== undefined && canFollowUp(activeSession);
+      case 'app.quitAndStop':
+        // A plain quit already stops everything else.
+        return allSessions.some(
+          (session) => session.persistent && session.status.kind === 'running',
+        );
       default:
         return true;
     }

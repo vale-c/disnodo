@@ -26,7 +26,8 @@ export type AppCommandId =
   | 'changes.toggle'
   | 'settings.open'
   | 'agent.new'
-  | 'agent.followUp';
+  | 'agent.followUp'
+  | 'app.quitAndStop';
 
 export const slotNumbers = [1, 2, 3, 4, 5, 6, 7, 8, 9] as const;
 export type SlotNumber = (typeof slotNumbers)[number];
@@ -82,6 +83,7 @@ const appBindings: Readonly<Record<AppCommandId, Binding>> = {
   'changes.toggle': { mac: { code: 'KeyG', meta: true, shift: true }, other: ctrlShift('KeyG') },
   // Enter with the app's modifier: the message goes in where Enter would send it.
   'agent.followUp': { mac: { code: 'Enter', meta: true }, other: ctrlShift('Enter') },
+  'app.quitAndStop': {},
 };
 
 export function slotCommand(slot: SlotNumber): SlotCommandId {
