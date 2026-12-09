@@ -59,7 +59,7 @@ Agent status comes from the Program Status Protocol (OSC 7501), which the CLIs w
 
 Delegation is a command, not a protocol. An agent runs `disnodo` (`src/main/cli.ts`), which sends one JSON request over a Unix socket to `src/main/delegation.ts`. The socket lives in the user data directory with mode 600.
 
-- Each terminal that Disnodo starts gets a random token in `DISNODO_SESSION`. The socket accepts only those tokens, and a token reaches only the work that its own terminal's session delegated.
+- Each terminal that Disnodo starts gets a random token in `DISNODO_SESSION`. The socket accepts only those tokens, and a token reaches only the work that its own terminal's session delegated. This keeps cooperating agents apart. It does not contain a hostile process running as the developer, which can read another terminal's environment; see [the threat model](docs/threat-model.md).
 - The operations reuse the workspace manager and the terminal host. They create a workspace and start an agent in it, read a delegate's status and screen, and type into it.
 - Delegates are ordinary workspaces, so the sidebar and attention show them without special cases.
 - Typing goes only to the agent that Disnodo launched. It never goes to the shell left after the agent exits, or into a prompt that waits on the developer.
