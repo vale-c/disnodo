@@ -66,8 +66,11 @@ export class RuntimeConnection {
   readonly #sessions = new Map<TerminalSessionId, RemoteSession>();
   readonly #sinks = new Map<number, TerminalSink>();
   readonly #services = new Map<string, RemoteService>();
-  /** Services the runtime ran when the app connected, until they are adopted. */
-  #unadopted: readonly ServiceInfo[];
+  /**
+   * Services the runtime ran when the app connected, until they are adopted. Registered at once,
+   * so output and an exit that arrive before adoption are kept.
+   */
+  #unadopted: readonly AdoptedService[];
   readonly #lostListeners = new Set<(reason: string) => void>();
   #seq = 0;
   #attachment = 0;
@@ -91,7 +94,10 @@ export class RuntimeConnection {
     this.runtime = runtime;
     this.initialSessions = sessions;
     this.runsServices = services !== undefined;
-    this.#unadopted = services ?? [];
+    this.#unadopted = (services ?? []).map((info) => ({
+      workspaceId: info.workspaceId,
+      service: this.#service(info),
+    }));
   }
 
   /** Connects and authenticates, or rejects: `RuntimeAuthError` when the key is not the runtime's. */
@@ -350,10 +356,10 @@ export class RuntimeConnection {
   }
 
   /** The services the runtime ran when the app connected, each handed out once. */
-  adoptServices(): { readonly workspaceId: WorkspaceId; readonly service: ServiceProcess }[] {
-    const infos = this.#unadopted;
+  adoptServices(): readonly AdoptedService[] {
+    const services = this.#unadopted;
     this.#unadopted = [];
-    return infos.map((info) => ({ workspaceId: info.workspaceId, service: this.#service(info) }));
+    return services;
   }
 
   #service(info: ServiceInfo): RemoteService {
@@ -388,7 +394,7 @@ export class RuntimeConnection {
    * starting. A runtime that holds none can be replaced.
    */
   get held(): number {
-    return this.#sessions.size + this.#services.size + this.#unadopted.length + this.#creating;
+    return this.#sessions.size + this.#services.size + this.#creating;
   }
 
   get lost(): boolean {
@@ -583,6 +589,11 @@ export class RemoteSession implements HostedSession {
   }
 }
 
+export interface AdoptedService {
+  readonly workspaceId: WorkspaceId;
+  readonly service: ServiceProcess;
+}
+
 /** How long the runtime may take to stop a service past its grace period: SIGKILL, then a wait. */
 const killAllowanceMs = 2_000;
 /** Bytes of a service's output kept, as the runtime keeps them. */
@@ -629,9 +640,20 @@ class RemoteService implements ServiceProcess {
     return () => this.#listeners.delete(listener);
   }
 
-  /** Stops the service's whole group in the runtime, which then forgets it. */
+  /**
+   * Stops the service's whole group in the runtime, which then forgets it. Without the runtime it
+   * is stopped only if its group is already gone: the group is the runtime's to signal, and a
+   * stop that did not happen is never reported as done.
+   */
   async stop({ graceMs = 5_000 }: { graceMs?: number } = {}): Promise<StopResult> {
-    if (this.#connection.lost) return { escalated: false };
+    if (this.#connection.lost) {
+      if (groupAlive(this.group)) {
+        throw new Error(
+          'The session runtime that runs this service cannot be reached. Quit and stop all sessions ends it.',
+        );
+      }
+      return { escalated: false };
+    }
     const result = (await this.#connection.call(
       { op: 'serviceStop', id: this.#id, graceMs },
       graceMs + killAllowanceMs + callTimeoutMs,
@@ -659,5 +681,15 @@ class RemoteService implements ServiceProcess {
    */
   lost(): void {
     this.ended({ code: null, signal: 'SIGHUP' });
+  }
+}
+
+/** Whether any process remains in the group: signal 0 checks without signalling. */
+function groupAlive(group: number): boolean {
+  try {
+    process.kill(-group, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'EPERM';
   }
 }

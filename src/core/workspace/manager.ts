@@ -953,21 +953,29 @@ export class WorkspaceManager {
   }
 
   /**
-   * Takes in the services the persistent runtime kept running while the app was closed. One whose
-   * workspace is gone or archived is stopped: nothing would show or stop it otherwise.
+   * Takes in the services the persistent runtime kept running while the app was closed. One that
+   * nothing would show or stop is stopped: its workspace is gone, archived or being closed, or
+   * another service started there first. One that ended is shown as ended, and the runtime forgets
+   * it.
    */
   async adoptServices(
     services: readonly { readonly workspaceId: WorkspaceId; readonly service: ServiceProcess }[],
   ): Promise<void> {
     await Promise.allSettled(
       services.map(async ({ workspaceId, service }) => {
-        const record = this.#catalog.workspace(workspaceId);
-        const environment =
-          record?.archivedAt === null
-            ? await this.#environment(workspaceId).catch(() => undefined)
-            : undefined;
-        if (environment) await environment.adopt(service);
-        else await service.stop();
+        const active = () =>
+          this.#catalog.workspace(workspaceId)?.archivedAt === null &&
+          !this.#closing.has(workspaceId);
+        const environment = active()
+          ? await this.#environment(workspaceId).catch(() => undefined)
+          : undefined;
+        if (!environment || !(await environment.adopt(service))) {
+          await service.stop();
+          return;
+        }
+        // Archived or closing meanwhile, after its stop found nothing to stop.
+        if (!active()) await environment.stop();
+        else if (service.exit) await service.stop();
       }),
     );
   }

@@ -25,6 +25,9 @@ import {
   type ServiceInfo,
 } from './protocol';
 
+/** Bytes of unread messages past which a service's live output is no longer sent to the app. */
+const maxOutputBacklog = 4 * 1024 * 1024;
+
 /** A recipe's service the runtime runs: its process group dies with the runtime. */
 interface HostedService {
   readonly id: string;
@@ -55,7 +58,10 @@ export interface RuntimeServerOptions {
 export class RuntimeServer {
   readonly #options: RuntimeServerOptions;
   readonly #sessions = new Map<TerminalSessionId, TerminalSession>();
-  /** Running, or exited and kept until the app stops them, so it can say how they ended. */
+  /**
+   * Running, or exited and kept until the app takes in how they ended: the runtime stays for that
+   * even with no app, so a service that ended while Disnodo was closed is never lost without a word.
+   */
   readonly #services = new Map<string, HostedService>();
   /** Keys that authenticate: the current one, and the next while the app stores it. */
   #keys: Buffer[];
@@ -140,8 +146,8 @@ export class RuntimeServer {
     clearTimeout(this.#idleTimer);
     if (this.#stopping || this.#sessions.size > 0 || this.#controller) return;
     this.#idleTimer = setTimeout(() => {
-      // A service, or what it left in its group, ends without a word to the runtime: look again.
-      if (this.#runsServices()) {
+      // A service that runs, or that ended and whose outcome the app has not taken in, holds it.
+      if (this.#services.size > 0) {
         this.#checkIdle();
         return;
       }
@@ -152,12 +158,6 @@ export class RuntimeServer {
 
   #isStopping(): boolean {
     return this.#stopping;
-  }
-
-  #runsServices(): boolean {
-    return [...this.#services.values()].some(
-      ({ owned }) => owned.exit === undefined || owned.isGroupAlive(),
-    );
   }
 
   #accept(raw: Socket): void {
@@ -314,7 +314,12 @@ export class RuntimeServer {
     const service: HostedService = { id: request.id, workspaceId, owned };
     this.#services.set(request.id, service);
     owned.onOutput((text) => {
-      this.#controller?.send({ t: 'serviceOutput', id: request.id, text });
+      // An app that stops reading does not make the runtime hold its output without bound: past
+      // the backlog, live output is dropped, and the last 256 KB stay in the service's log.
+      const controller = this.#controller;
+      if (controller && controller.backlog < maxOutputBacklog) {
+        controller.send({ t: 'serviceOutput', id: request.id, text });
+      }
     });
     void owned.exited.then((exit) => {
       if (this.#services.get(request.id) !== service) return;
@@ -357,6 +362,11 @@ class Controller {
     this.#socket = socket;
     this.send = send;
     this.#rotated = rotated;
+  }
+
+  /** Bytes written to the app that it has not read yet. */
+  get backlog(): number {
+    return this.#socket.writableLength;
   }
 
   close(): void {
