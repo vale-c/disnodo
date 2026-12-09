@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import {
   copyFileSync,
@@ -8,12 +9,13 @@ import {
   statSync,
 } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import { isolatedBus } from './keyring';
 import { launchApp, type LaunchedApp } from './launch';
 import { answerConfirmations } from './quit-helpers';
-import { killRuntimes, runtimesFor } from './runtime-helpers';
+import { killRuntimes, runtimesFor, signal } from './runtime-helpers';
 import { isProcessAlive, testShellEnv, typeInTerminal, waitForTerminal } from './terminal-helpers';
 import { addProject, createRepo, createWorkspace, openTerminal } from './workspace';
 
@@ -83,13 +85,22 @@ function onMounts(pid: number): string[] {
   const maps = readFileSync(`/proc/${pid}/maps`, 'utf8')
     .split('\n')
     .map((line) => line.split(/\s+/)[5] ?? '');
-  return [...fds, ...maps].filter((path) => path.startsWith('/tmp/.mount_'));
+  // The AppImage runtime mounts under TMPDIR, as tmpdir() reads it.
+  return [...fds, ...maps].filter((path) => path.startsWith(join(tmpdir(), '.mount_')));
 }
 
 const mounted = (dir: string) =>
   readFileSync('/proc/self/mountinfo', 'utf8')
     .split('\n')
-    .some((line) => line.split(' ')[4] === dir);
+    // The kernel escapes spaces and other separators in mount points as octal.
+    .some(
+      (line) =>
+        line
+          .split(' ')[4]
+          ?.replace(/\\([0-7]{3})/g, (_, octal: string) =>
+            String.fromCharCode(parseInt(octal, 8)),
+          ) === dir,
+    );
 
 /** What a process costs, from the kernel's own accounting. */
 function cost(pid: number) {
@@ -123,6 +134,8 @@ const count = (file: string) => {
 
 test('the AppImage keeps sessions through a crash and a replaced AppImage', async () => {
   test.setTimeout(300_000);
+  // Two builds, or nothing here checks a reconnection across builds.
+  expect(spawnSync('cmp', ['-s', first!, next!]).status).toBe(1);
   const work = await mkdtemp(join(dirname(first!), 'validate-'));
   const installed = join(work, 'Disnodo.AppImage');
   copyFileSync(first!, installed);
@@ -223,7 +236,7 @@ test('the AppImage keeps sessions through a crash and a replaced AppImage', asyn
     // A terminal query asked while no window is attached is answered by the runtime.
     await typeInTerminal(
       a.window,
-      `sleep 3; printf '\\033[c'; IFS= read -rs -t 5 -d c r && echo "DA-answered" || echo "DA-missing"`,
+      `sleep 3; printf '\\033[c'; IFS= read -rs -t 5 -d c r && echo "DA-""answered" || echo "DA-missing"`,
     );
     // An update renames a new AppImage over the old one while the app runs.
     copyFileSync(next!, `${installed}.new`);
@@ -280,7 +293,7 @@ test('the AppImage keeps sessions through a crash and a replaced AppImage', asyn
     }
     for (const run of runs) await run.close().catch(() => undefined);
     // Asked first, so the copy's mount is undone by its own process rather than left stale.
-    for (const pid of runtimesFor(userDataDir)) process.kill(pid, 'SIGTERM');
+    for (const pid of runtimesFor(userDataDir)) signal(pid, 'SIGTERM');
     const deadline = Date.now() + 5_000;
     while (runtimesFor(userDataDir).length > 0 && Date.now() < deadline)
       await new Promise((resolve) => setTimeout(resolve, 100));
