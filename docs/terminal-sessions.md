@@ -38,7 +38,7 @@ At quit the host stores each session's remains and then stops listening, before 
 
 ## Sessions that keep running
 
-**Keep running after quit**, in Settings under Sessions, is off by default and experimental. When it is on, each new terminal and agent starts in the session runtime: a separate process that Disnodo starts detached, in its own session and process group and, on Linux, in its own systemd user scope. Quitting, a crash of the app and the out-of-memory killer ending the app's scope leave it running. The next run reconnects and takes the sessions back with their screens, scrollback and modes, from the same headless mirror the main process uses. The renderer and its IPC do not change.
+**Keep running after quit**, in Settings under Sessions, is off by default and experimental. When it is on, each new terminal, agent and recipe service starts in the session runtime: a separate process that Disnodo starts detached, in its own session and process group and, on Linux, in its own systemd user scope. Quitting, a crash of the app and the out-of-memory killer ending the app's scope leave it running. The next run reconnects and takes the sessions back with their screens, scrollback and modes, from the same headless mirror the main process uses. The renderer and its IPC do not change.
 
 | Interruption | With the setting on |
 | --- | --- |
@@ -46,11 +46,11 @@ At quit the host stores each session's remains and then stops listening, before 
 | **Quit and stop all sessions** (command palette) | Every session ends, and the runtime with them. |
 | Quit with the setting turned off | Every session ends, including those an earlier run kept. |
 | Main process crash or `SIGKILL` | Sessions keep running. A query a program sends meanwhile is answered by the runtime's mirror. |
-| Runtime crash | Each session reads as exited, and Disnodo says the runtime stopped. Nothing is dropped without a word. |
+| Runtime crash | Each session reads as exited and each service as ended, and Disnodo says the runtime stopped. Nothing is dropped without a word. |
 | Update to another build | The running runtime keeps its sessions. It is replaced by the new build's runtime once it holds none. |
 | Reboot or logout | End, as before. |
 
-One runtime serves one user data folder. Its socket name carries the protocol version (`runtime-v1.sock`). It binds the socket under a private name and links it into place, so two runtimes started at once cannot both serve. A stale socket is replaced only after a probe finds nothing listening. The runtime exits when it holds no sessions and no app is connected. It closes the descriptors it inherited from the app, such as Chromium's caches and pipes, and passes none of its own, nor its key, to the shells.
+One runtime serves one user data folder. Its socket name carries the protocol version (`runtime-v1.sock`). It binds the socket under a private name and links it into place, so two runtimes started at once cannot both serve. A stale socket is replaced only after a probe finds nothing listening. The runtime exits when it holds no sessions, runs no service and no app is connected. It closes the descriptors it inherited from the app, such as Chromium's caches and pipes, and passes none of its own, nor its key, to the shells.
 
 **AppImage.** The app's AppImage mount ends with the app, so the runtime runs from a private copy of the AppImage, made once per build in the runtime's folder. Replacing or updating the AppImage file, by rename or overwritten in place, leaves that copy alone. The runtime starts from the app's own executable only long enough to close everything it inherited, then replaces itself with the copy (`execve`) and keeps its pid, scope, stdin and log. Nothing of the app's mount is held open, so the app's AppImage unmounts and exits when the app does. `e2e/appimage.spec.ts` checks this on two real AppImage builds.
 
@@ -60,7 +60,9 @@ One runtime serves one user data folder. Its socket name carries the protocol ve
 
 **What remains.** A process running as the same user, outside a sandbox, can ask an unlocked keychain for the key and with it control the runtime. It could already run code as the developer in other ways, so this widens nothing. [The threat model](threat-model.md) sets out who Disnodo defends against, what was measured, and what still stands before the setting is on by default.
 
-**What does not keep running yet.** Services started from a project's recipe still belong to the main process and end with it, so this is not full workspace persistence. A kept terminal keeps its delegation token, so an agent in it still uses `disnodo` after a restart; the token is revoked once its session ends.
+**Recipe services.** A service started while the setting is on runs in the runtime, under the same supervisor as in the app: a process group whose lifeline pipe the runtime holds, so the group ends with the runtime even when the runtime is killed. The app watches its ports and finds its page as before, and stops it through the runtime. Quitting keeps it running, and the next run shows it running, with the last 256 KB of output it wrote meanwhile, or as exited if it ended while the app was closed. **Quit and stop all sessions** ends it. Setup always runs in the app and is cancelled on quit. A runtime of an older build that still holds sessions cannot run services, so new ones then run in the app. Measured on an aarch64 laptop: a quiet server adds no measurable CPU or memory to the runtime. A server printing 1,000 lines a second adds 2.1 % CPU and about 15 MB PSS to the runtime, which forwards each line, and about 4 % CPU to the app, which keeps and shows it.
+
+A kept terminal keeps its delegation token, so an agent in it still uses `disnodo` after a restart; the token is revoked once its session ends.
 
 `src/core/runtime/runtime.test.ts` covers the authentication, an impostor and a relay in the runtime's place, key rotation, takeover, a runtime that stops answering, idle exit and socket claim. `src/main/session-runtime.test.ts` covers the fallback when the runtime cannot be reached. `e2e/persistent.spec.ts` covers a `SIGKILL` of the app, reconnection to several sessions, a query answered while no window is attached, a quit that leaves sessions running, the explicit stop, also of a runtime stopped with `SIGSTOP`, the setting turned off and the descriptors the runtime and shells hold.
 
