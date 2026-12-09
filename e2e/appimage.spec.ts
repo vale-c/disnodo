@@ -26,7 +26,8 @@ import { addProject, createRepo, createWorkspace, openTerminal } from './workspa
 // by the runtime or the process serving its copy's mount, and what the runtime costs. Run with two AppImages of different commits:
 //   DISNODO_TEST_APPIMAGE=A.AppImage DISNODO_TEST_APPIMAGE_NEXT=B.AppImage \
 //     pnpm playwright test e2e/appimage.spec.ts
-// Copies live beside A, never in /tmp. The keyring is a GNOME Keyring of the test's own.
+// B must open A's state, so build it from A's commit or a later one; an empty commit on top will
+// do. Copies live beside A, never in /tmp. The keyring is a GNOME Keyring of the test's own.
 
 const first = process.env['DISNODO_TEST_APPIMAGE'];
 const next = process.env['DISNODO_TEST_APPIMAGE_NEXT'];
