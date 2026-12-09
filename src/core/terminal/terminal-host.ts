@@ -10,7 +10,7 @@ import {
   type KeptSessionStore,
   type PastSessionInfo,
 } from './kept-sessions';
-import { TerminalSession } from './terminal-session';
+import { TerminalSession, type HostedSession, type LaunchSpec } from './terminal-session';
 
 export interface CreateTerminalOptions {
   /** Chosen by the caller when something must know the session before it starts. */
@@ -47,6 +47,18 @@ export type ResumeIdFinder = (query: {
   readonly claimed: ReadonlySet<string>;
 }) => string | undefined;
 
+/** Starts a session's process, in this process or in the persistent runtime. */
+export type SessionSpawner = (
+  id: TerminalSessionId,
+  spec: LaunchSpec,
+  size: TerminalSize,
+  onChange: () => void,
+) => Promise<HostedSession>;
+
+/** Runs the session in this process: it ends when the app does. */
+export const spawnLocal: SessionSpawner = (id, spec, size, onChange) =>
+  Promise.resolve(new TerminalSession(id, spec, size, onChange));
+
 export interface TerminalHostOptions {
   /** Environment inherited by sessions, before terminal defaults are applied. */
   readonly baseEnv: NodeJS.ProcessEnv;
@@ -56,13 +68,17 @@ export interface TerminalHostOptions {
    * holds when the host starts are listed as past ones.
    */
   readonly keptSessions?: KeptSessionStore;
+  /** Where a new session runs. Asked at each start, so a changed setting applies to the next. */
+  readonly spawner?: () => SessionSpawner;
 }
 
 const identifyIntervalMs = 2_000;
 
 /** Owns every terminal session for the lifetime of the runtime. */
 export class TerminalHost {
-  readonly #sessions = new Map<TerminalSessionId, TerminalSession>();
+  readonly #sessions = new Map<TerminalSessionId, HostedSession>();
+  /** Ids being started, so a second start of the same id is refused before the first settles. */
+  readonly #starting = new Set<TerminalSessionId>();
   readonly #past = new Map<TerminalSessionId, PastSessionInfo>();
   /** What the store holds for each live session, as `remainsSignature` reads it. */
   readonly #storedSignatures = new Map<TerminalSessionId, string>();
@@ -79,32 +95,39 @@ export class TerminalHost {
     for (const session of options.keptSessions?.all() ?? []) this.#past.set(session.id, session);
   }
 
-  create(options: CreateTerminalOptions): TerminalSessionInfo {
+  async create(options: CreateTerminalOptions): Promise<TerminalSessionInfo> {
     if (!isDirectory(options.cwd)) throw new Error(`Not a directory: ${options.cwd}`);
     const id = options.id ?? (randomUUID() as TerminalSessionId);
-    if (this.#sessions.has(id) || this.#past.has(id)) throw new Error(`Session ${id} exists`);
+    if (this.#sessions.has(id) || this.#past.has(id) || this.#starting.has(id)) {
+      throw new Error(`Session ${id} exists`);
+    }
     const command: NonNullable<CreateTerminalOptions['command']> =
       options.command ?? defaultShell(this.#options.baseEnv, this.#options.platform);
-    const session = new TerminalSession(
-      id,
-      {
-        file: command.file,
-        args: command.args,
-        name: command.name,
-        agent: options.agent,
-        resumeId: options.resumeId,
-        paste: options.paste,
-        cwd: options.cwd,
-        env: { ...terminalEnvironment(options.baseEnv ?? this.#options.baseEnv), ...options.env },
-        workspaceId: options.workspaceId,
-      },
-      options.size,
-      () => {
-        this.#identify(id);
-        this.#keep(id);
-        this.#emitChange();
-      },
-    );
+    const spawn = this.#options.spawner?.() ?? spawnLocal;
+    this.#starting.add(id);
+    let session: HostedSession;
+    try {
+      session = await spawn(
+        id,
+        {
+          file: command.file,
+          args: command.args,
+          name: command.name,
+          agent: options.agent,
+          resumeId: options.resumeId,
+          paste: options.paste,
+          cwd: options.cwd,
+          env: { ...terminalEnvironment(options.baseEnv ?? this.#options.baseEnv), ...options.env },
+          workspaceId: options.workspaceId,
+        },
+        options.size,
+        () => {
+          this.#changed(id);
+        },
+      );
+    } finally {
+      this.#starting.delete(id);
+    }
     this.#sessions.set(id, session);
     if (options.resumeId === undefined && options.findResumeId) {
       this.#unidentified.set(id, { find: options.findResumeId, triedAt: 0 });
@@ -113,13 +136,46 @@ export class TerminalHost {
     return session.info;
   }
 
-  get(id: TerminalSessionId): TerminalSession | undefined {
+  get(id: TerminalSessionId): HostedSession | undefined {
     return this.#sessions.get(id);
   }
 
-  /** The jobs running in the foreground of every session, by name. */
-  foregroundJobs(): string[] {
-    return [...this.#sessions.values()].flatMap((session) => session.foregroundJob ?? []);
+  /**
+   * Takes in sessions that already run, such as those the persistent runtime kept while the app
+   * was closed. `start` makes them, given what each must call when it changes. Each replaces the
+   * record of it kept from the earlier run, if any.
+   */
+  adopt(start: (changed: (id: TerminalSessionId) => void) => readonly HostedSession[]): void {
+    for (const session of start((id) => {
+      this.#changed(id);
+    })) {
+      const { id } = session.info;
+      if (this.#sessions.has(id)) continue;
+      this.#past.delete(id);
+      this.#sessions.set(id, session);
+      const left = remainsOf(session.info);
+      if (left) this.#storedSignatures.set(id, remainsSignature(left));
+    }
+    this.#emitChange();
+  }
+
+  /** Tells the host that the adopted or started session `id` changed. */
+  #changed(id: TerminalSessionId): void {
+    this.#identify(id);
+    this.#keep(id);
+    this.#emitChange();
+  }
+
+  /** The jobs running in the foreground of the sessions `which` picks, by name. */
+  async runningJobs(
+    which: (session: TerminalSessionInfo) => boolean = () => true,
+  ): Promise<string[]> {
+    const jobs = await Promise.all(
+      [...this.#sessions.values()]
+        .filter((session) => which(session.info))
+        .map((session) => session.foregroundJob()),
+    );
+    return jobs.flatMap((job) => job ?? []);
   }
 
   /** Sessions from earlier runs first, then live ones. */
@@ -166,11 +222,15 @@ export class TerminalHost {
   }
 
   /**
-   * Ends every session and resolves once their processes have exited. The
-   * runtime must not exit before then: a late exit notification would arrive
-   * after the JavaScript environment is gone.
+   * Ends every session and resolves once their processes have exited, except, unless `stopAll`,
+   * the persistent ones, which keep running for the next run of the app to adopt. The runtime
+   * must not exit before then: a late exit notification would arrive after the JavaScript
+   * environment is gone.
    */
-  async shutdown({ graceMs = 2_000 }: { graceMs?: number } = {}): Promise<void> {
+  async shutdown({
+    graceMs = 2_000,
+    stopAll = true,
+  }: { graceMs?: number; stopAll?: boolean } = {}): Promise<void> {
     // A change is announced late, and a title changes without a write, so
     // each session's remains are stored once more before hanging up.
     for (const id of this.#sessions.keys()) {
@@ -182,7 +242,11 @@ export class TerminalHost {
     // hung up must not empty what was stored.
     this.#sessions.clear();
     this.#listeners.clear();
-    await Promise.all(sessions.map((session) => session.end(graceMs)));
+    await Promise.all(
+      sessions
+        .filter((session) => stopAll || !session.persistent)
+        .map((session) => session.end(graceMs)),
+    );
   }
 
   /**

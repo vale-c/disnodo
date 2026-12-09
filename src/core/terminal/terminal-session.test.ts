@@ -62,14 +62,14 @@ describe('terminal queries', () => {
   it('are answered by the session while no window is attached', async () => {
     const host = new TerminalHost({ baseEnv: process.env, platform: 'linux' });
     try {
-      const { id } = host.create({
+      const { id } = await host.create({
         workspaceId: 'test-workspace' as WorkspaceId,
         cwd: tmpdir(),
         size: { cols: 80, rows: 24 },
         command: { file: '/bin/bash', args: ['--norc', '--noprofile', '-c', query] },
       });
-      await vi.waitFor(() => {
-        expect(host.get(id)?.screenText(5)).toContain('reply=yes');
+      await vi.waitFor(async () => {
+        expect(await host.get(id)?.screenText(5)).toContain('reply=yes');
       }, 2_000);
     } finally {
       await host.shutdown({ graceMs: 200 });
@@ -79,7 +79,7 @@ describe('terminal queries', () => {
   it('are left to the attached window', async () => {
     const host = new TerminalHost({ baseEnv: process.env, platform: 'linux' });
     try {
-      const { id } = host.create({
+      const { id } = await host.create({
         workspaceId: 'test-workspace' as WorkspaceId,
         cwd: tmpdir(),
         size: { cols: 80, rows: 24 },
@@ -92,8 +92,8 @@ describe('terminal queries', () => {
       host
         .get(id)
         ?.attach({ reset: () => undefined, data: () => undefined, exit: () => undefined });
-      await vi.waitFor(() => {
-        expect(host.get(id)?.screenText(5)).toContain('reply=none');
+      await vi.waitFor(async () => {
+        expect(await host.get(id)?.screenText(5)).toContain('reply=none');
       }, 5_000);
     } finally {
       await host.shutdown({ graceMs: 200 });
@@ -114,7 +114,7 @@ describe('an agent session whose launch cannot be read for a while', () => {
   it('does not take the agent for ended when a prompt mark drops its records', async () => {
     const host = new TerminalHost({ baseEnv: { ...process.env, PS1: '$ ' }, platform: 'linux' });
     try {
-      agentSession(
+      await agentSession(
         host,
         // The reports as `printf` writes them: ESC, BEL and the closing backslash in octal.
         `sh -c 'printf "\\033]7501;state=working\\033\\134"; sleep 0.6; printf "\\033]133;A\\007"; sleep 1.5'`,
@@ -137,7 +137,10 @@ describe('an agent session whose launch cannot be read for a while', () => {
     const host = new TerminalHost({ baseEnv: { ...process.env, PS1: '$ ' }, platform: 'linux' });
     try {
       procfs.failing = true;
-      agentSession(host, `sh -c 'sleep 1.6; printf "\\033]7501;state=done\\033\\134"; sleep 0.5'`);
+      await agentSession(
+        host,
+        `sh -c 'sleep 1.6; printf "\\033]7501;state=done\\033\\134"; sleep 0.5'`,
+      );
       // Past the launch check, which runs once a second and fails this time.
       await new Promise((resolve) => setTimeout(resolve, 1_300));
       procfs.failing = false;
