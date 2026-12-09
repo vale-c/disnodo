@@ -21,7 +21,7 @@ import { addProject, createRepo, createWorkspace, openTerminal } from './workspa
 // while sessions run (renamed over while the app runs, overwritten in place while it is down),
 // reconnection to the same shells by another build, several busy sessions at once, a terminal
 // query answered while detached, the runtime's own systemd scope, nothing of the app's mount held
-// by the runtime, and what the runtime costs. Run with two AppImages of different commits:
+// by the runtime or the process serving its copy's mount, and what the runtime costs. Run with two AppImages of different commits:
 //   DISNODO_TEST_APPIMAGE=A.AppImage DISNODO_TEST_APPIMAGE_NEXT=B.AppImage \
 //     pnpm playwright test e2e/appimage.spec.ts
 // Copies live beside A, never in /tmp. The keyring is a GNOME Keyring of the test's own.
@@ -185,7 +185,11 @@ test('the AppImage keeps sessions through a crash and a replaced AppImage', asyn
     // The runtime runs from its own copy's mount, in a scope of its own, holding nothing of the
     // app's mount: neither it nor the process that serves its copy's mount.
     const runtime = runtimeOf(userDataDir);
-    const server = parentOf(runtime);
+    // An AppImage's own process becomes the program, keeping its pid; another serves its mount.
+    const servers = runtimesFor(userDataDir).filter((pid) => pid !== runtime);
+    expect(servers).toHaveLength(1);
+    const server = servers[0]!;
+    expect(readlinkSync(`/proc/${server}/exe`)).toMatch(/\/runtime\/app\/disnodo-.*\.AppImage$/);
     const exe = readlinkSync(`/proc/${runtime}/exe`);
     const appMain = appMainPid(a.app.process().pid!);
     const appMount = dirname(readlinkSync(`/proc/${appMain}/exe`));
@@ -269,6 +273,11 @@ test('the AppImage keeps sessions through a crash and a replaced AppImage', asyn
     await expect.poll(() => mounted(ownMount)).toBe(false);
     console.log(`evidence ${JSON.stringify(evidence)}`);
   } finally {
+    try {
+      console.log(readFileSync(join(userDataDir, 'runtime', 'runtime.log'), 'utf8'));
+    } catch {
+      // No runtime started.
+    }
     for (const run of runs) await run.close().catch(() => undefined);
     // Asked first, so the copy's mount is undone by its own process rather than left stale.
     for (const pid of runtimesFor(userDataDir)) process.kill(pid, 'SIGTERM');
