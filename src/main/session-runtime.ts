@@ -16,7 +16,7 @@ import {
 } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { safeStorage } from 'electron';
+import { app, safeStorage } from 'electron';
 import { inheritableDescriptors } from '../core/runtime/descriptors';
 import {
   otherRuntimes,
@@ -58,11 +58,12 @@ function sealedByKeyring(sealed: Buffer): boolean {
 }
 
 /**
- * End-to-end tests run where no keyring is: the key is then kept unencrypted. Honoured only
- * with the isolated user data folder the test harness sets.
+ * End-to-end tests run where no keyring is: the key is then kept unencrypted. Honoured only by an
+ * unpackaged build, with the isolated user data folder the test harness sets.
  */
 function insecureKeysForTests(): boolean {
   return (
+    !app.isPackaged &&
     process.env['DISNODO_TEST_INSECURE_RUNTIME_KEY'] === '1' &&
     process.env['DISNODO_USER_DATA_DIR'] !== undefined
   );
