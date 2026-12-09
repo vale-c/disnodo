@@ -29,7 +29,8 @@ import { usePreviewState } from './preview/usePreviewState';
 import type { DiffStyle } from './changes/ChangesView';
 import { useChangeSummaries, usePullRequests } from './changes/useChanges';
 import { panelTabs, type PanelTab } from './run/dock';
-import { isRunning, RunPane, type RunView } from './run/RunPane';
+import { RunControl } from './run/RunControl';
+import { RunPane, type RunView } from './run/RunPane';
 import { CommandPalette, type PaletteCommand } from './shell/CommandPalette';
 import { Sidebar, type RowActions } from './shell/Sidebar';
 import { TerminalPane } from './shell/TerminalPane';
@@ -181,7 +182,8 @@ export function App() {
   const [diffStyle, setDiffStyle] = useState<DiffStyle>(() =>
     localStorage.getItem(diffStyleKey) === 'split' ? 'split' : 'unified',
   );
-  const [editingRecipe, setEditingRecipe] = useState(false);
+  /** How the project runs, open beside the header's Run for review or a change. */
+  const [runSetupOpen, setRunSetupOpen] = useState(false);
   const [focusAddress, setFocusAddress] = useState(false);
   /** Counts requests to start inspecting the preview; the panel acts once it shows the page. */
   const [inspectRequest, setInspectRequest] = useState(0);
@@ -301,7 +303,7 @@ export function App() {
     localStorage.setItem(selectedKey, JSON.stringify(next));
     setChosen(next);
     setRunView('page');
-    setEditingRecipe(false);
+    setRunSetupOpen(false);
   };
 
   const selectWorkspace = (id: WorkspaceId) => {
@@ -668,6 +670,36 @@ export function App() {
   };
 
   /** Does one thing to a workspace. Every surface that offers the action runs it here. */
+  /**
+   * Runs the workspace's service. The runtime decides whether there is an approved way to run:
+   * when there is none, or the one on disk changed, how it runs opens beside the header's Run.
+   */
+  const runService = async (target: WorkspaceInfo): Promise<void> => {
+    const outcome = await attempt(api.workspaces.start(target.id));
+    if (outcome === undefined || outcome === 'started') return;
+    if (target.id === workspace?.id) setRunSetupOpen(true);
+    else
+      setNotice({
+        tone: 'failure',
+        text: `${target.name} has no approved way to run. Open it and press Run.`,
+      });
+  };
+
+  /** Asks the workspace's agent to write how the project runs; the developer approves it after. */
+  const askAgentToSetUpRun = (target: ProjectInfo) => {
+    void sendToAgent(
+      [
+        `Set up how this project runs in Disnodo. Write ${target.displayRoot}/.disnodo/environment.json`,
+        'in the main checkout, not in this worktree, as JSON with three keys:',
+        '"setup", one command that prepares a fresh worktree, such as installing dependencies;',
+        '"run", one command that starts the development server, which must listen on the port in $PORT;',
+        'and "files", untracked files such as .env to copy into each worktree.',
+        'Each command is one line. Do not run them: I review and approve the file in Disnodo.',
+      ].join(' '),
+      'the request',
+    );
+  };
+
   const actOn = async (target: WorkspaceInfo, action: WorkspaceAction): Promise<void> => {
     const { id, name } = target;
     if (isEditorAction(action)) {
@@ -677,7 +709,7 @@ export function App() {
     }
     switch (action) {
       case 'start':
-        await attempt(api.workspaces.start(id));
+        await runService(target);
         break;
       case 'stop':
         await attempt(api.workspaces.stop(id));
@@ -952,7 +984,6 @@ export function App() {
         if (!usable || !preview?.target) break;
         showDockTab('preview');
         setRunView('page');
-        setEditingRecipe(false);
         setInspectRequest((request) => request + 1);
         break;
       case 'settings.open':
@@ -1059,8 +1090,6 @@ export function App() {
   const contextual = (title: string, enabled: unknown, action: () => void) =>
     enabled ? [{ id: title, title, run: action }] : [];
 
-  const running = workspace !== undefined && isRunning(workspace.environment);
-
   const commandTitle = (command: PaletteCommandId): string => {
     return commandTitles[command];
   };
@@ -1106,10 +1135,13 @@ export function App() {
       setRunView(runView === 'page' ? 'output' : 'page');
       showDockTab('preview');
     }),
-    ...contextual('Edit recipe', project?.recipe.kind === 'approved' && !running, () => {
-      setEditingRecipe(true);
-      showDockTab('preview');
-    }),
+    ...contextual(
+      project?.recipe.kind === 'approved' ? 'Edit how it runs' : 'Set up how it runs',
+      usable && project,
+      () => {
+        setRunSetupOpen(true);
+      },
+    ),
     { id: 'project.add', title: 'Add project', run: addProject },
     ...editorChoices(editors).map(({ id, title }) => ({
       id: `editor.${id}`,
@@ -1292,6 +1324,36 @@ export function App() {
             sidebarCollapsed={sidebarCollapsed}
             previewCollapsed={Boolean(usable) && !dockShown}
             onNewTerminal={usable ? () => void newSession() : undefined}
+            service={
+              usable &&
+              project && (
+                <RunControl
+                  project={project}
+                  workspace={workspace}
+                  preview={preview}
+                  setupOpen={runSetupOpen}
+                  onSetupOpenChange={setRunSetupOpen}
+                  onRun={() => void runService(workspace)}
+                  onStop={() => void actOn(workspace, 'stop')}
+                  onRestart={() => void actOn(workspace, 'restart')}
+                  onSetup={() => void actOn(workspace, 'setup')}
+                  onOpenPage={() => void actOn(workspace, 'open-page')}
+                  onShow={(view) => {
+                    setRunView(view);
+                    showDockTab('preview');
+                  }}
+                  onAskAgent={
+                    workspaceSessions.some(
+                      (session) => session.agent !== undefined && session.status.kind === 'running',
+                    )
+                      ? () => {
+                          askAgentToSetUpRun(project);
+                        }
+                      : undefined
+                  }
+                />
+              )
+            }
             onShowSidebar={() => {
               requestPanel('expand');
             }}
@@ -1430,11 +1492,14 @@ export function App() {
                 localStorage.setItem(diffStyleKey, style);
                 setDiffStyle(style);
               }}
-              editingRecipe={editingRecipe}
-              onEditRecipe={setEditingRecipe}
+              onRun={() => void runService(workspace)}
+              onEditRun={() => {
+                setRunSetupOpen(true);
+              }}
               // A press on the native page reaches no element here, so it could not end a menu.
               overlay={
                 paletteOpen ||
+                runSetupOpen ||
                 rowMenus.row ||
                 deleting ||
                 settingsOpen ||

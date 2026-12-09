@@ -7,9 +7,9 @@ import { siblingAttempts } from './attempts';
  * menu, the palette and a button. The order here is the order they are listed in.
  */
 export const workspaceActionTitles = {
-  start: 'Start service',
-  stop: 'Stop service',
-  restart: 'Restart service',
+  start: 'Run',
+  stop: 'Stop',
+  restart: 'Restart',
   setup: 'Run setup again',
   rename: 'Rename workspace',
   'move-up': 'Move workspace up',

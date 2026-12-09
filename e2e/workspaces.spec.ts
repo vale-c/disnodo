@@ -27,6 +27,10 @@ import {
 } from './workspace';
 
 const run = (page: Page) => page.getByRole('region', { name: 'Workspace panel' });
+/** The header's control for the workspace's service. */
+const service = (page: Page) => page.getByRole('group', { name: 'Service' });
+/** How the project runs, open beside the header's Run. */
+const runSetup = (page: Page) => page.getByRole('dialog', { name: /^How .+ runs$/ });
 const sidebarItem = (page: Page, name: string) =>
   page.getByRole('navigation', { name: 'Workspaces' }).getByRole('button', { name }).first();
 const workspaces = (page: Page): Promise<WorkspaceInfo[]> =>
@@ -119,17 +123,18 @@ test('a folder becomes a running workspace through the window, and stops, archiv
   expect(workspace?.environment).toEqual({ phase: 'idle' });
   const worktree = worktreeOf(launched, project!, workspace!);
 
-  // The dock opens on its list of tools. The recipe waits in the browser behind a quiet
-  // offer, and nothing runs before approval.
+  // The dock opens on its list of tools. Run asks how the project runs the first time, and
+  // nothing runs before approval.
   await expect(run(page).getByRole('list', { name: 'Open' })).toBeVisible();
-  await run(page)
-    .getByRole('button', { name: /^Browser/ })
-    .click();
-  await run(page).getByRole('button', { name: 'Set up how it runs' }).click();
-  await expect(run(page)).toContainText('Nothing runs until you approve it.');
+  await service(page).getByRole('button', { name: 'Run', exact: true }).click();
+  await expect(runSetup(page)).toContainText('Nothing runs until you approve it.');
   const created = Date.now();
-  await run(page).getByRole('button', { name: 'Approve and start' }).click();
+  await runSetup(page).getByRole('button', { name: 'Approve and run' }).click();
+  await expect(runSetup(page)).toHaveCount(0);
   const port = await waitForPage(page, 'Fix login');
+  // The service comes up in place: the header says where, and the dock stays where it was.
+  await expect(service(page)).toContainText(`localhost:${port}`);
+  await expect(run(page).getByRole('list', { name: 'Open' })).toBeVisible();
   await waitForPreview(page);
   test
     .info()
@@ -147,8 +152,8 @@ test('a folder becomes a running workspace through the window, and stops, archiv
   await expect.poll(() => terminalText(page)).toContain(worktree);
 
   // Stopping ends every process of the service; stopping again is harmless.
-  await run(page).getByRole('button', { name: 'Stop service' }).click();
-  await expect(run(page).getByRole('button', { name: 'Start service' })).toBeVisible();
+  await service(page).getByRole('button', { name: 'Stop' }).click();
+  await expect(service(page).getByRole('button', { name: 'Run', exact: true })).toBeVisible();
   await expect.poll(() => processesMentioning(mode)).toEqual([]);
   await expect.poll(() => previewVisible(app)).toBe(false);
   expect(
@@ -189,9 +194,8 @@ test('a recipe changed on disk runs only after it is approved again', async () =
   await approveRecipe(page, project);
   const workspace = await createWorkspace(page, project, 'Changing');
   await waitForPage(page, 'Changing');
-  await showPreviewTab(page);
-  await run(page).getByRole('button', { name: 'Stop service' }).click();
-  await expect(run(page).getByRole('button', { name: 'Start service' })).toBeVisible();
+  await service(page).getByRole('button', { name: 'Stop' }).click();
+  await expect(service(page).getByRole('button', { name: 'Run', exact: true })).toBeVisible();
 
   await writeFile(
     join(repo.root, '.disnodo/environment.json'),
@@ -203,13 +207,17 @@ test('a recipe changed on disk runs only after it is approved again', async () =
   // window then shows the change.
   const refused = await page.evaluate((id) => window.disnodo.workspaces.start(id), workspace.id);
   expect(refused).toEqual({ ok: true, value: 'needs-approval' });
-  await expect(run(page)).toContainText('The recipe changed');
-  await expect(run(page).getByRole('button', { name: 'Start service' })).toHaveCount(0);
+  await expect(service(page)).toContainText('Recipe needs review');
+  await expect(service(page).getByRole('button', { name: 'Run', exact: true })).toHaveCount(0);
   const ran = join(worktreeOf(launched, project, workspace), 'changed-recipe-ran');
   expect(existsSync(ran)).toBe(false);
   expect(processesMentioning(mode)).toEqual([]);
 
-  await run(page).getByRole('button', { name: 'Approve and start' }).click();
+  await service(page)
+    .getByRole('button', { name: /Recipe needs review/ })
+    .click();
+  await expect(runSetup(page)).toContainText('The recipe changed');
+  await runSetup(page).getByRole('button', { name: 'Approve and run' }).click();
   await waitForPage(page, 'Changing');
   expect(existsSync(ran)).toBe(true);
 });
@@ -347,14 +355,13 @@ test('a package manager missing from the login shell’s PATH is named, with the
   await page.getByRole('group', { name: 'Start a session' }).waitFor();
 
   // The suggested recipe says what is missing and why, and approving stays open.
-  await showPreviewTab(page);
-  await run(page).getByRole('button', { name: 'Set up how it runs' }).click();
-  const note = run(page).getByRole('note', { name: 'pnpm not found' });
+  await service(page).getByRole('button', { name: 'Run', exact: true }).click();
+  const note = runSetup(page).getByRole('note', { name: 'pnpm not found' });
   await expect(note).toContainText('The project has pnpm-lock.yaml.');
   await expect(note).toContainText('Install pnpm.');
 
   // Setup fails with the missing command named, not a bare exit code.
-  await run(page).getByRole('button', { name: 'Approve and start' }).click();
+  await runSetup(page).getByRole('button', { name: 'Approve and run' }).click();
   await expect
     .poll(async () => (await environmentOf(page, 'Install'))?.phase, { timeout: 15_000 })
     .toBe('setup-failed');
