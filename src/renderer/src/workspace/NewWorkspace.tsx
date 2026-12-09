@@ -63,7 +63,8 @@ interface NewWorkspaceProps {
 
 /** Starts the task without leaving the work on screen. */
 export const startInBackground = 'Start in background';
-const backgroundShortcut = platform === 'darwin' ? '⌘Enter' : 'Ctrl+Enter';
+/** Alt, not the command key: Ctrl+Enter reads as send in most apps, and a start is not undone. */
+const backgroundShortcut = platform === 'darwin' ? '⌥Enter' : 'Alt+Enter';
 
 const branchWords: PaletteWords = {
   label: 'Branches',
@@ -245,13 +246,12 @@ export function NewWorkspace({
             setError(undefined);
           }}
           onKeyDown={(event) => {
-            // Enter starts; Shift+Enter writes a new line into a task; Ctrl+Enter (Cmd+Enter on
+            // Enter starts; Shift+Enter writes a new line into a task; Alt+Enter (Option+Enter on
             // macOS) starts it in the background.
             if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
             if (event.shiftKey && agent) return;
             event.preventDefault();
-            const command = platform === 'darwin' ? event.metaKey : event.ctrlKey;
-            if (command && background) void start(background);
+            if (event.altKey && background) void start(background);
             else event.currentTarget.form?.requestSubmit();
           }}
         />
@@ -361,19 +361,13 @@ export function NewWorkspace({
                 Cancel
               </Button>
             )}
-            {background && (
-              <Button
-                shortcut={backgroundShortcut}
-                disabled={!slug || pending || refusal !== undefined}
-                onClick={() => void start(background)}
-              >
-                {startInBackground}
-              </Button>
-            )}
             <Button
               type="submit"
               variant="primary"
               shortcut="Enter"
+              title={
+                background ? `Start (Enter) · ${backgroundShortcut} keeps you here` : undefined
+              }
               disabled={!slug || pending || refusal !== undefined}
             >
               {!agent
