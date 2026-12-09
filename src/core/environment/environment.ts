@@ -134,15 +134,14 @@ export class WorkspaceEnvironment {
 
   /**
    * Takes in a service the persistent runtime kept running while the app was closed, as if this
-   * environment had started it. Resolves false, taking nothing, when another already runs here.
+   * environment had started it. At once, waiting on nothing: false, taking nothing, when a
+   * service already runs here or setup does, which never runs under a service.
    */
-  adopt(service: ServiceProcess): Promise<boolean> {
-    return this.#serialized(() => {
-      if (this.service) return Promise.resolve(false);
-      this.#append(service.output);
-      this.#watch(service);
-      return Promise.resolve(true);
-    });
+  adopt(service: ServiceProcess): boolean {
+    if (this.service || this.#state.phase === 'setting-up') return false;
+    this.#append(service.output);
+    this.#watch(service);
+    return true;
   }
 
   /** Cancels a running setup, then stops the service and everything in its group. */
@@ -243,8 +242,19 @@ export class WorkspaceEnvironment {
     }
     this.#append(`\n$ ${recipe.run}\n`);
     const start = this.#spec.startService ?? ((spec) => OwnedProcess.start(spec));
-    this.#watch(await start({ command: recipe.run, cwd: workspaceRoot, env: this.#env() }));
+    const service = await start({ command: recipe.run, cwd: workspaceRoot, env: this.#env() });
+    // A kept service taken in meanwhile runs already: this one goes. A call, not a property read:
+    // the compiler would otherwise assume the await cannot change it.
+    if (this.#hasService()) {
+      await service.stop();
+      return { kind: 'already-running' };
+    }
+    this.#watch(service);
     return { kind: 'started' };
+  }
+
+  #hasService(): boolean {
+    return this.service !== undefined;
   }
 
   /** Makes `service` the one running: its output, its exit and its page. */

@@ -128,10 +128,11 @@ export class WorkspaceManager {
   /** Workspaces being archived or forgotten, which nothing may start meanwhile. */
   readonly #closing = new Map<WorkspaceId, Closing>();
   /**
-   * Services the session runtime kept that are being taken in. A stop, start or setup of the
-   * workspace waits for them, so it never acts as if no service ran while one does.
+   * Services the session runtime kept that wait for their workspace's environment. A stop takes
+   * one and stops it, a start or setup takes it in, so nothing waits on them and nothing acts as
+   * if no service ran while one does.
    */
-  readonly #adopting = new Map<WorkspaceId, Promise<unknown>>();
+  readonly #kept = new Map<WorkspaceId, { readonly service: ServiceProcess; claimed: boolean }>();
   readonly #changeListeners = new Set<() => void>();
   readonly #outputListeners = new Set<(id: WorkspaceId) => void>();
   readonly #commandEnv: Promise<Record<string, string>>;
@@ -562,8 +563,8 @@ export class WorkspaceManager {
     const { project } = this.#active(id);
     const recipe = await this.#approvedRecipeOrRefusal(project);
     if ('kind' in recipe) return recipe;
-    await this.#adopting.get(id);
     const environment = await this.#environment(id);
+    await this.#takeKept(id, environment);
     // Checked again just before the call, so a stop that an archive or forget
     // queued meanwhile always comes after it.
     const { record } = this.#active(id);
@@ -582,8 +583,8 @@ export class WorkspaceManager {
     const { project } = this.#active(id);
     const recipe = await this.#approvedRecipeOrRefusal(project);
     if ('kind' in recipe) return recipe;
-    await this.#adopting.get(id);
     const environment = await this.#environment(id);
+    await this.#takeKept(id, environment);
     // As in setup: an archive or forget that began meanwhile refuses the start.
     const { record } = this.#active(id);
     const setupFirst = record.setupFingerprint !== setupFingerprintOf(recipe);
@@ -592,7 +593,17 @@ export class WorkspaceManager {
 
   /** Cancels setup, then stops the service. */
   async stop(id: WorkspaceId): Promise<StopResult> {
-    await this.#adopting.get(id);
+    const kept = this.#kept.get(id);
+    if (kept && !kept.claimed) {
+      kept.claimed = true;
+      try {
+        await kept.service.stop();
+      } catch (error) {
+        kept.claimed = false;
+        throw error;
+      }
+      if (this.#kept.get(id) === kept) this.#kept.delete(id);
+    }
     const environment = this.#environments.get(id);
     return environment ? environment.stop() : { kind: 'stopped', escalated: false };
   }
@@ -952,7 +963,9 @@ export class WorkspaceManager {
    * running unless `stopAll`; resolves once all have settled.
    */
   async shutdown({ stopAll = true }: { stopAll?: boolean } = {}): Promise<void> {
-    await Promise.allSettled(this.#adopting.values());
+    const kept = [...this.#kept.values()].filter(({ claimed }) => !claimed);
+    this.#kept.clear();
+    if (stopAll) await Promise.allSettled(kept.map(({ service }) => service.stop()));
     const environments = [...this.#environments.values()].filter(
       (environment) => stopAll || !environment.service?.persistent,
     );
@@ -970,33 +983,54 @@ export class WorkspaceManager {
   async adoptServices(
     services: readonly { readonly workspaceId: WorkspaceId; readonly service: ServiceProcess }[],
   ): Promise<void> {
-    await Promise.allSettled(
-      services.map(({ workspaceId, service }) => {
-        const adopting = this.#adopt(workspaceId, service);
-        const previous = this.#adopting.get(workspaceId);
-        const gate = Promise.allSettled([previous, adopting]);
-        this.#adopting.set(workspaceId, gate);
-        void gate.then(() => {
-          if (this.#adopting.get(workspaceId) === gate) this.#adopting.delete(workspaceId);
-        });
-        return adopting;
+    const waiting = services.flatMap(({ workspaceId, service }) => {
+      // One kept service per workspace: a second, which nothing would show, is stopped.
+      if (this.#kept.has(workspaceId)) {
+        void this.#release(service);
+        return [];
+      }
+      const kept = { service, claimed: false };
+      this.#kept.set(workspaceId, kept);
+      return [{ workspaceId, kept }];
+    });
+    await Promise.all(
+      waiting.map(async ({ workspaceId, kept }) => {
+        const active =
+          this.#catalog.workspace(workspaceId)?.archivedAt === null &&
+          !this.#closing.has(workspaceId);
+        if (!active) {
+          if (this.#kept.get(workspaceId) === kept && !kept.claimed) {
+            this.#kept.delete(workspaceId);
+            await this.#release(kept.service);
+          }
+          return;
+        }
+        const environment = await this.#environment(workspaceId).catch(() => undefined);
+        if (environment) await this.#takeKept(workspaceId, environment);
       }),
     );
   }
 
-  async #adopt(workspaceId: WorkspaceId, service: ServiceProcess): Promise<void> {
-    const active = () =>
-      this.#catalog.workspace(workspaceId)?.archivedAt === null && !this.#closing.has(workspaceId);
-    const environment = active()
-      ? await this.#environment(workspaceId).catch(() => undefined)
-      : undefined;
-    if (!environment || !(await environment.adopt(service))) {
-      await service.stop();
-      return;
+  /**
+   * Hands the workspace's kept service, if one waits, to its environment; one that would not be
+   * shown there, or whose workspace closed meanwhile, is stopped. One that ended is shown as
+   * ended, and the runtime then forgets it.
+   */
+  async #takeKept(id: WorkspaceId, environment: WorkspaceEnvironment): Promise<void> {
+    const kept = this.#kept.get(id);
+    if (!kept || kept.claimed) return;
+    this.#kept.delete(id);
+    const active = this.#catalog.workspace(id)?.archivedAt === null && !this.#closing.has(id);
+    if (!active || !environment.adopt(kept.service) || kept.service.exit) {
+      await this.#release(kept.service);
     }
-    // Archived or closing meanwhile, after its stop found nothing to stop.
-    if (!active()) await environment.stop();
-    else if (service.exit) await service.stop();
+  }
+
+  /** Stops a kept service no one will show, or lets the runtime forget one that ended. */
+  async #release(service: ServiceProcess): Promise<void> {
+    await service.stop().catch((error: unknown) => {
+      console.error('[workspace] a kept service did not stop', error);
+    });
   }
 
   onChange(listener: () => void): () => void {
