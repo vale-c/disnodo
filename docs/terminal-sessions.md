@@ -58,7 +58,7 @@ One runtime serves one user data folder. Its socket name carries the protocol ve
 
 **What remains.** A process running as the same user while the keychain is unlocked can ask the keychain for the key, and with it control the runtime. The same process could already read the app's memory where ptrace is allowed, so this matches what Disnodo guarded before. Checking the connecting process's identity is a follow-up before the setting is turned on by default.
 
-**What does not keep running yet.** Services started from a project's recipe still belong to the main process and end with it. A delegation token lapses when the app quits, so an agent kept running cannot use `disnodo` until delegation tokens are kept too. Neither is full workspace persistence.
+**What does not keep running yet.** Services started from a project's recipe still belong to the main process and end with it, so this is not full workspace persistence. A kept terminal keeps its delegation token, so an agent in it still uses `disnodo` after a restart; the token is revoked once its session ends.
 
 `src/core/runtime/runtime.test.ts` covers the authentication, an impostor and a relay in the runtime's place, key rotation, takeover, a runtime that stops answering, idle exit and socket claim. `src/main/session-runtime.test.ts` covers the fallback when the runtime cannot be reached. `e2e/persistent.spec.ts` covers a `SIGKILL` of the app, reconnection to several sessions, a query answered while no window is attached, a quit that leaves sessions running, the explicit stop, also of a runtime stopped with `SIGSTOP`, the setting turned off and the descriptors the runtime and shells hold.
 

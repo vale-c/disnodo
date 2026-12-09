@@ -68,32 +68,55 @@ async function delegation(command: string) {
     changeSummary: () => Promise.resolve(null),
   } as unknown as WorkspaceManager;
   const shell = { file: '/bin/sh', args: [] };
-  const service = new Delegation({
-    dir,
-    cliPath: join(dir, 'cli.js'),
-    host,
-    manager,
-    store: new KeptDelegations(db),
-    defaultAgent: () => 'claude',
-    launch: (request) =>
-      Promise.resolve({
-        workspaceId: request.workspaceId,
-        cwd: dir,
-        size: request.size,
-        ...agentLaunch(request.agent!, shell, { command, prompt: request.prompt }),
-        ...(request.agent !== undefined && { agent: request.agent }),
-      }),
-  });
-  await service.start();
-  cleanups.push(() => {
+  /** A run of the app: the host, like the persistent runtime, keeps every session through it. */
+  const run = async () => {
+    const service = new Delegation({
+      dir,
+      cliPath: join(dir, 'cli.js'),
+      host,
+      manager,
+      store: new KeptDelegations(db),
+      defaultAgent: () => 'claude',
+      launch: (request) =>
+        Promise.resolve({
+          workspaceId: request.workspaceId,
+          cwd: dir,
+          size: request.size,
+          ...agentLaunch(request.agent!, shell, { command, prompt: request.prompt }),
+          ...(request.agent !== undefined && { agent: request.agent }),
+        }),
+    });
+    await service.start();
+    cleanups.push(() => {
+      service.dispose();
+      return Promise.resolve();
+    });
+    return service;
+  };
+  let service = await run();
+  const restart = async () => {
     service.dispose();
-    return Promise.resolve();
-  });
+    service = await run();
+  };
+  /** A shell in the caller's workspace, started with its token as the launcher does. */
+  const terminal = async () => {
+    const id = crypto.randomUUID() as TerminalSessionId;
+    const env = service.envFor({ workspaceId: 'caller' as WorkspaceId, sessionId: id }, undefined);
+    await host.create({
+      id,
+      workspaceId: 'caller' as WorkspaceId,
+      cwd: dir,
+      size,
+      command: shell,
+      env,
+    });
+    return { id, token: env[delegationEnv.token]! };
+  };
   const token = service.envFor(
     { workspaceId: 'caller' as WorkspaceId, sessionId: 'caller-session' as TerminalSessionId },
     undefined,
   )[delegationEnv.token]!;
-  const ask = (request: DelegationRequest) =>
+  const askAs = (token: string, request: DelegationRequest) =>
     new Promise<DelegationResponse>((resolve, reject) => {
       const socket = connect(service.socketPath);
       let answer = '';
@@ -109,15 +132,66 @@ async function delegation(command: string) {
       });
       socket.on('error', reject);
     });
+  const ask = (request: DelegationRequest) => askAs(token, request);
   const show = async (target: string) => {
     const response = await ask({ op: 'show', target, lines: 20 });
     if (!response.ok) throw new Error(response.error);
     return response.value as DelegateStatus;
   };
-  return { dir, ask, show };
+  return { dir, db, host, ask, askAs, show, terminal, restart };
 }
 
+const size = { cols: 80, rows: 24 };
+
 describe('delegation', { timeout: 30_000 }, () => {
+  it('keeps a token through a restart only while its terminal runs, and only for its own work', async () => {
+    const { db, host, askAs, terminal, restart } = await delegation(fixtureAgent);
+    const first = await terminal();
+    const second = await terminal();
+    expect(await askAs(first.token, { op: 'new', name: 'firsts', task: 't' })).toMatchObject({
+      ok: true,
+    });
+    expect(await askAs(second.token, { op: 'new', name: 'seconds', task: 't' })).toMatchObject({
+      ok: true,
+    });
+    const names = async (token: string) => {
+      const listed = await askAs(token, { op: 'list' });
+      return listed.ok ? (listed.value as DelegateStatus[]).map(({ name }) => name) : listed.error;
+    };
+    const refused = /not started by this Disnodo/;
+
+    await restart();
+    expect(await names(first.token)).toEqual(['firsts']);
+    expect(await names(second.token)).toEqual(['seconds']);
+    // A token reaches nothing another terminal delegated, however it names it.
+    const across = await askAs(first.token, { op: 'show', target: 'seconds' });
+    expect(across.ok ? 'reached' : across.error).toMatch(/No work this terminal delegated/);
+    // Only hashes are stored.
+    const stored = JSON.stringify(db.prepare('SELECT * FROM delegation_tokens').all());
+    expect(stored).not.toContain(first.token);
+    expect(stored).not.toContain(second.token);
+
+    // Closing a terminal revokes its token at once, and for good.
+    await host.close(second.id);
+    expect(await names(second.token)).toMatch(refused);
+    // So does its shell ending, which leaves the terminal open.
+    host.get(first.id)!.write('exit\n');
+    await until(() => host.get(first.id)?.info.status.kind === 'exited', 'the shell to exit');
+    expect(await names(first.token)).toMatch(refused);
+    await restart();
+    expect(await names(first.token)).toMatch(refused);
+    expect(await names(second.token)).toMatch(refused);
+    expect(db.prepare('SELECT * FROM delegation_tokens').all()).toEqual([]);
+  });
+
+  it('forgets at a restart the token of a terminal whose session did not run through it', async () => {
+    const { ask, restart } = await delegation(fixtureAgent);
+    // The test's own caller has no session in the host: as after a crash without the runtime.
+    expect((await ask({ op: 'list' })).ok).toBe(true);
+    await restart();
+    expect(await ask({ op: 'list' })).toMatchObject({ ok: false });
+  });
+
   it('sends nothing once the delegated agent has exited and its terminal is a shell', async () => {
     const { dir, ask, show } = await delegation('true');
     await ask({ op: 'new', name: 'quick', task: 'finish at once' });
