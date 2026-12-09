@@ -59,8 +59,7 @@ const migrations: readonly string[] = [
      value TEXT NOT NULL
    );`,
   // Work an agent session handed to another: the delegating session's record, and the
-  // delegate's workspace and session. The tokens that prove a terminal holds a session are
-  // never stored.
+  // delegate's workspace and session.
   `CREATE TABLE delegations (
      workspace_id TEXT PRIMARY KEY REFERENCES workspaces (id) ON DELETE CASCADE,
      parent_session TEXT NOT NULL,
@@ -70,6 +69,16 @@ const migrations: readonly string[] = [
      created_at INTEGER NOT NULL
    );
    CREATE INDEX delegations_parent ON delegations (parent_session);`,
+  // The terminal a delegation token was given to, by the token's SHA-256 and never the token, so
+  // a session the persistent runtime kept running through a restart still reaches its work. A
+  // token goes when its session ends, and at startup unless its session still runs.
+  `CREATE TABLE delegation_tokens (
+     token_hash TEXT PRIMARY KEY,
+     workspace_id TEXT NOT NULL REFERENCES workspaces (id) ON DELETE CASCADE,
+     session_id TEXT NOT NULL,
+     succeeds TEXT,
+     created_at INTEGER NOT NULL
+   );`,
 ];
 
 /** The schema this version writes. */

@@ -36,6 +36,7 @@ describe('Preferences', () => {
       INSERT INTO projects VALUES ('p1', '/repo', 'repo', 1);
       INSERT INTO workspaces (id, project_id, name, branch, path, base_commit, created_at, position)
         VALUES ('w1', 'p1', 'one', 'one', '/repo/one', 'abc', 2, 0);
+      DROP TABLE delegation_tokens;
       DROP TABLE delegations;
       DROP TABLE preferences;
       PRAGMA user_version = 4;

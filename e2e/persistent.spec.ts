@@ -160,6 +160,9 @@ test.describe('sessions that keep running', () => {
       await waitForTerminal(second.window, /DA-answered/);
       await typeInTerminal(second.window, 'echo "again-$$"');
       await waitForTerminal(second.window, new RegExp(`again-${shells[1]!.pid}`));
+      // The shell's delegation token outlived the crash with it, so `disnodo` still answers it.
+      await typeInTerminal(second.window, 'disnodo list');
+      await waitForTerminal(second.window, /delegated nothing yet/);
       expect(runtimePid(second.userDataDir)).toBe(runtime);
 
       // A quit leaves them running too, without asking.
