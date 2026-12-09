@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import {
   chmodSync,
@@ -35,9 +36,11 @@ export function runtimePaths(dir: string, protocol = protocolVersion): RuntimePa
   let socketDir = dir;
   const name = `runtime-v${protocol}.sock`;
   if (Buffer.byteLength(join(socketDir, name)) > maxSocketPath) {
-    // A long user data path: the socket goes to a private folder named after it.
+    // A long user data path: the socket goes to a private folder named after it, in the user's
+    // runtime folder where there is one, which no other user can enter and nothing cleans by age.
     const hash = createHash('sha256').update(dir).digest('hex').slice(0, 16);
-    socketDir = join(tmpdir(), `disnodo-${process.getuid?.() ?? 'user'}-${hash}`);
+    const base = process.env['XDG_RUNTIME_DIR'] ?? tmpdir();
+    socketDir = join(base, `disnodo-${process.getuid?.() ?? 'user'}-${hash}`);
   }
   return {
     dir,
@@ -113,6 +116,8 @@ export async function claimEndpoint(
     });
   });
   chmodSync(privatePath, 0o600);
+  // Taken before the socket moves: another runtime's could be in its place by the time it has.
+  const { ino } = statSync(privatePath);
   try {
     linkSync(privatePath, socketPath);
     unlinkSync(privatePath);
@@ -125,7 +130,6 @@ export async function claimEndpoint(
     }
     renameSync(privatePath, socketPath);
   }
-  const { ino } = statSync(socketPath);
   return {
     server,
     release: () => {
@@ -162,21 +166,48 @@ export function removeIdentity(path: string): void {
 
 /** The runtime that wrote `path`, if that process still runs. */
 export function readIdentity(path: string): RuntimeIdentity | undefined {
-  let parsed;
-  try {
-    parsed = identity.parse(JSON.parse(readFileSync(path, 'utf8')));
-  } catch {
-    return undefined;
-  }
-  if (!isRunning(parsed.pid)) return undefined;
+  const parsed = identityFile(path);
+  if (!parsed || !isRunning(parsed.pid)) return undefined;
   const ticks = startTicks(parsed.pid);
   if (ticks !== undefined && parsed.ticks !== undefined && ticks !== parsed.ticks) return undefined;
+  if (ticks === undefined && !looksLikeRuntime(parsed.pid)) return undefined;
   return {
     pid: parsed.pid,
     protocol: parsed.protocol,
     build: parsed.build,
     startedAt: parsed.startedAt,
   };
+}
+
+function identityFile(path: string): z.output<typeof identity> | undefined {
+  try {
+    return identity.parse(JSON.parse(readFileSync(path, 'utf8')));
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Whether a runtime left its identity behind without stopping cleanly: it crashed or was killed,
+ * and whatever sessions it held ended with it. Forgets the file, so this is said once.
+ */
+export function runtimeDiedHere(path: string): boolean {
+  if (!identityFile(path) || readIdentity(path)) return false;
+  tryUnlink(path);
+  return true;
+}
+
+/**
+ * Where procfs cannot tell a reused pid apart, as on macOS, at least the process must be running
+ * the runtime's script.
+ */
+function looksLikeRuntime(pid: number): boolean {
+  try {
+    const command = execFileSync('ps', ['-o', 'command=', '-p', String(pid)], { encoding: 'utf8' });
+    return command.includes('runtime.js');
+  } catch {
+    return false;
+  }
 }
 
 /** Runtimes of other protocol versions that still run: this app cannot reach their sessions. */

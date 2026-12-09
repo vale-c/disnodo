@@ -11,6 +11,7 @@ import {
   applyTheme,
   persistentSessionsOn,
   registerSettingsBridge,
+  type Persistence,
 } from './settings-bridge';
 import { loginShellEnvironment } from '../core/process/shell-environment';
 import { openDatabase } from '../core/storage/database';
@@ -182,6 +183,11 @@ function openState(): ReturnType<typeof openDatabase> | undefined {
   }
 }
 
+/** A notice, modal to the window when there is one. */
+function tell(options: Electron.MessageBoxOptions): void {
+  void (mainWindow ? dialog.showMessageBox(mainWindow, options) : dialog.showMessageBox(options));
+}
+
 /**
  * Says that sessions from an earlier run still run where this app cannot reach them, and lets
  * the developer end them. Nothing is stopped without asking.
@@ -274,11 +280,18 @@ if (!app.requestSingleInstanceLock()) {
       return;
     }
     const preferences = new Preferences(db);
-    const persistenceBlocker = runtime
-      ? await persistenceUnavailable()
-      : 'Not available on Windows yet.';
-    keepSessions = () =>
-      runtime !== undefined && persistentSessionsOn(preferences, persistenceBlocker);
+    // Asking whether sessions can keep running touches the system keychain: only once wanted.
+    let persistenceKnown: string | undefined | null = null;
+    let persistenceAsked: Promise<string | undefined> | undefined;
+    const persistence: Persistence = {
+      known: () => persistenceKnown,
+      check: () =>
+        (persistenceAsked ??= (
+          runtime ? persistenceUnavailable() : Promise.resolve('Not available on Windows yet.')
+        ).then((reason) => (persistenceKnown = reason))),
+    };
+    if (preferences.get('persistent-sessions') === 'on') await persistence.check();
+    keepSessions = () => runtime !== undefined && persistentSessionsOn(preferences, persistence);
     const host = new TerminalHost({
       baseEnv: process.env,
       platform: process.platform,
@@ -291,16 +304,20 @@ if (!app.requestSingleInstanceLock()) {
     const reconnected = runtime ? await runtime.reconnect() : undefined;
     const kept = reconnected?.connection;
     if (kept) host.adopt((changed) => kept.adopt(changed));
+    runtime?.onUnavailable((reason) => {
+      tell({
+        type: 'warning',
+        message: 'New sessions will not keep running after quit',
+        detail: `Disnodo could not use the process that keeps sessions running, so new sessions run in Disnodo itself for now. ${reason}`,
+      });
+    });
     runtime?.onLost((reason) => {
       console.error('[runtime] the session runtime was lost:', reason);
-      const options = {
-        type: 'error' as const,
+      tell({
+        type: 'error',
         message: 'Sessions that keep running have ended',
         detail: `The process that held them stopped. ${reason}`,
-      };
-      void (mainWindow
-        ? dialog.showMessageBox(mainWindow, options)
-        : dialog.showMessageBox(options));
+      });
     });
     const workspaces = new WorkspaceManager({ db, workspacesRoot, environment });
     manager = workspaces;
@@ -310,7 +327,7 @@ if (!app.requestSingleInstanceLock()) {
     applyTheme(preferences);
     const router = new IpcRouter(rendererOrigin);
     registerAppBridge(router, () => mainWindow, quitAndStopAll);
-    registerSettingsBridge(router, preferences, persistenceBlocker);
+    registerSettingsBridge(router, preferences, persistence);
     router.on(channels.filesUnsaved, z.array(z.string().max(4_096)).max(1_000), (paths) => {
       unsavedFiles = paths;
     });
@@ -445,6 +462,14 @@ if (!app.requestSingleInstanceLock()) {
     openMainWindow(guardWindow, preferences);
     if (runtime && reconnected && reconnected.unreachable.length > 0) {
       void offerToStop(runtime, reconnected.unreachable);
+    }
+    if (reconnected?.died) {
+      tell({
+        type: 'warning',
+        message: 'Sessions that kept running have ended',
+        detail:
+          'The process that held them stopped while Disnodo was closed. Agent sessions that can be resumed are listed with the ones from earlier runs.',
+      });
     }
 
     app.on('activate', () => {

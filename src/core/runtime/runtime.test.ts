@@ -1,6 +1,6 @@
 import { randomBytes, randomUUID } from 'node:crypto';
-import { mkdtempSync, rmSync, statSync } from 'node:fs';
-import { createServer, type Server } from 'node:net';
+import { mkdtempSync, renameSync, rmSync, statSync } from 'node:fs';
+import { createConnection, createServer, type Server } from 'node:net';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -98,24 +98,101 @@ describe('the runtime connection', () => {
     await expect(connect(paths.socket, randomBytes(32))).rejects.toBeInstanceOf(RuntimeAuthError);
   });
 
-  it('refuses to talk to a socket that cannot prove it holds the key', async () => {
+  it('refuses to talk to an impostor in the runtime’s place, and reveals nothing to it', async () => {
     const dir = folder();
     const socket = join(dir, 'impostor.sock');
-    const received: string[] = [];
+    const key = randomBytes(32);
+    const received: Buffer[] = [];
     const impostor: Server = createServer((connection) => {
       connection.on('data', (chunk) => {
-        received.push(chunk.toString());
-        connection.write(
-          `${JSON.stringify({ t: 'challenge', protocol: 1, nonce: 'a'.repeat(64), proofs: ['b'.repeat(64)] })}\n`,
-        );
+        received.push(chunk);
+        connection.write('{"t":"ready"}\n');
       });
     });
     await new Promise<void>((resolve) => impostor.listen(socket, resolve));
     cleanups.push(() => new Promise((resolve) => impostor.close(resolve)));
-    await expect(connect(socket, randomBytes(32))).rejects.toBeInstanceOf(RuntimeAuthError);
-    // It got a nonce and nothing that proves or reveals the key.
-    expect(received.join('')).not.toMatch(/"auth"/);
+    await expect(connect(socket, key)).rejects.toBeInstanceOf(RuntimeAuthError);
+    const seen = Buffer.concat(received);
+    expect(seen.includes(key)).toBe(false);
+    expect(seen.includes(key.toString('hex'))).toBe(false);
   });
+
+  it('shows a process relaying between app and runtime neither the next key nor any output', async () => {
+    const { paths, key } = await startRuntime();
+    // Same user, no key: moves the socket aside, listens in its place and passes bytes through.
+    const hidden = `${paths.socket}.hidden`;
+    renameSync(paths.socket, hidden);
+    const seen: Buffer[] = [];
+    const relay = createServer((app) => {
+      const upstream = createConnection(hidden);
+      upstream.on('data', (chunk) => {
+        seen.push(chunk);
+        app.write(chunk);
+      });
+      app.on('data', (chunk) => {
+        seen.push(chunk);
+        upstream.write(chunk);
+      });
+      app.on('close', () => upstream.destroy());
+      upstream.on('close', () => app.destroy());
+    });
+    await new Promise<void>((resolve) => relay.listen(paths.socket, resolve));
+    cleanups.push(() => new Promise((resolve) => relay.close(resolve)));
+    const ring = keyring(key);
+    const app = await connect(paths.socket, key, ring.storeKey);
+    const session = await app.spawner(
+      randomUUID() as TerminalSessionId,
+      shell('echo SECRET-OUTPUT; sleep 30'),
+      { cols: 80, rows: 24 },
+      () => undefined,
+    );
+    let screen = '';
+    session.attach({
+      reset: (text) => (screen += text),
+      data: (text) => (screen += text),
+      exit: () => undefined,
+    });
+    await vi.waitFor(() => {
+      expect(screen).toContain('SECRET-OUTPUT');
+    });
+    const wire = Buffer.concat(seen);
+    expect(wire.length).toBeGreaterThan(0);
+    expect(wire.includes('SECRET-OUTPUT')).toBe(false);
+    expect(wire.includes(ring.store.key)).toBe(false);
+    expect(wire.includes(ring.store.key.toString('hex'))).toBe(false);
+  });
+
+  it('takes a runtime that stops answering for lost, rather than waiting on it forever', async () => {
+    const { paths, key } = await startRuntime();
+    const hidden = `${paths.socket}.real`;
+    renameSync(paths.socket, hidden);
+    let frozen = false;
+    const relay = createServer((app) => {
+      const upstream = createConnection(hidden);
+      upstream.on('data', (chunk) => {
+        if (!frozen) app.write(chunk);
+      });
+      app.on('data', (chunk) => {
+        if (!frozen) upstream.write(chunk);
+      });
+      app.on('close', () => upstream.destroy());
+    });
+    await new Promise<void>((resolve) => relay.listen(paths.socket, resolve));
+    cleanups.push(() => new Promise((resolve) => relay.close(resolve)));
+    const app = await connect(paths.socket, key);
+    const session = await app.spawner(
+      randomUUID() as TerminalSessionId,
+      shell('sleep 30'),
+      { cols: 80, rows: 24 },
+      () => undefined,
+    );
+    frozen = true;
+    await expect(session.foregroundJob()).rejects.toThrow('stopped answering');
+    expect(app.lost).toBe(true);
+    // Its session reads as ended, so a quit goes on instead of waiting.
+    expect(session.info.status.kind).toBe('exited');
+    await session.end(100);
+  }, 15_000);
 
   it('rotates the key on each connection, revoking the old one once the new one is stored', async () => {
     const { paths, key } = await startRuntime();

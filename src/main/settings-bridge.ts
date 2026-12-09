@@ -36,18 +36,24 @@ const change = z
   .partial();
 
 /**
- * Whether new sessions go to the persistent runtime: turned on, and possible here. `unavailable`
- * says why sessions cannot outlive the app on this machine, if they cannot.
+ * Whether sessions can outlive the app on this machine. Asking touches the system keychain, so it
+ * is asked only once someone wants sessions to keep running.
  */
-export function persistentSessionsOn(
-  preferences: Preferences,
-  unavailable: string | undefined,
-): boolean {
-  return preferences.get('persistent-sessions') === 'on' && unavailable === undefined;
+export interface Persistence {
+  /** Why not, undefined when they can, or null before anyone has asked. */
+  readonly known: () => string | undefined | null;
+  /** Asks, once, and resolves why not, or undefined when they can. */
+  readonly check: () => Promise<string | undefined>;
+}
+
+/** Whether new sessions go to the persistent runtime: turned on, and known to be possible here. */
+export function persistentSessionsOn(preferences: Preferences, persistence: Persistence): boolean {
+  return preferences.get('persistent-sessions') === 'on' && persistence.known() === undefined;
 }
 
 /** The settings as stored, each value checked again as it is read. */
-export function readSettings(preferences: Preferences, unavailable: string | undefined): Settings {
+export function readSettings(preferences: Preferences, persistence?: Persistence): Settings {
+  const unavailable = persistence?.known() ?? undefined;
   const theme = preferences.get('theme');
   const agent = preferences.get('agent');
   return {
@@ -64,7 +70,7 @@ export function readSettings(preferences: Preferences, unavailable: string | und
     ),
     agentLaunch: Object.fromEntries(agentIds.map((id) => [id, readLaunch(preferences, id)])),
     persistentSessions: {
-      on: persistentSessionsOn(preferences, unavailable),
+      on: persistence !== undefined && persistentSessionsOn(preferences, persistence),
       ...(unavailable !== undefined && { unavailable }),
     },
   };
@@ -129,19 +135,18 @@ export function agentArgs(preferences: Preferences, id: AgentId): string[] {
 
 /** Applies the stored theme to every window and page, before any window opens. */
 export function applyTheme(preferences: Preferences): void {
-  nativeTheme.themeSource = readSettings(preferences, undefined).theme;
+  nativeTheme.themeSource = readSettings(preferences).theme;
 }
 
 export function registerSettingsBridge(
   router: IpcRouter,
   preferences: Preferences,
-  persistenceUnavailable: string | undefined,
+  persistence: Persistence,
 ): void {
-  router.handle(channels.settingsGet, z.undefined(), () =>
-    readSettings(preferences, persistenceUnavailable),
-  );
-  router.handle(channels.settingsSet, change, (update) =>
-    attempt(() => {
+  router.handle(channels.settingsGet, z.undefined(), () => readSettings(preferences, persistence));
+  router.handle(channels.settingsSet, change, async (update) => {
+    const unavailable = update.persistentSessions ? await persistence.check() : undefined;
+    return attempt(() => {
       if (update.agentArgs) {
         const parsed = parseAgentArgs(update.agentArgs.text);
         if ('error' in parsed) throw new WorkspaceError(parsed.error);
@@ -172,16 +177,14 @@ export function registerSettingsBridge(
         preferences.set('notify', JSON.stringify(next));
       }
       if (update.persistentSessions !== undefined) {
-        if (update.persistentSessions && persistenceUnavailable !== undefined) {
-          throw new WorkspaceError(persistenceUnavailable);
-        }
+        if (unavailable !== undefined) throw new WorkspaceError(unavailable);
         preferences.set('persistent-sessions', update.persistentSessions ? 'on' : 'off');
       }
       if (update.theme) {
         preferences.set('theme', update.theme);
         nativeTheme.themeSource = update.theme;
       }
-      return readSettings(preferences, persistenceUnavailable);
-    }),
-  );
+      return readSettings(preferences, persistence);
+    });
+  });
 }
