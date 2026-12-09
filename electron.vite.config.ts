@@ -20,15 +20,21 @@ function buildInfo(): { version: string; commit: string } {
   return { version, commit };
 }
 
+const build = buildInfo();
+
 export default defineConfig({
   main: {
     resolve: { alias: { '@shared': shared } },
+    // A session runtime started by another build is replaced once it holds no sessions.
+    define: { __DISNODO_BUILD__: JSON.stringify(build) },
     // The `disnodo` command agents run in their terminals is built beside the app.
     build: {
       rolldownOptions: {
         input: {
           index: resolve(import.meta.dirname, 'src/main/index.ts'),
           cli: resolve(import.meta.dirname, 'src/main/cli.ts'),
+          // The detached process that keeps sessions running after the app quits.
+          runtime: resolve(import.meta.dirname, 'src/main/runtime.ts'),
         },
       },
     },
@@ -43,7 +49,7 @@ export default defineConfig({
   renderer: {
     resolve: { alias: { '@shared': shared } },
     plugins: [react()],
-    define: { __DISNODO_BUILD__: JSON.stringify(buildInfo()) },
+    define: { __DISNODO_BUILD__: JSON.stringify(build) },
     // electron-vite leaves output unminified; the renderer parses it on every launch.
     build: { minify: true },
   },

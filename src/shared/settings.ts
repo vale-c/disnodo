@@ -17,6 +17,14 @@ export interface Settings {
   readonly appearance: Appearance;
   /** Which news reaches the desktop while the window is in the background. */
   readonly notify: NotifySettings;
+  /** Whether new sessions keep running after Disnodo quits, crashes or updates. Experimental. */
+  readonly persistentSessions: PersistentSessions;
+}
+
+export interface PersistentSessions {
+  readonly on: boolean;
+  /** Why it cannot be turned on here, if it cannot. */
+  readonly unavailable?: string;
 }
 
 export interface NotifySettings {

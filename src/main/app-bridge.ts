@@ -29,9 +29,13 @@ const shown = new Set<Notification>();
 export function registerAppBridge(
   router: IpcRouter,
   window: () => BrowserWindow | undefined,
+  quitAndStopAll: () => void,
 ): void {
   router.handle(channels.appToggleDevTools, none, () => {
     window()?.webContents.toggleDevTools();
+  });
+  router.handle(channels.appQuitAndStopAll, none, () => {
+    quitAndStopAll();
   });
   router.handle(channels.appOpenLink, link, ({ address }) => attempt(() => openInBrowser(address)));
   router.on(channels.appNotify, notification, ({ title, body, target }) => {

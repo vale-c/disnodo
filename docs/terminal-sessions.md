@@ -18,6 +18,8 @@ A window's terminal answers a program's queries, such as device attributes and t
 | Main process crash | End, because the kernel hangs up each terminal. Jobs started with `setsid` or `nohup` survive as orphans. | Lost | Finished ones kept |
 | Reboot | End | Lost | Finished ones kept |
 
+This table is for the default. With **Keep running after quit** turned on, new sessions run in the session runtime instead, and survive quit and a main process crash. See [Sessions that keep running](#sessions-that-keep-running).
+
 The end-to-end tests in `e2e/terminal.spec.ts`, `e2e/shell.spec.ts` and `e2e/durable.spec.ts` cover every row except reboot. No test covers the 10-second guard against a renderer that crashes again right after a reload.
 
 ## What a session leaves when the app ends
@@ -33,6 +35,30 @@ Work a session delegated with `disnodo` follows the session, not its workspace. 
 A successful archive of the workspace, or forgetting it, removes its rows too.
 
 At quit the host stores each session's remains and then stops listening, before it hangs up the terminals. An agent that clears its records when it is hung up therefore changes nothing that was stored. A write that fails is logged and tried again on the session's next change. A row that cannot be read is logged and left in the file.
+
+## Sessions that keep running
+
+**Keep running after quit**, in Settings under Sessions, is off by default and experimental. When it is on, each new terminal and agent starts in the session runtime: a separate process that Disnodo starts detached, in its own session and process group and, on Linux, in its own systemd user scope. Quitting, a crash of the app and the out-of-memory killer ending the app's scope leave it running. The next run reconnects and takes the sessions back with their screens, scrollback and modes, from the same headless mirror the main process uses. The renderer and its IPC do not change.
+
+| Interruption | With the setting on |
+| --- | --- |
+| Quit | Sessions keep running. Disnodo asks first only about jobs in sessions that do not, such as those started before the setting was turned on. |
+| **Quit and stop all sessions** (command palette) | Every session ends, and the runtime with them. |
+| Quit with the setting turned off | Every session ends, including those an earlier run kept. |
+| Main process crash or `SIGKILL` | Sessions keep running. A query a program sends meanwhile is answered by the runtime's mirror. |
+| Runtime crash | Each session reads as exited, and Disnodo says the runtime stopped. Nothing is dropped without a word. |
+| Update to another build | The running runtime keeps its sessions. It is replaced by the new build's runtime once it holds none. |
+| Reboot or logout | End, as before. |
+
+One runtime serves one user data folder. Its socket name carries the protocol version (`runtime-v1.sock`). It binds the socket under a private name and links it into place, so two runtimes started at once cannot both serve. A stale socket is replaced only after a probe finds nothing listening. The runtime exits when it holds no sessions and no app is connected. It closes the descriptors it inherited from the app, such as Chromium's caches and pipes, and passes none of its own, nor its key, to the shells.
+
+**Authentication.** Same-user access to the socket is not enough. The folder is `0700` and the socket `0600`, and each side then proves it holds a 32-byte key with an HMAC-SHA256 challenge-response before anything else crosses. The runtime proves itself first, so the app never talks to an impostor that took the socket's place. The key reaches the runtime on its stdin, never in its arguments or environment. The app keeps it encrypted with the system keychain through Electron's `safeStorage`. Where only the plain-text backend exists, as on Linux without GNOME Keyring or KWallet, the setting is unavailable. The key rotates on every connection, and the old one stops working once the app has stored the new one. One app controls the runtime at a time; a newer connection replaces the older.
+
+**What remains.** A process running as the same user while the keychain is unlocked can ask the keychain for the key, and with it control the runtime. The same process could already read the app's memory where ptrace is allowed, so this matches what Disnodo guarded before. Checking the connecting process's identity is a follow-up before the setting is turned on by default.
+
+**What does not keep running yet.** Services started from a project's recipe still belong to the main process and end with it. A delegation token lapses when the app quits, so an agent kept running cannot use `disnodo` until delegation tokens are kept too. Neither is full workspace persistence.
+
+`src/core/runtime/runtime.test.ts` covers the authentication, key rotation, takeover, idle exit and socket claim. `e2e/persistent.spec.ts` covers a `SIGKILL` of the app, reconnection to several sessions, a query answered while no window is attached, a quit that leaves sessions running, the explicit stop, the setting turned off and the descriptors the runtime and shells hold.
 
 ## Why the terminals do not run inside tmux
 
