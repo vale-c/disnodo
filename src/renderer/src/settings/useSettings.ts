@@ -10,6 +10,7 @@ const initial: Settings = {
   agentLaunch: {},
   appearance: currentAppearance(),
   notify: defaultNotify,
+  persistentSessions: { on: false },
 };
 
 /** The runtime's settings, and a way to change them that answers with an error or nothing. */

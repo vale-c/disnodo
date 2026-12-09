@@ -78,6 +78,7 @@ export const channels = {
   /** Runtime → renderer: a workspace's setup or service output grew. */
   workspaceOutputChanged: 'workspace:output-changed',
   appToggleDevTools: 'app:toggle-dev-tools',
+  appQuitAndStopAll: 'app:quit-and-stop-all',
   /** Opens a web address in the default browser. The runtime decides whether it is one. */
   appOpenLink: 'app:open-link',
   /** Runtime → renderer: run an application command (a shortcut pressed in a native view). */

@@ -114,6 +114,23 @@ export function SettingsDialog(props: SettingsDialogProps) {
                 />
               </Row>
             </Section>
+            <Section title="Sessions">
+              <Row
+                label="Keep running after quit"
+                hint={
+                  settings.persistentSessions.unavailable ??
+                  'New terminals and agents keep running when Disnodo quits or crashes, and come back when it opens. Experimental.'
+                }
+              >
+                {settings.persistentSessions.unavailable === undefined && (
+                  <OnOff
+                    label="Keep sessions running after quit"
+                    value={settings.persistentSessions.on}
+                    onChange={(persistentSessions) => void props.onChange({ persistentSessions })}
+                  />
+                )}
+              </Row>
+            </Section>
             <Section title="Editor">
               <Row
                 label="Open workspaces in"

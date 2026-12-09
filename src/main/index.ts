@@ -6,13 +6,18 @@ import { z } from 'zod';
 import { agentCommand, agentLaunch, installLaunch } from '../core/agents/agents';
 import { findCodexSession } from '../core/agents/codex-sessions';
 import { agentProvider, isAgentId } from '@shared/agents';
-import { agentWords, applyTheme, registerSettingsBridge } from './settings-bridge';
+import {
+  agentWords,
+  applyTheme,
+  persistentSessionsOn,
+  registerSettingsBridge,
+} from './settings-bridge';
 import { loginShellEnvironment } from '../core/process/shell-environment';
 import { openDatabase } from '../core/storage/database';
 import { Preferences } from '../core/storage/preferences';
 import { KeptSessions } from '../core/terminal/kept-sessions';
 import { KeptDelegations } from './delegation-store';
-import { defaultShell, TerminalHost } from '../core/terminal/terminal-host';
+import { defaultShell, spawnLocal, TerminalHost } from '../core/terminal/terminal-host';
 import { WorkspaceManager } from '../core/workspace/manager';
 import { channels } from '@shared/ipc';
 import { originOf } from '@shared/origin';
@@ -25,6 +30,7 @@ import { installApplicationMenu } from './menu';
 import { PreviewController, type PreviewTarget } from './preview';
 import { notifyPreviewChanged, registerPreviewBridge } from './preview-bridge';
 import { installQuitFlow } from './quit';
+import { persistenceUnavailable, SessionRuntime, type UnreachableRuntime } from './session-runtime';
 import { applyAppSessionPolicy, applyGlobalWebContentsPolicy } from './security';
 import { registerTerminalBridge, type TerminalLauncher } from './terminal-bridge';
 import { Delegation } from './delegation';
@@ -176,6 +182,31 @@ function openState(): ReturnType<typeof openDatabase> | undefined {
   }
 }
 
+/**
+ * Says that sessions from an earlier run still run where this app cannot reach them, and lets
+ * the developer end them. Nothing is stopped without asking.
+ */
+async function offerToStop(runtime: SessionRuntime, found: readonly UnreachableRuntime[]) {
+  const why = found.some(({ why }) => why === 'unresponsive')
+    ? 'The process that holds them does not answer.'
+    : found.some(({ why }) => why === 'older-version')
+      ? 'They were started by another version of Disnodo, which this one cannot reconnect to.'
+      : 'This copy of Disnodo cannot prove to them that it is the one that started them.';
+  const options = {
+    type: 'warning' as const,
+    message: 'Sessions from an earlier run are still running',
+    detail: `${why}\n\nThey keep running until they end or are stopped. Stopping them hangs up their terminals.`,
+    buttons: ['Stop Them', 'Leave Running'],
+    defaultId: 1,
+    cancelId: 1,
+  };
+  const { response } = mainWindow
+    ? await dialog.showMessageBox(mainWindow, options)
+    : await dialog.showMessageBox(options);
+  if (response !== 0) return;
+  for (const { runtime: identity } of found) runtime.stopUnreachable(identity);
+}
+
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
@@ -196,15 +227,37 @@ if (!app.requestSingleInstanceLock()) {
   // Both need the database, so they exist once it has opened.
   let terminals: TerminalHost | undefined;
   let manager: WorkspaceManager | undefined;
+  // Keeps sessions running after a quit, where the setting is on and the system allows it.
+  const runtime =
+    process.platform === 'win32'
+      ? undefined
+      : new SessionRuntime({
+          userData: app.getPath('userData'),
+          build: `${__DISNODO_BUILD__.version}+${__DISNODO_BUILD__.commit}`,
+          script: join(import.meta.dirname, 'runtime.js'),
+        });
+  // Whether a quit leaves the runtime's sessions running: read once the preferences have opened.
+  let keepSessions = () => false;
   // Files the window holds edits to that are not saved; it reports each change.
   let unsavedFiles: readonly string[] = [];
-  const guardWindow = installQuitFlow({
-    runningJobs: () => terminals?.runningJobs() ?? Promise.resolve([]),
+  const { guardWindow, quitAndStopAll } = installQuitFlow({
+    runningJobs: (everything) =>
+      terminals?.runningJobs(
+        everything || !keepSessions() ? undefined : (session) => !session.persistent,
+      ) ?? Promise.resolve([]),
     unsavedFiles: () => unsavedFiles,
     forgetUnsaved: () => {
       unsavedFiles = [];
     },
-    shutdown: () => Promise.allSettled([terminals?.shutdown(), manager?.shutdown()]),
+    shutdown: async (everything) => {
+      const stopAll = everything || !keepSessions();
+      await Promise.allSettled([terminals?.shutdown({ stopAll }), manager?.shutdown()]);
+      if (stopAll)
+        await runtime?.stopAll().catch((error: unknown) => {
+          console.error('[runtime] stopping the session runtime failed', error);
+        });
+      else runtime?.disconnect();
+    },
     window: () => mainWindow,
   });
 
@@ -214,28 +267,50 @@ if (!app.requestSingleInstanceLock()) {
     mainWindow.focus();
   });
 
-  void app.whenReady().then(() => {
+  void app.whenReady().then(async () => {
     const db = openState();
     if (!db) {
       app.exit(1);
       return;
     }
+    const preferences = new Preferences(db);
+    const persistenceBlocker = runtime
+      ? await persistenceUnavailable()
+      : 'Not available on Windows yet.';
+    keepSessions = () =>
+      runtime !== undefined && persistentSessionsOn(preferences, persistenceBlocker);
     const host = new TerminalHost({
       baseEnv: process.env,
       platform: process.platform,
       keptSessions: new KeptSessions(db),
+      spawner: () => (runtime && keepSessions() ? runtime.spawner : spawnLocal),
     });
     terminals = host;
+    // Sessions the runtime kept running while the app was closed come back before anything
+    // reads the session list, whatever the setting is now.
+    const reconnected = runtime ? await runtime.reconnect() : undefined;
+    const kept = reconnected?.connection;
+    if (kept) host.adopt((changed) => kept.adopt(changed));
+    runtime?.onLost((reason) => {
+      console.error('[runtime] the session runtime was lost:', reason);
+      const options = {
+        type: 'error' as const,
+        message: 'Sessions that keep running have ended',
+        detail: `The process that held them stopped. ${reason}`,
+      };
+      void (mainWindow
+        ? dialog.showMessageBox(mainWindow, options)
+        : dialog.showMessageBox(options));
+    });
     const workspaces = new WorkspaceManager({ db, workspacesRoot, environment });
     manager = workspaces;
     registerAppProtocol();
     applyAppSessionPolicy(rendererOrigin);
     installApplicationMenu();
-    const preferences = new Preferences(db);
     applyTheme(preferences);
     const router = new IpcRouter(rendererOrigin);
-    registerAppBridge(router, () => mainWindow);
-    registerSettingsBridge(router, preferences);
+    registerAppBridge(router, () => mainWindow, quitAndStopAll);
+    registerSettingsBridge(router, preferences, persistenceBlocker);
     router.on(channels.filesUnsaved, z.array(z.string().max(4_096)).max(1_000), (paths) => {
       unsavedFiles = paths;
     });
@@ -368,6 +443,9 @@ if (!app.requestSingleInstanceLock()) {
       void workspaces.refresh().catch(() => undefined);
     });
     openMainWindow(guardWindow, preferences);
+    if (runtime && reconnected && reconnected.unreachable.length > 0) {
+      void offerToStop(runtime, reconnected.unreachable);
+    }
 
     app.on('activate', () => {
       if (!mainWindow) openMainWindow(guardWindow, preferences);

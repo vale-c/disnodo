@@ -180,28 +180,24 @@ export class Delegation {
    */
   #load(): void {
     const { host, store } = this.#options;
-    const past = new Set(
-      host
-        .list()
-        .filter(({ status }) => status.kind === 'past')
-        .map(({ id }) => id),
-    );
+    // Past sessions, and live ones the persistent runtime kept running through the restart.
+    const sessions = new Map(host.list().map((session) => [session.id, session.status.kind]));
     let links: DelegationLink[] = [];
     try {
       links = store.all();
       for (const parent of new Set(links.map(({ parentSession }) => parentSession))) {
-        if (!past.has(parent)) store.forget(parent);
+        if (!sessions.has(parent)) store.forget(parent);
       }
     } catch (error) {
       console.error('[delegation] the delegated work of earlier runs cannot be read', error);
     }
     this.#delegates = links
-      .filter(({ parentSession }) => past.has(parentSession))
+      .filter(({ parentSession }) => sessions.has(parentSession))
       .map(({ delegateSession, ...link }) => ({
         ...link,
         sessionId: delegateSession,
         worked: false,
-        fromEarlierRun: true,
+        fromEarlierRun: (sessions.get(delegateSession) ?? 'past') === 'past',
       }));
   }
 
@@ -330,7 +326,9 @@ export class Delegation {
       case 'show': {
         const { delegate, workspace } = await this.#find(owner, request.target);
         const status = await this.#status(delegate, workspace);
-        const screen = await host.get(delegate.sessionId)?.screenText(request.lines ?? defaultLines);
+        const screen = await host
+          .get(delegate.sessionId)
+          ?.screenText(request.lines ?? defaultLines);
         return { ...status, screen: screen ?? '' };
       }
       case 'send': {

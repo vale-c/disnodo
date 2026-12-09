@@ -227,6 +227,8 @@ export interface SettingsChange {
   readonly appearance?: Partial<Appearance>;
   /** The notification choices to change; the others keep their values. */
   readonly notify?: Partial<NotifySettings>;
+  /** Whether new sessions keep running after Disnodo quits. */
+  readonly persistentSessions?: boolean;
 }
 
 /** The narrow API the preload script exposes to the renderer as `window.disnodo`. */
@@ -237,6 +239,8 @@ export interface DisnodoApi {
   readonly workspaces: WorkspaceApi;
   readonly settings: SettingsApi;
   toggleDevTools(): Promise<void>;
+  /** Quits, and ends every session, including those that would keep running. */
+  quitAndStopAll(): Promise<void>;
   /**
    * Opens an `http` or `https` address in the default browser. The runtime refuses anything
    * else, in words for the user.

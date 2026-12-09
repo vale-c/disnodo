@@ -2,14 +2,20 @@ import { app, type BrowserWindow } from 'electron';
 import { confirmEnding } from './confirmation';
 
 interface QuitFlowOptions {
-  /** Jobs running in terminals that quitting would end. */
-  readonly runningJobs: () => Promise<readonly string[]>;
+  /**
+   * Jobs running in terminals that quitting would end: with `everything`, every terminal's;
+   * otherwise those that do not keep running after the app quits.
+   */
+  readonly runningJobs: (everything: boolean) => Promise<readonly string[]>;
   /** Files edited in the window and not saved, which quitting would lose. */
   readonly unsavedFiles: () => readonly string[];
   /** Called when the window that held those edits is gone. */
   readonly forgetUnsaved: () => void;
-  /** Stops everything the runtime owns; the app exits only after it settles. */
-  readonly shutdown: () => Promise<unknown>;
+  /**
+   * Stops what the app owns, and with `everything` the sessions that would otherwise keep
+   * running too. The app exits only after it settles.
+   */
+  readonly shutdown: (everything: boolean) => Promise<unknown>;
   /** The window a confirmation is modal to. */
   readonly window: () => BrowserWindow | undefined;
 }
@@ -21,12 +27,17 @@ type QuitState = 'idle' | 'confirming' | 'stopping' | 'done';
  * processes and terminals to stop. Outside macOS, closing the window quits,
  * so it takes the same path; on macOS it asks only before losing unsaved edits. Returns the guard to install on each window.
  */
-export function installQuitFlow(options: QuitFlowOptions): (window: BrowserWindow) => void {
+export function installQuitFlow(options: QuitFlowOptions): {
+  readonly guardWindow: (window: BrowserWindow) => void;
+  /** Quits and stops every session, including those that would keep running. */
+  readonly quitAndStopAll: () => void;
+} {
   let state: QuitState = 'idle';
+  let everything = false;
 
   const confirmThenShutDown = async () => {
     try {
-      const jobs = await options.runningJobs();
+      const jobs = await options.runningJobs(everything);
       const unsaved = options.unsavedFiles();
       const contents = options.window()?.webContents;
       if (
@@ -34,16 +45,18 @@ export function installQuitFlow(options: QuitFlowOptions): (window: BrowserWindo
         !(await confirmEnding(contents, { kind: 'quit', jobs, unsaved }))
       ) {
         state = 'idle';
+        everything = false;
         return;
       }
     } catch (error) {
       console.error('[quit] confirmation failed', error);
       state = 'idle';
+      everything = false;
       return;
     }
     state = 'stopping';
     try {
-      await options.shutdown();
+      await options.shutdown(everything);
     } catch (error) {
       console.error('[quit] shutdown failed', error);
     }
@@ -59,7 +72,7 @@ export function installQuitFlow(options: QuitFlowOptions): (window: BrowserWindo
     void confirmThenShutDown();
   });
 
-  return (window) => {
+  const guardWindow = (window: BrowserWindow) => {
     window.on('closed', options.forgetUnsaved);
     if (process.platform === 'darwin') {
       // The app stays open, but the window's unsaved edits would go with it, so ask first.
@@ -81,5 +94,13 @@ export function installQuitFlow(options: QuitFlowOptions): (window: BrowserWindo
       event.preventDefault();
       app.quit();
     });
+  };
+  return {
+    guardWindow,
+    quitAndStopAll: () => {
+      if (state !== 'idle') return;
+      everything = true;
+      app.quit();
+    },
   };
 }
