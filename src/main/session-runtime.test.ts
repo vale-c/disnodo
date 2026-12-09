@@ -11,7 +11,7 @@ import { RuntimeServer } from '../core/runtime/runtime-server';
 import { SessionRuntime } from './session-runtime';
 
 // The key is kept as plain text here, as in the end-to-end tests; nothing reaches Electron.
-vi.mock('electron', () => ({ safeStorage: {} }));
+vi.mock('electron', () => ({ app: { isPackaged: false }, safeStorage: {} }));
 vi.stubEnv('DISNODO_TEST_INSECURE_RUNTIME_KEY', '1');
 vi.stubEnv('DISNODO_USER_DATA_DIR', '/unused');
 
