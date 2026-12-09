@@ -3,7 +3,7 @@ import { confirmEnding } from './confirmation';
 
 interface QuitFlowOptions {
   /** Jobs running in terminals that quitting would end. */
-  readonly runningJobs: () => readonly string[];
+  readonly runningJobs: () => Promise<readonly string[]>;
   /** Files edited in the window and not saved, which quitting would lose. */
   readonly unsavedFiles: () => readonly string[];
   /** Called when the window that held those edits is gone. */
@@ -26,7 +26,7 @@ export function installQuitFlow(options: QuitFlowOptions): (window: BrowserWindo
 
   const confirmThenShutDown = async () => {
     try {
-      const jobs = options.runningJobs();
+      const jobs = await options.runningJobs();
       const unsaved = options.unsavedFiles();
       const contents = options.window()?.webContents;
       if (

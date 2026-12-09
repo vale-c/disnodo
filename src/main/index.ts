@@ -199,7 +199,7 @@ if (!app.requestSingleInstanceLock()) {
   // Files the window holds edits to that are not saved; it reports each change.
   let unsavedFiles: readonly string[] = [];
   const guardWindow = installQuitFlow({
-    runningJobs: () => terminals?.foregroundJobs() ?? [],
+    runningJobs: () => terminals?.runningJobs() ?? Promise.resolve([]),
     unsavedFiles: () => unsavedFiles,
     forgetUnsaved: () => {
       unsavedFiles = [];

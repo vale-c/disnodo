@@ -66,6 +66,34 @@ export interface TerminalAttachment {
   readonly detach: () => void;
 }
 
+/**
+ * A running terminal as the host and the desktop layer use it: a `TerminalSession` in this
+ * process, or one that the persistent runtime holds in its own.
+ */
+export interface HostedSession {
+  readonly info: TerminalSessionInfo;
+  /** Whether it keeps running when the app quits: true for a session the runtime holds. */
+  readonly persistent: boolean;
+  /** Settles once the process has exited, even after the session is disposed. */
+  readonly ended: Promise<void>;
+  attach(sink: TerminalSink): TerminalAttachment;
+  write(data: string | Buffer): void;
+  paste(text: string, submit: boolean): void;
+  resize(size: TerminalSize): void;
+  kill(signal?: string): void;
+  rename(name: string): void;
+  setResumeId(resumeId: string): void;
+  /** The job running in the foreground, when it is not the session's own program. */
+  foregroundJob(): Promise<string | undefined>;
+  screenText(count: number): Promise<string>;
+  agentRunning(): Promise<boolean>;
+  sendToAgent(text: string): Promise<AgentDelivery>;
+  /** Hangs up, kills after `graceMs`, and disposes. */
+  end(graceMs: number): Promise<void>;
+  /** Hangs up and forgets the session at once. */
+  dispose(): void;
+}
+
 /** A given name is a label for a row. Anything longer is cut. */
 const maxNameLength = 200;
 const characters = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
@@ -112,7 +140,8 @@ export function clampSize(size: TerminalSize): TerminalSize {
  * renderer reloads) without losing the screen, while flow control bounds every
  * buffer between the process and its slowest consumer.
  */
-export class TerminalSession {
+export class TerminalSession implements HostedSession {
+  readonly persistent = false;
   readonly #pty: IPty;
   readonly #mirror: HeadlessTerminal;
   readonly #serializer = new SerializeAddon();
@@ -243,7 +272,11 @@ export class TerminalSession {
    * The foreground job's name while something other than the session's own
    * program runs in it, e.g. "vim" inside a shell. Closing would end it.
    */
-  get foregroundJob(): string | undefined {
+  foregroundJob(): Promise<string | undefined> {
+    return Promise.resolve(this.#foregroundJobName());
+  }
+
+  #foregroundJobName(): string | undefined {
     const job = this.#foreground();
     // While the agent Disnodo launched still runs, it is the session's own program, whatever
     // process group the shell gave it (macOS's bash 3.2 gives its -c command a job of its own).
@@ -337,7 +370,11 @@ export class TerminalSession {
   }
 
   /** The last `count` lines with text on them, screen and scrollback, as plain text. */
-  screenText(count: number): string {
+  screenText(count: number): Promise<string> {
+    return Promise.resolve(this.#screenText(count));
+  }
+
+  #screenText(count: number): string {
     const buffer = this.#mirror.buffer.active;
     const text = (row: number) => buffer.getLine(row)?.translateToString(true) ?? '';
     let end = buffer.length;
