@@ -172,7 +172,8 @@ export class RuntimeServer {
             return;
           }
           const parsed = hello.safeParse(message);
-          if (!parsed.success || !proven) {
+          // A key revoked since this connection's handshake proves nothing any more.
+          if (!parsed.success || !proven || !this.#keys.includes(proven)) {
             refuse('expected hello');
             return;
           }

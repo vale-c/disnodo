@@ -45,7 +45,7 @@ interface Pending {
  * How long a call may go unanswered before the runtime is taken for lost. A runtime that is alive
  * but stuck must not hold a quit, or a new terminal, forever.
  */
-const callTimeoutMs = 5_000;
+const callTimeoutMs = 10_000;
 
 /**
  * The app's authenticated connection to the persistent runtime. Both sides prove the key before
@@ -95,11 +95,12 @@ export class RuntimeConnection {
         connection.off('error', fail);
         resolve(connection);
       });
-      // Something listens but cannot complete the handshake: it does not hold this key.
-      const fail = (error: Error) => {
+      // Something listens and the handshake itself fails: it does not hold this key. A timeout
+      // or a reset says only that it did not answer.
+      const fail = (error: NodeJS.ErrnoException) => {
         connection.destroy();
         reject(
-          reached
+          reached && error.code?.startsWith('ERR_SSL_')
             ? new RuntimeAuthError(`The runtime does not accept this key: ${error.message}`)
             : error,
         );
@@ -245,8 +246,13 @@ export class RuntimeConnection {
     const seq = this.#seq++;
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
-        this.#socket.destroy();
-        this.#lose('The session runtime stopped answering.');
+        // After a stall of the app itself, timers run before the socket is read: the answer may
+        // already be waiting. Only once what arrived has been read does silence count.
+        setImmediate(() => {
+          if (!this.#pending.has(seq)) return;
+          this.#socket.destroy();
+          this.#lose('The session runtime stopped answering.');
+        });
       }, timeoutMs);
       this.#pending.set(seq, {
         resolve: (value) => {

@@ -124,6 +124,10 @@ export class SessionRuntime {
   /** Said once a run: the runtime could not be used, so new sessions run in the app. */
   #onUnavailable: ((reason: string) => void) | undefined;
   #saidUnavailable = false;
+  /** Gets the sessions each new connection finds, so none the runtime holds goes unseen. */
+  #onConnected: ((connection: RuntimeConnection) => void) | undefined;
+  /** The app is quitting: a connection lost now is expected, not news. */
+  #quitting = false;
 
   constructor(options: SessionRuntimeOptions) {
     this.#options = options;
@@ -199,32 +203,69 @@ export class SessionRuntime {
     this.#lostListeners.add(listener);
   }
 
+  /**
+   * Called with every connection made, at startup and after one was lost, so the sessions the
+   * runtime holds are taken in again.
+   */
+  onConnected(listener: (connection: RuntimeConnection) => void): void {
+    this.#onConnected = listener;
+  }
+
+  /** From here on the app is quitting: losing the runtime is expected and not reported. */
+  prepareToQuit(): void {
+    this.#quitting = true;
+  }
+
   /** Leaves the runtime and its sessions running, for the next run of the app. */
   disconnect(): void {
     this.#connection?.close();
     this.#connection = undefined;
   }
 
-  /** Ends every session the runtime holds, and the runtime. */
+  /**
+   * Ends every session the runtime holds, and the runtime. One that does not answer is ended by
+   * signal: it is Disnodo's, and nothing it ran may outlive a stop of everything.
+   */
   async stopAll(): Promise<void> {
+    this.#quitting = true;
     const connection = this.#connection;
     this.#connection = undefined;
     await connection?.shutdown();
+    const left = readIdentity(this.#paths.identity);
+    if (left) await this.#terminate(left);
   }
 
   /** Ends a runtime this app cannot control, after checking the process is still that runtime. */
-  stopUnreachable(runtime: RuntimeIdentity): void {
-    const dir = this.#paths.dir;
-    const current = [readIdentity(this.#paths.identity), ...otherRuntimes(dir)].find(
-      (found) => found?.pid === runtime.pid && found.startedAt === runtime.startedAt,
-    );
-    if (!current) return;
-    try {
-      // The runtime hangs up its sessions and exits on SIGTERM.
-      process.kill(current.pid, 'SIGTERM');
-    } catch (error) {
-      console.error('[runtime] stopping an unreachable runtime failed', error);
+  async stopUnreachable(runtime: RuntimeIdentity): Promise<void> {
+    await this.#terminate(runtime);
+  }
+
+  /**
+   * SIGTERM, on which the runtime hangs up its sessions and exits; then, if its event loop is
+   * stuck and it never acts on that, SIGKILL. Each signal goes only to the process the identity
+   * file still names, started when it says.
+   */
+  async #terminate(runtime: RuntimeIdentity, graceMs = 3_000): Promise<void> {
+    const still = () =>
+      [readIdentity(this.#paths.identity), ...otherRuntimes(this.#paths.dir)].find(
+        (found) => found?.pid === runtime.pid && found.startedAt === runtime.startedAt,
+      );
+    for (const signal of ['SIGTERM', 'SIGKILL'] as const) {
+      const current = still();
+      if (!current) return;
+      try {
+        process.kill(current.pid, signal);
+      } catch (error) {
+        console.error('[runtime] stopping the session runtime failed', error);
+        return;
+      }
+      const deadline = Date.now() + graceMs;
+      while (still() && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
     }
+    // Killed, it could not clean up after itself.
+    runtimeDiedHere(this.#paths.identity);
   }
 
   get connection(): RuntimeConnection | undefined {
@@ -274,6 +315,9 @@ export class SessionRuntime {
     connection.onLost((reason) => {
       if (this.#connection !== connection) return;
       this.#connection = undefined;
+      // A runtime that died is reported now, not again at the next start.
+      runtimeDiedHere(this.#paths.identity);
+      if (this.#quitting) return;
       for (const listener of this.#lostListeners) listener(reason);
     });
     this.#connection = connection;
@@ -286,6 +330,7 @@ export class SessionRuntime {
       await connection.shutdown();
       return this.#ensure();
     }
+    this.#onConnected?.(connection);
     return connection;
   }
 
