@@ -304,9 +304,17 @@ export class Delegation {
       const { token } = parsed.data;
       // A session's change is announced late; its token goes the moment it has ended.
       this.#revokeEnded();
-      const caller = this.#callers.get(tokenHash(token));
-      if (!caller) return { ok: false, error: 'This terminal was not started by this Disnodo.' };
+      const hash = tokenHash(token);
+      const refused = {
+        ok: false,
+        error: 'This terminal was not started by this Disnodo.',
+      } as const;
+      const caller = this.#callers.get(hash);
+      if (!caller) return refused;
       await this.#settleSuccessions();
+      // Its terminal may have closed while that waited.
+      this.#revokeEnded();
+      if (!this.#callers.has(hash)) return refused;
       return { ok: true, value: await this.#handle(caller.sessionId, caller, parsed.data.request) };
     } catch (error) {
       return { ok: false, error: error instanceof Error ? error.message : String(error) };
