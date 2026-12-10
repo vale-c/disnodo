@@ -28,10 +28,8 @@ const first = process.env['DISNODO_TEST_APPIMAGE'];
 const next = process.env['DISNODO_TEST_APPIMAGE_NEXT'];
 test.skip(!first || !next, 'Set DISNODO_TEST_APPIMAGE and DISNODO_TEST_APPIMAGE_NEXT.');
 
-/** Sessions open at once, all but one printing all the time. */
 const busy = 4;
 
-/** The app's main process under `root`: the packaged executable, not a Chromium helper. */
 function appMainPid(root: number): number {
   const under = (pid: number): boolean => {
     for (let at = pid; at > 1; at = parentOf(at)) if (at === root) return true;
@@ -58,7 +56,6 @@ function appMainPid(root: number): number {
   return main[0]!;
 }
 
-/** Every file a process holds or maps on an AppImage mount. */
 function onMounts(pid: number): string[] {
   const maps = readFileSync(`/proc/${pid}/maps`, 'utf8')
     .split('\n')
@@ -80,7 +77,6 @@ const mounted = (dir: string) =>
           ) === dir,
     );
 
-/** The processes that run `file`. */
 const running = (file: string) =>
   readdirSync('/proc').filter((entry) => {
     try {
@@ -112,7 +108,6 @@ test('the AppImage keeps sessions through a crash and a replaced AppImage', asyn
     { DBUS_SESSION_BUS_ADDRESS: bus.address },
     { executable: installed, userDataDir },
   );
-  /** A SIGKILL of the app's main process: its AppImage then exits and its mount goes. */
   const crash = async (run: LaunchedApp) => {
     const appMain = appMainPid(run.app.process().pid!);
     const mount = dirname(readlinkSync(`/proc/${appMain}/exe`));
@@ -144,7 +139,6 @@ test('the AppImage keeps sessions through a crash and a replaced AppImage', asyn
     }
     await expect.poll(async () => (await keptShells(a.window)).length).toBe(busy);
     const shells = await keptShells(a.window);
-    // Every session but the shown one counts, to its own file, all the time.
     const counters = shells.slice(1).map(({ id }, n) => ({ id, file: join(work, `count-${n}`) }));
     for (const { id, file } of counters) {
       await a.window.evaluate(
@@ -159,8 +153,6 @@ test('the AppImage keeps sessions through a crash and a replaced AppImage', asyn
     }
     await expect.poll(() => counters.every(({ file }) => count(file) > 5)).toBe(true);
 
-    // The runtime runs from its own copy's mount, in a scope of its own, holding nothing of the
-    // app's mount: neither it nor the process that serves its copy's mount.
     const runtime = runtimePid(userDataDir);
     // An AppImage's own process becomes the program, keeping its pid; another serves its mount.
     const servers = runtimesFor(userDataDir).filter((pid) => pid !== runtime);
@@ -181,7 +173,6 @@ test('the AppImage keeps sessions through a crash and a replaced AppImage', asyn
     expect(cgroup(runtime)).not.toBe(cgroup(appMain));
     for (const { pid } of shells) expect(cgroup(pid)).toBe(cgroup(runtime));
 
-    // A terminal query asked while no window is attached is answered by the runtime.
     await typeInTerminal(
       a.window,
       `sleep 3; printf '\\033[c'; IFS= read -rs -t 5 -d c r && echo "DA-""answered" || echo "DA-missing"`,
@@ -197,14 +188,12 @@ test('the AppImage keeps sessions through a crash and a replaced AppImage', asyn
       expect(count(file)).toBeGreaterThan(detached[n]! + 20);
     });
 
-    // The next build reconnects to the same shells, still counting, and types into them.
     const b = await runs.launch();
     await expect.poll(() => keptShells(b.window)).toEqual(shells);
     await b.window.getByRole('navigation').getByText('Kept work', { exact: true }).click();
     await waitForTerminal(b.window, /DA-answered/);
     await typeInTerminal(b.window, 'echo "again-$$"');
     await waitForTerminal(b.window, new RegExp(`again-${shells[0]!.pid}`));
-    // A new session goes to the same runtime: one runtime, whichever build asks.
     const more = await b.window.evaluate(
       (id) => window.disnodo.terminal.create({ workspaceId: id, size: { cols: 100, rows: 30 } }),
       workspace.id,
@@ -214,7 +203,7 @@ test('the AppImage keeps sessions through a crash and a replaced AppImage', asyn
     expect(runtimePid(userDataDir)).toBe(runtime);
     expect(runtimesFor(userDataDir).sort()).toEqual([runtime, server].sort());
 
-    // Overwritten in place while the app is down: the runtime's own copy is untouched.
+    // Overwritten in place while the app is down: the runtime runs its own copy.
     await crash(b);
     copyFileSync(first!, installed);
     const c = await runs.launch();
@@ -224,7 +213,6 @@ test('the AppImage keeps sessions through a crash and a replaced AppImage', asyn
       expect(count(file)).toBeGreaterThan(50);
     });
 
-    // Stop all: no shell, no runtime and no mount of it is left.
     await quitApp(c, { stopAll: true });
     for (const { pid } of shells) await expect.poll(() => isProcessAlive(pid)).toBe(false);
     await expect.poll(() => runtimesFor(userDataDir)).toEqual([]);

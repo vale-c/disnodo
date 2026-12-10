@@ -1,10 +1,3 @@
-// Runs the developer's real, signed-in Claude Code and Codex inside Disnodo
-// and records the OSC 7501 states they report. It spends the developer's
-// quota, so it runs only with their consent: DISNODO_LIVE_AGENTS=1.
-//
-// Each agent is asked to create a file in a temporary directory outside the
-// repository, which needs approval. The test declines and quits the agent.
-// It never answers a folder-trust prompt; it quits there instead.
 import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -16,8 +9,6 @@ import { addProject, createRepo, createWorkspace } from './workspace';
 
 test.skip(!process.env['DISNODO_LIVE_AGENTS'], 'runs real signed-in agents; needs consent');
 
-// Variables from a Claude Code session running these tests would make the
-// agent under test act as that session's child.
 for (const key of Object.keys(process.env)) {
   if (key.startsWith('CLAUDE')) Reflect.deleteProperty(process.env, key);
 }
@@ -27,19 +18,16 @@ const prompt = (dir: string) =>
 const agents = [
   {
     name: 'claude',
-    // The cheapest model: status reports come from the client, not the model.
     command: (dir: string) => `claude --model haiku --permission-mode default '${prompt(dir)}'`,
     exit: '/exit',
   },
   {
     name: 'codex',
-    // A read-only sandbox blocks the write, so Codex must ask to run it outside.
     command: (dir: string) => `codex -a on-request -s read-only '${prompt(dir)}'`,
     exit: '/quit',
   },
 ];
 
-/** Polls session info and logs each change of a record's state, in order. */
 function recordStates(page: Page) {
   const log: string[] = [];
   const last = new Map<string, string>();
@@ -73,7 +61,6 @@ function recordStates(page: Page) {
   };
 }
 
-/** True once the last non-empty row is a bare bash prompt, so the agent has exited. */
 function atShellPrompt(page: Page): Promise<boolean> {
   return page.locator('[data-testid="terminal"]:visible .xterm-rows > div').evaluateAll((rows) => {
     const text = rows.map((row) => row.textContent.replaceAll(' ', ' ').trimEnd());
@@ -104,11 +91,9 @@ for (const agent of agents) {
       await testInfo.attach('screen-while-blocked', { body: screen });
 
       if (states.current().some((record) => record.id.includes('trust'))) {
-        // A folder-trust prompt: leave it unanswered and quit.
         await page.keyboard.press('Control+c');
         await page.keyboard.press('Control+c');
       } else {
-        // An approval prompt: decline it, wait for the turn to end, and quit.
         await page.keyboard.press('Escape');
         await expect
           .poll(() => states.current().every((record) => record.state !== 'blocked'), {
@@ -123,7 +108,6 @@ for (const agent of agents) {
         .poll(() => states.current().every((r) => r.state !== 'working' && r.state !== 'blocked'))
         .toBe(true);
     } finally {
-      // Quit an agent a failed step left running, so the app closes without asking.
       if (!(await atShellPrompt(page).catch(() => true))) {
         await page.keyboard.press('Control+c');
         await page.keyboard.press('Control+c');
@@ -142,7 +126,6 @@ for (const agent of agents) {
       await rm(dir, { recursive: true, force: true });
       expect(created, 'the declined command must not have run').toEqual([]);
     }
-    // Past a trust prompt, the agent must also have worked and asked for approval.
     const stoppedAtTrust = states.log.some((entry) => entry.includes('trust='));
     const expected = stoppedAtTrust ? ['=blocked'] : ['=working', '=blocked:permission'];
     for (const state of expected) {

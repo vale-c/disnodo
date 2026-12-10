@@ -12,7 +12,6 @@ export function isProcessAlive(pid: number): boolean {
   }
 }
 
-/** PIDs of processes whose command line matches `pattern`. */
 export function processesMentioning(pattern: string): number[] {
   try {
     return execFileSync('pgrep', ['-f', pattern], { encoding: 'utf8' })
@@ -37,7 +36,6 @@ export function openFiles(pid: number): string[] {
   });
 }
 
-/** Every process started as this folder's runtime, found by the environment it started with. */
 export function runtimesFor(userDataDir: string): number[] {
   const marker = `DISNODO_RUNTIME_DIR=${join(userDataDir, 'runtime')}\0`;
   return readdirSync('/proc').flatMap((entry) => {
@@ -52,7 +50,6 @@ export function runtimesFor(userDataDir: string): number[] {
   });
 }
 
-/** The runtime by the identity file it writes. */
 export const runtimePid = (userDataDir: string) =>
   (
     JSON.parse(readFileSync(join(userDataDir, 'runtime', 'runtime-v1.json'), 'utf8')) as {
@@ -81,7 +78,6 @@ export async function killRuntimes(userDataDir: string): Promise<void> {
   signal('SIGKILL');
 }
 
-/** The running sessions the runtime keeps through a quit. */
 export const keptShells = (page: Page) =>
   page.evaluate(async () =>
     (await window.disnodo.terminal.list()).flatMap((session) =>

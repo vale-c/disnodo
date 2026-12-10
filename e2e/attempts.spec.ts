@@ -11,7 +11,6 @@ const workspaceNamed = async (page: Page, name: string) => {
   return found;
 };
 
-/** The agent runs in the workspace named `name`, started on the prompt. */
 async function expectAgentOnPrompt(page: Page, name: string, agent: string): Promise<void> {
   await expect
     .poll(async () => {
@@ -37,13 +36,11 @@ test('one prompt starts several agents, and keeping one archives the others', as
     await choose(page, 'Agent', 'Claude Code');
     await page.getByRole('button', { name: 'Add an agent' }).click();
     await choose(page, 'Agent 2', 'Codex');
-    // The second agent's choice gives the keyboard back to the task, so Enter starts.
     await expect(page.getByRole('textbox', { name: 'Task' })).toBeFocused();
     const form = page.getByRole('form', { name: 'New task' });
     await expect(form).toContainText('fix-the-login-form-claude-code, fix-the-login-form-codex');
     await page.keyboard.press('Enter');
 
-    // The first attempt is the one shown; the other sits right after it.
     const first = 'Fix the login form · Claude Code';
     const second = 'Fix the login form · Codex';
     await expect(rowOf(page, first)).toHaveAttribute('aria-current', 'true');
@@ -56,7 +53,6 @@ test('one prompt starts several agents, and keeping one archives the others', as
     await expectAgentOnPrompt(page, second, 'codex');
     await expectAgentOnPrompt(page, first, 'claude');
 
-    // Keep the Codex attempt: the Claude one is archived with its files, and Restore brings it back.
     const other = await workspaceNamed(page, first);
     await rowOf(page, second).click({ button: 'right' });
     await page.getByRole('menuitem', { name: 'Keep this attempt' }).click();
@@ -68,7 +64,6 @@ test('one prompt starts several agents, and keeping one archives the others', as
     expect((await workspaceNamed(page, second)).archived).toBe(false);
     expect((await workspaceNamed(page, 'Fixture work')).archived).toBe(false);
     expect(existsSync(other.path)).toBe(true);
-    // The kept attempt is on screen, since the one shown was archived.
     await expect(rowOf(page, second)).toHaveAttribute('aria-current', 'true');
     await notice.getByRole('button', { name: 'Restore workspace' }).click();
     await expect.poll(async () => (await workspaceNamed(page, first)).archived).toBe(false);

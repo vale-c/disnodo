@@ -12,9 +12,6 @@ import {
 } from './ui';
 import { addProject, createRepo, createWorkspace } from './workspace';
 
-// `claude` is the status fixture. `sh <command>` has it run a command as an agent runs a tool,
-// with its terminal's environment, so `disnodo` speaks for the agent's own session.
-
 const sessionRow = (page: Page, workspace: string, title: string) =>
   page
     .getByRole('list', { name: `${workspace} sessions` })
@@ -23,14 +20,12 @@ const sessionRow = (page: Page, workspace: string, title: string) =>
     .getByRole('button')
     .first();
 
-/** Shows the past session `title` of `workspace`, whose note offers to resume it or start anew. */
 async function showPast(page: Page, workspace: string, title: string): Promise<void> {
   await rowOf(page, workspace).click();
   await sessionRow(page, workspace, title).click();
   await expect(page.getByRole('button', { name: /^Resume / })).toBeVisible();
 }
 
-/** Clears the screen, runs `command` through the fixture, and returns what it printed. */
 async function viaAgent(page: Page, command: string, until: RegExp): Promise<string> {
   await typeInTerminal(page, `sh clear; ${command}`);
   return waitForTerminal(page, until).then(() => terminalText(page));
@@ -58,7 +53,6 @@ test('delegated work outlives a restart and is reached again only by the same ag
     page = (await runs.launch()).window;
     await expect(rowOf(page, 'Login fix')).toBeVisible();
 
-    // A fresh agent session in the delegating workspace is not the session that delegated.
     await showPast(page, 'Lead', 'Parent agent');
     await openTerminal(page, 'Claude Code');
     await waitForTerminal(page, /status protocol supported/);
@@ -66,7 +60,6 @@ test('delegated work outlives a restart and is reached again only by the same ag
       await viaAgent(page, 'disnodo list; disnodo send "Login fix" y', /No work this terminal/),
     ).toContain('This terminal has delegated nothing yet.');
 
-    // Nor is a plain terminal there.
     await showPast(page, 'Lead', 'Parent agent');
     await openTerminal(page, 'Terminal');
     await waitForTerminal(page, /\$\s*$/);
@@ -74,13 +67,11 @@ test('delegated work outlives a restart and is reached again only by the same ag
     await waitForTerminal(page, /No work this terminal delegated is called Login fix/);
     expect(await terminalText(page)).toContain('This terminal has delegated nothing yet.');
 
-    // The same session, resumed by its own id, reaches its delegate again.
     await showPast(page, 'Lead', 'Parent agent');
     await page.getByRole('button', { name: /^Resume / }).click();
     await waitForTerminal(page, /status protocol supported/);
     await typeInTerminal(page, 'args');
     await waitForTerminal(page, new RegExp(`args --resume ${parent!.resumeId}\\b`));
-    // The delegate's agent did not survive the restart: it says so, and takes nothing typed.
     const listed = await viaAgent(page, 'disnodo list', /Login fix \[past\]/);
     expect(listed).toContain('ended with an earlier run of Disnodo');
     expect(
@@ -90,7 +81,6 @@ test('delegated work outlives a restart and is reached again only by the same ag
       await viaAgent(page, 'disnodo wait "Login fix" --timeout 5; echo "exit $?"', /exit \d+/),
     ).toContain('exit 4');
 
-    // Once the developer resumes the delegate, its session is the delegate again.
     await rowOf(page, 'Login fix').click();
     await page.getByRole('button', { name: /^Resume / }).click();
     await waitForTerminal(page, /status protocol supported/);

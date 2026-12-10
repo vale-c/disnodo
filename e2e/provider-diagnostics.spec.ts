@@ -48,7 +48,6 @@ test('settings lists the agents as the login shell finds them, picks the default
     const notInstalled = window.getByRole('button', { name: /Show \d+ not installed/ });
     await notInstalled.click();
     await expect(item('Grok Build')).toContainText('Not found');
-    // The exact command shows before anything runs.
     await expect(item('Qwen Code')).toContainText('npm install -g @qwen-code/qwen-code');
     await item('Qwen Code').getByRole('button', { name: 'Install' }).click();
     await waitForTerminal(window, /npm install -g @qwen-code\/qwen-code/);

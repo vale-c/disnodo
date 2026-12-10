@@ -16,13 +16,10 @@ export interface FixtureRepo {
 }
 
 interface RepoOptions {
-  /** Commits the preview fixture app instead of a README. */
   readonly app?: boolean;
-  /** Writes `.disnodo/environment.json`, untracked, in the main checkout. */
   readonly recipe?: Partial<RecipeDraft>;
 }
 
-/** A Git repository with one commit on `main`, in a temporary folder. */
 export async function createRepo(options: RepoOptions = {}): Promise<FixtureRepo> {
   const root = await mkdtemp(join(tmpdir(), 'disnodo-repo-'));
   if (options.app) {
@@ -56,10 +53,6 @@ const vite = join(
   'bin/vite.js',
 );
 
-/**
- * Serves the workspace with Vite on Electron's own Node, on the workspace's
- * PORT. `mode` marks the command line, so a test can find the server's processes.
- */
 export function viteCommand({ mode = 'development', root = '.' } = {}): string {
   return [
     'ELECTRON_RUN_AS_NODE=1',
@@ -70,7 +63,6 @@ export function viteCommand({ mode = 'development', root = '.' } = {}): string {
   ].join(' ');
 }
 
-/** Runs `source` with `node -e` on Electron's own Node. */
 export function nodeCommand(source: string): string {
   return [
     'ELECTRON_RUN_AS_NODE=1',
@@ -80,7 +72,6 @@ export function nodeCommand(source: string): string {
   ].join(' ');
 }
 
-/** Adds `folder` as a project the way the user does, answering the folder dialog. */
 export async function addProject(launched: LaunchedApp, folder: string): Promise<ProjectInfo> {
   await launched.app.evaluate(({ dialog }, path) => {
     dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [path] });
@@ -91,7 +82,6 @@ export async function addProject(launched: LaunchedApp, folder: string): Promise
   return result.value;
 }
 
-/** Approves the project's recipe as it is on disk. */
 export async function approveRecipe(page: Page, project: ProjectInfo): Promise<void> {
   if (project.recipe.kind !== 'unapproved')
     throw new Error(`no recipe to approve: ${project.recipe.kind}`);
@@ -125,14 +115,11 @@ export interface LaunchedWorkspace extends LaunchedApp {
 
 interface WorkspaceLaunchOptions extends LaunchOptions {
   readonly repo?: RepoOptions;
-  /** Approves the recipe before the workspace is created, so creating it starts the service. */
   readonly approve?: boolean;
   readonly agents?: AgentShimOptions;
-  /** The session to open, `Claude Code` once it has seen status support. */
   readonly session?: 'Terminal' | 'Claude Code' | false;
 }
 
-/** Launches the app with stand-in agents and one project with one workspace, selected. */
 export async function launchWorkspace(
   env: Record<string, string> = {},
   {
@@ -184,7 +171,6 @@ export async function launchWorkspace(
   }
 }
 
-/** Picks `option` in the list named `name`, by pointer, as a person does. */
 export async function choose(page: Page, name: string, option: string): Promise<void> {
   await page.getByRole('combobox', { name, exact: true }).click();
   await page.getByRole('option', { name: option, exact: true }).click();

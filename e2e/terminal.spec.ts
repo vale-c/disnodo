@@ -9,7 +9,6 @@ test('runs commands in a real shell @smoke', async () => {
     const { window: page } = launched;
     await typeInTerminal(page, 'echo disnodo-$((6*7)) && pwd');
     await waitForTerminal(page, /disnodo-42/);
-    // Terminals open in the workspace's own worktree, not the project's checkout.
     await expect.poll(() => terminalText(page)).toContain(launched.worktree);
   } finally {
     await launched.close();
@@ -23,7 +22,7 @@ test('Ctrl+C from the keyboard interrupts the running command', async () => {
     await typeInTerminal(page, 'echo sleeping-$((40 + 2)); sleep 30');
     await waitForTerminal(page, /sleeping-42/);
     await page.keyboard.press('Control+c');
-    // The shell reports an interrupted command as 128 + SIGINT.
+    // 128 + SIGINT.
     await typeInTerminal(page, 'echo status-$?');
     await waitForTerminal(page, /status-130/);
   } finally {
@@ -58,7 +57,6 @@ test('the PTY sees the size the terminal renders, before and after a resize', as
       );
     const sessionSize = async () =>
       (await page.evaluate(() => window.disnodo.terminal.list()))[0]?.size;
-    /** Waits until the renderer has finished fitting the terminal to the window. */
     const settledSize = async () => {
       let previous: unknown;
       await expect
@@ -90,7 +88,6 @@ test('the PTY sees the size the terminal renders, before and after a resize', as
     expect(after.stty).toEqual(after.session);
     expect(after.renderedRows).toBe(after.stty.rows);
     expect(after.stty.cols).toBeLessThan(before.stty.cols);
-    // Settled for good, not resizing in a loop.
     await page.waitForTimeout(1_500);
     expect(await sessionSize()).toEqual(after.session);
   } finally {
@@ -107,7 +104,7 @@ test('text after an emoji lands where the program put it, before and after a rel
         .locator('[data-testid="terminal"] .xterm-rows > div')
         .first()
         .evaluate((row) => row.textContent.replace(/\s+$/u, ''));
-    // Clear, print 😀 as octal UTF-8, then put X in column 3, right after a two-cell emoji.
+    // 😀 as octal UTF-8, then X in column 3, right after the two-cell emoji.
     await typeInTerminal(page, "printf '\\033[2J\\033[H\\360\\237\\230\\200\\033[1;3HX\\033[4;1H'");
     await expect.poll(firstRow).toBe('😀X');
 
@@ -168,7 +165,6 @@ test('a full-screen program still gets the mouse reports it asked for after a re
   const launched = await launchWorkspace();
   try {
     const { window: page } = launched;
-    // SGR mouse reporting on, then read one click report up to its final M.
     await typeInTerminal(
       page,
       `printf '\\e[?1000h\\e[?1006h'; read -rsd M report; printf '\\e[?1000l\\e[?1006l'; printf 'got:%q\\n' "$report"`,

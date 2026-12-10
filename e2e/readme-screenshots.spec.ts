@@ -8,12 +8,6 @@ import { waitForPreview } from './preview-helpers';
 import { openTerminal, typeInTerminal, waitForTerminal } from './ui';
 import { addProject, approveRecipe, createWorkspace, viteCommand } from './workspace';
 
-/**
- * Regenerates the README screenshots in .github/readme/ (`pnpm screenshots`).
- * Skipped in the normal end-to-end run. The app runs with a throwaway home
- * directory and a plain bash, so no user name, host name or private path
- * appears in the images.
- */
 test.skip(process.env['DISNODO_SCREENSHOTS'] !== '1', 'run with `pnpm screenshots`');
 
 interface Capture {
@@ -22,10 +16,6 @@ interface Capture {
   readonly views: readonly { x: number; y: number; width: number; height: number; image: string }[];
 }
 
-/**
- * Headless Chromium ignores `nativeTheme`, so emulate the media feature in the
- * window and in every preview page.
- */
 async function useColorScheme(
   app: ElectronApplication,
   page: Page,
@@ -45,10 +35,6 @@ async function useColorScheme(
   }, theme);
 }
 
-/**
- * The native preview view is not part of the window's page, so capture the
- * page and every child view, then draw the views over the page at their bounds.
- */
 async function capture(app: ElectronApplication, page: Page, path: string): Promise<void> {
   const parts: Capture = await app.evaluate(async ({ BrowserWindow, WebContentsView }) => {
     const [window] = BrowserWindow.getAllWindows();
@@ -104,10 +90,6 @@ async function capture(app: ElectronApplication, page: Page, path: string): Prom
 const outputDir = join(process.cwd(), '.github/readme');
 const size = { width: 1280, height: 800 };
 
-/**
- * A home directory whose `~/code/disnodo` is a clone of this repository, with
- * a recipe that serves the preview fixture, and a bash with a short prompt.
- */
 async function makeHome(): Promise<{ home: string; shell: string; project: string }> {
   const home = await mkdtemp(join(tmpdir(), 'disnodo-screenshots-'));
   await mkdir(join(home, 'code'));
@@ -118,7 +100,6 @@ async function makeHome(): Promise<{ home: string; shell: string; project: strin
     join(project, '.disnodo/environment.json'),
     JSON.stringify({ run: viteCommand({ root: 'fixtures/preview-app' }) }),
   );
-  // /etc/bash.bashrc may set a user@host title through PROMPT_COMMAND; clear it.
   await writeFile(join(home, 'rc'), "unset PROMPT_COMMAND\nPS1='\\[\\e[2m\\]\\W\\[\\e[0m\\] $ '\n");
   const shell = join(home, 'bash');
   await writeFile(
@@ -129,7 +110,6 @@ async function makeHome(): Promise<{ home: string; shell: string; project: strin
   return { home, shell, project };
 }
 
-/** Makes the edits an agent might: a new message and a calmer hint, for the Changes view. */
 async function editLikeAnAgent(home: string): Promise<void> {
   const root = join(home, '.disnodo/workspaces/disnodo');
   const [folder] = await readdir(root);
@@ -149,7 +129,6 @@ async function editLikeAnAgent(home: string): Promise<void> {
   );
 }
 
-/** Drags the terminal and preview divider right, so log lines fit without wrapping. */
 async function widenTerminal(page: Page): Promise<void> {
   const box = await page.getByRole('separator').last().boundingBox();
   if (!box) throw new Error('No pane divider');
@@ -188,7 +167,6 @@ for (const theme of ['light', 'dark'] as const) {
 
       await typeInTerminal(page, "git log -16 --format='%C(yellow)%h%C(reset) %<(62,trunc)%s'");
       await waitForTerminal(page, /toolbar \$ git log[\s\S]+toolbar \$/);
-      // Let the cursor, fonts and the preview settle.
       await page.waitForTimeout(1000);
       await capture(app, page, join(outputDir, `workspace-${theme}.png`));
 

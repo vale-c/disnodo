@@ -8,17 +8,13 @@ const fixture = (name: string) =>
 export const statusAgentCommand = fixture('status-agent.mjs');
 
 export interface AgentShimOptions {
-  /** What `claude` runs, by default the status fixture. */
   readonly claude?: string;
-  /** Other stand-ins, by name, as shell script bodies. */
   readonly commands?: Record<string, string>;
 }
 
 export interface AgentShim {
-  /** The stand-ins' folder, also where a test's fixtures write. */
   readonly dir: string;
   readonly env: Record<string, string>;
-  /** The arguments of each Codex run, and where the last new one recorded its session id. */
   codexRuns(): Promise<string[][]>;
   readonly codexIdFile: string;
   readonly codexHome: string;
