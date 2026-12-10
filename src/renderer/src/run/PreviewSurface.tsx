@@ -13,6 +13,7 @@ interface PreviewSurfaceProps {
   /** Under a `partial` overlay the native view steps aside and a still image stands in. */
   readonly overlay: Overlay;
   readonly viewport: Viewport;
+  readonly frame: ViewportFrame | undefined;
   readonly onFrame: (frame: ViewportFrame | undefined) => void;
   readonly onShowOutput: () => void;
 }
@@ -24,12 +25,12 @@ export function PreviewSurface({
   state,
   overlay,
   viewport,
+  frame,
   onFrame,
   onShowOutput,
 }: PreviewSurfaceProps) {
   const surfaceRef = useRef<HTMLDivElement>(null);
   const [snapshot, setSnapshot] = useState<string | null>(null);
-  const [frame, setFrame] = useState<ViewportFrame>();
   const showsPage = Boolean(state?.target) && !state?.error;
   const api = window.disnodo.preview;
 
@@ -46,7 +47,7 @@ export function PreviewSurface({
             )
           : undefined;
       api.setBounds(next?.bounds ?? null);
-      setFrame(
+      onFrame(
         next && {
           ...next,
           bounds: { ...next.bounds, x: next.bounds.x - rect.x, y: next.bounds.y - rect.y },
@@ -64,7 +65,7 @@ export function PreviewSurface({
       observer.disconnect();
       cancelAnimationFrame(clearSnapshot);
     };
-  }, [api, showsPage, overlay, viewport]);
+  }, [api, showsPage, overlay, viewport, onFrame]);
 
   useEffect(() => {
     if (overlay !== 'partial' || !showsPage) return;
@@ -86,13 +87,10 @@ export function PreviewSurface({
   useEffect(
     () => () => {
       api.setBounds(null);
+      onFrame(undefined);
     },
-    [api],
+    [api, onFrame],
   );
-
-  useEffect(() => {
-    onFrame(frame);
-  }, [frame, onFrame]);
 
   const framed = frame && frame.bounds.x >= 1 ? frame.bounds : undefined;
 

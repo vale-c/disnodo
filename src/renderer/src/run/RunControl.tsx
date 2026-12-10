@@ -5,8 +5,10 @@ import { useRef, useState } from 'react';
 import type { PreviewState } from '@shared/preview';
 import type { ProjectInfo, WorkspaceInfo } from '@shared/workspace';
 import { Glyph } from '../ui/Glyph';
+import type { RowAction } from '../ui/RowMenu';
 import menuStyles from '../ui/RowMenu.module.css';
 import { workspaceActionTitle } from '../workspace/actions';
+import { serviceState } from '../workspace/workspace-row';
 import { RecipeForm } from './RecipeForm';
 import { isRunning, recipeNeedsReview, toolbarStatus, useElapsed } from './service-status';
 import styles from './RunControl.module.css';
@@ -48,46 +50,37 @@ export function RunControl(props: RunControlProps) {
           reviewing: needsReview,
           elapsed,
         });
-  const idle =
-    environment.phase === 'idle' || (environment.phase === 'exited' && status.glyph === 'idle');
+  const idle = serviceState(environment).glyph === 'idle';
 
-  const items = [
-    ...(running ? [] : [{ id: 'run', title: workspaceActionTitle('start'), run: props.onRun }]),
-    ...(environment.phase === 'running'
-      ? [{ id: 'restart', title: workspaceActionTitle('restart'), run: props.onRestart }]
-      : []),
-    ...(running ? [{ id: 'stop', title: workspaceActionTitle('stop'), run: props.onStop }] : []),
-    ...(page
-      ? [{ id: 'open', title: workspaceActionTitle('open-page'), run: props.onOpenPage }]
-      : []),
-    ...(approved?.setup && !running
-      ? [
-          {
-            id: 'setup',
-            title: workspace.prepared ? 'Run setup again' : 'Run setup',
-            run: props.onSetup,
-          },
-        ]
-      : []),
-    ...(environment.phase !== 'idle'
-      ? [
-          {
-            id: 'output',
-            title: 'Show output',
-            run: () => {
-              props.onShow('output');
-            },
-          },
-        ]
-      : []),
-    {
-      id: 'edit',
-      title: approved ? 'Edit how it runs…' : 'Set up how it runs…',
+  const items: RowAction[] = [];
+  if (!running) items.push({ id: 'run', title: workspaceActionTitle('start'), run: props.onRun });
+  if (environment.phase === 'running') {
+    items.push({ id: 'restart', title: workspaceActionTitle('restart'), run: props.onRestart });
+  }
+  if (running) items.push({ id: 'stop', title: workspaceActionTitle('stop'), run: props.onStop });
+  if (page) {
+    items.push({ id: 'open', title: workspaceActionTitle('open-page'), run: props.onOpenPage });
+  }
+  if (approved?.setup && !running) {
+    const title = workspace.prepared ? 'Run setup again' : 'Run setup';
+    items.push({ id: 'setup', title, run: props.onSetup });
+  }
+  if (environment.phase !== 'idle') {
+    items.push({
+      id: 'output',
+      title: 'Show output',
       run: () => {
-        props.onSetupOpenChange(true);
+        props.onShow('output');
       },
+    });
+  }
+  items.push({
+    id: 'edit',
+    title: approved ? 'Edit how it runs…' : 'Set up how it runs…',
+    run: () => {
+      props.onSetupOpenChange(true);
     },
-  ];
+  });
 
   return (
     <Popover.Root open={props.setupOpen} onOpenChange={props.onSetupOpenChange}>
