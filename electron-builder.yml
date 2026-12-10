@@ -18,7 +18,7 @@ asarUnpack:
 npmRebuild: false
 linux:
   # What a release ships. CI packages with --dir and runs the unpacked app instead.
-  target: [AppImage, tar.gz]
+  target: tar.gz
   artifactName: ${productName}-${version}-linux-${arch}.${ext}
   files: ['!node_modules/node-pty/prebuilds/{darwin,win32}-*/**']
   category: Development
