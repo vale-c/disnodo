@@ -22,7 +22,7 @@ const live = (patch: Partial<TerminalSessionInfo> = {}): TerminalSessionInfo => 
   size: { cols: 80, rows: 24 },
   status: { kind: 'running', pid: 7 },
   createdAt: 10,
-  agent: 'gemini',
+  agent: 'qwen',
   programs: [],
   ...patch,
 });
@@ -50,7 +50,7 @@ describe('remainsOf', () => {
       size: { cols: 80, rows: 24 },
       status: { kind: 'past' },
       createdAt: 10,
-      agent: 'gemini',
+      agent: 'qwen',
       programs,
     });
   });
@@ -66,7 +66,7 @@ describe('remainsOf', () => {
     });
   });
 
-  // Gemini CLI has no resume of its own, so a session of it is like a plain one here.
+  // Qwen Code has no resume of its own, so a session of it is like a plain one here.
   it('leaves nothing for an idle or plain session', () => {
     expect(remainsOf(live())).toBeUndefined();
     expect(remainsOf(live({ programs: [byAgent({ id: '', state: 'idle' })] }))).toBeUndefined();

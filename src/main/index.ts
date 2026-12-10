@@ -421,7 +421,10 @@ if (!app.requestSingleInstanceLock()) {
             launch: (request) => launch(request),
             defaultAgent: () => {
               const chosen = preferences.get('agent');
-              return chosen !== undefined && isAgentId(chosen) ? chosen : 'claude';
+              // A retired agent no longer starts, so its old choice falls back too.
+              return chosen !== undefined && isAgentId(chosen) && !agentProvider(chosen).retired
+                ? chosen
+                : 'claude';
             },
           });
     void delegation?.start().catch((error: unknown) => {

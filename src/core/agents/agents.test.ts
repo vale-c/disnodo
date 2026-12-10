@@ -55,8 +55,8 @@ describe('agents', () => {
     const quoted = `'fix "it'\\''s" $(rm -rf ~); exit'`;
     const extra = ['--model', 'x'];
     expect(line('codex', shell, { extra, prompt })).toBe(`codex '--model' 'x' ${quoted}${reopen}`);
-    expect(line('gemini', shell, { extra, prompt })).toBe(
-      `gemini '--model' 'x' '-i' ${quoted}${reopen}`,
+    expect(line('qwen', shell, { extra, prompt })).toBe(
+      `qwen '--model' 'x' '-i' ${quoted}${reopen}`,
     );
     expect(line('kiro', shell, { extra, prompt })).toBe(
       `kiro-cli 'chat' '--model' 'x' ${quoted}${reopen}`,
@@ -92,9 +92,9 @@ describe('agents', () => {
     expect(canResume({ agent: 'claude', resumeId: id })).toBe(true);
     expect(canResume({ agent: 'codex' })).toBe(false);
     expect(canResume({ agent: 'codex', resumeId: id })).toBe(true);
-    expect(canResume({ agent: 'gemini', resumeId: id })).toBe(false);
+    expect(canResume({ agent: 'qwen', resumeId: id })).toBe(false);
     // An agent without its own resume ignores the id.
-    expect(line('gemini', shell, { sessionId: id })).toBe(`gemini${reopen}`);
+    expect(line('qwen', shell, { sessionId: id })).toBe(`qwen${reopen}`);
   });
 });
 
@@ -126,7 +126,7 @@ describe('launchWords', () => {
       'service_tier=fast',
     ]);
     expect(launchWords('amp', { access: 'ask', fast: true })).toEqual(['--fast']);
-    expect(launchWords('gemini', { access: 'ask', fast: true })).toEqual([]);
+    expect(launchWords('grok', { access: 'ask', fast: true })).toEqual([]);
   });
 
   it('adds nothing for ask, for an unknown level, or for a word a shell would read', () => {
@@ -140,10 +140,10 @@ describe('installLaunch', () => {
   const shell = { file: '/bin/bash', args: [] };
 
   it("runs the agent's own install command, then stays a shell", () => {
-    const { args, name } = installLaunch('gemini', shell);
-    expect(name).toBe('Install Gemini CLI');
+    const { args, name } = installLaunch('qwen', shell);
+    expect(name).toBe('Install Qwen Code');
     expect(args.at(-2)).toMatch(
-      /^npm install -g @google\/gemini-cli; printf '%s' '.*'; exec '\/bin\/bash'$/s,
+      /^npm install -g @qwen-code\/qwen-code; printf '%s' '.*'; exec '\/bin\/bash'$/s,
     );
     expect(args.at(-1)).toBe('disnodo-install');
   });

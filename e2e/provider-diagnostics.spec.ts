@@ -11,10 +11,10 @@ test('settings lists the agents, their versions and what is missing, and picks t
   const shim = await createAgentShim();
   const bin = await mkdtemp(join(tmpdir(), 'disnodo-broken-'));
   await writeFile(
-    join(bin, 'gemini'),
+    join(bin, 'qwen'),
     '#!/bin/sh\necho "Error: Node.js 20 or newer is required" >&2\nexit 1\n',
   );
-  await chmod(join(bin, 'gemini'), 0o755);
+  await chmod(join(bin, 'qwen'), 0o755);
   // A PATH without the developer's own agents, so the missing ones are missing everywhere.
   const app = await launchWorkspace(
     { ...shim.env, PATH: `${bin}:/usr/bin:/bin` },
@@ -30,18 +30,18 @@ test('settings lists the agents, their versions and what is missing, and picks t
     const badge = (name: string) => item(name).getByText('Default', { exact: true });
     await expect(badge('Claude Code')).toBeVisible();
     await expect(item('Codex')).toContainText('0.98.0');
-    await expect(item('Gemini CLI')).toContainText('Unknown version');
+    await expect(item('Qwen Code')).toContainText('Unknown version');
 
     // An agent opens to how it starts, and says where it was found or what went wrong.
     await expect(item('Claude Code')).toContainText(/disnodo-bin-\w+\/claude/);
-    await item('Gemini CLI')
-      .getByRole('button', { name: /Gemini CLI/ })
+    await item('Qwen Code')
+      .getByRole('button', { name: /Qwen Code/ })
       .click();
-    await expect(item('Gemini CLI')).toContainText(
-      'gemini --version exited with 1: Error: Node.js 20 or newer is required',
+    await expect(item('Qwen Code')).toContainText(
+      'qwen --version exited with 1: Error: Node.js 20 or newer is required',
     );
-    await item('Gemini CLI').getByRole('button', { name: 'Make default' }).click();
-    await expect(badge('Gemini CLI')).toBeVisible();
+    await item('Qwen Code').getByRole('button', { name: 'Make default' }).click();
+    await expect(badge('Qwen Code')).toBeVisible();
     await expect(badge('Claude Code')).toHaveCount(0);
 
     await expect(item('Kiro')).toHaveCount(0);
