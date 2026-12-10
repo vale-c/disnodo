@@ -13,10 +13,8 @@ export interface Request extends Need {
 }
 
 export interface Docket {
-  /** Every open request, in the order Next visits. */
+  /** Every open request, in the order Next visits: blocked first. */
   readonly line: readonly Request[];
-  readonly blocked: number;
-  readonly ready: number;
 }
 
 export interface Place {
@@ -53,16 +51,7 @@ export function docketOf(rows: readonly DocketRow[]): Docket {
       a.position - b.position ||
       a.index - b.index,
   );
-  const line = found.map(({ request }) => request);
-
-  let blocked = 0;
-  let ready = 0;
-  for (const request of line) {
-    const level = needKinds[request.kind].level;
-    if (level === 'blocked') blocked += 1;
-    else ready += 1;
-  }
-  return { line, blocked, ready };
+  return { line: found.map(({ request }) => request) };
 }
 
 export function atPlace(request: Request, here: Place | undefined): boolean {
@@ -99,17 +88,12 @@ export function nextRequest(
   return { request, shown: seen };
 }
 
-/** One count for Next, at the level of the most urgent request it holds. */
 export interface DocketCount {
   readonly level: NeedLevel;
   readonly count: number;
 }
 
-export function docketCount({
-  blocked,
-  ready,
-}: Pick<Docket, 'blocked' | 'ready'>): DocketCount | undefined {
-  const count = blocked + ready;
-  if (count === 0) return undefined;
-  return { level: blocked > 0 ? 'blocked' : 'ready', count };
+export function docketCount({ line }: Docket): DocketCount | undefined {
+  const [first] = line;
+  return first && { level: needKinds[first.kind].level, count: line.length };
 }
