@@ -20,7 +20,7 @@ export function hasScreen(session: TerminalSessionInfo): boolean {
   return session.status.kind !== 'past';
 }
 
-/** Past sessions are listed first, so closing a terminal lands on another terminal while there is one. */
+/** Closing a terminal lands on another terminal while there is one, before a past session. */
 export function sessionToShow(
   sessions: readonly TerminalSessionInfo[],
   lastShown: TerminalSessionId | undefined,
@@ -64,7 +64,7 @@ export function sessionLine(
     return { glyph: needGlyphs[level], text: word };
   }
   // Never "running": a past session is not.
-  if (status.kind === 'past') return { glyph: 'idle', text: 'from an earlier run' };
+  if (status.kind === 'past') return { glyph: 'idle', text: 'not running' };
   const activity = sessionActivity(session);
   switch (activity.kind) {
     case 'working':

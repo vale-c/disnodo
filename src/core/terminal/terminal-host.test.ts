@@ -694,6 +694,58 @@ describe('kept sessions', () => {
     void host.close(past.id);
   });
 
+  it('reopens a session in place, under its id, name and place, and keeps it if it cannot start', async () => {
+    const store = openStore();
+    const named = { ...past, title: 'Rebase helper', name: 'Rebase helper' };
+    store.put(named);
+    host = createHost({ keptSessions: store });
+    const { info: later } = launch(sh('sleep 5'));
+    const again = {
+      workspaceId,
+      size,
+      command: sh('sleep 5'),
+      agent: 'claude',
+      resumeId: 'conversation-1',
+    } as const;
+
+    await expect(host.reopen(past.id, { ...again, cwd: '/definitely/not/here' })).rejects.toThrow(
+      /Not a directory/,
+    );
+    expect(host.list()).toEqual([named, later]);
+
+    const reopened = await host.reopen(past.id, { ...again, cwd: tmpdir() });
+    expect(reopened).toMatchObject({
+      id: past.id,
+      createdAt: past.createdAt,
+      name: 'Rebase helper',
+      title: 'Rebase helper',
+      status: { kind: 'running' },
+    });
+    expect(host.list().map(({ id }) => id)).toEqual([past.id, later.id]);
+    await expect(host.reopen(past.id, { ...again, cwd: tmpdir() })).rejects.toThrow(/running/);
+    await host.shutdown({ graceMs: 200 });
+    expect(store.all()).toMatchObject([{ id: past.id, name: 'Rebase helper', createdAt: 1 }]);
+  });
+
+  it('reopens an exited session in place, ending what its last process left', async () => {
+    const tag = String(Math.random()).slice(2, 8);
+    const left = () => processesMatching(`^sleep 66\\.${tag}$`);
+    const { info } = launch(sh(`nohup sleep 66.${tag} >/dev/null 2>&1 & sleep 0.3; exit 3`));
+    await until(() => host.get(info.id)?.info.status.kind === 'exited' && left().length === 1);
+    const reopened = await host.reopen(info.id, {
+      workspaceId,
+      cwd: tmpdir(),
+      size,
+      command: sh('sleep 5'),
+    });
+    expect(reopened).toMatchObject({
+      id: info.id,
+      createdAt: info.createdAt,
+      status: { kind: 'running' },
+    });
+    expect(left()).toEqual([]);
+  });
+
   it('keeps a session that reported a result, and drops the row when it is closed', async () => {
     const store = openStore();
     host = createHost({ keptSessions: store });

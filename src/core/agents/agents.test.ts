@@ -78,13 +78,13 @@ describe('agents', () => {
       `claude '--session-id' '${id}' '--model' 'x' 'go'${reopen}`,
     );
     expect(line('claude', shell, { extra, prompt: 'go', sessionId: id, resume: true })).toBe(
-      `claude '--resume' '${id}' '--model' 'x'${reopen}`,
+      `claude '--resume' '${id}' '--model' 'x'; exit`,
     );
     expect(line('codex', shell, { extra, prompt: 'go' })).toBe(
       `codex '--no-daemon' '--model' 'x' 'go'${reopen}`,
     );
     expect(line('codex', shell, { extra, sessionId: id, resume: true })).toBe(
-      `codex '--no-daemon' 'resume' '${id}' '--model' 'x'${reopen}`,
+      `codex '--no-daemon' 'resume' '${id}' '--model' 'x'; exit`,
     );
     expect(() => line('claude', shell, { resume: true })).toThrow(/only by a session id/);
     expect(() => line('codex', shell, { resume: true })).toThrow(/only by a session id/);

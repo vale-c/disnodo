@@ -70,6 +70,9 @@ const migrations: readonly string[] = [
    );`,
   // 0 while the name is one Disnodo made up. Existing names count as chosen, so none is replaced.
   `ALTER TABLE workspaces ADD COLUMN named INTEGER NOT NULL DEFAULT 1;`,
+  // Every terminal ends with the app now, so neither tokens nor the keep-running choice outlive it.
+  `DROP TABLE IF EXISTS delegation_tokens;
+   DELETE FROM preferences WHERE key = 'persistent-sessions';`,
 ];
 
 export const schemaVersion = migrations.length;

@@ -243,11 +243,12 @@ describe('a need names when it arose and which request it is', () => {
     expect([unstamped?.since, unstamped?.key]).toEqual([5, 'session/ended/5']);
   });
 
-  it('dates what a past session was doing by the session, under one key', () => {
-    const [need] = sessionNeeds(
-      session({ status: { kind: 'past', lastSeen: 'working' }, createdAt: 9 }),
-    );
-    expect([need?.since, need?.key]).toEqual([9, 'session/last-seen']);
+  it('dates what a past session was doing by the run it came from, one key per run', () => {
+    const past = { status: { kind: 'past', lastSeen: 'working' }, createdAt: 9 } as const;
+    const [need] = sessionNeeds(session({ ...past, startedAt: 40 }));
+    expect([need?.since, need?.key]).toEqual([40, 'session/last-seen/40']);
+    const [older] = sessionNeeds(session(past));
+    expect([older?.since, older?.key]).toEqual([9, 'session/last-seen/9']);
   });
 
   it('keys an environment need by workspace, phase and when the phase began', () => {

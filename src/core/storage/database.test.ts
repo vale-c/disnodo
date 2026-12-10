@@ -167,7 +167,7 @@ describe('openDatabase', () => {
       INSERT INTO workspaces (id, project_id, name, branch, path, base_commit, created_at)
         VALUES ('w1', 'p', 'Fix login', 'Feature/Login', '/w/fix-login', 'x', 1);
       ALTER TABLE workspaces DROP COLUMN named;
-      PRAGMA user_version = ${schemaVersion - 1};`);
+      PRAGMA user_version = ${schemaVersion - 2};`);
     before.close();
 
     const db = openDatabase(file);
