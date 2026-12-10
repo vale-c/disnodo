@@ -25,58 +25,44 @@ import {
   type ServiceInfo,
 } from './protocol';
 
-/** Bytes of unread messages past which a service's live output is no longer sent to the app. */
+/** Unread bytes past which a service's live output is no longer sent to the app. */
 const maxOutputBacklog = 4 * 1024 * 1024;
 
-/** Told to the app where it missed a service's output. */
 const skippedNotice = '\n[Disnodo skipped output it could not show in time]\n';
-/** How much of a service's log goes with its exit when the app missed some of its output. */
 const finalOutputBytes = 16 * 1024;
 
-/** A recipe's service the runtime runs: its process group dies with the runtime. */
 interface HostedService {
   readonly id: string;
   readonly workspaceId: ServiceInfo['workspaceId'];
   readonly owned: OwnedProcess;
 }
 
-export interface RuntimeServerOptions {
+interface RuntimeServerOptions {
   readonly paths: RuntimePaths;
-  /** The key the app that started this runtime holds. It never leaves this process's memory. */
+  /** The key the app that started this runtime holds. */
   readonly key: Buffer;
   readonly build: string;
-  /** How long the runtime waits with no sessions and no app before it exits. */
   readonly idleMs?: number;
-  /** How long a connection may take to authenticate. */
   readonly handshakeMs?: number;
   readonly log?: (...args: unknown[]) => void;
-  /** Called once the runtime has stopped and released its socket. */
   readonly onExit?: () => void;
 }
 
 /**
- * The persistent runtime: holds terminal sessions and recipe services while the app comes and
- * goes. One app controls it at a time, and only after both have proved they hold the same key. It
- * exits once it has no sessions, no running service and no app, or when the app asks it to stop
- * everything.
+ * Holds terminal sessions and recipe services while the app comes and goes. One app controls it
+ * at a time. It exits when it holds nothing and no app is connected, or when told to shut down.
  */
 export class RuntimeServer {
   readonly #options: RuntimeServerOptions;
   readonly #sessions = new Map<TerminalSessionId, TerminalSession>();
-  /**
-   * Running, or exited and kept until the app takes in how they ended: the runtime stays for that
-   * even with no app, so a service that ended while Disnodo was closed is never lost without a word.
-   */
+  /** Exited services stay until the app takes in how they ended, even with no app connected. */
   readonly #services = new Map<string, HostedService>();
-  /** Keys that authenticate: the current one, and the next while the app stores it. */
   #keys: Buffer[];
   #controller: Controller | undefined;
   #release: (() => void) | undefined;
   #idleTimer: NodeJS.Timeout | undefined;
   #stopping = false;
-  /** Completes TLS on each accepted connection; it does not listen itself. */
   readonly #tls: TlsServer;
-  /** The key each connection's handshake proved. */
   readonly #proven = new WeakMap<TLSSocket, Buffer>();
   readonly identity: RuntimeIdentity;
 
@@ -110,7 +96,7 @@ export class RuntimeServer {
     });
   }
 
-  /** Listens, or resolves false when another runtime already serves this socket. */
+  /** Resolves false when another runtime already serves this socket. */
   async start(): Promise<boolean> {
     const claimed = await claimEndpoint(this.#options.paths.socket, (socket) => {
       this.#accept(socket);
@@ -123,7 +109,6 @@ export class RuntimeServer {
     return true;
   }
 
-  /** Ends every session, then exits. */
   async stop(graceMs = 2_000): Promise<void> {
     if (this.#stopping) return;
     this.#stopping = true;
@@ -151,7 +136,6 @@ export class RuntimeServer {
     clearTimeout(this.#idleTimer);
     if (this.#stopping || this.#sessions.size > 0 || this.#controller) return;
     this.#idleTimer = setTimeout(() => {
-      // A service that runs, or that ended and whose outcome the app has not taken in, holds it.
       if (this.#services.size > 0) {
         this.#checkIdle();
         return;
@@ -174,7 +158,6 @@ export class RuntimeServer {
     this.#tls.emit('connection', raw);
   }
 
-  /** A connection whose TLS handshake proved one of the keys. */
   #serve(socket: TLSSocket): void {
     const proven = this.#proven.get(socket);
     let state: 'hello' | 'ready' = 'hello';
@@ -224,7 +207,7 @@ export class RuntimeServer {
           }
           clearTimeout(timer);
           state = 'ready';
-          // The key the app proved is the one it holds; a pending one it never stored is dropped.
+          // A pending key the app never stored is dropped.
           const nextKey = randomBytes(keyLength);
           this.#keys = [proven, nextKey];
           controller = this.#takeControl(socket, send, nextKey);
@@ -274,7 +257,6 @@ export class RuntimeServer {
     return controller;
   }
 
-  /** For the controller. */
   session(id: TerminalSessionId): TerminalSession {
     const session = this.#sessions.get(id);
     if (!session) throw new Error(`Unknown session ${id}`);
@@ -291,7 +273,6 @@ export class RuntimeServer {
     return session;
   }
 
-  /** Forgets the session and tells the app once its process has exited. */
   removeSession(
     id: TerminalSessionId,
     end: (session: TerminalSession) => Promise<void>,
@@ -310,17 +291,15 @@ export class RuntimeServer {
     if (this.#services.has(request.id)) throw new Error(`Service ${request.id} exists`);
     const { workspaceId, command, cwd, env } = request.spec;
     const owned = await OwnedProcess.start({ command, cwd, env });
-    // Stopped while it started: it must not outlive the runtime's own stop. A call, not a property
-    // read: the compiler would otherwise assume the await cannot change it.
+    // A method, not the field: the compiler would assume the await cannot change it.
     if (this.#isStopping()) {
       await owned.stop().catch(() => undefined);
       throw new Error('The runtime is stopping.');
     }
     const service: HostedService = { id: request.id, workspaceId, owned };
     this.#services.set(request.id, service);
-    // An app that stops reading does not make the runtime hold its output without bound: past
-    // the backlog, live output is skipped, and the app is told so when it can read again. The last
-    // 256 KB stay in the service's log, and its end goes with the exit.
+    // Past the backlog live output is skipped and the app told so once it reads again; the exit
+    // carries the log's end.
     let skippedFor: Controller | undefined;
     const send = (controller: Controller, text: string) => {
       controller.send({ t: 'serviceOutput', id: request.id, text });
@@ -349,7 +328,6 @@ export class RuntimeServer {
     return serviceInfo(service);
   }
 
-  /** Stops the service's whole group and forgets it. A service already forgotten is stopped. */
   async stopService(id: string, graceMs: number): Promise<{ escalated: boolean }> {
     const service = this.#services.get(id);
     if (!service) return { escalated: false };
@@ -364,7 +342,6 @@ export class RuntimeServer {
   }
 }
 
-/** The authenticated app's connection: its calls and the output of what it attached to. */
 class Controller {
   readonly #runtime: RuntimeServer;
   readonly #socket: Socket;
@@ -384,7 +361,6 @@ class Controller {
     this.#rotated = rotated;
   }
 
-  /** Bytes written to the app that it has not read yet. */
   get backlog(): number {
     return this.#socket.writableLength;
   }
@@ -504,7 +480,7 @@ class Controller {
       case 'serviceStop':
         return runtime.stopService(request.id, request.graceMs);
       case 'shutdown':
-        // Answered first: the app waits for the socket to close as the sign everything ended.
+        // Answered first: the app takes the socket closing as the sign everything ended.
         setImmediate(() => void runtime.stop());
         return null;
     }

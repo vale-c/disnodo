@@ -19,10 +19,6 @@ import { z } from 'zod';
 import { exists, statFields } from '../process/inspect';
 import { protocolVersion, type RuntimeIdentity } from './protocol';
 
-/**
- * Where the runtime listens, and how it claims that place. The directory is private to the user,
- * the socket is the runtime's only way in, and the identity file says which process holds it.
- */
 export interface RuntimePaths {
   readonly dir: string;
   readonly socket: string;
@@ -37,8 +33,7 @@ export function runtimePaths(dir: string, protocol = protocolVersion): RuntimePa
   let socketDir = dir;
   const name = `runtime-v${protocol}.sock`;
   if (Buffer.byteLength(join(socketDir, name)) > maxSocketPath) {
-    // A long user data path: the socket goes to a private folder named after it, in the user's
-    // runtime folder where there is one, which no other user can enter and nothing cleans by age.
+    // Long user data path: a private folder in the user's runtime folder, which nothing cleans by age.
     const hash = createHash('sha256').update(dir).digest('hex').slice(0, 16);
     const xdg = process.env['XDG_RUNTIME_DIR'];
     const base = xdg && isAbsolute(xdg) ? xdg : tmpdir();
@@ -52,10 +47,7 @@ export function runtimePaths(dir: string, protocol = protocolVersion): RuntimePa
   };
 }
 
-/**
- * Makes `dir` a folder only this user can enter, or refuses: a folder that is a symlink, or that
- * another user owns, could hand the socket to someone else.
- */
+/** Refuses a symlink or another user's folder, which could hand the socket to someone else. */
 export function preparePrivateDir(dir: string): void {
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   const stat = lstatSync(dir);
@@ -65,12 +57,9 @@ export function preparePrivateDir(dir: string): void {
   if ((stat.mode & 0o077) !== 0) chmodSync(dir, 0o700);
 }
 
-export type Liveness = 'live' | 'dead' | 'unknown';
+type Liveness = 'live' | 'dead' | 'unknown';
 
-/**
- * Whether something answers on the socket. A timeout says nothing, and is never taken for dead:
- * replacing the socket of a runtime that was only slow would cut its sessions off.
- */
+/** A timeout is 'unknown', never dead: replacing a slow runtime's socket would cut its sessions off. */
 export function probe(socketPath: string, timeoutMs = 2_000): Promise<Liveness> {
   return new Promise((resolve) => {
     const socket = createConnection(socketPath);
@@ -90,17 +79,15 @@ export function probe(socketPath: string, timeoutMs = 2_000): Promise<Liveness> 
   });
 }
 
-export interface ClaimedEndpoint {
+interface ClaimedEndpoint {
   readonly server: Server;
-  /** Removes the socket, but only while it is still this runtime's. */
   readonly release: () => void;
 }
 
 /**
- * Listens at `socketPath` unless another runtime already answers there. Binds a private name
- * first and links it into place, which fails if the place is taken. Only a socket that refuses
- * connections is replaced, by an atomic rename. Two runtimes racing for a dead socket can both
- * replace it; the loser is then unreachable and exits once idle, holding no sessions.
+ * Binds a private name and links it into place, which fails if another runtime holds it; only a
+ * dead socket is replaced. Two runtimes racing for a dead socket can both replace it: the loser
+ * is unreachable and exits once idle, holding no sessions.
  */
 export async function claimEndpoint(
   socketPath: string,
@@ -149,7 +136,7 @@ const identity = z.object({
   protocol: z.number().int(),
   build: z.string(),
   startedAt: z.number(),
-  /** The process's start time as the kernel counts it, so a reused pid is not taken for it. */
+  /** Kernel start time, so a reused pid is not taken for the runtime. */
   ticks: z.number().optional(),
 });
 
@@ -166,7 +153,7 @@ export function removeIdentity(path: string): void {
   if (readIdentity(path)?.pid === process.pid) tryUnlink(path);
 }
 
-/** The runtime that wrote `path`, if that process still runs. */
+/** The runtime that wrote `path`, if that same process still runs. */
 export function readIdentity(path: string): RuntimeIdentity | undefined {
   const parsed = identityFile(path);
   if (!parsed || !exists(parsed.pid)) return undefined;
@@ -189,20 +176,14 @@ function identityFile(path: string): z.output<typeof identity> | undefined {
   }
 }
 
-/**
- * Whether a runtime left its identity behind without stopping cleanly: it crashed or was killed,
- * and whatever sessions it held ended with it. Forgets the file, so this is said once.
- */
+/** Whether a runtime died without cleaning up; forgets the file, so this is true once. */
 export function runtimeDiedHere(path: string): boolean {
   if (!identityFile(path) || readIdentity(path)) return false;
   tryUnlink(path);
   return true;
 }
 
-/**
- * Where procfs cannot tell a reused pid apart, as on macOS, at least the process must be running
- * the runtime's script.
- */
+/** Without procfs (macOS), a reused pid is told apart only by running the runtime's script. */
 function looksLikeRuntime(pid: number): boolean {
   try {
     const command = execFileSync('ps', ['-o', 'command=', '-p', String(pid)], { encoding: 'utf8' });
@@ -212,7 +193,7 @@ function looksLikeRuntime(pid: number): boolean {
   }
 }
 
-/** Runtimes of other protocol versions that still run: this app cannot reach their sessions. */
+/** Runtimes of other protocol versions that still run; their sessions are unreachable. */
 export function otherRuntimes(dir: string): RuntimeIdentity[] {
   let names: string[];
   try {
@@ -227,7 +208,6 @@ export function otherRuntimes(dir: string): RuntimeIdentity[] {
     .flatMap((name) => readIdentity(join(dir, name)) ?? []);
 }
 
-/** When the process started, in clock ticks since boot, where procfs shows it. */
 function startTicks(pid: number): number | undefined {
   try {
     const value = Number(statFields(readFileSync(`/proc/${pid}/stat`, 'utf8'))[19]);
