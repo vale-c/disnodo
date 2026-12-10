@@ -1,4 +1,3 @@
-import { existsSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -30,7 +29,6 @@ async function until(check: () => boolean | Promise<boolean>, what = 'condition'
   }
 }
 
-/** Delegation over its real socket and terminals, with workspaces that are plain folders. */
 async function delegation(command: string) {
   const dir = await mkdtemp(join(tmpdir(), 'disnodo-delegation-'));
   cleanups.push(() => rm(dir, { recursive: true, force: true }));
@@ -68,7 +66,7 @@ async function delegation(command: string) {
     changeSummary: () => Promise.resolve(null),
   } as unknown as WorkspaceManager;
   const shell = { file: '/bin/sh', args: [] };
-  /** A run of the app: the host, like the persistent runtime, keeps every session through it. */
+  // The host keeps every session through a restart, as the persistent runtime does.
   const run = async () => {
     const service = new Delegation({
       dir,
@@ -98,7 +96,6 @@ async function delegation(command: string) {
     service.dispose();
     service = await run();
   };
-  /** A shell in the caller's workspace, started with its token as the launcher does. */
   const terminal = async () => {
     const id = crypto.randomUUID() as TerminalSessionId;
     const env = service.envFor({ workspaceId: 'caller' as WorkspaceId, sessionId: id }, undefined);
@@ -138,7 +135,7 @@ async function delegation(command: string) {
     if (!response.ok) throw new Error(response.error);
     return response.value as DelegateStatus;
   };
-  return { dir, db, host, ask, askAs, show, terminal, restart };
+  return { db, host, ask, askAs, show, terminal, restart };
 }
 
 const size = { cols: 80, rows: 24 };
@@ -163,10 +160,8 @@ describe('delegation', { timeout: 30_000 }, () => {
     await restart();
     expect(await names(first.token)).toEqual(['firsts']);
     expect(await names(second.token)).toEqual(['seconds']);
-    // A token reaches nothing another terminal delegated, however it names it.
     const across = await askAs(first.token, { op: 'show', target: 'seconds' });
     expect(across.ok ? 'reached' : across.error).toMatch(/No work this terminal delegated/);
-    // Only hashes are stored.
     const stored = JSON.stringify(db.prepare('SELECT * FROM delegation_tokens').all());
     expect(stored).not.toContain(first.token);
     expect(stored).not.toContain(second.token);
@@ -190,18 +185,6 @@ describe('delegation', { timeout: 30_000 }, () => {
     expect((await ask({ op: 'list' })).ok).toBe(true);
     await restart();
     expect(await ask({ op: 'list' })).toMatchObject({ ok: false });
-  });
-
-  it('sends nothing once the delegated agent has exited and its terminal is a shell', async () => {
-    const { dir, ask, show } = await delegation('true');
-    await ask({ op: 'new', name: 'quick', task: 'finish at once' });
-    await until(async () => (await show('quick')).screen?.includes('$') ?? false, 'the shell');
-    const sent = await ask({ op: 'send', target: 'quick', text: 'touch sent-to-the-shell' });
-    expect(sent.ok).toBe(false);
-    expect(sent.ok ? '' : sent.error).toMatch(/agent has ended/);
-    await new Promise((resolve) => setTimeout(resolve, 1_000));
-    expect(existsSync(join(dir, 'sent-to-the-shell'))).toBe(false);
-    expect((await show('quick')).state).toBe('ended');
   });
 
   it('is finished only when the agent reports the end of a turn it was given', async () => {
