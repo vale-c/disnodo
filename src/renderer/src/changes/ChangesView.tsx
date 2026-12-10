@@ -173,7 +173,7 @@ function Changes({
         const diff = diffs.get(file.path);
         const fileSignature = signatures.get(file.path) ?? '';
         const reviewed = review.isReviewed(file.path, fileSignature);
-        const open = reviewed !== toggled.has(file.path);
+        const open = reviewed ? toggled.has(file.path) : !toggled.has(file.path);
         return (
           <section
             key={file.path}
