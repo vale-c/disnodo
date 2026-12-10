@@ -1,8 +1,23 @@
 // @ts-check
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import js from '@eslint/js';
 import reactHooks from 'eslint-plugin-react-hooks';
 import globals from 'globals';
 import tseslint from 'typescript-eslint';
+
+/** Lines of code a source file may hold; blank lines and comments do not count. */
+export const maxLines = { ts: 300, tsx: 400 };
+
+/** Shared with scripts/max-lines-baseline.mjs, so the baseline counts lines as lint does. */
+export const maxLinesRule = (/** @type {number} */ max) => ({
+  'max-lines': ['error', { max, skipBlankLines: true, skipComments: true }],
+});
+
+/** Files over their limit when it arrived, each held to the count it had then. */
+const maxLinesBaseline = /** @type {Record<string, number>} */ (
+  JSON.parse(readFileSync(join(import.meta.dirname, 'eslint-max-lines-baseline.json'), 'utf8'))
+);
 
 /** Forbids imports that would cross an architectural boundary. */
 const boundary = (/** @type {string[]} */ group, /** @type {string} */ message) => ({
@@ -140,4 +155,14 @@ export default tseslint.config(
     files: ['**/*.test.ts', 'e2e/**/*.ts'],
     rules: { '@typescript-eslint/no-non-null-assertion': 'off' },
   },
+  // Too many lines: split the file by responsibility into modules that each own one job.
+  // Don't compress it to fit: no denser lines, no merged functions, no dropped tests.
+  // A file in eslint-max-lines-baseline.json may not grow past its entry. After one shrinks,
+  // `node scripts/max-lines-baseline.mjs` lowers its entry, and removes it under the limit.
+  { files: ['src/**/*.ts', 'e2e/**/*.ts'], rules: maxLinesRule(maxLines.ts) },
+  { files: ['src/**/*.tsx', 'e2e/**/*.tsx'], rules: maxLinesRule(maxLines.tsx) },
+  ...Object.entries(maxLinesBaseline).map(([file, max]) => ({
+    files: [file],
+    rules: maxLinesRule(max),
+  })),
 );
