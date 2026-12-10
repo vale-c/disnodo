@@ -88,7 +88,7 @@ export function registerTerminalBridge(
 
   const requireSession = (id: TerminalSessionId) => {
     const session = host.get(id);
-    if (!session) throw new Error(`Unknown terminal session ${id}`);
+    if (!session) throw new Error(`Unknown terminal ${id}`);
     return session;
   };
 
@@ -120,7 +120,7 @@ export function registerTerminalBridge(
         before.workspaceId !== request.workspaceId ||
         !canResume(before)
       ) {
-        throw new Error('That session cannot be reopened.');
+        throw new Error('That conversation cannot be reopened.');
       }
       reopening.add(resume);
       try {

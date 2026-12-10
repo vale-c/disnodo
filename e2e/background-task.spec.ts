@@ -26,7 +26,7 @@ test('a task started in the background leaves the developer where they were', as
     await waitForTerminal(page, /before/);
 
     await page.keyboard.press(chords.newTask);
-    const task = page.getByRole('textbox', { name: 'Task' });
+    const task = page.getByRole('textbox', { name: 'Prompt' });
     await expect(task).toBeFocused();
     await page.keyboard.type('Write the docs');
     await expect(page.getByRole('button', { name: /in background/ })).toHaveCount(0);

@@ -143,7 +143,7 @@ export function DestinationPicker(props: DestinationPickerProps) {
                 <input
                   className={styles.input}
                   value={name.value}
-                  placeholder="From the task"
+                  placeholder="From the prompt"
                   spellCheck={false}
                   autoComplete="off"
                   onChange={(event) => {
@@ -185,7 +185,7 @@ export function DestinationPicker(props: DestinationPickerProps) {
                 const heading =
                   row.kind !== 'create' && rows[index - 1]?.kind !== row.kind
                     ? row.kind === 'workspace'
-                      ? 'Workspaces'
+                      ? 'Tasks'
                       : 'Branches'
                     : undefined;
                 return [
@@ -268,7 +268,7 @@ function RowContent({
               <span className={styles.mono}>{row.branch}</span>
             ) : (
               <span className={styles.faint}>
-                {madeUp ? <span className={styles.mono}>{madeUp}</span> : 'named from the task'}
+                {madeUp ? <span className={styles.mono}>{madeUp}</span> : 'named from the prompt'}
               </span>
             )}
           </span>

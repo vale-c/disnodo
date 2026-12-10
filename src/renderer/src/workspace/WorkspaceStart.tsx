@@ -61,8 +61,8 @@ export function WorkspaceNext({
           {workspace.checkout.kind === 'missing'
             ? 'Its folder is gone: it was deleted or moved outside Disnodo, or Git no longer lists it.'
             : 'Creating it was interrupted before Git finished the worktree.'}{' '}
-          Forgetting the workspace removes it from Disnodo. The branch {workspace.branch} and any
-          files left in its folder stay.
+          Forgetting the task removes it from Disnodo. The branch {workspace.branch} and any files
+          left in its folder stay.
         </p>
         <div className={styles.actions}>
           <Button variant="primary" onClick={onForget}>

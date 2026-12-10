@@ -149,8 +149,8 @@ export interface WorkspaceInfo {
 export const workspaceNameLimit = 200;
 
 export const nameRefusals = {
-  empty: 'A workspace needs a name.',
-  taken: (project: string, name: string) => `${project} already has a workspace named ${name}.`,
+  empty: 'A task needs a name.',
+  taken: (project: string, name: string) => `${project} already has a task named ${name}.`,
 } as const;
 
 export function currentBranch(workspace: WorkspaceInfo): string {

@@ -30,7 +30,7 @@ describe('notificationOf', () => {
       arrival('api', 'answer', 'Which branch?'),
       arrival('docs', 'error', 'reported an error'),
     ]);
-    expect(notification?.title).toBe('3 workspaces');
+    expect(notification?.title).toBe('3 tasks');
     expect(notification?.body.split('\n')).toEqual([
       'web: Claude Code finished: turn ended',
       'api: Claude Code waits: Which branch?',

@@ -81,7 +81,7 @@ export interface WorkspaceManagerOptions {
   readonly home?: string;
 }
 
-const rename = 'Give the workspace another name.';
+const rename = 'Give the task another name.';
 const branchLimit = 500;
 const numberedLimit = 20;
 
@@ -228,7 +228,7 @@ export class WorkspaceManager {
     const gone = await isGone(project.root);
     const records = own();
     if (records.length > 0 && !gone) {
-      throw new WorkspaceError(`${project.name} still has workspaces, so Disnodo keeps it.`);
+      throw new WorkspaceError(`${project.name} still has tasks, so Disnodo keeps it.`);
     }
     for (const record of records) {
       if (this.#creating.has(record.id)) {
@@ -246,7 +246,7 @@ export class WorkspaceManager {
       // Read again with nothing awaited after it, so what is deleted is what was stopped.
       const now = own();
       if (now.length !== records.length || now.some((record) => this.#creating.has(record.id))) {
-        throw new WorkspaceError(`${project.name} gained a workspace meanwhile. Try again.`);
+        throw new WorkspaceError(`${project.name} gained a task meanwhile. Try again.`);
       }
       beforeRemoval?.(records.map((record) => record.id));
       inTransaction(this.#options.db, () => {
@@ -343,9 +343,7 @@ export class WorkspaceManager {
     if (!branch) throw new WorkspaceError(`${project.name} has no branch named ${name}.`);
     if (branch.aliasOf !== undefined) {
       const own = branchName(branch.aliasOf);
-      throw new WorkspaceError(
-        `${name} is another name for ${own}. Start the workspace on ${own}.`,
-      );
+      throw new WorkspaceError(`${name} is another name for ${own}. Start the task on ${own}.`);
     }
     if (branch.worktree !== undefined) {
       const holderOf = await this.#holders(project, env);
@@ -375,7 +373,7 @@ export class WorkspaceManager {
         : existing
           ? 'Choose another branch.'
           : 'Choose another branch name.';
-    return `${onBranch.name} was created on the branch ${record.branch}, and a branch has one workspace. ${wayOut}`;
+    return `${onBranch.name} was created on the branch ${record.branch}, and a branch has one task. ${wayOut}`;
   }
 
   /**
@@ -391,7 +389,7 @@ export class WorkspaceManager {
     const chosenBranch = choice.name;
     const madeUpBranch = workspaceSlug(name);
     if (chosenBranch === undefined && !madeUpBranch) {
-      throw new WorkspaceError('A workspace name needs at least one letter or digit.');
+      throw new WorkspaceError('A task name needs at least one letter or digit.');
     }
     if (await isGone(project.root)) throw new WorkspaceError(this.#goneMessage(project));
     const env = await this.#gitEnv;
@@ -536,7 +534,7 @@ export class WorkspaceManager {
   async archive(id: WorkspaceId): Promise<StopResult> {
     this.#record(id);
     return this.#closingAs(id, 'archived', async () => {
-      const stopped = await this.#stopCompletely(id, 'archive the workspace');
+      const stopped = await this.#stopCompletely(id, 'archive the task');
       this.#catalog.setArchived(id, Date.now());
       this.#emitChange();
       return stopped;
@@ -562,7 +560,7 @@ export class WorkspaceManager {
       );
     }
     await this.#closingAs(id, 'forgotten', async () => {
-      await this.#stopCompletely(id, 'forget the workspace');
+      await this.#stopCompletely(id, 'forget the task');
       beforeRemoval?.();
       this.#environments.delete(id);
       await rmdir(record.path).catch(() => undefined);
@@ -604,7 +602,7 @@ export class WorkspaceManager {
       if (discard !== null && discard !== seen.fingerprint) throw movedOn;
       // Terminals end first: a server in one may hold the ports.
       await beforeRemoval?.();
-      await this.#stopCompletely(id, 'delete the workspace');
+      await this.#stopCompletely(id, 'delete the task');
       this.#environments.delete(id);
       // The stopped programs may have written more since the user looked.
       const { changes, fingerprint } = await this.#changeState(record.path);
@@ -932,7 +930,7 @@ export class WorkspaceManager {
 
   #record(id: WorkspaceId): WorkspaceRecord {
     const record = this.#catalog.workspace(id);
-    if (!record) throw new WorkspaceError('That workspace is no longer in Disnodo.');
+    if (!record) throw new WorkspaceError('That task is no longer in Disnodo.');
     return record;
   }
 

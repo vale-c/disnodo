@@ -31,11 +31,11 @@ import {
   type FixtureRepo,
 } from './workspace';
 
-const run = (page: Page) => page.getByRole('region', { name: 'Workspace panel' });
+const run = (page: Page) => page.getByRole('region', { name: 'Dock' });
 const service = (page: Page) => page.getByRole('group', { name: 'Service' });
 const runSetup = (page: Page) => page.getByRole('dialog', { name: /^How .+ runs$/ });
 const sidebarItem = (page: Page, name: string) =>
-  page.getByRole('navigation', { name: 'Workspaces' }).getByRole('button', { name }).first();
+  page.getByRole('navigation', { name: 'Tasks' }).getByRole('button', { name }).first();
 const workspaces = (page: Page): Promise<WorkspaceInfo[]> =>
   page.evaluate(() => window.disnodo.workspaces.list());
 const projects = (page: Page): Promise<ProjectInfo[]> =>
@@ -102,9 +102,9 @@ test('a folder becomes a running workspace through the window, and stops, archiv
   if ((await page.evaluate(() => window.disnodo.workspaces.agents())).length > 0) {
     await choose(page, 'Agent', 'No agent');
   }
-  const name = page.getByRole('textbox', { name: 'Workspace name' });
+  const name = page.getByRole('textbox', { name: 'Task name' });
   await expect(name).toBeFocused();
-  await expect(page.getByRole('button', { name: /^Create workspace/ })).toBeDisabled();
+  await expect(page.getByRole('button', { name: /^Create task/ })).toBeDisabled();
   await name.fill('Fix login');
   const form = page.getByRole('form', { name: 'New task' });
   const [project] = await projects(page);
@@ -115,7 +115,7 @@ test('a folder becomes a running workspace through the window, and stops, archiv
   await expect(run(page)).toHaveCount(0);
 
   await name.press('Enter');
-  await page.getByRole('group', { name: 'Start a session' }).waitFor();
+  await page.getByRole('group', { name: 'Start an agent or a terminal' }).waitFor();
   const [workspace] = await workspaces(page);
   expect(workspace).toMatchObject({ name: 'Fix login', branch: 'fix-login', archived: false });
   expect(workspace?.environment).toEqual({ phase: 'idle' });
@@ -175,8 +175,8 @@ test('a folder becomes a running workspace through the window, and stops, archiv
   expect(await readFile(join(worktree, 'notes.txt'), 'utf8')).toBe('kept\n');
   expect(branches(repo.root)).toContain('fix-login');
 
-  await archived.getByRole('button', { name: 'Restore workspace' }).click();
-  await expect(page.getByRole('group', { name: 'Start a session' })).toBeVisible();
+  await archived.getByRole('button', { name: 'Restore task' }).click();
+  await expect(page.getByRole('group', { name: 'Start an agent or a terminal' })).toBeVisible();
   expect(await environmentOf(page, 'Fix login')).toEqual({ phase: 'idle' });
   expect(processesMentioning(mode)).toEqual([]);
 });
@@ -278,7 +278,7 @@ test('after a crash nothing starts by itself, everything else is kept, and a del
 
   await sidebarItem(page, 'Deleted outside').click();
   await expect(page.getByText('Its folder is gone')).toBeVisible();
-  await page.getByRole('button', { name: 'Forget workspace' }).click();
+  await page.getByRole('button', { name: 'Forget task' }).click();
   await expect(sidebarItem(page, 'Deleted outside')).toHaveCount(0);
   expect(branches(repo.root)).toContain(deleted.branch);
 });
@@ -307,9 +307,9 @@ test('a package manager missing from the login shell’s PATH is named, with the
   }, repo.root);
   await page.getByRole('button', { name: /^Open a folder/ }).click();
 
-  await page.getByRole('textbox', { name: 'Workspace name' }).fill('Install');
-  await page.getByRole('textbox', { name: 'Workspace name' }).press('Enter');
-  await page.getByRole('group', { name: 'Start a session' }).waitFor();
+  await page.getByRole('textbox', { name: 'Task name' }).fill('Install');
+  await page.getByRole('textbox', { name: 'Task name' }).press('Enter');
+  await page.getByRole('group', { name: 'Start an agent or a terminal' }).waitFor();
 
   await service(page).getByRole('button', { name: 'Run service' }).click();
   const note = runSetup(page).getByRole('note', { name: 'pnpm not found' });

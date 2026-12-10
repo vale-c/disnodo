@@ -177,12 +177,12 @@ export function RunPane(props: RunPaneProps) {
   }
 
   return (
-    <section className={`${styles.pane} panel-card`} aria-label="Workspace panel">
+    <section className={`${styles.pane} panel-card`} aria-label="Dock">
       <header className={styles.toolbar}>
         <div
           className={styles.tabs}
           role="tablist"
-          aria-label="Workspace panel"
+          aria-label="Dock"
           onKeyDown={(event) => {
             const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
             if (step === 0) return;
@@ -411,10 +411,10 @@ export function RunPane(props: RunPaneProps) {
                 )}
                 <p className={styles.detail}>
                   {recipeNeedsAttention
-                    ? 'Review it before this workspace runs again.'
+                    ? 'Review it before this task runs again.'
                     : servers.length === 0
-                      ? `Type a server’s address in the bar above, or run this workspace’s own copy of ${project.name}.`
-                      : `You can also type another address above, or run this workspace’s own copy of ${project.name}.`}
+                      ? `Type a server’s address in the bar above, or run this task’s own copy of ${project.name}.`
+                      : `You can also type another address above, or run this task’s own copy of ${project.name}.`}
                 </p>
               </Notice>
             ) : (

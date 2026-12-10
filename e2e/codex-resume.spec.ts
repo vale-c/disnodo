@@ -62,7 +62,7 @@ test('a Codex session reopens in place by the id Codex gave it, not the folderâ€
     await expect
       .poll(async () => (await listSessions(second.window)).map((s) => [s.id, s.status.kind]))
       .toEqual([[sessionId, 'past']]);
-    await second.window.getByRole('button', { name: 'Restore workspace' }).click();
+    await second.window.getByRole('button', { name: 'Restore task' }).click();
     await second.window.getByRole('button', { name: 'Reopen Codex' }).click();
     await waitForTerminal(second.window, /status protocol supported/);
     expect((await shim.codexRuns()).at(-1)).toEqual(['--no-daemon', 'resume', id, bypass]);

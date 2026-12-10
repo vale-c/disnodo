@@ -160,7 +160,7 @@ function AgentItem(
       {open && (
         <div className={styles.body} id={bodyId}>
           {!isDefault && (
-            <Row label="Default agent" hint="New sessions start with it.">
+            <Row label="Default agent" hint="New tasks start with it.">
               <button
                 type="button"
                 className={styles.makeDefault}
@@ -263,9 +263,7 @@ function MissingItem({
             type="button"
             className={styles.install}
             disabled={!onInstall}
-            title={
-              onInstall ? undefined : 'Open a workspace first: the install runs in its terminal.'
-            }
+            title={onInstall ? undefined : 'Open a task first: the install runs in its terminal.'}
             onClick={() => {
               onInstall?.(provider.id);
             }}

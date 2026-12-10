@@ -25,11 +25,11 @@ export async function listFiles(cwd: string, env: NodeJS.ProcessEnv): Promise<Wo
 async function resolveInside(root: string, path: string): Promise<string> {
   const normalized = normalize(path);
   if (isAbsolute(path) || normalized === '..' || normalized.startsWith(`..${sep}`)) {
-    throw new Error(`${path} is not inside the workspace.`);
+    throw new Error(`${path} is not inside the task’s folder.`);
   }
   const base = await realpath(root);
   const real = await realpath(join(base, normalized));
-  if (!isWithin(base, real)) throw new Error(`${path} is not inside the workspace.`);
+  if (!isWithin(base, real)) throw new Error(`${path} is not inside the task’s folder.`);
   return real;
 }
 

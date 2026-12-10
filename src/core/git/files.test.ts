@@ -60,7 +60,7 @@ it('reads text, names binaries, and reads nothing outside the checkout', async (
     'link.txt',
     'up/outside.txt',
   ]) {
-    await expect(readWorkspaceFile(root, path)).rejects.toThrow('not inside the workspace');
+    await expect(readWorkspaceFile(root, path)).rejects.toThrow('not inside the task’s folder');
   }
 });
 
@@ -129,7 +129,7 @@ it('saves nothing outside the checkout', async () => {
   await symlink(join(dir, 'outside.txt'), join(root, 'link.txt'));
   for (const path of ['../outside.txt', join(dir, 'outside.txt'), 'link.txt']) {
     await expect(writeWorkspaceFile(root, path, 'gotcha\n', outside.version)).rejects.toThrow(
-      'not inside the workspace',
+      'not inside the task’s folder',
     );
   }
   expect(await readFile(join(dir, 'outside.txt'), 'utf8')).toBe('not yours\n');

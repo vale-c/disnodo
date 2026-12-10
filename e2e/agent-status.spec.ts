@@ -5,7 +5,7 @@ import { typeInTerminal, waitForTerminal } from './ui';
 import { launchWorkspace } from './workspace';
 
 const sessions = (page: Page) =>
-  page.getByRole('list', { name: 'Fixture work sessions' }).getByRole('listitem');
+  page.getByRole('list', { name: 'Fixture work terminals' }).getByRole('listitem');
 const sessionRow = (page: Page) => sessions(page).first();
 const workspaceRow = (page: Page) =>
   page

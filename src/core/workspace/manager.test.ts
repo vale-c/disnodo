@@ -167,7 +167,7 @@ describe('forgetting a project', { timeout: 40_000 }, () => {
       manager.forgetProject(project.id, () => {
         ran = true;
       }),
-    ).rejects.toThrow('project still has workspaces, so Disnodo keeps it.');
+    ).rejects.toThrow('project still has tasks, so Disnodo keeps it.');
     expect(ran).toBe(false);
     expect((await manager.projects()).map((info) => info.gone)).toEqual([false]);
     expect((await manager.workspaces()).map((info) => info.id)).toEqual([created.id]);
@@ -186,7 +186,7 @@ describe('forgetting a project', { timeout: 40_000 }, () => {
       await chmod(other.root, 0o000);
       cleanups.push(() => chmod(other.root, 0o700));
       expect((await manager.projects()).map((info) => info.gone)).toEqual([false]);
-      await expect(manager.forgetProject(project.id)).rejects.toThrow(/still has workspaces/);
+      await expect(manager.forgetProject(project.id)).rejects.toThrow(/still has tasks/);
       await manager.refresh();
       expect((await manager.workspaces()).map((info) => info.checkout.kind)).toEqual(['unknown']);
       expect(existsSync(join(fixture.root, 'workspaces/project/unreadable'))).toBe(true);
@@ -352,7 +352,7 @@ describe('workspaces', { timeout: 40_000 }, () => {
     const { fixture, manager, project } = await approvedProject();
     await manager.createWorkspace(project.id, { name: 'twin' });
     await expect(manager.createWorkspace(project.id, { name: 'twin' })).rejects.toThrow(
-      'project already has a workspace named twin. Give the workspace another name.',
+      'project already has a task named twin. Give the task another name.',
     );
     // A chosen name keeps its case; only the branch made from it is numbered.
     expect(await manager.createWorkspace(project.id, { name: 'Twin' })).toMatchObject({
@@ -580,7 +580,7 @@ describe('workspaces', { timeout: 40_000 }, () => {
     cleanups.push(killEscaped);
 
     await expect(manager.archive(created.id)).rejects.toThrow(
-      `Processes the service left behind still hold port ${port}. End them, then archive the workspace again.`,
+      `Processes the service left behind still hold port ${port}. End them, then archive the task again.`,
     );
     expect(await workspace(manager, created.id)).toMatchObject({
       archived: false,
@@ -706,10 +706,10 @@ PATH='${path}' exec git "$@"
     });
     expect(() => {
       manager.rename(two.id, '   ');
-    }).toThrow('A workspace needs a name.');
+    }).toThrow('A task needs a name.');
     expect(() => {
       manager.rename(two.id, 'Auth work');
-    }).toThrow('project already has a workspace named Auth work.');
+    }).toThrow('project already has a task named Auth work.');
     manager.rename(two.id, ' two ');
     expect(await names()).toEqual(['Auth work', 'two', 'three']);
     manager.move(three.id, 'start');
@@ -953,9 +953,7 @@ describe('a workspace on a branch that exists', { timeout: 40_000 }, () => {
         name: 'Login',
         branch: { kind: 'existing', name: 'feature/held' },
       }),
-    ).rejects.toThrow(
-      'project already has a workspace named Login. Give the workspace another name.',
-    );
+    ).rejects.toThrow('project already has a task named Login. Give the task another name.');
 
     await run(['switch', '--quiet', '-c', 'elsewhere'], login.path);
     await expect(
@@ -964,7 +962,7 @@ describe('a workspace on a branch that exists', { timeout: 40_000 }, () => {
         branch: { kind: 'existing', name: 'feature/login' },
       }),
     ).rejects.toThrow(
-      'Login was created on the branch feature/login, and a branch has one workspace. Choose another branch.',
+      'Login was created on the branch feature/login, and a branch has one task. Choose another branch.',
     );
 
     await rm(login.path, { recursive: true });
@@ -976,7 +974,7 @@ describe('a workspace on a branch that exists', { timeout: 40_000 }, () => {
         branch: { kind: 'existing', name: 'feature/login' },
       }),
     ).rejects.toThrow(
-      'Login was created on the branch feature/login, and a branch has one workspace. Its folder is gone. Forget Login to free the branch.',
+      'Login was created on the branch feature/login, and a branch has one task. Its folder is gone. Forget Login to free the branch.',
     );
     await manager.forget(login.id);
     const twice = await manager.createWorkspace(project.id, {
@@ -1008,7 +1006,7 @@ describe('a workspace on a branch that exists', { timeout: 40_000 }, () => {
         branch: { kind: 'existing', name: 'old' },
       }),
     ).rejects.toThrow(
-      'Old was created on the branch old, and a branch has one workspace. Its folder is gone. Restore Old and forget it to free the branch.',
+      'Old was created on the branch old, and a branch has one task. Its folder is gone. Restore Old and forget it to free the branch.',
     );
     manager.restore(old.id);
     await manager.forget(old.id);

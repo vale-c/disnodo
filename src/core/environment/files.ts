@@ -77,7 +77,7 @@ async function makeDirectoriesWithin(
       const stats = await lstat(current);
       if (!stats.isDirectory()) {
         throw new Error(
-          `Refusing to copy ${label}: ${segment} is not a plain directory in the workspace`,
+          `Refusing to copy ${label}: ${segment} is not a plain directory in the task’s folder`,
         );
       }
     } catch (error) {

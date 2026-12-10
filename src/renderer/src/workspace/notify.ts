@@ -28,7 +28,7 @@ export function sessionArrivals(
           if (need.sessionId === undefined) return [];
           const session = sessions.find((candidate) => candidate.id === need.sessionId);
           const who = session?.agent === undefined ? 'The agent' : agentName(session.agent);
-          return [{ workspaceId, workspace: names.get(workspaceId) ?? 'A workspace', who, need }];
+          return [{ workspaceId, workspace: names.get(workspaceId) ?? 'A task', who, need }];
         })
       : [],
   );
@@ -64,7 +64,7 @@ export function notificationOf(arrivals: readonly Arrival[]): DesktopNotificatio
     return { title: first.workspace, body: arrivals.map(line).join('\n'), target };
   }
   return {
-    title: `${workspaces.size} workspaces`,
+    title: `${workspaces.size} tasks`,
     body: arrivals.map((arrival) => `${arrival.workspace}: ${line(arrival)}`).join('\n'),
     target,
   };
