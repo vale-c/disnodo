@@ -41,7 +41,6 @@ interface Pending {
 /** A runtime that is alive but stuck must not hold a quit, or a new terminal, forever. */
 const callTimeoutMs = 10_000;
 
-/** The app's connection to the persistent runtime. */
 export class RuntimeConnection {
   readonly #socket: Socket;
   readonly #pending = new Map<number, Pending>();
@@ -74,7 +73,7 @@ export class RuntimeConnection {
     });
   }
 
-  static connect(path: string, timeoutMs = 5_000): Promise<RuntimeConnection> {
+  static connect(path: string): Promise<RuntimeConnection> {
     return new Promise((resolve, reject) => {
       const socket = createConnection(path);
       let connection: RuntimeConnection | undefined;
@@ -85,7 +84,7 @@ export class RuntimeConnection {
       };
       const timer = setTimeout(() => {
         fail(new Error('The runtime did not answer in time.'));
-      }, timeoutMs);
+      }, 5_000);
       socket.on(
         'data',
         lineReader(
@@ -343,7 +342,6 @@ function parseMessage(line: string): RuntimeMessage | undefined {
   }
 }
 
-/** A session the runtime holds, as the app sees it. */
 class RemoteSession implements HostedSession {
   readonly persistent = true;
   readonly #connection: RuntimeConnection;

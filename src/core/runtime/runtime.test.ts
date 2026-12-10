@@ -90,7 +90,6 @@ describe('the runtime connection', () => {
     const { paths } = await startRuntime();
     const hidden = `${paths.socket}.real`;
     renameSync(paths.socket, hidden);
-    // Holds what the runtime sends while `held` is set, to hand it over at a chosen moment.
     let held: Buffer[] | undefined;
     let toApp: ((chunk: Buffer) => void) | undefined;
     const relay = createServer((app) => {
@@ -113,10 +112,7 @@ describe('the runtime connection', () => {
     await vi.waitFor(() => {
       expect(held?.length).toBeGreaterThan(0);
     });
-    // The answer reaches the app's socket, then the app's own event loop is stuck past the
-    // deadline before it reads it.
-    // As after a stall, the next turn of the event loop finds the deadline passed and the answer
-    // unread at once.
+    // The answer arrives, then the app's own event loop stalls past the deadline before reading it.
     await new Promise<void>((resolve) => {
       setTimeout(() => {
         setImmediate(() => {
@@ -161,7 +157,6 @@ describe('the runtime connection', () => {
     frozen = true;
     await expect(session.foregroundJob()).rejects.toThrow('stopped answering');
     expect(app.lost).toBe(true);
-    // Its session reads as ended, so a quit goes on instead of waiting.
     expect(session.info.status.kind).toBe('exited');
     await session.end(100);
   }, 15_000);
@@ -269,7 +264,6 @@ describe('services the runtime runs', () => {
     expect(second.adoptServices()).toEqual([]);
     expect(second.held).toBe(1);
 
-    // The whole group stops, the background sleep too.
     await adopted!.service.stop({ graceMs: 1_000 });
     expect(groupAlive(started.group)).toBe(false);
     await expect(adopted!.service.exited).resolves.toMatchObject({ code: null });
@@ -291,7 +285,6 @@ describe('services the runtime runs', () => {
     const [adopted] = second.adoptServices();
     expect(adopted?.service.output).toContain('bye');
     await expect(adopted!.service.exited).resolves.toEqual({ code: 3, signal: null });
-    // Taken in: the runtime forgets it, and with nothing left it exits once the app is gone.
     await adopted!.service.stop();
     second.close();
     await vi.waitFor(() => {
@@ -321,7 +314,6 @@ describe('services the runtime runs', () => {
       const { paths } = await startRuntime();
       const first = await connect(paths.socket);
       const started = await first.startService(randomUUID() as WorkspaceId, service('sleep 30'));
-      // Another app takes over: this one's connection is cut, the service runs on.
       const second = await connect(paths.socket);
       await vi.waitFor(() => {
         expect(first.lost).toBe(true);
