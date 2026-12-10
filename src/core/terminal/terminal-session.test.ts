@@ -74,11 +74,16 @@ describe('terminal queries', () => {
           ],
         },
       });
-      host
-        .get(id)
-        ?.attach({ reset: () => undefined, data: () => undefined, exit: () => undefined });
-      await vi.waitFor(async () => {
-        expect(await host.get(id)?.screenText(5)).toContain('reply=none');
+      let output = '';
+      host.get(id)?.attach({
+        reset: () => undefined,
+        data: (chunk) => {
+          output += chunk;
+        },
+        exit: () => undefined,
+      });
+      await vi.waitFor(() => {
+        expect(output).toContain('reply=none');
       }, 5_000);
     } finally {
       await host.shutdown({ graceMs: 200 });

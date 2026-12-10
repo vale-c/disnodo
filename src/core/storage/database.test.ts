@@ -167,7 +167,7 @@ describe('openDatabase', () => {
       INSERT INTO workspaces (id, project_id, name, branch, path, base_commit, created_at)
         VALUES ('w1', 'p', 'Fix login', 'Feature/Login', '/w/fix-login', 'x', 1);
       ALTER TABLE workspaces DROP COLUMN named;
-      PRAGMA user_version = ${schemaVersion - 2};`);
+      PRAGMA user_version = 7;`);
     before.close();
 
     const db = openDatabase(file);
@@ -180,6 +180,49 @@ describe('openDatabase', () => {
       named: true,
     });
     db.close();
+  });
+
+  it('drops the delegation tables and keeps the workspaces they named', async () => {
+    const file = await stateFile();
+    const before = openDatabase(file);
+    before.exec(`
+      INSERT INTO projects VALUES ('p', '/repo', 'repo', 1);
+      INSERT INTO workspaces (id, project_id, name, branch, path, base_commit, created_at)
+        VALUES ('w1', 'p', 'Fix login', 'fix-login', '/w/fix-login', 'x', 1);
+      CREATE TABLE delegations (
+        workspace_id TEXT PRIMARY KEY REFERENCES workspaces (id) ON DELETE CASCADE,
+        parent_session TEXT NOT NULL,
+        parent_workspace_id TEXT NOT NULL REFERENCES workspaces (id) ON DELETE CASCADE,
+        delegate_session TEXT NOT NULL,
+        asked_at INTEGER NOT NULL,
+        created_at INTEGER NOT NULL
+      );
+      CREATE INDEX delegations_parent ON delegations (parent_session);
+      CREATE TABLE delegation_tokens (
+        token_hash TEXT PRIMARY KEY,
+        workspace_id TEXT NOT NULL REFERENCES workspaces (id) ON DELETE CASCADE,
+        session_id TEXT NOT NULL,
+        succeeds TEXT,
+        created_at INTEGER NOT NULL
+      );
+      INSERT INTO delegations VALUES ('w1', 's1', 'w1', 's2', 2, 2);
+      INSERT INTO delegation_tokens VALUES ('hash', 'w1', 's1', NULL, 2);
+      PRAGMA user_version = 8;`);
+    before.close();
+
+    const db = openDatabase(file);
+    for (const name of ['delegations', 'delegations_parent', 'delegation_tokens']) {
+      expect(names(db, name)).toEqual([]);
+    }
+    expect(db.prepare('SELECT id, name FROM workspaces').all()).toEqual([
+      { id: 'w1', name: 'Fix login' },
+    ]);
+    db.close();
+    const backup = new DatabaseSync(`${file}.schema-8.bak`, { readOnly: true });
+    expect(backup.prepare('SELECT workspace_id FROM delegations').all()).toEqual([
+      { workspace_id: 'w1' },
+    ]);
+    backup.close();
   });
 
   it('refuses a file from a newer schema and leaves it as it was', async () => {
