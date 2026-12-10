@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { EditorChoice } from '@shared/editor';
 import type { ProjectInfo, WorkspaceInfo } from '@shared/workspace';
 import type { AgentInfo } from '@shared/agents';
@@ -47,19 +47,10 @@ export function useAgents(): {
   readonly refresh: () => void;
 } {
   const [agents, setAgents] = useState<readonly AgentInfo[]>([]);
-  const [version, setVersion] = useState(0);
-  useEffect(() => {
-    let current = true;
-    void window.disnodo.workspaces.agents().then((found) => {
-      if (current) setAgents(found);
-    });
-    return () => {
-      current = false;
-    };
-  }, [version]);
-  const refresh = useCallback(() => {
-    setVersion((now) => now + 1);
-  }, []);
+  const [refresh] = useState(() => () => {
+    void window.disnodo.workspaces.agents().then(setAgents);
+  });
+  useEffect(refresh, [refresh]);
   return { agents, refresh };
 }
 
