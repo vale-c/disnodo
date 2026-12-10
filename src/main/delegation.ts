@@ -64,8 +64,7 @@ interface Delegate {
 }
 
 interface Holder extends Caller {
-  readonly issuedAt: number;
-  /** Its process has started, so a session not running means ended, not yet to start. */
+  /** Its process has run, so a session not running means ended, not yet to start. */
   seen: boolean;
 }
 
@@ -108,7 +107,7 @@ export class Delegation {
     for (const [hash, held] of this.#callers) {
       if (held.sessionId === caller.sessionId) this.#callers.delete(hash);
     }
-    this.#callers.set(tokenHash(token), { ...caller, issuedAt: Date.now(), seen: false });
+    this.#callers.set(tokenHash(token), { ...caller, seen: false });
     return {
       [delegationEnv.socket]: this.socketPath,
       [delegationEnv.token]: token,
@@ -144,14 +143,12 @@ export class Delegation {
     const { host } = this.#options;
     this.#unsubscribe = host.onChange(() => {
       this.#revokeEnded();
-      const working = new Set(
-        host
-          .list()
-          .filter((session) => sessionActivity(session).kind === 'working')
-          .map(({ id }) => id),
-      );
+      const sessions = new Map(host.list().map((session) => [session.id, session]));
       for (const delegate of this.#delegates) {
-        if (working.has(delegate.sessionId)) delegate.worked = true;
+        const session = sessions.get(delegate.sessionId);
+        if (session && sessionActivity(session).kind === 'working') delegate.worked = true;
+        // Reopened, it is this run's.
+        if (session?.status.kind === 'running') delegate.fromEarlierRun = false;
       }
     });
   }
@@ -180,14 +177,16 @@ export class Delegation {
       }));
   }
 
+  /** A session reopens only once it no longer runs, so running means the token's own process. */
   #revokeEnded(): void {
-    const sessions = new Map(this.#options.host.list().map((session) => [session.id, session]));
+    const sessions = new Map(
+      this.#options.host.list().map((session) => [session.id, session.status.kind]),
+    );
     for (const [hash, caller] of this.#callers) {
-      const session = sessions.get(caller.sessionId);
-      // A reopening session is listed before its new process starts.
-      if ((session?.startedAt ?? 0) >= caller.issuedAt) caller.seen = true;
+      const running = sessions.get(caller.sessionId) === 'running';
+      if (running) caller.seen = true;
       // Not yet started is not ended.
-      if (!caller.seen || session?.status.kind === 'running') continue;
+      if (running || !caller.seen) continue;
       this.#callers.delete(hash);
     }
   }

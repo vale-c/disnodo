@@ -98,6 +98,8 @@ export class TerminalSession {
   readonly #program: string;
   readonly #launchArgs: readonly string[];
   readonly #ended: Promise<void>;
+  /** This process's, which a reopened session does not share with its first. */
+  readonly #startedAt = Date.now();
   #programTitle: string;
   #givenName: string | undefined;
   #launchEnded = false;
@@ -162,8 +164,8 @@ export class TerminalSession {
       cwd: spec.cwd,
       size,
       status: { kind: 'running', pid: this.#pty.pid },
-      createdAt: spec.createdAt ?? Date.now(),
-      startedAt: Date.now(),
+      createdAt: spec.createdAt ?? this.#startedAt,
+      startedAt: this.#startedAt,
       ...(this.#givenName !== undefined && { name: this.#givenName }),
       ...(spec.agent !== undefined && { agent: spec.agent }),
       ...(spec.resumeId !== undefined && { resumeId: spec.resumeId }),
@@ -242,7 +244,7 @@ export class TerminalSession {
 
   /** False when the launch arguments cannot be read: typing must never reach a shell on a guess. */
   async agentRunning(): Promise<boolean> {
-    const young = this.#info.createdAt + launchCheckMs - Date.now();
+    const young = this.#startedAt + launchCheckMs - Date.now();
     if (young > 0) await delay(young);
     return this.#agentStillRuns();
   }

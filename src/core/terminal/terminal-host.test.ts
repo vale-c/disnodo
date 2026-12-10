@@ -746,6 +746,45 @@ describe('kept sessions', () => {
     expect(left()).toEqual([]);
   });
 
+  it('takes a reopened agent for itself from its first moment, not for what it was forked from', async () => {
+    const store = openStore();
+    // Several at once: a check between fork and exec is a matter of timing.
+    const ids = Array.from({ length: 8 }, (_, n) => `past-${n}` as TerminalSessionId);
+    for (const id of ids) store.put({ ...past, id });
+    host = createHost({ keptSessions: store });
+    const folder = await mkdtemp(join(tmpdir(), 'disnodo-agent-'));
+    folders.push(folder);
+    await writeFile(join(folder, 'agent.sh'), 'sleep 5');
+    const running = await Promise.all(
+      ids.map(async (id) => {
+        await host.reopen(id, {
+          workspaceId,
+          cwd: tmpdir(),
+          size,
+          command: { file: '/bin/sh', args: [join(folder, 'agent.sh'), 'disnodo-agent'] },
+          agent: 'qwen',
+        });
+        return host.get(id)!.agentRunning();
+      }),
+    );
+    expect(running).toEqual(ids.map(() => true));
+  });
+
+  it('starts nothing for a session closed while its last process ended', async () => {
+    const { info } = launch(sh('exit 3'));
+    await until(() => host.get(info.id)?.info.status.kind === 'exited');
+    const reopening = host.reopen(info.id, {
+      workspaceId,
+      cwd: tmpdir(),
+      size,
+      command: sh('sleep 5'),
+    });
+    expect(host.list().map(({ id }) => id)).toEqual([info.id]);
+    await host.close(info.id);
+    await expect(reopening).rejects.toThrow(/closed/);
+    expect(host.list()).toEqual([]);
+  });
+
   it('keeps a session that reported a result, and drops the row when it is closed', async () => {
     const store = openStore();
     host = createHost({ keptSessions: store });
