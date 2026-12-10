@@ -2,20 +2,27 @@ import { constants } from 'node:fs';
 import { access, stat } from 'node:fs/promises';
 import { delimiter, isAbsolute, join } from 'node:path';
 
-/**
- * The first executable file called `command` in an absolute directory of `env`'s PATH. A
- * relative entry means a different folder to every process that reads it, so a file found
- * through one here could be another file where it is started.
- */
+/** The first executable `command` in an absolute directory of PATH; a relative entry would name another file wherever it is started. */
 export async function findOnPath(
   env: NodeJS.ProcessEnv,
   command: string,
 ): Promise<string | undefined> {
-  for (const directory of (env['PATH'] ?? '').split(delimiter).filter(isAbsolute)) {
-    const file = join(directory, command);
+  for (const file of pathCandidates(env, command)) {
     if (await isExecutable(file)) return file;
   }
   return undefined;
+}
+
+/** Quotes a value for a POSIX shell command line. */
+export function shellQuote(value: string): string {
+  return `'${value.replaceAll("'", `'\\''`)}'`;
+}
+
+export function pathCandidates(env: NodeJS.ProcessEnv, command: string): string[] {
+  return (env['PATH'] ?? '')
+    .split(delimiter)
+    .filter(isAbsolute)
+    .map((directory) => join(directory, command));
 }
 
 async function isExecutable(file: string): Promise<boolean> {

@@ -3,10 +3,7 @@ import { editorNames, type EditorId, type EditorInfo } from '@shared/editor';
 import { childEnvironment } from '../process/environment';
 import { findOnPath } from '../process/path';
 
-/**
- * Each editor's launcher, by the names it is installed under. Zed is `zeditor` where `zed`
- * is taken by another program, so that name is tried first.
- */
+/** Launcher names per editor; `zeditor` first because `zed` is taken by another program on some systems. */
 const editorCommands: Readonly<Record<EditorId, readonly string[]>> = {
   vscode: ['code'],
   'vscode-insiders': ['code-insiders'],
@@ -23,11 +20,9 @@ const editorCommands: Readonly<Record<EditorId, readonly string[]>> = {
 };
 
 export interface FoundEditor extends EditorInfo {
-  /** The launcher's file. */
   readonly file: string;
 }
 
-/** The editors whose launcher is an executable on `env`'s PATH, in a stable order. */
 export async function availableEditors(env: NodeJS.ProcessEnv): Promise<FoundEditor[]> {
   const found: FoundEditor[] = [];
   for (const [id, commands] of Object.entries(editorCommands) as [EditorId, string[]][]) {
@@ -41,7 +36,6 @@ export async function availableEditors(env: NodeJS.ProcessEnv): Promise<FoundEdi
   return found;
 }
 
-/** The stored choice, while it names an editor that is found. Anything else is no choice. */
 export function chosenEditor(
   stored: string | undefined,
   found: readonly EditorInfo[],
@@ -49,12 +43,7 @@ export function chosenEditor(
   return found.find((editor) => editor.id === stored)?.id ?? null;
 }
 
-/**
- * Starts the editor on the folder and resolves once it has started. The editor is the
- * user's own program: Disnodo does not own it, read its output or end it, and it outlives
- * the app. The launcher is run as a file with one argument, never through a shell, and the
- * folder is an absolute path, so it cannot be read as an option.
- */
+/** Starts the user's own editor, which outlives the app. No shell, and an absolute folder so it cannot read as an option. */
 export function openFolder(
   editor: FoundEditor,
   folder: string,

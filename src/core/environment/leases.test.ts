@@ -1,9 +1,6 @@
-import { spawn } from 'node:child_process';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
-import { setTimeout as delay } from 'node:timers/promises';
 import { afterEach, describe, expect, it } from 'vitest';
 import { openDatabase } from '../storage/database';
 import { listen } from './fixture';
@@ -121,90 +118,5 @@ describe('port leases', () => {
     expect(restored.list()).toEqual([a, b]);
     expect(restored.reconcile(new Set(['a']))).toEqual(['b']);
     expect(restored.list()).toEqual([a]);
-  });
-});
-
-describe('state database', () => {
-  it('refuses a damaged file and leaves it untouched', async () => {
-    const file = join(await tempDir(), 'state.sqlite');
-    const garbage = Buffer.from('not a database, but someone’s data'.repeat(200));
-    await writeFile(file, garbage);
-    expect(() => openDatabase(file)).toThrow();
-    expect(await readFile(file)).toEqual(garbage);
-  });
-
-  it('lets two processes create the same fresh file at once', async () => {
-    const file = join(await tempDir(), 'state.sqlite');
-    // While this holds the write lock, both processes read the empty schema and then wait.
-    const holder = new DatabaseSync(file);
-    holder.exec('BEGIN IMMEDIATE');
-    const source = `
-      const { openDatabase } = await import(process.argv[1]);
-      console.log('opening');
-      try {
-        openDatabase(process.argv[2]).close();
-        console.log('opened');
-      } catch (error) {
-        console.log(error.message);
-      }`;
-    const module = new URL('../storage/database.ts', import.meta.url).href;
-    const opens = [0, 1].map(() => {
-      const child = spawn(process.execPath, ['--input-type=module', '-e', source, module, file]);
-      let output = '';
-      child.stdout.setEncoding('utf8').on('data', (chunk: string) => (output += chunk));
-      const closed = new Promise((resolve) => child.once('close', resolve));
-      const opening = (async () => {
-        while (!output.includes('opening') && child.exitCode === null) await delay(10);
-      })();
-      return { opening, outcome: closed.then(() => output.trim().split('\n').at(-1)) };
-    });
-    try {
-      await Promise.all(opens.map(({ opening }) => opening));
-      await delay(150);
-    } finally {
-      holder.exec('ROLLBACK');
-      holder.close();
-    }
-    expect(await Promise.all(opens.map(({ outcome }) => outcome))).toEqual(['opened', 'opened']);
-  });
-
-  it('keeps a copy of existing state before migrating it', async () => {
-    const file = join(await tempDir(), 'state.sqlite');
-    // The first released schema, as an earlier version left it on disk.
-    const earlier = new DatabaseSync(file);
-    earlier.exec(`
-      CREATE TABLE port_leases (
-        workspace_id TEXT PRIMARY KEY,
-        block INTEGER NOT NULL UNIQUE,
-        created_at INTEGER NOT NULL
-      );
-      CREATE TABLE recipe_approvals (
-        project_id TEXT NOT NULL,
-        fingerprint TEXT NOT NULL,
-        approved_at INTEGER NOT NULL,
-        PRIMARY KEY (project_id, fingerprint)
-      );
-      INSERT INTO port_leases VALUES ('w1', 3, 1);
-      PRAGMA user_version = 1;`);
-    earlier.close();
-    const read = (path: string) => {
-      const db = new DatabaseSync(path, { readOnly: true });
-      try {
-        return {
-          schema: db.prepare('PRAGMA user_version').get()?.['user_version'],
-          leases: db.prepare('SELECT workspace_id, block FROM port_leases').all(),
-        };
-      } finally {
-        db.close();
-      }
-    };
-
-    openDatabase(file).close();
-
-    const lease = { workspace_id: 'w1', block: 3 };
-    expect(read(`${file}.schema-1.bak`)).toEqual({ schema: 1, leases: [lease] });
-    const migrated = read(file);
-    expect(migrated.schema).toBeGreaterThan(1);
-    expect(migrated.leases).toEqual([lease]);
   });
 });

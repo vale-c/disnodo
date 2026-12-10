@@ -333,7 +333,7 @@ describe('addWorktree for a branch that exists', { timeout: 30_000 }, () => {
     expect(await refs()).toBe(before);
   });
 
-  it('refuses a name that is not a local branch, and makes none of it', async () => {
+  it('refuses a name that is not a local branch, makes none of it, and finds a branch by its exact name only', async () => {
     const { fixture, run, refs } = await repository();
     // Git would make a branch of a name that only a remote has, and check out a tag detached.
     await run(['remote', 'add', 'origin', join(fixture.root, 'nowhere')]);
@@ -352,6 +352,12 @@ describe('addWorktree for a branch that exists', { timeout: 30_000 }, () => {
       expect(existsSync(path), name).toBe(false);
     }
     expect(await run(['worktree', 'list', '--porcelain'])).not.toContain(path);
+    expect((await findBranch(fixture.project, 'feature/x', { env: gitEnv }))?.name).toBe(
+      'feature/x',
+    );
+    for (const name of ['feature', 'feature/', 'x', 'v1', 'HEAD', 'main@{0}', 'heads/main']) {
+      expect(await findBranch(fixture.project, name, { env: gitEnv }), name).toBeUndefined();
+    }
   });
 
   it('refuses a branch that a worktree has checked out, before it creates anything', async () => {
@@ -492,17 +498,5 @@ describe('local branches', { timeout: 30_000 }, () => {
       expect(existsSync(path), name).toBe(false);
     }
     expect(await refs()).toBe(before);
-  });
-
-  it('finds a branch by its exact name only', async () => {
-    const { fixture, run } = await repository();
-    await run(['branch', 'feature/x']);
-    await run(['tag', 'v1']);
-    expect((await findBranch(fixture.project, 'feature/x', { env: gitEnv }))?.name).toBe(
-      'feature/x',
-    );
-    for (const name of ['feature', 'feature/', 'x', 'v1', 'HEAD', 'main@{0}', 'heads/main']) {
-      expect(await findBranch(fixture.project, name, { env: gitEnv }), name).toBeUndefined();
-    }
   });
 });

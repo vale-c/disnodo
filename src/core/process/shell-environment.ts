@@ -1,27 +1,18 @@
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { shellQuote } from './shell';
+import { shellQuote } from './path';
 
-export interface ShellEnvironmentOptions {
-  /** The user's shell, e.g. $SHELL. */
+interface ShellEnvironmentOptions {
   readonly shell: string;
-  /** The environment the shell starts with. */
   readonly base: NodeJS.ProcessEnv;
-  /** A Node-compatible executable: Node itself, or Electron run as Node. */
+  /** Node itself, or Electron run as Node. */
   readonly nodePath: string;
   readonly timeoutMs?: number;
 }
 
-/** Characters a shell profile may print before the environment arrives. */
 const outputLimit = 1024 * 1024;
 
-/**
- * The environment an interactive login shell sets up. A desktop launch
- * inherits the session's environment, which often lacks what shell profiles
- * add to PATH (version managers, Homebrew), so commands and agents resolve
- * the way they do in the user's own terminal. Resolves to `base` when the
- * shell fails or takes longer than the timeout, and never rejects.
- */
+/** The environment an interactive login shell sets up, which a desktop launch lacks (PATH from version managers, Homebrew). Resolves to `base` on failure or timeout; never rejects. */
 export function loginShellEnvironment(
   options: ShellEnvironmentOptions,
 ): Promise<NodeJS.ProcessEnv> {
@@ -40,8 +31,7 @@ export function loginShellEnvironment(
     };
     const child = spawn(shell, ['-i', '-l', '-c', command], {
       env: { ...base, ELECTRON_RUN_AS_NODE: '1' },
-      // A session of its own: the shell gets no terminal to take over, and a
-      // timeout can end everything its profile started.
+      // A session of its own: no terminal to take over, and a timeout can end what the profile started.
       detached: true,
       stdio: ['ignore', 'pipe', 'ignore'],
     });
@@ -57,8 +47,7 @@ export function loginShellEnvironment(
       finish(base, `${shell} took longer than ${timeoutMs} ms`);
     }, timeoutMs);
     let stdout = '';
-    // Parsed as soon as the closing marker arrives: a job the profile left
-    // running may hold the pipe open long after the shell exits.
+    // Parsed at the closing marker: a job the profile left running may hold the pipe open.
     const parse = () => {
       const start = stdout.indexOf(marker);
       const end = stdout.indexOf(marker, start + marker.length);

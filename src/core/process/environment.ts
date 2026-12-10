@@ -1,8 +1,4 @@
-/**
- * Variables Git treats as local to a repository, as `git rev-parse
- * --local-env-vars` lists them. Inherited, they would point Git at another
- * repository or inject configuration into it.
- */
+/** `git rev-parse --local-env-vars`: inherited, they would point Git at another repository or inject configuration. */
 const gitLocalVariables = new Set([
   'GIT_ALTERNATE_OBJECT_DIRECTORIES',
   'GIT_CONFIG',
@@ -21,14 +17,10 @@ const gitLocalVariables = new Set([
   'GIT_COMMON_DIR',
 ]);
 
-/**
- * Variables that describe Disnodo's own runtime, plus the numbered entries
- * that GIT_CONFIG_COUNT refers to and the namespace Git works in.
- */
+/** Disnodo's own runtime, plus the entries GIT_CONFIG_COUNT refers to and Git's namespace. */
 const hostOnlyVariable =
   /^(ELECTRON_|DISNODO_|NODE_ENV_ELECTRON_VITE$|CHROME_DESKTOP$|GIT_NAMESPACE$|GIT_CONFIG_(KEY|VALUE)_\d+$)/;
 
-/** The environment a command started by Disnodo inherits from `base`. */
 export function childEnvironment(base: NodeJS.ProcessEnv): Record<string, string> {
   const env: Record<string, string> = {};
   for (const [key, value] of Object.entries(base)) {
