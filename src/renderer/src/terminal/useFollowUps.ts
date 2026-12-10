@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { followUpGate, type FollowUpGate } from '@shared/follow-up';
 import type { TerminalSessionId, TerminalSessionInfo } from '@shared/terminal';
 import type { WorkspaceId } from '@shared/workspace';
@@ -36,10 +36,7 @@ export function useFollowUps(
   const [refusals, setRefusals] = useState<PerSession<{ turn: number; reason: string }>>({});
   // A re-render must not send one twice.
   const sending = useRef(new Set<TerminalSessionId>());
-  const latestSent = useRef(sent);
-  useEffect(() => {
-    latestSent.current = sent;
-  });
+  const onSent = useEffectEvent(sent);
 
   const gate = (session: TerminalSessionInfo): FollowUpGate => {
     const refusal = refusals[session.id];
@@ -71,7 +68,7 @@ export function useFollowUps(
           ...now,
           [session.id]: (now[session.id] ?? []).filter(({ id }) => id !== next.id),
         }));
-        latestSent.current(session, next.text);
+        onSent(session, next.text);
       });
     }
   }, [api, sessions, queues, turns, editing]);

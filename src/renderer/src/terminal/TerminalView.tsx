@@ -12,19 +12,17 @@ import styles from './TerminalView.module.css';
 
 interface TerminalViewProps {
   readonly sessionId: TerminalSessionId;
-  /** A hidden terminal stays mounted, keeping its screen and scroll. */
   readonly shown: boolean;
   readonly focusRequest: number;
   readonly focusOnShow?: boolean;
   readonly onOpenLink: (address: string) => void;
 }
 
-// A plain click stays with the program (which may take the mouse) and with selecting text.
+// A plain click belongs to the program, which may take the mouse, and to selecting text.
 const followsLink = (event: MouseEvent) => (platform === 'darwin' ? event.metaKey : event.ctrlKey);
 const followGesture = platform === 'darwin' ? '⌘ click' : 'Ctrl+click';
 const shownAfterHost = 160;
 
-/** The link under the pointer, split so the host stands out. */
 interface HoveredLink {
   readonly scheme: string;
   readonly host: string;
@@ -63,7 +61,7 @@ function readTheme(): ITheme {
   };
 }
 
-/** Output is written straight into xterm and acknowledged once parsed; none passes through React state. */
+/** Output goes straight into xterm and is acknowledged once parsed, never through React state. */
 export function TerminalView(props: TerminalViewProps) {
   const { sessionId, shown, focusRequest, focusOnShow = true, onOpenLink } = props;
   const mountedRequest = useRef(focusRequest);
@@ -247,7 +245,6 @@ function describeExit(exit: TerminalExit): string {
   return exit.exitCode === 0 ? 'Process exited' : `Process exited with code ${exit.exitCode}`;
 }
 
-/** Ctrl+Shift+C / Ctrl+Shift+V copy and paste on Linux and Windows. */
 function clipboardShortcut(terminal: Terminal, event: KeyboardEvent): boolean {
   if (window.disnodo.platform === 'darwin') return true;
   if (event.type !== 'keydown' || !event.ctrlKey || !event.shiftKey || event.altKey) return true;
