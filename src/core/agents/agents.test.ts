@@ -71,7 +71,7 @@ describe('agents', () => {
     );
   });
 
-  it('starts Claude Code under a chosen id and resumes each agent its own way', () => {
+  it('starts an agent under a chosen id where it takes one, and resumes each its own way', () => {
     const id = '0b6a3c2e-6f4b-4a57-9d6e-1f2a3b4c5d6e';
     const extra = ['--model', 'x'];
     expect(line('claude', shell, { extra, prompt: 'go', sessionId: id })).toBe(
@@ -92,8 +92,27 @@ describe('agents', () => {
     expect(canResume({ agent: 'claude', resumeId: id })).toBe(true);
     expect(canResume({ agent: 'codex' })).toBe(false);
     expect(canResume({ agent: 'codex', resumeId: id })).toBe(true);
-    expect(canResume({ agent: 'qwen', resumeId: id })).toBe(false);
-    expect(line('qwen', shell, { sessionId: id })).toBe(`qwen${reopen}`);
+    expect(line('grok', shell, { prompt: 'go', sessionId: id })).toBe(
+      `grok '--session-id' '${id}' 'go'${reopen}`,
+    );
+    expect(line('grok', shell, { sessionId: id, resume: true })).toBe(
+      `grok '--resume' '${id}'; exit`,
+    );
+    expect(line('qwen', shell, { prompt: 'go', sessionId: id })).toBe(
+      `qwen '--session-id' '${id}' '-i' 'go'${reopen}`,
+    );
+    expect(line('qwen', shell, { sessionId: id, resume: true })).toBe(
+      `qwen '--resume' '${id}'; exit`,
+    );
+    expect(line('copilot', shell, { prompt: 'go', sessionId: id })).toBe(
+      `copilot '--session-id' '${id}' '-i' 'go'${reopen}`,
+    );
+    expect(line('copilot', shell, { sessionId: id, resume: true })).toBe(
+      `copilot '--resume=${id}'; exit`,
+    );
+    // Aider keeps no conversation ids.
+    expect(canResume({ agent: 'aider', resumeId: id })).toBe(false);
+    expect(line('aider', shell, { sessionId: id })).toBe(`aider${reopen}`);
   });
 });
 

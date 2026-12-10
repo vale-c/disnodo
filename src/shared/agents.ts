@@ -159,6 +159,10 @@ export const agentProviders = [
     commands: ['grok'],
     prompt: positional,
     integration: 'basic',
+    resume: {
+      assign: (id) => ['--session-id', id],
+      words: (id) => ['--resume', id],
+    },
     fullAccess: ['--always-approve'],
   },
   // Not `agent`: Grok installs a command by that name too.
@@ -186,6 +190,10 @@ export const agentProviders = [
     commands: ['qwen'],
     prompt: flag('-i'),
     integration: 'basic',
+    resume: {
+      assign: (id) => ['--session-id', id],
+      words: (id) => ['--resume', id],
+    },
     fullAccess: ['--yolo'],
     install: 'npm install -g @qwen-code/qwen-code',
   },
@@ -195,6 +203,11 @@ export const agentProviders = [
     commands: ['copilot'],
     prompt: flag('-i'),
     integration: 'basic',
+    resume: {
+      assign: (id) => ['--session-id', id],
+      // Its --session-id resumes too, but starts a new session where none matches.
+      words: (id) => [`--resume=${id}`],
+    },
     fullAccess: ['--allow-all'],
     install: 'curl -fsSL https://gh.io/copilot-install | bash',
   },

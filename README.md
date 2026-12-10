@@ -24,7 +24,7 @@ Start a task, let any agent work on it in a real terminal, look at the running a
 ## What it does
 
 - **A task in one step.** Write a prompt, pick an agent and a branch, and Disnodo creates the workspace and starts the agent. Workspaces come from a local folder, a Git URL, `owner/repo` or a new repository.
-- **Any agent, natively.** Claude Code, Codex, Antigravity, Grok Build, OpenCode, Copilot and more run as their own programs in a real terminal. Claude Code and Codex sessions resume after a quit.
+- **Any agent, natively.** Claude Code, Codex, Antigravity, Grok Build, OpenCode, Copilot and more run as their own programs in a real terminal. Claude Code, Codex, Grok Build, Qwen Code and Copilot conversations reopen after a quit.
 - **Attention without watching.** Each workspace says whether its agent is working, waiting for you or done, and names what it wants. <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>J</kbd> jumps to the next request.
 - **Review beside the work.** The dock shows live diffs you can comment on and send back as a review, a file tree with a quick editor, a local browser with element inspection and console errors, and a second shell. Commit, push and open a pull request without leaving.
 - **Run the app.** Disnodo suggests how a project installs and runs, runs nothing until you approve it, and previews the page the workspace's own server serves.
