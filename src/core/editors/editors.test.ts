@@ -24,11 +24,9 @@ describe('editors', () => {
     const cursor = await launcher(second, 'cursor');
     const zeditor = await launcher(second, 'zeditor');
     await launcher(first, 'zed');
-    // Not executable, and a directory: neither counts.
     await writeFile(join(first, 'code'), '');
     await mkdir(join(first, 'subl'));
 
-    // Zed's own name for its launcher wins over the name another program may hold.
     expect(await availableEditors({ PATH: `${first}:${second}` })).toEqual([
       { id: 'cursor', name: 'Cursor', file: cursor },
       { id: 'zed', name: 'Zed', file: zeditor },
@@ -55,7 +53,6 @@ describe('editors', () => {
     const file = await launcher(
       root,
       'code',
-      // The last line says whether it leads a process group of its own.
       `group=$(ps -o pgid= -p $$ | tr -d ' '); [ "$group" = "$$" ] && own=leads || own=follows
 { printf '%s\\n' "$#" "$1" "$PWD" "\${ELECTRON_RUN_AS_NODE-unset}" "$KEPT" "$own"; } > '${record}.part' && mv '${record}.part' '${record}'`,
     );

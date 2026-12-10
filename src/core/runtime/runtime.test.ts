@@ -112,7 +112,7 @@ describe('the runtime connection', () => {
     await vi.waitFor(() => {
       expect(held?.length).toBeGreaterThan(0);
     });
-    // The answer arrives, then the app's own event loop stalls past the deadline before reading it.
+    // The answer arrives, then the app's event loop stalls past the deadline before reading it.
     await new Promise<void>((resolve) => {
       setTimeout(() => {
         setImmediate(() => {
@@ -340,7 +340,6 @@ describe('services the runtime runs', () => {
     const output = JSON.stringify({ t: 'serviceOutput', id, text: 'split line' });
     const server = createServer((connection) => {
       connection.once('data', () => {
-        // `ready` and half of the next message together, the rest a moment later.
         connection.write(`${ready}\n${output.slice(0, 10)}`);
         setTimeout(() => connection.write(`${output.slice(10)}\n`), 50);
       });
@@ -395,7 +394,6 @@ describe('the runtime socket', () => {
     const { socket } = runtimePaths(dir);
     const stale = await claimEndpoint(socket, () => undefined);
     if (stale === 'taken') throw new Error('expected a free socket');
-    // A runtime killed without cleaning up: its socket file stays, and refuses connections.
     await new Promise<void>((resolve) =>
       stale.server.close(() => {
         resolve();
@@ -408,7 +406,6 @@ describe('the runtime socket', () => {
     expect(await probe(socket)).toBe('live');
     expect(statSync(socket).mode & 0o777).toBe(0o600);
     expect(statSync(dir).mode & 0o777).toBe(0o700);
-    // The stale runtime's release must not remove its successor's socket.
     stale.release();
     expect(await probe(socket)).toBe('live');
   });

@@ -24,8 +24,7 @@ export class PortLeases {
 
   constructor(db: DatabaseSync, options: LeaseOptions = {}) {
     this.#db = db;
-    // Below the ephemeral ranges (32768–60999 on Linux, 49152–65535 elsewhere), whose ports
-    // outbound connections take at any moment, and clear of common development ports.
+    // Below the ephemeral ranges (Linux 32768+, elsewhere 49152+) and clear of common dev ports.
     this.#firstPort = options.firstPort ?? 20_000;
     this.#blockSize = options.blockSize ?? 10;
     this.#blockCount = options.blockCount ?? 200;
@@ -46,7 +45,7 @@ export class PortLeases {
       .map((row) => this.#lease(String(row['workspace_id']), Number(row['block'])));
   }
 
-  /** The workspace's lease, claiming the lowest block with no port in use if it has none. Probing binds ports, so allocations run one at a time. */
+  /** Probing binds ports, so allocations run one at a time. */
   allocate(workspaceId: string): Promise<PortLease> {
     const lease = this.#allocating.then(() => this.#allocate(workspaceId));
     this.#allocating = lease.catch(() => undefined);

@@ -74,7 +74,6 @@ describe('terminal queries', () => {
           ],
         },
       });
-      // A window that never answers: the session must not answer for it.
       host
         .get(id)
         ?.attach({ reset: () => undefined, data: () => undefined, exit: () => undefined });
@@ -127,7 +126,7 @@ describe('an agent session whose launch cannot be read for a while', () => {
         host,
         `sh -c 'sleep 1.6; printf "\\033]7501;state=done\\033\\134"; sleep 0.5'`,
       );
-      // Past the launch check, which runs once a second and fails this time.
+      // Past the once-a-second launch check, which fails this time.
       await new Promise((resolve) => setTimeout(resolve, 1_300));
       procfs.failing = false;
       await vi.waitFor(() => {

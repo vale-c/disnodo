@@ -26,7 +26,7 @@ const lockfiles: readonly (readonly [string, PackageManager])[] = [
   ['package-lock.json', 'npm'],
 ];
 
-/** A starting recipe from the project's manifests; nothing runs until the user approves a recipe. */
+/** Nothing runs until the user approves a recipe. */
 export async function suggestRecipe(
   projectRoot: string,
   env: NodeJS.ProcessEnv,
@@ -44,7 +44,7 @@ export async function suggestRecipe(
   };
 }
 
-/** The project's package manager when `env`'s PATH lacks it; null when found or there is no package.json. */
+/** Null when found or there is no package.json. */
 export async function missingPackageManager(
   projectRoot: string,
   env: NodeJS.ProcessEnv,
@@ -90,7 +90,7 @@ async function readManifest(file: string): Promise<z.infer<typeof packageJson> |
   }
 }
 
-/** `.env` files at the root that Git ignores, so a worktree lacks them. */
+/** Ignored by Git, so a worktree lacks them. */
 async function ignoredEnvFiles(root: string, env: NodeJS.ProcessEnv): Promise<string[]> {
   const names: string[] = [];
   for (const name of (await readdir(root)).sort()) {

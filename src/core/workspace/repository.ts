@@ -4,7 +4,6 @@ import { git, listWorktrees } from '../git/git';
 import type { CheckoutState } from '@shared/workspace';
 import { WorkspaceError } from './errors';
 
-/** Resolves a folder inside a repository, or a linked worktree, to its main worktree. */
 export async function resolveRepository(
   folder: string,
   env: NodeJS.ProcessEnv,

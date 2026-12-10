@@ -9,7 +9,6 @@ afterEach(async () => {
   await rm(directory, { recursive: true, force: true });
 });
 
-/** A shell whose profile adds to PATH and prints noise, as real profiles do. */
 async function shellScript(body: string): Promise<string> {
   directory = await mkdtemp(join(tmpdir(), 'disnodo-shell-'));
   const file = join(directory, 'shell.sh');
@@ -69,7 +68,6 @@ describe('login shell environment', () => {
     expect(await loginShellEnvironment({ shell: flooding, base, nodePath: process.execPath })).toBe(
       base,
     );
-    // Well before the 10-second timeout.
     expect(Date.now() - began).toBeLessThan(5_000);
   });
 });

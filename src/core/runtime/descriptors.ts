@@ -27,7 +27,6 @@ export function inheritableDescriptors(keepUnder: readonly string[]): Descriptor
   return found;
 }
 
-/** Closes the listed descriptors, each only while it still refers to the same object. */
 export function closeInherited(listed: readonly Descriptor[]): number {
   let closed = 0;
   for (const [fd, target] of listed) {

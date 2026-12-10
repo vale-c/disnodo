@@ -60,7 +60,6 @@ describe('remainsOf', () => {
   it('keeps a session its agent can resume, with the id it resumes by', () => {
     const resumable = remainsOf(live({ agent: 'claude', resumeId: 'abc' }));
     expect(resumable).toMatchObject({ agent: 'claude', resumeId: 'abc', programs: [] });
-    // Until its id is known, a Codex session that left nothing else leaves no row.
     expect(remainsOf(live({ agent: 'codex' }))).toBeUndefined();
     expect(remainsOf(live({ agent: 'codex', resumeId: 'abc' }))).toMatchObject({
       agent: 'codex',
@@ -68,7 +67,7 @@ describe('remainsOf', () => {
     });
   });
 
-  // Qwen Code has no resume of its own, so a session of it is like a plain one here.
+  // Qwen Code has no resume of its own.
   it('leaves nothing for an idle or plain session', () => {
     expect(remainsOf(live())).toBeUndefined();
     expect(remainsOf(live({ programs: [byAgent({ id: '', state: 'idle' })] }))).toBeUndefined();
@@ -259,7 +258,6 @@ describe('KeptSessions', () => {
       }),
     );
 
-    // A record that still waits would make a past session read as waiting.
     insert.run(
       'waits',
       'w1',
@@ -270,7 +268,6 @@ describe('KeptSessions', () => {
       }),
     );
 
-    // One that left nothing would be listed with nothing to say.
     insert.run('empty', 'w1', JSON.stringify({ ...good, id: 'empty', programs: [] }));
 
     expect(store.all()).toEqual([good]);

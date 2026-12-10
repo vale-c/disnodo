@@ -24,7 +24,7 @@ export interface CreateTerminalOptions {
   };
   readonly agent?: AgentId;
   readonly resumeId?: string | undefined;
-  /** For an agent that picks its own id: undefined until exactly one session started `since` matches, other than those `claimed`. */
+  /** Undefined until exactly one unclaimed session started `since` matches. */
   readonly findResumeId?: ResumeIdFinder | undefined;
   readonly paste?: string | undefined;
   readonly baseEnv?: NodeJS.ProcessEnv;
@@ -184,7 +184,7 @@ export class TerminalHost {
     return () => this.#listeners.delete(listener);
   }
 
-  /** Persistent sessions keep running for the next run to adopt, unless `stopAll`. The runtime must not exit before the rest have: a late exit notification would arrive after the JavaScript environment is gone. */
+  /** Persistent sessions keep running unless `stopAll`. The runtime must exit last: a late exit notification would reach a torn-down JS environment. */
   async shutdown({
     graceMs = 2_000,
     stopAll = true,

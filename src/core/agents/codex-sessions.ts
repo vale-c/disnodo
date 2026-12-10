@@ -9,20 +9,16 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 
-/**
- * Codex picks its own session ids, so the id is read back from the first line of
- * `$CODEX_HOME/sessions/YYYY/MM/DD/rollout-*.jsonl`.
- */
+/** Codex picks its own ids, so the id is read back from `$CODEX_HOME/sessions/YYYY/MM/DD/rollout-*.jsonl`. */
 export interface CodexSessionQuery {
   readonly home: string;
   readonly cwd: string;
   /** Start time in milliseconds; an earlier session is someone else's. */
   readonly since: number;
-  /** Ids other sessions already hold. */
   readonly claimed: ReadonlySet<string>;
 }
 
-/** The one interactive Codex session started in `cwd` since `since`; undefined when none or several. */
+/** Undefined when none or several match. */
 export function findCodexSession(query: CodexSessionQuery): string | undefined {
   const folders = new Set([query.cwd, realPath(query.cwd)]);
   const found = new Set<string>();
@@ -51,7 +47,7 @@ const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const maxMetaBytes = 1024 * 1024;
 const day = 24 * 60 * 60 * 1000;
 
-/** Folders are named by local date, so one day before `since` is searched too. */
+/** Folders are named by local date, so the day before `since` is searched too. */
 function recentRollouts(root: string, since: number): string[] {
   const files: string[] = [];
   for (let time = since - day; time <= Date.now() + day; time += day) {

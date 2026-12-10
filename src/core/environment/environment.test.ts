@@ -132,7 +132,6 @@ describe('workspace environments', { timeout: 30_000 }, () => {
     await environment.setup(recipe);
     expect(await environment.start(recipe)).toEqual({ kind: 'started' });
     expect(await environment.stop()).toMatchObject({ kind: 'stopped' });
-    // Taken in there, the stop would drop it with nothing left to show or stop it.
     expect(adopted).toBe(false);
   });
 
@@ -175,7 +174,6 @@ describe('workspace environments', { timeout: 30_000 }, () => {
     await context.fixture.writeRecipe(fixtureRecipe);
     const loaded = (await readRecipeFile(context.fixture.project)).loaded!;
     expect(context.approvals.approved('project', loaded)).toBeUndefined();
-    // The first attempt already copied .env; the retry keeps that copy.
     expect(await environment.setup(await approved(context))).toEqual({
       kind: 'ready',
       files: { copied: [], skipped: ['.env'] },
@@ -224,7 +222,6 @@ describe('workspace environments', { timeout: 30_000 }, () => {
     const context = await setUp({ ...fixtureRecipe, setup: 'echo ran > ran.marker' });
     const { environment, workspaceRoot } = await environmentFor(context, 'workspace-a');
     const setup = environment.setup(await approved(context));
-    // Setup has started and is waiting on the file system, not yet on the command.
     await new Promise(setImmediate);
     const stop = environment.stop();
     expect(await setup).toEqual({ kind: 'cancelled' });
@@ -307,7 +304,6 @@ describe('workspace environments', { timeout: 30_000 }, () => {
   it('fails setup, rather than hanging in it, when its command cannot start', async () => {
     const context = await setUp({ ...fixtureRecipe, files: [] });
     const { environment, workspaceRoot } = await environmentFor(context, 'workspace-a');
-    // Replaced by a file, the checkout is no place to run a command.
     await rm(workspaceRoot, { recursive: true });
     await writeFile(workspaceRoot, '');
     expect(await environment.setup(await approved(context))).toEqual({ kind: 'failed' });
@@ -322,14 +318,13 @@ describe('workspace environments', { timeout: 30_000 }, () => {
     const context = await setUp({ ...fixtureRecipe, run: `"${process.execPath}" elsewhere.mjs` });
     const { environment, workspaceRoot, lease } = await environmentFor(context, 'workspace-a');
     const elsewhere = await findFreePort();
-    // Ignores PORT, as Vite does, and listens only after a moment.
+    // Ignores PORT, as Vite does, and listens a moment later.
     await writeFile(
       join(workspaceRoot, 'elsewhere.mjs'),
       `import { createServer } from 'node:http';
        setTimeout(() => createServer((q, s) => s.end('mine')).listen(${elsewhere}, '127.0.0.1'), 400);`,
     );
     expect(await environment.start(await approved(context))).toEqual({ kind: 'started' });
-    // Meanwhile something else takes PORT. It answers HTTP, but it is not the service's.
     const foreign = createServer((_request, response) => response.end('foreign'));
     await new Promise<void>((resolve) => foreign.listen(lease.ports[0], '127.0.0.1', resolve));
     cleanups.push(() => new Promise((resolve) => foreign.close(resolve)));
@@ -343,7 +338,7 @@ describe('workspace environments', { timeout: 30_000 }, () => {
   it('moves the page to PORT once it answers, after another leased port answered first', async () => {
     const context = await setUp({ ...fixtureRecipe, run: `"${process.execPath}" two.mjs` });
     const { environment, workspaceRoot, lease } = await environmentFor(context, 'workspace-a');
-    // As "concurrently api web" does: the API on the next port is up before the web server.
+    // As "concurrently api web": the API on the next port is up first.
     await writeFile(
       join(workspaceRoot, 'two.mjs'),
       `import { createServer } from 'node:http';
@@ -364,7 +359,7 @@ describe('workspace environments', { timeout: 30_000 }, () => {
     const context = await setUp({ ...fixtureRecipe, run: `"${process.execPath}" pair.mjs` });
     const { environment, workspaceRoot } = await environmentFor(context, 'workspace-a');
     const [low, high] = [await findFreePort(), await findFreePort()].sort((a, b) => a - b);
-    // The app on its own port, as Vite's 5173, and a helper on a lower one a moment later.
+    // The app on its own port, as Vite's 5173, and a helper on a lower one later.
     await writeFile(
       join(workspaceRoot, 'pair.mjs'),
       `import { createServer } from 'node:http';
@@ -376,7 +371,6 @@ describe('workspace environments', { timeout: 30_000 }, () => {
       .poll(() => environment.state, { timeout: 10_000 })
       .toMatchObject({ phase: 'running', page: { port: high } });
     await expect.poll(() => fetch(`http://127.0.0.1:${low}/`).then((r) => r.text())).toBe('helper');
-    // Long enough for several more looks.
     await delay(2_500);
     expect(environment.state).toMatchObject({ phase: 'running', page: { port: high } });
   });
@@ -385,8 +379,7 @@ describe('workspace environments', { timeout: 30_000 }, () => {
     const context = await setUp({ ...fixtureRecipe, run: `"${process.execPath}" astro.mjs` });
     const { environment, workspaceRoot } = await environmentFor(context, 'workspace-a');
     const [helper, app] = [await findFreePort(), await findFreePort()];
-    // As astro dev with @astrojs/netlify does: a Blobs server answers an empty 403 at
-    // once, and the app listens on its own port later and renders its first page slowly.
+    // As astro dev with @astrojs/netlify: a Blobs server answers an empty 403 at once, the app later.
     await writeFile(
       join(workspaceRoot, 'astro.mjs'),
       `import { createServer } from 'node:http';
@@ -420,7 +413,6 @@ describe('workspace environments', { timeout: 30_000 }, () => {
       .poll(() => environment.state, { timeout: 10_000 })
       .toMatchObject({ phase: 'running', page: { port: elsewhere } });
     await expect.poll(() => environment.state.phase, { timeout: 10_000 }).toBe('exited');
-    // Any other program, another workspace's service among them, may take it now.
     const other = await listen(elsewhere);
     cleanups.push(() => new Promise((resolve) => other.close(resolve)));
     expect(await environment.stop()).toEqual({ kind: 'stopped', escalated: false });
@@ -451,7 +443,6 @@ describe('workspace environments', { timeout: 30_000 }, () => {
     );
     expect(states).not.toContain('idle');
     expect(environment.output().text).toContain('Ended by SIGKILL');
-    // Stopping an exited service clears it, and it starts again.
     expect(await environment.stop()).toEqual({ kind: 'stopped', escalated: false });
     expect(environment.state).toEqual({ phase: 'idle' });
     expect(await environment.start(recipe)).toEqual({ kind: 'started' });
@@ -476,8 +467,7 @@ describe('workspace environments', { timeout: 30_000 }, () => {
     });
     const { environment, workspaceRoot, lease } = await environmentFor(context, 'workspace-a');
     const elsewhere = await findFreePort();
-    // Starts the server in a session of its own, outside the service's process
-    // group, still holding the service's output open. Its own page is outside the lease.
+    // The server escapes into its own session, still holding the service's output open.
     await writeFile(
       join(workspaceRoot, 'escape.mjs'),
       `import { spawn } from 'node:child_process';
@@ -508,7 +498,6 @@ describe('workspace environments', { timeout: 30_000 }, () => {
     const stillBound = { kind: 'ports-still-bound', ports: [port] };
     expect(await environment.stop()).toEqual(stillBound);
     const held = environment.state;
-    // The stopped command's exit, reported once its output closes, changes nothing.
     await delay(600);
     expect(environment.state).toEqual({
       phase: 'ports-still-bound',
@@ -529,7 +518,6 @@ describe('workspace environments', { timeout: 30_000 }, () => {
     killEscaped();
     const deadline = Date.now() + 5_000;
     while (!(await isPortFree(port)) && Date.now() < deadline) await delay(25);
-    // Another program takes the port the service's page used.
     const other = await listen(elsewhere);
     cleanups.push(() => new Promise((resolve) => other.close(resolve)));
     expect(await environment.stop()).toEqual({ kind: 'stopped', escalated: false });

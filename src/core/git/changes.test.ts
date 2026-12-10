@@ -21,7 +21,6 @@ it('shows commits, uncommitted edits, renames and new files since the branch lef
   await run('switch', '-qc', 'work');
   await writeFile(join(root, 'a.txt'), 'one\ntwo\nthree\n');
   await run('commit', '-qam', 'add three');
-  // Main moves on: its new commit is not the workspace's work.
   await run('switch', '-q', 'main');
   await writeFile(join(root, 'main-only.txt'), 'x\n');
   await run('add', '-A');
@@ -77,7 +76,6 @@ it('discards one file back to the merge-base and leaves every other change alone
   await discardFile(options, 'staged.txt');
   await discardFile(options, 'new.txt');
   expect(await readFile(join(root, 'old.txt'), 'utf8')).toBe('kept\nas\nit was\n');
-  // The one change not discarded is still there, and nothing else is.
   expect(await paths()).toEqual(['b.txt']);
   expect(await readFile(join(root, 'b.txt'), 'utf8')).toBe('b, edited\n');
   await expect(discardFile(options, 'a.txt')).rejects.toThrow('no changes');

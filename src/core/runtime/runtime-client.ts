@@ -195,7 +195,6 @@ export class RuntimeConnection {
     });
   }
 
-  /** Fire and forget: the outcome shows in the session's info or output. */
   send<Op extends Call['op']>(request: CallRequest<Op>): void {
     this.call(request).catch((error: unknown) => {
       if (this.#lost === undefined) console.error('[runtime]', request.op, 'failed:', error);
@@ -239,7 +238,6 @@ export class RuntimeConnection {
     }
   }
 
-  /** Each handed out once. */
   adoptServices(): readonly AdoptedService[] {
     const services = this.#unadopted;
     this.#unadopted = [];
@@ -272,7 +270,7 @@ export class RuntimeConnection {
     return () => this.#lostListeners.delete(listener);
   }
 
-  /** Sessions and services the runtime holds for this app, or is starting. None: it can be replaced. */
+  /** Zero means the runtime can be replaced. */
   get held(): number {
     const unadopted = this.#sessionsAdopted ? 0 : this.initialSessions.length;
     return this.#sessions.size + unadopted + this.#services.size + this.#creating;

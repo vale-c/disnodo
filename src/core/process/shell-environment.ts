@@ -5,14 +5,13 @@ import { shellQuote } from './path';
 interface ShellEnvironmentOptions {
   readonly shell: string;
   readonly base: NodeJS.ProcessEnv;
-  /** Node itself, or Electron run as Node. */
   readonly nodePath: string;
   readonly timeoutMs?: number;
 }
 
 const outputLimit = 1024 * 1024;
 
-/** The environment an interactive login shell sets up, which a desktop launch lacks (PATH from version managers, Homebrew). Resolves to `base` on failure or timeout; never rejects. */
+/** What a desktop launch lacks (version-manager PATH, Homebrew). Resolves to `base` on failure or timeout. */
 export function loginShellEnvironment(
   options: ShellEnvironmentOptions,
 ): Promise<NodeJS.ProcessEnv> {

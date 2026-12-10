@@ -55,7 +55,6 @@ export interface TerminalAttachment {
   readonly detach: () => void;
 }
 
-/** A `TerminalSession` in this process, or one that the persistent runtime holds in its own. */
 export interface HostedSession {
   readonly info: TerminalSessionInfo;
   readonly persistent: boolean;
@@ -91,7 +90,6 @@ function clipped(text: string, limit: number): string {
 interface Attached {
   readonly sink: TerminalSink;
   unacked: number;
-  /** Output that arrived while the snapshot was being taken. */
   pending: string[] | undefined;
 }
 
@@ -233,8 +231,7 @@ export class TerminalSession implements HostedSession {
 
   foregroundJob(): Promise<string | undefined> {
     const job = this.#foreground();
-    // macOS's bash 3.2 gives its -c command a job of its own, so while the launched agent runs
-    // it is the session's own program; a job it starts in a group of its own is still named.
+    // macOS's bash 3.2 gives its -c command its own job, so the launched agent is the session's own program.
     const agentOwns =
       this.#info.agent !== undefined &&
       !this.#launchEnded &&
@@ -348,7 +345,6 @@ export class TerminalSession implements HostedSession {
     if (this.#info.status.kind === 'running') this.#pty.kill(signal);
   }
 
-  /** The first event is always a `reset` with the serialized screen; later output follows in order. */
   attach(sink: TerminalSink): TerminalAttachment {
     const attached: Attached = { sink, unacked: 0, pending: [] };
     this.#attached.add(attached);
@@ -526,7 +522,6 @@ function foregroundGroup(pid: number): number | undefined {
   return tpgid !== undefined && Number.isInteger(tpgid) && tpgid > 0 ? tpgid : undefined;
 }
 
-/** The process groups of `leader`'s ancestors below `top`, nearest first. */
 function processGroupsAbove(leader: number, top: number): number[] | undefined {
   let stat = processStat(leader);
   if (stat === undefined) return undefined;
@@ -541,7 +536,7 @@ function processGroupsAbove(leader: number, top: number): number[] | undefined {
   return groups;
 }
 
-/** Pasted text may come from a page or another agent: without ESC it cannot close a bracketed paste early, and without other control characters it cannot press Enter or Ctrl-U. */
+/** Without ESC or control keys, pasted text from a page or another agent cannot end a bracketed paste or press keys. */
 function pasteText(text: string): string {
   // eslint-disable-next-line no-control-regex
   return text.replace(/\r\n?/g, '\n').replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, '');

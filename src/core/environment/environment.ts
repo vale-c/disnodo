@@ -34,9 +34,8 @@ export type SetupResult =
 
 export type StartResult =
   | { readonly kind: 'started' | 'already-running' | 'no-run-command' }
-  /** Something else listens on the workspace's ports; it is left alone. */
+  /** Something else listens on the workspace's ports and is left alone. */
   | { readonly kind: 'port-conflict'; readonly ports: readonly number[] }
-  /** Setup ran first and did not succeed, so nothing started. */
   | { readonly kind: 'not-prepared'; readonly setup: SetupResult };
 
 export type StopResult =
@@ -101,7 +100,6 @@ export class WorkspaceEnvironment {
     });
   }
 
-  /** False when a service runs or an operation is under way. */
   adopt(service: ServiceProcess): boolean {
     if (this.service || this.#operation) return false;
     this.#append(service.output);
@@ -240,12 +238,7 @@ export class WorkspaceEnvironment {
     return this.#service === service && !this.#stopped.has(service);
   }
 
-  /**
-   * Polls the service's own listeners until PORT serves a page or the service
-   * ends. The best answer so far stands in for at most `portWaitMs`, since a
-   * service that ignores PORT never opens it, and only a better answer replaces it.
-   * Output cuts a wait short: servers print as they start listening.
-   */
+  /** The best answer stands in for up to `portWaitMs`, since a service may ignore PORT; output cuts a wait short. */
   async #findPage(service: ServiceProcess): Promise<void> {
     const leased = this.#spec.lease.ports;
     let wait = 150;
@@ -390,11 +383,7 @@ interface Answer {
 
 const notPage = 1_000;
 
-/**
- * Lowest ranks best: pages before non-pages, then PORT, the rest of the lease
- * in order, then any other port (a tie). A non-page counts only on the lease;
- * elsewhere it is a helper such as a debugger or an emulator.
- */
+/** Lowest ranks best: pages, PORT, the rest of the lease, then others. A non-page off the lease is a helper (debugger, emulator). */
 function rank(port: number, page: boolean, leased: readonly number[]): number | undefined {
   const index = leased.indexOf(port);
   if (!page && index === -1) return undefined;
