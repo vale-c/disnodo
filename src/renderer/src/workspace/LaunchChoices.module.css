@@ -1,0 +1,48 @@
+/* Fast mode, a chip that is either lit or not, beside the model and effort. */
+.fast {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-tertiary);
+  font: inherit;
+  font-size: var(--text-sm);
+  white-space: nowrap;
+  transition:
+    background-color var(--duration-fast) ease,
+    color var(--duration-fast) ease;
+}
+
+.fast svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+
+.fast[aria-pressed='true'] {
+  color: var(--accent);
+}
+
+.fast[aria-pressed='true'] svg {
+  fill: currentColor;
+}
+
+.fast:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -1px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .fast:hover {
+    background: var(--surface-hover);
+    color: var(--text-primary);
+  }
+
+  .fast[aria-pressed='true']:hover {
+    color: var(--accent);
+  }
+}

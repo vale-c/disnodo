@@ -38,6 +38,8 @@ export interface AgentProvider {
     readonly words: (level: string) => readonly string[];
     readonly levels: readonly string[];
   };
+  /** Words that turn on the CLI's faster serving, which its vendor bills at a premium. */
+  readonly fast?: readonly string[];
 }
 
 export interface ModelChoice {
@@ -46,12 +48,16 @@ export interface ModelChoice {
   readonly name: string;
   /** The effort levels this model takes, where they differ from its provider's. */
   readonly efforts?: readonly string[];
+  /** Whether the model has fast mode, where the CLI says model by model. */
+  readonly fast?: boolean;
 }
 
-/** How an agent starts: its model and effort (its own default when absent), and its access. */
+/** How an agent starts: its model, effort and speed (its own default when absent), and its access. */
 export interface LaunchChoices {
   readonly model?: string;
   readonly effort?: string;
+  /** Faster serving, billed at a premium. */
+  readonly fast?: boolean;
   /** Full: the agent acts without asking. Ask: it asks as its own settings say. */
   readonly access: 'full' | 'ask';
 }
@@ -71,6 +77,7 @@ export function launchWords(id: AgentId, choices: LaunchChoices): string[] {
     words.push(...provider.model.words(choices.model));
   if (choices.effort && provider.effort?.levels.includes(choices.effort))
     words.push(...provider.effort.words(choices.effort));
+  if (choices.fast && provider.fast) words.push(...provider.fast);
   return words;
 }
 
@@ -119,6 +126,8 @@ export const agentProviders = [
       words: (level) => ['--effort', level],
       levels: ['low', 'medium', 'high', 'xhigh', 'max'],
     },
+    // The fastMode setting, as /fast sets it. A model without fast mode runs on Opus instead.
+    fast: ['--settings', '{"fastMode":true}'],
     install: 'curl -fsSL https://claude.ai/install.sh | bash',
   },
   {
@@ -136,6 +145,8 @@ export const agentProviders = [
       words: (level) => ['-c', `model_reasoning_effort=${level}`],
       levels: ['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'],
     },
+    // Its /fast, for the models whose cache entry lists a fast tier.
+    fast: ['-c', 'service_tier=fast'],
     install: 'curl -fsSL https://chatgpt.com/codex/install.sh | sh',
   },
   // Google's terminal agent; Gemini CLI is being folded into it.
@@ -232,6 +243,7 @@ export const agentProviders = [
     commands: ['amp'],
     prompt: none,
     integration: 'basic',
+    fast: ['--fast'],
     install: 'curl -fsSL https://ampcode.com/install.sh | bash',
   },
   // Nous Research's Hermes Agent. It starts in its own terminal interface and is handed the task

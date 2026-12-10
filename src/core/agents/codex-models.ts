@@ -4,7 +4,7 @@ import type { ModelChoice } from '@shared/agents';
 
 /**
  * The models Codex offers in its own picker, from the list it caches in its home folder, each with
- * the effort levels it takes. Empty when the cache is missing or unreadable: Codex then runs its
+ * the effort levels it takes and whether it has fast mode. Empty when the cache is missing or unreadable: Codex then runs its
  * own default model.
  */
 export async function codexModels(codexHome: string): Promise<ModelChoice[]> {
@@ -27,6 +27,8 @@ export async function codexModels(codexHome: string): Promise<ModelChoice[]> {
           return typeof effort === 'string' ? [effort] : [];
         })
       : [];
-    return [{ id: slug, name, ...(levels.length > 0 && { efforts: levels }) }];
+    const speeds = model['additional_speed_tiers'];
+    const fast = Array.isArray(speeds) && speeds.includes('fast');
+    return [{ id: slug, name, fast, ...(levels.length > 0 && { efforts: levels }) }];
   });
 }
