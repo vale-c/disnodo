@@ -1,7 +1,4 @@
-/**
- * The editors Disnodo can open a workspace's folder in. Each is a windowed program whose
- * launcher takes a folder, so none needs a terminal.
- */
+/** Windowed editors whose launcher takes a folder. */
 export const editorNames = {
   vscode: 'VS Code',
   'vscode-insiders': 'VS Code Insiders',
@@ -26,9 +23,8 @@ export interface EditorInfo {
   readonly name: string;
 }
 
-/** The editors found on the login shell's PATH, and the one the user last chose among them. */
 export interface EditorChoice {
   readonly found: readonly EditorInfo[];
-  /** Null until the user opens a workspace in one, and when the chosen one is no longer found. */
+  /** Null also when the chosen one is gone. */
   readonly chosen: EditorId | null;
 }

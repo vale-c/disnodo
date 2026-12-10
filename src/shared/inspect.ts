@@ -1,25 +1,21 @@
 import { originOf } from './origin';
 import type { PreviewError, Viewport } from './preview';
 
-/** Where element inspection in the preview stands. */
 export type InspectState =
   | { readonly kind: 'off' }
-  /** The pointer highlights what it is over; a click picks it. */
   | { readonly kind: 'picking' }
   | { readonly kind: 'picked'; readonly element: PickedElement };
 
-/** What the composer shows of the element the developer picked. */
 export interface PickedElement {
-  /** `tag#id.class`, as the inspect overlay labels it. */
   readonly label: string;
   readonly selector: string;
   readonly width: number;
   readonly height: number;
-  /** A small image of the element, as a data URL. */
+  /** A data URL. */
   readonly thumbnail: string | null;
 }
 
-/** What the page tells about a picked element, read in a world its scripts cannot reach. */
+/** Untrusted page content, read in an isolated world the page's scripts cannot reach. */
 export interface ElementDetails {
   readonly selector: string;
   readonly tag: string;
@@ -27,7 +23,7 @@ export interface ElementDetails {
   readonly classes: readonly string[];
   readonly text: string;
   readonly html: string;
-  /** Its box in the page's viewport, in CSS pixels. */
+  /** In CSS pixels. */
   readonly rect: {
     readonly x: number;
     readonly y: number;
@@ -35,27 +31,23 @@ export interface ElementDetails {
     readonly height: number;
   };
   readonly viewport: { readonly width: number; readonly height: number };
-  /** A few computed styles that bear on layout and look, as name and value. */
   readonly styles: readonly (readonly [string, string])[];
-  /** Attributes dev tooling adds to say where the markup comes from, e.g. `data-inspector-line="12"`. */
+  /** Dev-tooling attributes naming the markup's source, e.g. `data-inspector-line="12"`. */
   readonly sources: readonly string[];
   readonly role: string | null;
   readonly name: string | null;
 }
 
-// Page content is typed into a terminal: no control character may reach it as a key or an escape
-// sequence. Newlines and tabs are kept only where the prompt asks for them.
+// Page content is typed into a terminal: no control character may act as a key.
 // eslint-disable-next-line no-control-regex
 const controls = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g;
 // eslint-disable-next-line no-control-regex
 const anyControl = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g;
 
-/** Text kept on one line: every control character and line break becomes a space. */
 export function oneLine(text: string, limit = 200): string {
   return clip(text.replace(anyControl, ' ').replace(/\s+/g, ' ').trim(), limit);
 }
 
-/** Text that may span lines, with every other control character removed. */
 export function multiline(text: string, limit: number): string {
   return clip(
     text
@@ -82,16 +74,10 @@ export interface InspectPrompt {
   readonly url: string;
   readonly viewport: Viewport;
   readonly element: ElementDetails;
-  /** The screenshot's absolute path, when one was saved. */
   readonly screenshot: string | null;
   readonly errors: readonly PreviewError[];
 }
 
-/**
- * The developer's note and what the agent needs to act on it without asking: where the element
- * is, what it is, how it looks and where its code may live. Everything from the page is cleaned
- * of control characters; the result is typed into the agent's terminal.
- */
 export function formatInspectPrompt(prompt: InspectPrompt): string {
   const { element } = prompt;
   const note = multiline(prompt.note.trim(), 4_000);
@@ -125,7 +111,7 @@ export function formatInspectPrompt(prompt: InspectPrompt): string {
   if (errors) lines.push(errors);
   const html = multiline(element.html, 2_000).trim();
   if (html) {
-    // A fence longer than any run of backticks in the page's HTML, which then cannot close it.
+    // So the page's HTML cannot close the fence.
     const fence = '`'.repeat(
       Math.max(3, ...[...html.matchAll(/`+/g)].map(([run]) => run.length + 1)),
     );
@@ -138,7 +124,6 @@ function describe(element: ElementDetails): string {
   return `${element.tag}${labelSuffix(element.id, element.classes)}`;
 }
 
-/** `tag#id.a.b`, as an inspector labels an element. */
 export function elementLabel(tag: string, id: string, classes: readonly string[]): string {
   return oneLine(`${tag}${labelSuffix(id, classes)}`, 80);
 }

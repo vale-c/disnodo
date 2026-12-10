@@ -1,20 +1,17 @@
-/** A command a recipe runs that is not on the PATH Disnodo runs commands with. */
 export interface MissingTool {
   readonly command: string;
-  /** What asks for it. `output`: setup or the service reported it not found. */
+  /** `output`: setup or the service reported it not found. */
   readonly source:
     | { readonly kind: 'packageManager' }
     | { readonly kind: 'lockfile'; readonly file: string }
     | { readonly kind: 'default' }
     | { readonly kind: 'output' };
-  /** Node's corepack is on PATH and provides this command once enabled. */
+  /** Corepack is on PATH and provides this command once enabled. */
   readonly corepack: boolean;
 }
 
-/** The commands corepack provides once enabled. */
 export const corepackCommands: ReadonlySet<string> = new Set(['pnpm', 'yarn']);
 
-/** What is missing, why the project wants it and how to get it, in the window's and the log's words. */
 export function explainMissingTool(tool: MissingTool): {
   readonly problem: string;
   readonly why: string | null;
@@ -37,7 +34,6 @@ export function explainMissingTool(tool: MissingTool): {
   };
 }
 
-/** Whether a recipe command starts with `command`, so it fails without it. */
 export function runsCommand(line: string, command: string): boolean {
   return line.split(/\s+/)[0] === command;
 }
