@@ -42,8 +42,6 @@ import { AddProject } from './shell/AddProject';
 import { SettingsDialog } from './settings/SettingsDialog';
 import { useSettings } from './settings/useSettings';
 import { hasScreen, sessionToShow } from './terminal/session-state';
-import { FollowUpBar } from './terminal/FollowUpBar';
-import { useFollowUps, useSentHistory } from './terminal/useFollowUps';
 import { Button } from './ui/Button';
 import type { RowAction } from './ui/RowMenu';
 import {
@@ -171,11 +169,6 @@ export function App() {
     null,
   );
   const [handingOff, setHandingOff] = useState<TerminalSessionInfo | null>(null);
-  const sentHistory = useSentHistory();
-  const followUps = useFollowUps(sessions ?? [], (session, text) => {
-    sentHistory.remember(session.workspaceId, text);
-  });
-  const [followUpFocus, setFollowUpFocus] = useState<TerminalSessionId>();
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const sidebarRef = usePanelRef();
   const previewRef = usePanelRef();
@@ -387,7 +380,6 @@ export function App() {
   const reopenOf = (session: TerminalSessionInfo) =>
     usable && session.status.kind !== 'running' && canResume(session)
       ? () => {
-          followUps.unqueue(session.id);
           void startSession(workspace.id, { resume: session.id }).then((started) => {
             if (started) focusTerminal();
           });
@@ -444,7 +436,6 @@ export function App() {
       selectSession(target.id);
       return false;
     }
-    sentHistory.remember(target.workspaceId, text);
     selectSession(target.id);
     focusTerminal();
     setNotice({ tone: 'done', text: `Sent ${subject} to ${target.title}.` });
@@ -731,20 +722,9 @@ export function App() {
     );
   };
 
-  const canFollowUp = (target: TerminalSessionInfo): boolean =>
-    target.agent !== undefined && target.status.kind === 'running';
-
-  const composeFollowUp = (target: TerminalSessionInfo) => {
-    if (target.workspaceId !== workspace?.id) choose({ kind: 'workspace', id: target.workspaceId });
-    selectSession(target.id);
-    followUps.compose(target.id, true);
-    setFollowUpFocus(target.id);
-  };
-
   const handOff = async (from: TerminalSessionInfo, agent: AgentId, note: string) => {
     setHandingOff(null);
     const started = await startSession(from.workspaceId, { agent, prompt: note });
-    if (started) sentHistory.remember(from.workspaceId, note);
     if (started && from.workspaceId !== workspace?.id) {
       choose({ kind: 'workspace', id: from.workspaceId });
     }
@@ -866,13 +846,6 @@ export function App() {
         if (defaultAgent) void newSession(defaultAgent.id);
       },
     },
-    'agent.followUp': {
-      title: 'Queue a follow-up',
-      offered: activeSession && canFollowUp(activeSession),
-      run: () => {
-        if (activeSession && canFollowUp(activeSession)) composeFollowUp(activeSession);
-      },
-    },
   };
 
   const rowActions: RowActions = {
@@ -908,14 +881,6 @@ export function App() {
         title: sessionActionTitles.rename,
         run: () => {
           beginRename({ kind: 'session', id: target.id });
-        },
-      }),
-      ...when(canFollowUp(target), {
-        id: 'followUp',
-        title: commands['agent.followUp'].title,
-        run: () => {
-          rowMenus.dismiss();
-          composeFollowUp(target);
         },
       }),
       ...when(canHandOff(target), {
@@ -1116,42 +1081,6 @@ export function App() {
     />
   );
 
-  const followUpBar = activeSession?.agent !== undefined &&
-    hasScreen(activeSession) &&
-    (followUps.composing(activeSession.id) || followUps.queue(activeSession.id).length > 0) && (
-      <FollowUpBar
-        key={activeSession.id}
-        agent={agentName(activeSession.agent)}
-        queue={followUps.queue(activeSession.id)}
-        gate={followUps.gate(activeSession)}
-        composing={followUps.composing(activeSession.id)}
-        draft={followUps.draft(activeSession.id)}
-        history={sentHistory.history(activeSession.workspaceId)}
-        wantsFocus={followUpFocus === activeSession.id}
-        onFocused={() => {
-          setFollowUpFocus(undefined);
-        }}
-        editing={followUps.editing}
-        onDraft={(text) => {
-          followUps.setDraft(activeSession.id, text);
-        }}
-        onQueue={(text) => {
-          followUps.add(activeSession.id, text);
-        }}
-        onEdit={followUps.setEditing}
-        onReplace={(item, text) => {
-          followUps.replace(activeSession.id, item, text);
-        }}
-        onRemove={(item) => {
-          followUps.remove(activeSession.id, item);
-        }}
-        onClose={() => {
-          followUps.compose(activeSession.id, false);
-          focusTerminal();
-        }}
-      />
-    );
-
   const handingOffWorkspace = workspaces.find(({ id }) => id === handingOff?.workspaceId);
 
   if (!catalog) return null;
@@ -1280,7 +1209,6 @@ export function App() {
             onShowPreview={() => {
               wantDock(true);
             }}
-            footer={followUpBar}
           >
             {workspace && activeSession && !hasScreen(activeSession) ? (
               // Keyed, so the next note never inherits focus from the Close that led to it.

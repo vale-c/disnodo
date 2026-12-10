@@ -74,11 +74,6 @@ export const ipc = {
     sendToAgent: invoke<[id: TerminalSessionId, text: string], AgentDelivery>(
       'terminal:send-to-agent',
     ),
-    /** Sent only if the agent waits for a prompt and has reported since turn `after`. */
-    followUp: invoke<
-      [id: TerminalSessionId, text: string, after: number | null],
-      CommandResult<number>
-    >('terminal:follow-up'),
     resize: send<[id: TerminalSessionId, size: TerminalSize]>('terminal:resize'),
     /** Output the terminal has finished parsing. */
     ack: send<[id: TerminalSessionId, chars: number]>('terminal:ack'),

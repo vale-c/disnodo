@@ -11,7 +11,6 @@ import type {
 } from '@shared/terminal';
 import type { WorkspaceId } from '@shared/workspace';
 import { agentIds, canResume, type AgentId } from '@shared/agents';
-import { followUpGate } from '@shared/follow-up';
 import { sessionListeners } from '../core/environment/listeners';
 import { confirmEnding } from './confirmation';
 import { attempt, broadcast, coalesce, send, type IpcRouter } from './ipc';
@@ -38,11 +37,6 @@ const schemas = {
   input: z.tuple([sessionId, z.string().max(8 * 1024 * 1024)]),
   resize: z.tuple([sessionId, size]),
   sendToAgent: z.tuple([sessionId, z.string().max(200_000)]),
-  followUp: z.tuple([
-    sessionId,
-    z.string().min(1).max(32_000),
-    z.number().nonnegative().nullable(),
-  ]),
   ack: z.tuple([sessionId, z.number().int().nonnegative()]),
   none: z.tuple([]),
 };
@@ -188,24 +182,6 @@ export function registerTerminalBridge(
     schemas.sendToAgent,
     ([id, text]) =>
       host.get(id)?.sendToAgent(text) ?? ({ sent: false, reason: 'missing' } as const),
-  );
-  // Checked here, not in the window, which cannot see an agent that left its shell.
-  router.handle(ipc.terminal.followUp, schemas.followUp, ([id, text, after]) =>
-    attempt(async () => {
-      const session = host.get(id);
-      if (!session) throw new Error('The agent has ended, so nothing is sent.');
-      const gate = followUpGate(session.info, after ?? undefined);
-      if (gate.kind === 'held') throw new Error(gate.reason);
-      const delivery = await session.sendToAgent(text);
-      if (!delivery.sent) {
-        throw new Error(
-          delivery.reason === 'blocked'
-            ? `Held while the agent waits on you (${delivery.need}).`
-            : 'The agent has ended, so nothing is sent.',
-        );
-      }
-      return gate.turn;
-    }),
   );
   router.on(ipc.terminal.resize, schemas.resize, ([id, size]) => {
     host.get(id)?.resize(size);
