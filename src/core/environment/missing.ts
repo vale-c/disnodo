@@ -1,17 +1,11 @@
 import { corepackCommands, type MissingTool } from '@shared/missing-tool';
 import { findOnPath } from '../process/path';
 
-/** The exit code POSIX shells report for a command they could not find. */
 export const commandNotFound = 127;
 
-/** How much of the end of the output is searched for the shell's complaint. */
 const tailLength = 4096;
 
-/**
- * The command a shell reported it could not find, from the end of `output`:
- * dash's `sh: 1: pnpm: not found`, bash's `bash: line 1: pnpm: command not
- * found` and zsh's `zsh: command not found: pnpm`. The last report wins.
- */
+/** The last command a shell reported missing in `output`: dash `sh: 1: pnpm: not found`, bash `bash: line 1: pnpm: command not found`, zsh `zsh: command not found: pnpm`. */
 export function notFoundCommand(output: string): string | undefined {
   let found: string | undefined;
   for (const line of output.slice(-tailLength).split(/\r?\n/)) {
@@ -23,7 +17,6 @@ export function notFoundCommand(output: string): string | undefined {
   return found;
 }
 
-/** The tool as missing, with whether corepack on `env`'s PATH would provide it. */
 export async function missingTool(
   command: string,
   source: MissingTool['source'],
