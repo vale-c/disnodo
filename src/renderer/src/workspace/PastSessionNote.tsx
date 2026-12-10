@@ -1,5 +1,5 @@
 import { useEffect, useRef, type ReactNode } from 'react';
-import { agentName } from '@shared/agents';
+import { agentName, canResume } from '@shared/agents';
 import { needKinds, sessionNeeds, sortNeeds } from '@shared/attention';
 import type { TerminalSessionInfo } from '@shared/terminal';
 import { Button } from '../ui/Button';
@@ -36,7 +36,9 @@ export function PastSessionNote({ session, onClose, onReopen, children }: PastSe
         <p className={styles.detail}>
           {onReopen
             ? 'Not running. Reopening brings the conversation back where it left off, without sending anything.'
-            : 'Not running. What it left stays here until you close it.'}
+            : canResume(session)
+              ? 'Not running. Its conversation is kept, to reopen once the workspace is back.'
+              : 'Not running. What it left stays here until you close it.'}
         </p>
         <ul className={styles.needs} aria-label={`Left by ${session.title}`}>
           {needs.map((need, index) => {

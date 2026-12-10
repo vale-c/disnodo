@@ -716,7 +716,7 @@ export function App() {
         if (await attempt(api.workspaces.archive(id))) {
           setNotice({
             tone: 'done',
-            text: `Archived ${name}. Restoring it brings back the workspace, not what was running in it.`,
+            text: `Archived ${name}. Restoring it brings back the workspace and its conversations to reopen; nothing starts by itself.`,
             action: {
               id: 'restore',
               title: workspaceActionTitles.restore,
