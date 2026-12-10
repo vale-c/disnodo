@@ -169,7 +169,6 @@ export const ipc = {
       [id: WorkspaceId, path: string, text: string, version: string],
       CommandResult<FileSave>
     >('workspace:write-file'),
-    /** So quitting asks before losing them. */
     reportUnsaved: send<[paths: readonly string[]]>('files:unsaved'),
     /** Puts the file back as it is on the base branch. */
     discardFile: invoke<[id: WorkspaceId, path: string], CommandResult>('workspace:discard-file'),
@@ -200,7 +199,6 @@ export const ipc = {
   },
   settings: {
     get: invoke<[], Settings>('settings:get'),
-    /** Answers with every setting as it now is. */
     set: invoke<[change: SettingsChange], CommandResult<Settings>>('settings:set'),
   },
   toggleDevTools: invoke('app:toggle-dev-tools'),
