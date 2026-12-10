@@ -32,7 +32,7 @@ import { installApplicationMenu } from './menu';
 import { PreviewController, type PreviewTarget } from './preview';
 import { registerPreviewBridge } from './preview-bridge';
 import { installQuitFlow } from './quit';
-import { persistenceUnavailable, SessionRuntime, type UnreachableRuntime } from './session-runtime';
+import { SessionRuntime, type UnreachableRuntime } from './session-runtime';
 import { applyAppSessionPolicy, applyGlobalWebContentsPolicy } from './security';
 import { registerTerminalBridge, type TerminalLauncher } from './terminal-bridge';
 import { Delegation } from './delegation';
@@ -158,9 +158,7 @@ function tell(options: Electron.MessageBoxOptions): void {
 async function offerToStop(runtime: SessionRuntime, found: readonly UnreachableRuntime[]) {
   const why = found.some(({ why }) => why === 'unresponsive')
     ? 'The process that holds them does not answer.'
-    : found.some(({ why }) => why === 'older-version')
-      ? 'They were started by another version of Disnodo, which this one cannot reconnect to.'
-      : 'This copy of Disnodo cannot prove to them that it is the one that started them.';
+    : 'They were started by another version of Disnodo, which this one cannot reconnect to.';
   const { response } = await messageBox(mainWindow?.webContents, {
     type: 'warning',
     message: 'Sessions from an earlier run are still running',
@@ -236,17 +234,11 @@ if (!app.requestSingleInstanceLock()) {
       return;
     }
     const preferences = new Preferences(db);
-    // Asking touches the system keychain, so only once someone wants sessions to keep running.
-    let persistenceKnown: string | undefined | null = null;
-    let persistenceAsked: Promise<string | undefined> | undefined;
+    const unavailable = runtime ? undefined : 'Not available on Windows yet.';
     const persistence: Persistence = {
-      known: () => persistenceKnown,
-      check: () =>
-        (persistenceAsked ??= persistenceUnavailable().then(
-          (reason) => (persistenceKnown = reason),
-        )),
+      known: () => unavailable,
+      check: () => Promise.resolve(unavailable),
     };
-    if (preferences.get('persistent-sessions') === 'on') await persistence.check();
     keepSessions = () => runtime !== undefined && persistentSessionsOn(preferences, persistence);
     const host = new TerminalHost({
       baseEnv: process.env,

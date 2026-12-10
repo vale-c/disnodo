@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
-import { connect as connectTls, type TLSSocket } from 'node:tls';
+import { createConnection, type Socket } from 'node:net';
 import type {
   AgentDelivery,
   TerminalSessionId,
@@ -23,11 +23,8 @@ import type {
   TerminalSink,
 } from '../terminal/terminal-session';
 import {
-  keyId,
-  keyLength,
   lineReader,
   protocolVersion,
-  tlsOptions,
   type Call,
   type CallRequest,
   type ResultOf,
@@ -35,16 +32,6 @@ import {
   type RuntimeMessage,
   type ServiceInfo,
 } from './protocol';
-
-export class RuntimeAuthError extends Error {}
-
-interface ConnectOptions {
-  readonly socket: string;
-  readonly key: Buffer;
-  /** The runtime keeps accepting the old key until this resolves, so a crash locks nobody out. */
-  readonly storeKey: (key: Buffer) => Promise<void>;
-  readonly timeoutMs?: number;
-}
 
 interface Pending {
   resolve: (value: unknown) => void;
@@ -54,9 +41,9 @@ interface Pending {
 /** A runtime that is alive but stuck must not hold a quit, or a new terminal, forever. */
 const callTimeoutMs = 10_000;
 
-/** The app's connection to the persistent runtime; both sides prove the key before anything else. */
+/** The app's connection to the persistent runtime. */
 export class RuntimeConnection {
-  readonly #socket: TLSSocket;
+  readonly #socket: Socket;
   readonly #pending = new Map<number, Pending>();
   readonly #sessions = new Map<TerminalSessionId, RemoteSession>();
   readonly #sinks = new Map<number, TerminalSink>();
@@ -73,149 +60,72 @@ export class RuntimeConnection {
   #lostNotified = false;
   readonly runtime: RuntimeIdentity;
   readonly initialSessions: readonly TerminalSessionInfo[];
-  /** False for a runtime built before it ran services. */
-  readonly runsServices: boolean;
 
-  private constructor(
-    socket: TLSSocket,
-    runtime: RuntimeIdentity,
-    sessions: readonly TerminalSessionInfo[],
-    services: readonly ServiceInfo[] | undefined,
-  ) {
+  private constructor(socket: Socket, ready: Extract<RuntimeMessage, { t: 'ready' }>) {
     this.#socket = socket;
-    this.runtime = runtime;
-    this.initialSessions = sessions;
-    this.runsServices = services !== undefined;
-    this.#unadopted = (services ?? []).map((info) => ({
+    this.runtime = ready.runtime;
+    this.initialSessions = ready.sessions;
+    this.#unadopted = ready.services.map((info) => ({
       workspaceId: info.workspaceId,
       service: this.#service(info),
     }));
-  }
-
-  static async connect(options: ConnectOptions): Promise<RuntimeConnection> {
-    const socket = await new Promise<TLSSocket>((resolve, reject) => {
-      let reached = false;
-      const connection = connectTls({
-        ...tlsOptions,
-        path: options.socket,
-        // There is no certificate: the pre-shared key authenticates the runtime.
-        checkServerIdentity: () => undefined,
-        pskCallback: () => ({ psk: options.key, identity: keyId(options.key) }),
-      });
-      connection.once('connect', () => {
-        reached = true;
-      });
-      connection.once('secureConnect', () => {
-        connection.off('error', fail);
-        resolve(connection);
-      });
-      // A failed handshake means the runtime does not hold this key; a timeout or reset says nothing.
-      const fail = (error: NodeJS.ErrnoException) => {
-        connection.destroy();
-        reject(
-          reached && error.code?.startsWith('ERR_SSL_')
-            ? new RuntimeAuthError(`The runtime does not accept this key: ${error.message}`)
-            : error,
-        );
-      };
-      connection.once('error', fail);
-      const timer = setTimeout(() => {
-        fail(new Error('The handshake timed out.'));
-      }, options.timeoutMs ?? 5_000);
-      timer.unref();
-      connection.once('close', () => {
-        clearTimeout(timer);
-      });
-      connection.once('secureConnect', () => {
-        clearTimeout(timer);
-      });
-    });
-    const messages: RuntimeMessage[] = [];
-    let wake: (() => void) | undefined;
-    let closed = false;
-    // One reader for the whole connection, so a message split across chunks survives the handshake.
-    let deliver = (message: RuntimeMessage) => {
-      messages.push(message);
-      wake?.();
-    };
-    const reader = lineReader(
-      (line) => {
-        const message = parseMessage(line);
-        if (message) deliver(message);
-        else {
-          socket.destroy();
-          wake?.();
-        }
-      },
-      () => {
-        socket.destroy();
-      },
-    );
-    socket.on('data', reader);
     socket.once('close', () => {
-      closed = true;
-      wake?.();
-    });
-    socket.on('error', () => undefined);
-    const deadline = Date.now() + (options.timeoutMs ?? 5_000);
-    const next = async (): Promise<RuntimeMessage> => {
-      while (messages.length === 0) {
-        if (closed) throw new Error('The runtime closed the connection.');
-        const left = deadline - Date.now();
-        if (left <= 0) throw new Error('The runtime did not answer in time.');
-        await new Promise<void>((resolve) => {
-          wake = resolve;
-          setTimeout(resolve, left).unref();
-        });
-        wake = undefined;
-      }
-      const message = messages.shift();
-      if (!message) throw new Error('The runtime closed the connection.');
-      if (message.t === 'refused') {
-        throw message.reason === 'not authorized'
-          ? new RuntimeAuthError('The runtime does not accept this key.')
-          : new Error(`The runtime refused the connection: ${message.reason}`);
-      }
-      return message;
-    };
-    const send = (message: object) => socket.write(`${JSON.stringify(message)}\n`);
-    try {
-      send({ t: 'hello', protocol: protocolVersion });
-      const ready = await next();
-      if (ready.t !== 'ready') throw new Error('The runtime did not become ready.');
-      const nextKey = Buffer.from(ready.nextKey, 'hex');
-      if (nextKey.length !== keyLength) throw new Error('The runtime sent a malformed key.');
-      const connection = new RuntimeConnection(
-        socket,
-        ready.runtime,
-        ready.sessions,
-        ready.services,
-      );
-      deliver = connection.#listen(messages);
-      try {
-        await options.storeKey(nextKey);
-        // Only now may the runtime forget the old key: the next run of the app holds the new one.
-        void connection.call({ op: 'rotated' }).catch(() => undefined);
-      } catch (error) {
-        console.error('[runtime] storing the next key failed; the current one stays valid', error);
-      }
-      return connection;
-    } catch (error) {
-      socket.destroy();
-      throw error;
-    }
-  }
-
-  /** Replays the messages that arrived with `ready`, and returns the handler for later ones. */
-  #listen(early: RuntimeMessage[]): (message: RuntimeMessage) => void {
-    const handle = (message: RuntimeMessage) => {
-      this.#receive(message);
-    };
-    for (const message of early.splice(0)) handle(message);
-    this.#socket.once('close', () => {
       this.#lose(this.#lost ?? 'The session runtime stopped.');
     });
-    return handle;
+  }
+
+  static connect(path: string, timeoutMs = 5_000): Promise<RuntimeConnection> {
+    return new Promise((resolve, reject) => {
+      const socket = createConnection(path);
+      let connection: RuntimeConnection | undefined;
+      const fail = (error: Error) => {
+        clearTimeout(timer);
+        socket.destroy();
+        reject(error);
+      };
+      const timer = setTimeout(() => {
+        fail(new Error('The runtime did not answer in time.'));
+      }, timeoutMs);
+      socket.on(
+        'data',
+        lineReader(
+          (line) => {
+            const message = parseMessage(line);
+            if (!message) {
+              socket.destroy();
+              return;
+            }
+            if (connection) {
+              connection.#receive(message);
+              return;
+            }
+            if (message.t !== 'ready') {
+              fail(
+                new Error(
+                  message.t === 'refused'
+                    ? `The runtime refused the connection: ${message.reason}`
+                    : 'The runtime did not become ready.',
+                ),
+              );
+              return;
+            }
+            clearTimeout(timer);
+            connection = new RuntimeConnection(socket, message);
+            resolve(connection);
+          },
+          () => {
+            socket.destroy();
+          },
+        ),
+      );
+      socket.on('error', (error) => {
+        if (!connection) fail(error);
+      });
+      socket.once('close', () => {
+        if (!connection) fail(new Error('The runtime closed the connection.'));
+      });
+      socket.write(`${JSON.stringify({ t: 'hello', protocol: protocolVersion })}\n`);
+    });
   }
 
   #receive(message: RuntimeMessage): void {
