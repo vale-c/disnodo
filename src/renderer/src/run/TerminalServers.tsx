@@ -4,10 +4,8 @@ import type { WorkspaceId } from '@shared/workspace';
 import { Glyph } from '../ui/Glyph';
 import styles from './TerminalServers.module.css';
 
-/** How often the list is read again while it shows: a dev server takes a moment to listen. */
 const pollMs = 2_000;
 
-/** The local servers the workspace's terminals started, read again while they are wanted. */
 export function useTerminalServers(workspaceId: WorkspaceId, wanted: boolean): TerminalServer[] {
   const [servers, setServers] = useState<TerminalServer[]>([]);
   useEffect(() => {
@@ -32,10 +30,6 @@ interface TerminalServersProps {
   readonly onOpen: (address: string) => void;
 }
 
-/**
- * Servers the developer or an agent started by hand in this workspace's terminals, ready to open
- * in the browser. Only this workspace's own processes are listed, never another program's.
- */
 export function TerminalServers({ servers, onOpen }: TerminalServersProps) {
   if (servers.length === 0) return null;
   return (

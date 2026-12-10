@@ -8,16 +8,12 @@ import styles from './RunPane.module.css';
 
 interface AddressBarProps {
   readonly preview: PreviewState | null | undefined;
-  /** What the service is doing, shown while no page is loaded. */
   readonly status: { readonly glyph: GlyphState; readonly text: string; readonly label: string };
-  /** The developer asked, from the palette, to type an address. */
   readonly focusRequested: boolean;
   readonly onFocused: () => void;
-  /** Called once an address is accepted, so the page shows. */
   readonly onOpen: () => void;
 }
 
-/** Back, forward, reload and an address the developer can edit: any local address loads. */
 export function AddressBar(props: AddressBarProps) {
   const { preview, status, focusRequested, onFocused, onOpen } = props;
   const api = window.disnodo.preview;
@@ -33,20 +29,13 @@ export function AddressBar(props: AddressBarProps) {
     onFocused();
   }, [focusRequested, onFocused]);
 
-  const glyph: GlyphState = !target
-    ? status.glyph
+  const [glyph, label]: [GlyphState, string] = !target
+    ? [status.glyph, status.label]
     : preview?.error
-      ? 'failure'
+      ? ['failure', 'failed to load']
       : preview?.loading
-        ? 'active'
-        : 'live';
-  const label = !target
-    ? status.label
-    : preview?.error
-      ? 'failed to load'
-      : preview?.loading
-        ? 'loading'
-        : 'loaded';
+        ? ['active', 'loading']
+        : ['live', 'loaded'];
 
   const submit = () => {
     const address = localAddress(draft ?? (url ? displayUrl(url) : ''));

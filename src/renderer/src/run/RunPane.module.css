@@ -21,7 +21,6 @@
   min-width: 0;
 }
 
-/* The preview's own row: where the page is, and the service that serves it. */
 .addressBar {
   display: flex;
   flex: none;
@@ -32,7 +31,6 @@
   border-bottom: 1px solid var(--border-subtle);
 }
 
-/* The address: quiet until it holds the keyboard. */
 .urlField {
   display: flex;
   flex: 1;
@@ -80,17 +78,6 @@
   color: var(--text-tertiary);
   font-family: var(--font-ui);
   font-size: var(--text-md);
-}
-
-.address {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  color: var(--text-secondary);
-  font-variant-numeric: tabular-nums;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  user-select: text;
 }
 
 .tabs {
@@ -163,11 +150,6 @@
   overflow: hidden;
   color: var(--text-tertiary);
   text-overflow: ellipsis;
-}
-
-.address[data-mono] {
-  font-family: var(--font-mono);
-  font-size: var(--text-sm);
 }
 
 .surface {
@@ -268,12 +250,6 @@
 
 .recipe .error {
   margin: 0;
-}
-
-.quiet {
-  margin: 0;
-  padding: var(--space-4);
-  color: var(--text-tertiary);
 }
 
 .summary {
@@ -383,7 +359,6 @@
   user-select: text;
 }
 
-/* A narrow panel keeps its views and drops the line counts the Changes tab repeats. */
 @container (max-width: 380px) {
   .changeSummary {
     display: none;
@@ -400,7 +375,6 @@
   }
 }
 
-/* Around a viewport narrower than the pane, the canvas shows, so the page's edges read. */
 .surface[data-framed] {
   background: var(--surface-hover);
 }
@@ -412,7 +386,6 @@
   box-shadow: 0 0 0 1px var(--border-strong);
 }
 
-/* The viewport control: an icon, and the width the page gets once one is chosen. */
 .viewport {
   display: inline-flex;
   flex: none;
@@ -488,7 +461,6 @@
   font-size: var(--text-xs);
 }
 
-/* The page's errors: a quiet count that only appears once there is one. */
 .pageErrors {
   display: inline-flex;
   flex: none;

@@ -2,10 +2,8 @@ import { useLayoutEffect, useMemo, useRef } from 'react';
 import { plainText } from './plain-text';
 import styles from './RunPane.module.css';
 
-/** How close to the end counts as following the output. */
 const followSlack = 24;
 
-/** Setup and service output, following new lines unless the user scrolled back. */
 export function OutputView({ text }: { readonly text: string }) {
   const ref = useRef<HTMLPreElement>(null);
   const following = useRef(true);

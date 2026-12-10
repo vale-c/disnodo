@@ -6,11 +6,8 @@ import styles from './RunPane.module.css';
 
 interface RecipeFormProps {
   readonly project: ProjectInfo;
-  /** The workspace that starts once the recipe is approved, if any. */
   readonly workspace: WorkspaceInfo | undefined;
-  /** Set when the user opened an approved recipe to change it. */
   readonly onCancel?: (() => void) | undefined;
-  /** The recipe on disk is approved; `start` when the workspace should start now. */
   readonly onApproved: (start: boolean) => void;
 }
 
@@ -59,11 +56,7 @@ function intro(project: ProjectInfo): { title: string; body: string } {
   }
 }
 
-/**
- * The environment recipe, for review before anything runs. Approving the
- * unchanged recipe approves exactly what is on disk; an edited one is saved
- * first, and the save refuses to overwrite a file that changed meanwhile.
- */
+/** An unchanged recipe is approved as it is on disk; an edit is saved first, and refuses to overwrite a file that changed meanwhile. */
 export function RecipeForm({ project, workspace, onCancel, onApproved }: RecipeFormProps) {
   const api = window.disnodo.workspaces;
   const id = useId();
@@ -168,10 +161,7 @@ interface CommandFieldProps {
   readonly onChange: (value: string) => void;
 }
 
-/**
- * A command, wrapped and grown to show all of it: what is approved is never
- * scrolled out of sight. It is one line, so Enter submits, as in a text field.
- */
+/** Grows to show the whole command, so nothing approved is scrolled out of sight. */
 function CommandField({ id, value, onChange }: CommandFieldProps) {
   return (
     <textarea
