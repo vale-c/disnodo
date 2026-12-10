@@ -126,9 +126,7 @@ export interface WorkspaceApi {
   pullRequests(): Promise<Partial<Record<WorkspaceId, PullRequestInfo>>>;
   /** The branch stays. `discard` fingerprints the changes the user agreed to lose. */
   delete(id: WorkspaceId, discard: string | null): Promise<CommandResult>;
-  /** The branch and folder keep their names. */
   rename(id: WorkspaceId, name: string): Promise<CommandResult>;
-  /** One place among its project's active workspaces. */
   move(id: WorkspaceId, towards: 'start' | 'end'): Promise<CommandResult>;
   reveal(id: WorkspaceId): Promise<CommandResult>;
   openPage(id: WorkspaceId): Promise<CommandResult>;
@@ -149,7 +147,6 @@ export interface PreviewApi {
   show(workspaceId: WorkspaceId | null): void;
   /** null hides the native preview. */
   setBounds(bounds: PreviewBounds | null): void;
-  /** A data URL of the visible page. */
   capture(): Promise<string | null>;
   reload(): Promise<void>;
   /** Holds for the shown workspace until another is entered. */
@@ -188,11 +185,9 @@ export interface SettingsChange {
   };
   readonly appearance?: Partial<Appearance>;
   readonly notify?: Partial<NotifySettings>;
-  /** New sessions keep running after Disnodo quits. */
   readonly persistentSessions?: boolean;
 }
 
-/** `window.disnodo`. */
 export interface DisnodoApi {
   readonly platform: Platform;
   readonly terminal: TerminalApi;
@@ -204,7 +199,6 @@ export interface DisnodoApi {
   quitAndStopAll(): Promise<void>;
   /** In the default browser; anything but http and https is refused in words for the user. */
   openLink(address: string): Promise<CommandResult>;
-  /** Shortcuts pressed while a native view had focus. */
   onCommand(listener: (command: CommandId) => void): () => void;
   /** Dropped while the window has focus. */
   notify(notification: DesktopNotification): void;
