@@ -396,12 +396,7 @@ export class WorkspaceManager {
    * A failed step undoes the steps before it. A name, branch or folder Disnodo made up is numbered
    * past taken ones; one the user chose is used exactly or refused. The folder follows the branch.
    */
-  async createWorkspace(
-    projectId: ProjectId,
-    request: WorkspaceRequest,
-    /** Where a new branch's `from` is read; the project's checkout by default. */
-    cwd?: string,
-  ): Promise<WorkspaceInfo> {
+  async createWorkspace(projectId: ProjectId, request: WorkspaceRequest): Promise<WorkspaceInfo> {
     const project = this.#project(projectId);
     const name = request.name.trim();
     const named = request.named ?? true;
@@ -417,7 +412,7 @@ export class WorkspaceManager {
     const existing = choice.kind === 'existing';
     const baseCommit = existing
       ? await this.#freeBranch(project, choice.name, env)
-      : await this.#commit(choice.from ?? 'HEAD', cwd ?? project.root, env);
+      : await this.#commit(choice.from ?? 'HEAD', project.root, env);
     const fixed: Record<Part, boolean> = {
       name: named,
       branch: chosenBranch !== undefined,
@@ -762,10 +757,6 @@ export class WorkspaceManager {
 
   async discardFile(id: WorkspaceId, path: string): Promise<void> {
     await discardFile(await this.#changeOptions(id), path);
-  }
-
-  async changeSummary(id: WorkspaceId): Promise<ChangeSummary> {
-    return changeSummary(await this.#changeOptions(id));
   }
 
   async changeSummaries(): Promise<Partial<Record<WorkspaceId, ChangeSummary>>> {

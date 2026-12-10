@@ -5,13 +5,12 @@ import { BrowserWindow, app, dialog, nativeTheme } from 'electron';
 import { z } from 'zod';
 import { agentCommand, agentLaunch, installLaunch } from '../core/agents/agents';
 import { findCodexSession } from '../core/agents/codex-sessions';
-import { agentProvider, isAgentId } from '@shared/agents';
+import { agentProvider } from '@shared/agents';
 import { agentWords, applyTheme, registerSettingsBridge } from './settings-bridge';
 import { loginShellEnvironment } from '../core/process/shell-environment';
 import { openDatabase } from '../core/storage/database';
 import { Preferences } from '../core/storage/preferences';
 import { KeptSessions } from '../core/terminal/kept-sessions';
-import { KeptDelegations } from './delegation-store';
 import { defaultShell, TerminalHost } from '../core/terminal/terminal-host';
 import { WorkspaceManager } from '../core/workspace/manager';
 import { ipc } from '@shared/ipc';
@@ -26,7 +25,6 @@ import { registerPreviewBridge } from './preview-bridge';
 import { installQuitFlow } from './quit';
 import { applyAppSessionPolicy, applyGlobalWebContentsPolicy } from './security';
 import { registerTerminalBridge, type TerminalLauncher } from './terminal-bridge';
-import { Delegation } from './delegation';
 import { rememberPlace, savedPlace } from './window-place';
 import { registerWorkspaceBridge } from './workspace-bridge';
 import icon from '../../build/icon.png?asset';
@@ -219,7 +217,7 @@ if (!app.requestSingleInstanceLock()) {
       const assigns = agent !== undefined && agentProvider(agent).resume?.assign !== undefined;
       const sessionId =
         agent === undefined ? undefined : (resume?.id ?? (assigns ? randomUUID() : undefined));
-      // A reopened session keeps its id, and with it the work it delegated.
+      // A reopened session keeps its id.
       const id = resume?.session ?? (randomUUID() as TerminalSessionId);
       if (install !== undefined) {
         return { id, workspaceId, cwd, size, baseEnv, command: installLaunch(install, shell) };
@@ -230,7 +228,6 @@ if (!app.requestSingleInstanceLock()) {
         cwd,
         size,
         baseEnv,
-        env: delegation.envFor({ workspaceId, sessionId: id }, baseEnv['PATH']),
         ...(agent === undefined
           ? {}
           : {
@@ -256,34 +253,7 @@ if (!app.requestSingleInstanceLock()) {
             }),
       };
     };
-    const delegation = new Delegation({
-      dir: app.getPath('userData'),
-      cliPath: join(import.meta.dirname, 'cli.js'),
-      host,
-      manager: workspaces,
-      store: new KeptDelegations(db),
-      launch,
-      defaultAgent: () => {
-        const chosen = preferences.get('agent');
-        // A retired agent no longer starts, so its old choice falls back too.
-        return chosen !== undefined && isAgentId(chosen) && !agentProvider(chosen).retired
-          ? chosen
-          : 'claude';
-      },
-    });
-    void delegation.start().catch((error: unknown) => {
-      console.error('[delegation] the control socket did not open', error);
-    });
-    app.on('will-quit', () => {
-      delegation.dispose();
-    });
-    const terminalBridge = registerTerminalBridge(router, host, launch, (reopened) => {
-      // Only an id Disnodo gave is proof of the same conversation. A Codex id is found in Codex's
-      // files afterwards, which another Codex in the same folder could have won: it keeps nothing.
-      if (reopened.agent && agentProvider(reopened.agent).resume?.assign === undefined) {
-        delegation.release(reopened.id);
-      }
-    });
+    const terminalBridge = registerTerminalBridge(router, host, launch);
     registerWorkspaceBridge(router, {
       manager: workspaces,
       terminals: host,

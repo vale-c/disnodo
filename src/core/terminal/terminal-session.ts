@@ -274,16 +274,6 @@ export class TerminalSession {
     if (this.#info.status.kind === 'running') this.#pty.write(data);
   }
 
-  screenText(count: number): Promise<string> {
-    const buffer = this.#mirror.buffer.active;
-    const text = (row: number) => buffer.getLine(row)?.translateToString(true) ?? '';
-    let end = buffer.length;
-    while (end > 0 && text(end - 1).trim() === '') end--;
-    const lines: string[] = [];
-    for (let row = Math.max(0, end - count); row < end; row++) lines.push(text(row));
-    return Promise.resolve(lines.join('\n'));
-  }
-
   /** Once the agent exits its terminal is a shell, which would run the text as commands. */
   async sendToAgent(text: string): Promise<AgentDelivery> {
     if (!(await this.agentRunning())) return { sent: false, reason: 'ended' };

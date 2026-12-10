@@ -25,15 +25,6 @@ const build = buildInfo();
 export default defineConfig({
   main: {
     resolve: { alias: { '@shared': shared } },
-    // The `disnodo` command agents run in their terminals is built beside the app.
-    build: {
-      rolldownOptions: {
-        input: {
-          index: resolve(import.meta.dirname, 'src/main/index.ts'),
-          cli: resolve(import.meta.dirname, 'src/main/cli.ts'),
-        },
-      },
-    },
   },
   preload: {
     resolve: { alias: { '@shared': shared } },
