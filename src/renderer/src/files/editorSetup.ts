@@ -21,10 +21,7 @@ import {
 } from '@codemirror/view';
 import { tags as t } from '@lezer/highlight';
 
-/**
- * Code colours come from the palette's own variables, so the editor follows a theme or an
- * appearance change without being rebuilt, and matches the terminal beside it.
- */
+// Palette variables, so the editor follows a theme change without being rebuilt.
 const highlight = HighlightStyle.define([
   {
     tag: [t.keyword, t.modifier, t.controlKeyword, t.operatorKeyword],
@@ -99,7 +96,6 @@ const theme = EditorView.theme({
   },
   '.cm-selectionMatch': { backgroundColor: 'color-mix(in oklab, var(--accent) 14%, transparent)' },
   '.cm-specialChar': { color: 'var(--palette-red)' },
-  // The search row reads as part of the panel: one line of fields, quiet controls.
   '.cm-panels': {
     backgroundColor: 'var(--surface-raised)',
     color: 'var(--text-secondary)',
@@ -160,7 +156,6 @@ const theme = EditorView.theme({
   },
 });
 
-/** Leading whitespace the file already uses, so Tab indents the way its author does. */
 function unitOf(text: string): string {
   const indent = /^([ \t]+)\S/m.exec(text)?.[1];
   if (!indent) return '  ';
@@ -190,7 +185,6 @@ export function editorExtensions(text: string, readOnly: boolean, on: EditorHand
     highlightActiveLine(),
     highlightSelectionMatches(),
     search({ top: true }),
-    // The search row's words, capitalised like the app's own buttons.
     EditorState.phrases.of({
       next: 'Next',
       previous: 'Previous',
@@ -202,20 +196,17 @@ export function editorExtensions(text: string, readOnly: boolean, on: EditorHand
       'replace all': 'Replace all',
     }),
     syntaxHighlighting(highlight),
-    // The editor writes the line ending the file uses.
     ...(text.includes('\r\n') ? [EditorState.lineSeparator.of('\r\n')] : []),
     Prec.highest(keymap.of([{ key: 'Mod-s', run: on.save, preventDefault: true }])),
     keymap.of([...searchKeymap, ...historyKeymap, ...defaultKeymap, indentWithTab]),
-    // Below search, so Escape first closes the search row, then leaves the file.
+    // Below search: Escape closes the search row first, then leaves the file.
     Prec.lowest(keymap.of([{ key: 'Escape', run: on.back }])),
     languageSlot.of([]),
-    // Read-only still takes focus, so a file that cannot be saved can be searched and copied.
     readOnlySlot.of(EditorState.readOnly.of(readOnly)),
     theme,
   ];
 }
 
-/** Loads the language that colours `path`, by its name, or nothing for an unknown kind. */
 export async function languageFor(path: string): Promise<Extension> {
   const description = LanguageDescription.matchFilename(languages, path);
   return description ? await description.load() : [];

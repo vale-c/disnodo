@@ -3,25 +3,20 @@ import { lazy, Suspense, useMemo, useState } from 'react';
 import type { ChangedFile, WorkspaceId } from '@shared/workspace';
 import { StatusMark } from '../changes/ChangesView';
 import { useDraftPaths } from './drafts';
-import { folderOf, nameOf, ReaderBar } from './ReaderBar';
+import { folderOf, nameOf, ReaderBar, UnsavedDot } from './ReaderBar';
 import { useFileContent, useFiles } from './useFiles';
 import styles from './FilesView.module.css';
 
-/** Matches shown while filtering; past this, typing more narrows them. */
 const matchLimit = 200;
 
 interface FilesViewProps {
   readonly workspaceId: WorkspaceId;
-  /** Changed files by path, to mark them in the tree. */
   readonly changed: ReadonlyMap<string, ChangedFile['status']>;
-  /** The file being read, or none for the tree. */
   readonly open: string | undefined;
   readonly onOpen: (path: string | undefined) => void;
-  /** Shows the file's diff in Changes. */
   readonly onShowChange: (path: string) => void;
 }
 
-/** The workspace's files: a tree to find one, then the file to read and, when needed, edit. */
 export function FilesView(props: FilesViewProps) {
   return props.open ? <FileReader {...props} path={props.open} /> : <FileTree {...props} />;
 }
@@ -58,7 +53,6 @@ function FileTree({ workspaceId, changed, onOpen }: FilesViewProps) {
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
   const paths = files.kind === 'ready' ? files.value.paths : undefined;
   const tree = useMemo(() => (paths ? treeOf(paths) : undefined), [paths]);
-  // Folders that hold a changed file, so the work is easy to find.
   const changedFolders = useMemo(() => {
     const folders = new Set<string>();
     for (const path of changed.keys()) {
@@ -72,7 +66,6 @@ function FileTree({ workspaceId, changed, onOpen }: FilesViewProps) {
   const matches = useMemo(() => {
     if (!paths || !needle) return [];
     const found = paths.filter((path) => path.toLowerCase().includes(needle));
-    // A name that matches comes before a folder that does.
     found.sort(
       (a, b) =>
         Number(!nameOf(b).toLowerCase().includes(needle)) -
@@ -107,14 +100,7 @@ function FileTree({ workspaceId, changed, onOpen }: FilesViewProps) {
             {nameOf(path)}
           </span>
           {showFolder && <span className={styles.folderHint}>{folderOf(path)}</span>}
-          {drafted.has(path) && (
-            <span
-              className={styles.unsaved}
-              role="img"
-              aria-label="Unsaved changes"
-              title="Unsaved changes"
-            />
-          )}
+          {drafted.has(path) && <UnsavedDot />}
           {status && <StatusMark status={status} />}
         </button>
       </li>
@@ -227,7 +213,7 @@ function FileReader({
       <div className={styles.files}>
         <Suspense fallback={bar}>
           <FileEditor
-            // A file whose line ending changes on disk gets a new editor, which writes the new one.
+            // The editor writes the line ending it was opened with.
             key={`${path}\0${content.value.text.includes('\r\n') ? 'crlf' : 'lf'}`}
             workspaceId={workspaceId}
             path={path}

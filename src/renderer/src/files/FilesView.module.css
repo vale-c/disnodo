@@ -184,7 +184,7 @@
   white-space: nowrap;
 }
 
-/* The name stays whole; a long folder gives way first. */
+/* A long folder gives way before the name. */
 .pathFolder {
   min-width: 0;
   overflow: hidden;
@@ -213,7 +213,6 @@
   font-size: var(--text-sm);
 }
 
-/* Unsaved edits: a filled accent dot, the shape editors use, with its name for assistive tech. */
 .unsaved {
   flex: none;
   align-self: center;
@@ -268,7 +267,6 @@
   overflow: hidden;
 }
 
-/* A line under the bar that says what happened on disk and offers the two ways on. */
 .notice {
   display: flex;
   flex: none;
@@ -311,11 +309,5 @@
 @media (hover: hover) and (pointer: fine) {
   .noticeButton:hover {
     background: var(--surface-hover);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .twisty {
-    transition: none;
   }
 }

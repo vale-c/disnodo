@@ -1,10 +1,8 @@
-import { useState } from 'react';
+import { useStored } from '../useStored';
 import type { PullRequestFailures, PullRequestReview, WorkspaceId } from '@shared/workspace';
 
-/** Which side of a diff a line is on: the base's text, or the workspace's. */
 export type Side = 'deletions' | 'additions';
 
-/** A note on a range of lines in one file, for the workspace's agent. */
 export interface ReviewComment {
   readonly id: string;
   readonly path: string;
@@ -16,47 +14,25 @@ export interface ReviewComment {
 
 interface StoredReview {
   readonly comments: readonly ReviewComment[];
-  /** Files marked reviewed, by path, with the signature of the diff that was reviewed. */
+  /** Reviewed files by path, with the signature of the diff that was reviewed. */
   readonly reviewed: Readonly<Record<string, string>>;
 }
 
 const empty: StoredReview = { comments: [], reviewed: {} };
-const keyFor = (id: WorkspaceId) => `disnodo.review.${id}`;
-
-function read(id: WorkspaceId): StoredReview {
-  try {
-    const raw = localStorage.getItem(keyFor(id));
-    return raw ? { ...empty, ...(JSON.parse(raw) as Partial<StoredReview>) } : empty;
-  } catch {
-    return empty;
-  }
-}
 
 export interface Review {
   readonly comments: readonly ReviewComment[];
   add: (comment: Omit<ReviewComment, 'id'>) => void;
   remove: (id: string) => void;
   clear: () => void;
-  /** Whether the file was marked reviewed as its diff now is. */
   isReviewed: (path: string, signature: string) => boolean;
   setReviewed: (path: string, signature: string, reviewed: boolean) => void;
 }
 
-/**
- * The comments and reviewed marks on a workspace's changes, kept across relaunches. The
- * pane that holds it is keyed by workspace, so `id` is fixed for the hook's life.
- */
-export function useReview(id: WorkspaceId | undefined): Review {
-  const [review, setReview] = useState<StoredReview>(() => (id ? read(id) : empty));
-
-  const update = (change: (before: StoredReview) => StoredReview) => {
-    if (!id) return;
-    setReview((before) => {
-      const next = change(before);
-      localStorage.setItem(keyFor(id), JSON.stringify(next));
-      return next;
-    });
-  };
+/** The comments and reviewed marks on a workspace's changes, kept across relaunches. */
+// The pane is keyed by workspace: `id` is fixed for the hook's life.
+export function useReview(id: WorkspaceId): Review {
+  const [review, update] = useStored<StoredReview>(localStorage, `disnodo.review.${id}`, empty);
 
   return {
     comments: review.comments,
@@ -88,11 +64,9 @@ export function useReview(id: WorkspaceId | undefined): Review {
   };
 }
 
-/** One item of a message to the agent: where, then the text indented under it. */
 const item = (where: string, text: string) =>
   text.trim() === '' ? `- ${where}` : `- ${where}\n  ${text.trim().replace(/\n/g, '\n  ')}`;
 
-/** The comments as one message an agent can act on, each with its file and lines. */
 export function formatReview(comments: readonly ReviewComment[]): string {
   const sorted = [...comments].sort((a, b) => a.path.localeCompare(b.path) || a.start - b.start);
   const items = sorted.map((comment) => {
@@ -107,13 +81,8 @@ export function formatReview(comments: readonly ReviewComment[]): string {
   return `Please address these review comments on your changes:\n\n${items.join('\n')}`;
 }
 
-/** Characters of a pull request's review sent to the agent. */
 export const reviewBudget = 30_000;
 
-/**
- * A pull request's unresolved review, in the shape of `formatReview`: each thread under its
- * file and line, each comment under its author, then the reviews that request changes.
- */
 export function formatPullRequestReview(review: PullRequestReview): string {
   const threads = [...review.threads]
     .sort((a, b) => a.path.localeCompare(b.path) || (a.line ?? 0) - (b.line ?? 0))
@@ -127,13 +96,12 @@ export function formatPullRequestReview(review: PullRequestReview): string {
     item(`Changes requested by ${each.author}`, each.body),
   );
   const message = `Please address these review comments on pull request #${review.number}:\n\n${[...threads, ...requests].join('\n')}`;
-  // A long review, often a bot's, stays well under what a paste may carry.
+  // A bot's long review must stay within what a terminal paste carries.
   return message.length > reviewBudget
     ? `${message.slice(0, reviewBudget)}\n\n(The review is longer; read the rest on the pull request.)`
     : message;
 }
 
-/** A pull request's failed checks as one message: each check, its link and its log's end. */
 export function formatFailures(failures: PullRequestFailures): string {
   const items = failures.checks.map((check) => {
     const lines = [
@@ -145,7 +113,7 @@ export function formatFailures(failures: PullRequestFailures): string {
   return `These checks fail on pull request #${failures.number}. Please find the cause and fix it:\n\n${items.join('\n')}`;
 }
 
-/** A short fingerprint of a diff, so a reviewed mark lapses when the file changes again. */
+/** A reviewed mark lapses when the file's signature changes. */
 export function signature(text: string): string {
   let hash = 5381;
   for (let index = 0; index < text.length; index++) {
