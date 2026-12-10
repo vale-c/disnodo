@@ -1,16 +1,10 @@
 import { EditorState, Text, Transaction } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
 import type { ChangedFile, FileContent, WorkspaceId } from '@shared/workspace';
 import { platform } from '../platform';
 import { draftOf, setDraft } from './drafts';
-import {
-  editorExtensions,
-  type EditorHandlers,
-  languageFor,
-  languageSlot,
-  readOnlySlot,
-} from './editorSetup';
+import { editorExtensions, languageFor, languageSlot, readOnlySlot } from './editorSetup';
 import { nameOf, ReaderBar } from './ReaderBar';
 import styles from './FilesView.module.css';
 
@@ -33,7 +27,7 @@ interface FileEditorProps {
 const saveLabel = platform === 'darwin' ? '⌘S' : 'Ctrl+S';
 const api = window.disnodo.workspaces;
 
-/** A save writes only over the version the edits began from; a newer one on disk asks which to keep. */
+/** Saves only over the version the edits began from; a newer one on disk asks which to keep. */
 export default function FileEditor(props: FileEditorProps) {
   const { workspaceId, path, content } = props;
   const host = useRef<HTMLDivElement>(null);
@@ -46,26 +40,19 @@ export default function FileEditor(props: FileEditorProps) {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string>();
   const [conflict, setConflict] = useState<OnDisk>();
-  const conflictRef = useRef<OnDisk>(undefined);
   const readOnly = content.readOnly;
-  const handlers = useRef<EditorHandlers>({ save: () => false, back: () => false });
 
-  const textOf = (editor: EditorView) => editor.state.sliceDoc();
   const remember = (text: string) => {
     const from = base.current;
     if (!from) return;
     setUnsaved(text !== from.text);
     setDraft(workspaceId, path, { text, baseText: from.text, baseVersion: from.version });
   };
-  const moveBase = (next: OnDisk) => {
-    base.current = next;
-  };
-
   const save = async () => {
     const editor = view.current;
     const from = base.current;
-    if (!editor || !from || readOnly || saving.current || conflictRef.current) return;
-    const text = textOf(editor);
+    if (!editor || !from || readOnly || saving.current || conflict) return;
+    const text = editor.state.sliceDoc();
     if (text === from.text) return;
     saving.current = true;
     setBusy(true);
@@ -86,28 +73,23 @@ export default function FileEditor(props: FileEditorProps) {
         return;
       }
       replaced.current.add(from.version);
-      moveBase({ text, version: result.value.version });
+      base.current = { text, version: result.value.version };
       // A read during the save may have shown this version as someone else's.
       const saved = result.value.version;
       setConflict((shown) => (shown?.version === saved ? undefined : shown));
-      remember(textOf(editor));
+      remember(editor.state.sliceDoc());
     } finally {
       saving.current = false;
       setBusy(false);
     }
   };
-  useLayoutEffect(() => {
-    conflictRef.current = conflict;
-    handlers.current = {
-      save: () => {
-        void save();
-        return true;
-      },
-      back: () => {
-        props.onBack();
-        return true;
-      },
-    };
+  const onSaveKey = useEffectEvent(() => {
+    void save();
+    return true;
+  });
+  const onEscape = useEffectEvent(() => {
+    props.onBack();
+    return true;
   });
 
   useLayoutEffect(() => {
@@ -123,12 +105,12 @@ export default function FileEditor(props: FileEditorProps) {
         doc,
         extensions: [
           editorExtensions(doc, content.readOnly !== null, {
-            save: () => handlers.current.save(),
-            back: () => handlers.current.back(),
+            save: () => onSaveKey(),
+            back: () => onEscape(),
           }),
           EditorView.contentAttributes.of({ 'aria-label': `Contents of ${nameOf(path)}` }),
           EditorView.updateListener.of((update) => {
-            if (update.docChanged) remember(textOf(update.view));
+            if (update.docChanged) remember(update.state.sliceDoc());
           }),
         ],
       }),
@@ -145,11 +127,11 @@ export default function FileEditor(props: FileEditorProps) {
       editor.destroy();
       view.current = undefined;
     };
-    // Made once per file; later reads arrive through the effect below.
+    // Made once per file; later reads arrive through followDisk.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  useEffect(() => {
+  const followDisk = useEffectEvent(() => {
     const editor = view.current;
     const from = base.current;
     if (!editor || !from) return;
@@ -162,24 +144,26 @@ export default function FileEditor(props: FileEditorProps) {
     }
     if (replaced.current.has(content.version)) return;
     const disk = { text: content.text, version: content.version };
-    const text = textOf(editor);
+    const text = editor.state.sliceDoc();
     if (text === disk.text) {
-      moveBase(disk);
+      base.current = disk;
       setConflict(undefined);
       remember(text);
     } else if (text === from.text) {
-      moveBase(disk);
+      base.current = disk;
       replaceQuietly(editor, disk.text);
     } else {
       setConflict(disk);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+  });
+  useEffect(() => {
+    followDisk();
   }, [content]);
 
   const keepDisk = () => {
     const editor = view.current;
     if (!editor || !conflict) return;
-    moveBase(conflict);
+    base.current = conflict;
     setConflict(undefined);
     // An ordinary edit, so undo brings the developer's text back.
     editor.dispatch({
@@ -191,9 +175,9 @@ export default function FileEditor(props: FileEditorProps) {
   const keepMine = () => {
     const editor = view.current;
     if (!editor || !conflict) return;
-    moveBase(conflict);
+    base.current = conflict;
     setConflict(undefined);
-    remember(textOf(editor));
+    remember(editor.state.sliceDoc());
     editor.focus();
   };
 
