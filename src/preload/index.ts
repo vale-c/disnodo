@@ -1,10 +1,8 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import { channels, type RendererEvents } from '../shared/ipc';
+import { platformOf } from '../shared/keymap';
 import type { DisnodoApi } from './api';
 
-const platform = process.platform;
-
-/** Fans one runtime → renderer channel out to subscribers. */
 function broadcast<Channel extends keyof RendererEvents>(channel: Channel) {
   type Payload = RendererEvents[Channel];
   const listeners = new Set<(payload: Payload) => void>();
@@ -26,8 +24,7 @@ const onCommand = broadcast(channels.appCommand);
 const onNotificationClicked = broadcast(channels.appNotificationClicked);
 
 const api: DisnodoApi = {
-  platform:
-    platform === 'darwin' || platform === 'linux' || platform === 'win32' ? platform : 'other',
+  platform: platformOf(process.platform),
   terminal: {
     create: (request) => ipcRenderer.invoke(channels.terminalCreate, request),
     list: () => ipcRenderer.invoke(channels.terminalList),
