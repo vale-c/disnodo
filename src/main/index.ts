@@ -155,7 +155,6 @@ function tell(options: Electron.MessageBoxOptions): void {
   void messageBox(mainWindow?.webContents, options);
 }
 
-/** Nothing is stopped without asking. */
 async function offerToStop(runtime: SessionRuntime, found: readonly UnreachableRuntime[]) {
   const why = found.some(({ why }) => why === 'unresponsive')
     ? 'The process that holds them does not answer.'
@@ -190,7 +189,6 @@ if (!app.requestSingleInstanceLock()) {
           nodePath: process.execPath,
         });
   let environment = readEnvironment();
-  // Set once the database has opened.
   let terminals: TerminalHost | undefined;
   let manager: WorkspaceManager | undefined;
   const runtime =
