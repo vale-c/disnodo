@@ -349,8 +349,7 @@
   padding: 1px var(--space-1);
 }
 
-.prNumber,
-.prState {
+.prNumber {
   padding: 1px var(--space-1);
   border: 0;
   border-radius: calc(var(--radius-sm) - 1px);
@@ -364,64 +363,10 @@
   font-family: var(--font-mono);
 }
 
-.prState {
-  text-decoration: underline dotted;
-  text-decoration-color: var(--text-tertiary);
-  text-underline-offset: 3px;
-}
-
-.prState[data-kind='failures'] {
-  color: var(--state-danger);
-}
-
-.prState[data-popup-open] {
-  background: var(--surface-selected);
-}
-
 @media (hover: hover) and (pointer: fine) {
-  .prNumber:hover,
-  .prState:hover {
+  .prNumber:hover {
     background: var(--surface-hover);
   }
-}
-
-.feedbackNote {
-  margin: 0;
-  padding: var(--space-3);
-  color: var(--text-secondary);
-  font-size: var(--text-sm);
-  overflow-wrap: anywhere;
-}
-
-.feedbackHead {
-  display: flex;
-  gap: var(--space-2);
-  align-items: baseline;
-}
-
-.feedbackName {
-  color: var(--text-primary);
-  font-weight: 550;
-}
-
-.feedbackComment {
-  color: var(--text-secondary);
-  font-size: var(--text-sm);
-  overflow-wrap: anywhere;
-  white-space: pre-wrap;
-}
-
-.feedbackLog {
-  max-height: 160px;
-  margin: var(--space-1) 0 0;
-  padding: var(--space-2);
-  overflow: auto;
-  border-radius: var(--radius-sm);
-  background: var(--surface-base);
-  color: var(--text-secondary);
-  font-family: var(--font-mono);
-  font-size: var(--text-xs);
-  white-space: pre;
 }
 
 .pr [data-checks='failing'] {

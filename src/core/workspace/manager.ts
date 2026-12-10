@@ -28,8 +28,6 @@ import {
   type FileSave,
   type WorkspaceInfo,
   type WorkspaceRequest,
-  type PullRequestFailures,
-  type PullRequestReview,
   type ShipState,
   type PullRequestInfo,
   workspaceNameLimit,
@@ -57,7 +55,6 @@ import {
 import { missingPackageManager, suggestRecipe } from '../environment/suggest';
 import { changeSummary, discardFile, workspaceChanges } from '../git/changes';
 import { listFiles, readWorkspaceFile, writeWorkspaceFile } from '../git/files';
-import { pullRequestFailures, pullRequestReview } from '../git/feedback';
 import { pullRequestsByBranch, ship, shipState } from '../git/ship';
 import { cloneTarget } from '@shared/clone';
 import {
@@ -728,14 +725,6 @@ export class WorkspaceManager {
 
   async ship(id: WorkspaceId, message: string | null): Promise<ShipState> {
     return ship(await this.#changeOptions(id), message);
-  }
-
-  async pullRequestFailures(id: WorkspaceId): Promise<PullRequestFailures> {
-    return pullRequestFailures(await this.#changeOptions(id));
-  }
-
-  async pullRequestReview(id: WorkspaceId): Promise<PullRequestReview> {
-    return pullRequestReview(await this.#changeOptions(id));
   }
 
   async files(id: WorkspaceId): Promise<WorkspaceFiles> {

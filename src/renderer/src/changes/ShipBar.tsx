@@ -1,18 +1,15 @@
 import { useState } from 'react';
 import type { WorkspaceInfo } from '@shared/workspace';
 import { Button } from '../ui/Button';
-import { PullRequestFeedback } from './PullRequestFeedback';
 import { usePolled } from '../live';
 import styles from './ChangesView.module.css';
 
 export function ShipBar({
   workspace,
   onFinish,
-  onSendToAgent,
 }: {
   workspace: WorkspaceInfo;
   onFinish: (action: 'archive' | 'delete') => void;
-  onSendToAgent: (text: string, subject: string) => Promise<boolean>;
 }) {
   const api = window.disnodo.workspaces;
   const { value: state, refresh } = usePolled(
@@ -71,26 +68,8 @@ export function ShipBar({
           >
             #{openPr.number}
           </button>
-          {openPr.checks === 'failing' ? (
-            <PullRequestFeedback
-              workspaceId={workspace.id}
-              kind="failures"
-              label={checksWords.failing}
-              onSend={onSendToAgent}
-            />
-          ) : (
-            <span data-checks={openPr.checks}>{checksWords[openPr.checks]}</span>
-          )}
-          {openPr.review === 'changes requested' || openPr.review === 'commented' ? (
-            <PullRequestFeedback
-              workspaceId={workspace.id}
-              kind="review"
-              label={openPr.review}
-              onSend={onSendToAgent}
-            />
-          ) : (
-            openPr.review && <span>{openPr.review}</span>
-          )}
+          <span data-checks={openPr.checks}>{checksWords[openPr.checks]}</span>
+          {openPr.review && <span>{openPr.review}</span>}
           {openPr.draft && <span>draft</span>}
         </div>
       )}
