@@ -58,7 +58,6 @@ interface Delegate {
   readonly workspaceId: WorkspaceId;
   sessionId: TerminalSessionId;
   askedAt: number;
-  /** Seen working since `askedAt`. */
   worked: boolean;
   /** Not yet followed into a session of this run; if its record goes, it cannot be followed. */
   fromEarlierRun: boolean;
@@ -72,7 +71,6 @@ interface Holder extends Caller {
 const tokenHash = (token: string) => createHash('sha256').update(token).digest('hex');
 
 export interface DelegationOptions {
-  /** Where the socket and the `disnodo` command live. */
   readonly dir: string;
   readonly cliPath: string;
   readonly host: TerminalHost;
@@ -82,11 +80,7 @@ export interface DelegationOptions {
   readonly defaultAgent: () => AgentId;
 }
 
-/**
- * Serves the `disnodo` command over a socket only the user can open. Each terminal gets its own
- * token, which reaches only the work its session delegated and is revoked once that session
- * ends. After a restart the work is reached again only from the same agent session, resumed.
- */
+/** A terminal's token reaches only what its session delegated and dies with it; after a restart, only that agent session resumed reaches the work. */
 export class Delegation {
   readonly #options: DelegationOptions;
   /** By token hash. */
@@ -380,7 +374,6 @@ export class Delegation {
     return this.#delegates.filter(({ parentSession }) => parentSession === owner);
   }
 
-  /** By workspace name, branch or id. */
   async #find(
     owner: TerminalSessionId,
     target: string,
@@ -459,8 +452,7 @@ export class Delegation {
       };
     if (activity.kind === 'working')
       return { ...base, state: 'working', finished: false, detail: words };
-    // Finished only on the agent's word: a turn it reported ending, or work seen that stopped.
-    // Silence is not an answer.
+    // Finished only on the agent's word (a reported turn end, or work seen that stopped); silence is not an answer.
     const turnEnded = session.programs.some(
       (record) =>
         record.source === 'agent' &&
