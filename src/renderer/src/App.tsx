@@ -106,6 +106,9 @@ function movePanel(
 
 const when = <const T,>(condition: unknown, item: T): T[] => (condition ? [item] : []);
 
+/** Stored as the bare word, as earlier builds wrote it. */
+const diffStyleKey = 'disnodo:diff-style';
+
 export function App() {
   const api = window.disnodo;
   const { catalog, refresh } = useWorkspaces();
@@ -149,11 +152,13 @@ export function App() {
   );
   const [dockWanted, wantDock] = useStored(localStorage, 'disnodo:dock-open', true);
   const changeSummaries = useChangeSummaries();
-  const [diffStyle, setDiffStyle] = useStored<DiffStyle>(
-    localStorage,
-    'disnodo:diff-style',
-    'unified',
+  const [diffStyle, setDiffStyleState] = useState<DiffStyle>(() =>
+    localStorage.getItem(diffStyleKey) === 'split' ? 'split' : 'unified',
   );
+  const setDiffStyle = useCallback((style: DiffStyle) => {
+    setDiffStyleState(style);
+    localStorage.setItem(diffStyleKey, style);
+  }, []);
   const [runSetupOpen, setRunSetupOpen] = useState(false);
   const [focusAddress, setFocusAddress] = useState(false);
   const [inspectRequest, setInspectRequest] = useState(0);
