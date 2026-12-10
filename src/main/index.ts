@@ -221,9 +221,6 @@ if (!app.requestSingleInstanceLock()) {
         agent === undefined ? undefined : (resume?.id ?? (assigns ? randomUUID() : undefined));
       // A reopened session keeps its id, and with it the work it delegated.
       const id = resume?.session ?? (randomUUID() as TerminalSessionId);
-      // Only an id Disnodo gave is proof of the same conversation. A Codex id is found in Codex's
-      // files afterwards, which another Codex in the same folder could have won: it keeps nothing.
-      if (resume !== undefined && !assigns) delegation.release(resume.session);
       if (install !== undefined) {
         return { id, workspaceId, cwd, size, baseEnv, command: installLaunch(install, shell) };
       }
@@ -280,7 +277,13 @@ if (!app.requestSingleInstanceLock()) {
     app.on('will-quit', () => {
       delegation.dispose();
     });
-    const terminalBridge = registerTerminalBridge(router, host, launch);
+    const terminalBridge = registerTerminalBridge(router, host, launch, (reopened) => {
+      // Only an id Disnodo gave is proof of the same conversation. A Codex id is found in Codex's
+      // files afterwards, which another Codex in the same folder could have won: it keeps nothing.
+      if (reopened.agent && agentProvider(reopened.agent).resume?.assign === undefined) {
+        delegation.release(reopened.id);
+      }
+    });
     registerWorkspaceBridge(router, {
       manager: workspaces,
       terminals: host,

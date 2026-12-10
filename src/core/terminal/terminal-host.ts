@@ -59,6 +59,8 @@ export class TerminalHost {
   readonly #listeners = new Set<() => void>();
   readonly #ending = new Set<Promise<boolean>>();
   readonly #options: TerminalHostOptions;
+  /** Once quitting starts, nothing new starts. */
+  #shutDown = false;
 
   constructor(options: TerminalHostOptions) {
     this.#options = options;
@@ -66,6 +68,7 @@ export class TerminalHost {
   }
 
   create(options: CreateTerminalOptions): TerminalSessionInfo {
+    if (this.#shutDown) throw new Error('Disnodo is quitting.');
     if (!isDirectory(options.cwd)) throw new Error(`Not a directory: ${options.cwd}`);
     const id = options.id ?? (randomUUID() as TerminalSessionId);
     if (this.#sessions.has(id) || this.#past.has(id)) {
@@ -140,16 +143,17 @@ export class TerminalHost {
     if (!before || before.status.kind === 'running') {
       throw new Error('That session is running or gone.');
     }
-    if (live) {
-      this.#sessions.delete(id);
-      // What its process left behind goes with it.
-      await this.#end(live, closeGraceMs);
+    // What its last process left behind ends first; the session stays listed, and closable, meanwhile.
+    if (live) await this.#end(live, closeGraceMs);
+    if (live ? this.#sessions.get(id) !== live : !this.#past.has(id)) {
+      throw new Error('That session was closed.');
     }
+    const kept = live ? remainsOf(live.info) : this.#past.get(id);
+    this.#sessions.delete(id);
     this.#past.delete(id);
     try {
       return this.create({ ...options, id, createdAt: before.createdAt, givenName: before.name });
     } catch (error) {
-      const kept = before.status.kind === 'past' ? (before as PastSessionInfo) : remainsOf(before);
       if (kept) this.#past.set(id, kept);
       this.#emitChange();
       throw error;
@@ -195,6 +199,7 @@ export class TerminalHost {
   }
 
   async shutdown({ graceMs = closeGraceMs }: { graceMs?: number } = {}): Promise<void> {
+    this.#shutDown = true;
     // A title changes without a write.
     for (const id of this.#sessions.keys()) {
       this.#identify(id, { now: true });
