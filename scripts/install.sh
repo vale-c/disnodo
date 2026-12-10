@@ -65,7 +65,9 @@ EOF
   for version in "$versions"/*; do
     [ "$version" = "$versions/$commit" ] && continue
     # Kept while a process runs from it: a session runtime outlives the app that started it.
-    if ! ls -l /proc/[0-9]*/exe 2>/dev/null | grep -qF -- "$version/"; then
+    # /proc shows resolved paths, so the folder's is compared, in case a parent is a symlink.
+    real=$(cd "$version" && pwd -P)
+    if ! ls -l /proc/[0-9]*/exe 2>/dev/null | grep -qF -- "$real/"; then
       rm -rf "$version"
     fi
   done
