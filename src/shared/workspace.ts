@@ -185,6 +185,32 @@ export function workspaceSlug(name: string): string {
     .replace(/\.lock$/, '-lock');
 }
 
+/**
+ * A name Git accepts as a branch: a valid one unchanged, otherwise the fewest changes that make it
+ * valid. Empty when nothing usable is left.
+ */
+export function branchNameFor(input: string): string {
+  const name = input
+    .trim()
+    .replace(/\s*\/\s*/g, '/')
+    .replace(/\s+/g, '-')
+    // eslint-disable-next-line no-control-regex
+    .replace(/[~^:?*[\\\x00-\x1f\x7f]/g, '')
+    .replaceAll('@{', '@')
+    .replace(/\.{2,}/g, '.')
+    .split('/')
+    .map((part) =>
+      part
+        .replace(/^\.+/, '')
+        .replace(/(\.lock)+$/, '')
+        .replace(/\.+$/, ''),
+    )
+    .filter((part) => part !== '')
+    .join('/')
+    .replace(/^-+/, '');
+  return name === '@' || name === 'HEAD' ? '' : name;
+}
+
 export interface Removal {
   /** `XY path` lines from `git status --porcelain`. */
   readonly changes: readonly string[];
