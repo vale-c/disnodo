@@ -143,13 +143,12 @@ export function NewWorkspace({
     });
     // Sequential, so the attempts list in order.
     for (const [index, { name: each, task }] of attempts.entries()) {
-      // Task names can repeat, so the last argument numbers them.
-      const creating = window.disnodo.workspaces.create(
-        project.id,
-        each,
-        existing?.name,
-        task !== undefined && existing === undefined,
-      );
+      const creating = window.disnodo.workspaces.create(project.id, {
+        name: each,
+        // A task's name is made from its prompt, so it may repeat and a better title may replace it.
+        named: task === undefined,
+        branch: existing ? { kind: 'existing', name: existing.name } : { kind: 'new' },
+      });
       if (index === 0) leave?.();
       const result = await creating;
       if (index === 0) setPending(false);

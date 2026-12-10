@@ -14,6 +14,7 @@ import type {
 import type { Appearance } from './themes';
 import type {
   BranchInfo,
+  WorkspaceRequest,
   ChangeSummary,
   FileContent,
   FileSave,
@@ -128,16 +129,9 @@ export const ipc = {
       'recipe:approve',
     ),
     list: invoke<[], WorkspaceInfo[]>('workspace:list'),
-    /** Without `branch` a new one is made; `numbered` takes the first free of `name`, `name 2`… */
-    create: invoke<
-      [
-        projectId: ProjectId,
-        name: string,
-        branch?: string | undefined,
-        numbered?: boolean | undefined,
-      ],
-      CommandResult<WorkspaceInfo>
-    >('workspace:create'),
+    create: invoke<[projectId: ProjectId, request: WorkspaceRequest], CommandResult<WorkspaceInfo>>(
+      'workspace:create',
+    ),
     branches: invoke<[id: ProjectId], CommandResult<BranchInfo[]>>('workspace:branches'),
     start: invoke<[id: WorkspaceId], CommandResult<StartOutcome>>('workspace:start'),
     stop: invoke<[id: WorkspaceId], CommandResult>('workspace:stop'),
@@ -181,6 +175,7 @@ export const ipc = {
     /** The branch stays. `discard` fingerprints the changes the user agreed to lose. */
     delete: invoke<[id: WorkspaceId, discard: string | null], CommandResult>('workspace:delete'),
     rename: invoke<[id: WorkspaceId, name: string], CommandResult>('workspace:rename'),
+    retitle: invoke<[id: WorkspaceId, title: string], CommandResult>('workspace:retitle'),
     move: invoke<[id: WorkspaceId, towards: 'start' | 'end'], CommandResult>('workspace:move'),
     reveal: invoke<[id: WorkspaceId], CommandResult>('workspace:reveal'),
     openPage: invoke<[id: WorkspaceId], CommandResult>('workspace:open-page'),

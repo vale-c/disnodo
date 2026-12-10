@@ -30,6 +30,8 @@ const command = z.string().max(4_096);
 const editor = z.enum(editorIds);
 
 const filePath = z.string().min(1).max(4_096);
+const branchName = z.string().min(1).max(4_096);
+
 const schemas = {
   none: z.tuple([]),
   diagnose: z.tuple([z.boolean().optional()]),
@@ -49,9 +51,20 @@ const schemas = {
   openInEditor: z.tuple([workspaceId, editor]),
   newWorkspace: z.tuple([
     projectId,
-    z.string().max(workspaceNameLimit),
-    z.string().min(1).max(4_096).optional(),
-    z.boolean().optional(),
+    z.strictObject({
+      name: z.string().max(workspaceNameLimit),
+      named: z.boolean().optional(),
+      branch: z
+        .discriminatedUnion('kind', [
+          z.strictObject({
+            kind: z.literal('new'),
+            name: branchName.optional(),
+            from: branchName.optional(),
+          }),
+          z.strictObject({ kind: z.literal('existing'), name: branchName }),
+        ])
+        .optional(),
+    }),
   ]),
   save: z.tuple([
     projectId,
@@ -170,11 +183,8 @@ export function registerWorkspaceBridge(router: IpcRouter, options: WorkspaceBri
   );
 
   router.handle(ipc.workspaces.list, schemas.none, () => manager.workspaces());
-  router.handle(
-    ipc.workspaces.create,
-    schemas.newWorkspace,
-    ([projectId, name, branch, numbered]) =>
-      attempt(() => manager.createWorkspace(projectId, name, branch, undefined, numbered)),
+  router.handle(ipc.workspaces.create, schemas.newWorkspace, ([projectId, request]) =>
+    attempt(() => manager.createWorkspace(projectId, request)),
   );
   router.handle(ipc.workspaces.branches, schemas.project, ([id]) =>
     attempt(() => manager.branches(id)),
@@ -272,6 +282,11 @@ export function registerWorkspaceBridge(router: IpcRouter, options: WorkspaceBri
   router.handle(ipc.workspaces.rename, schemas.rename, ([id, name]) =>
     attempt(() => {
       manager.rename(id, name);
+    }),
+  );
+  router.handle(ipc.workspaces.retitle, schemas.rename, ([id, title]) =>
+    attempt(() => {
+      manager.retitle(id, title);
     }),
   );
   router.handle(ipc.workspaces.move, schemas.move, ([id, towards]) =>

@@ -169,6 +169,7 @@ describe('KeptSessions', () => {
         createdAt: 2,
         archivedAt: null,
         setupFingerprint: null,
+        named: true,
       });
     }
     return { db, store: new KeptSessions(db) };
