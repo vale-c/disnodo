@@ -23,7 +23,6 @@ import {
   type Removal,
   type WorkspaceId,
   type WorkspaceChanges,
-  type WorkspaceCommits,
   type WorkspaceFiles,
   type FileContent,
   type FileSave,
@@ -56,7 +55,7 @@ import {
   type RecipeRevision,
 } from '../environment/recipe';
 import { missingPackageManager, suggestRecipe } from '../environment/suggest';
-import { changeSummary, discardFile, workspaceChanges, workspaceCommits } from '../git/changes';
+import { changeSummary, discardFile, workspaceChanges } from '../git/changes';
 import { listFiles, readWorkspaceFile, writeWorkspaceFile } from '../git/files';
 import { pullRequestFailures, pullRequestReview } from '../git/feedback';
 import { pullRequestsByBranch, ship, shipState } from '../git/ship';
@@ -721,10 +720,6 @@ export class WorkspaceManager {
 
   async changes(id: WorkspaceId): Promise<WorkspaceChanges> {
     return workspaceChanges(await this.#changeOptions(id));
-  }
-
-  async commits(id: WorkspaceId): Promise<WorkspaceCommits> {
-    return workspaceCommits(await this.#changeOptions(id));
   }
 
   async shipState(id: WorkspaceId): Promise<ShipState> {

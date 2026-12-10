@@ -28,7 +28,6 @@ import type {
   Removal,
   ShipState,
   WorkspaceChanges,
-  WorkspaceCommits,
   WorkspaceFiles,
   WorkspaceId,
   WorkspaceInfo,
@@ -137,7 +136,6 @@ export const ipc = {
     forget: invoke<[id: WorkspaceId], CommandResult>('workspace:forget'),
     removal: invoke<[id: WorkspaceId], CommandResult<Removal>>('workspace:removal'),
     changes: invoke<[id: WorkspaceId], CommandResult<WorkspaceChanges>>('workspace:changes'),
-    commits: invoke<[id: WorkspaceId], CommandResult<WorkspaceCommits>>('workspace:commits'),
     shipState: invoke<[id: WorkspaceId], CommandResult<ShipState>>('workspace:ship-state'),
     /** Commits everything, pushes, and opens a pull request if there is none. */
     ship: invoke<[id: WorkspaceId, message: string | null], CommandResult<ShipState>>(
