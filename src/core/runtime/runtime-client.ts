@@ -14,6 +14,7 @@ import type {
   ServiceProcess,
   StopResult,
 } from '../process/owned-process';
+import { exists } from '../process/inspect';
 import type { SessionSpawner } from '../terminal/terminal-host';
 import type {
   HostedSession,
@@ -655,7 +656,7 @@ class RemoteService implements ServiceProcess {
   async stop({ graceMs = 5_000 }: { graceMs?: number } = {}): Promise<StopResult> {
     if (this.#connection.lost) {
       const deadline = Date.now() + lifelineMs;
-      while (groupAlive(this.group)) {
+      while (exists(-this.group)) {
         if (Date.now() >= deadline) {
           throw new Error(
             'The session runtime that runs this service cannot be reached. Quit and stop all sessions ends it.',
@@ -692,15 +693,5 @@ class RemoteService implements ServiceProcess {
    */
   lost(): void {
     this.ended({ code: null, signal: 'SIGHUP' });
-  }
-}
-
-/** Whether any process remains in the group: signal 0 checks without signalling. */
-function groupAlive(group: number): boolean {
-  try {
-    process.kill(-group, 0);
-    return true;
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code === 'EPERM';
   }
 }
