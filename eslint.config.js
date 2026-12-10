@@ -68,6 +68,8 @@ export default tseslint.config(
       '.impeccable/',
     ],
   },
+  // A disable comment that silences nothing fails lint, so none outlives the code it excused.
+  { linterOptions: { reportUnusedDisableDirectives: 'error' } },
   js.configs.recommended,
   ...tseslint.configs.strictTypeChecked,
   ...tseslint.configs.stylisticTypeChecked,
