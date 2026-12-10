@@ -255,15 +255,10 @@ export function AddProject({ open, onClose, onAdded, start }: AddProjectProps) {
           ))}
         </ul>
       )}
-      {error && !step && (
-        <p className={styles.error} role="alert">
+      {error && (
+        <p className={step ? styles.srOnly : styles.error} role="alert">
           {error}
         </p>
-      )}
-      {step && error && (
-        <span className={styles.srOnly} role="alert">
-          {error}
-        </span>
       )}
       <footer className={styles.foot}>
         {step ? (

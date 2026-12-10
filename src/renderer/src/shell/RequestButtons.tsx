@@ -23,9 +23,6 @@ function useHandOffFocus(onHandOff: () => void) {
   return ref;
 }
 
-const titled = (name: string, shortcut: string | undefined) =>
-  shortcut ? `${name} (${shortcut})` : name;
-
 const words = { blocked: 'waiting', ready: 'ready' } as const;
 
 export function DocketButton({
@@ -43,7 +40,7 @@ export function DocketButton({
       type="button"
       className={styles.docket}
       aria-label={name}
-      title={titled(name, shortcut)}
+      title={shortcut ? `${name} (${shortcut})` : name}
       onClick={onPress}
     >
       <span className={styles.part} data-part={level}>
