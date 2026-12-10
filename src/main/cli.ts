@@ -27,15 +27,15 @@ const help = `disnodo: hand work to other agents, each in a workspace of its own
                                               turn, it waits on the developer, or it ended.
                                               Exits 124 if the timeout (default 1800) comes
                                               first, 3 for an agent that does not report, and
-                                              4 for one that ended with an earlier run of
-                                              Disnodo and waits to be resumed there.
+                                              4 for one Disnodo ended, with a quit or an
+                                              archive, that waits to be reopened there.
 
   Add --json to any command for machine-readable output.
   States: working, waiting (on the developer, who answers it in Disnodo), ready (a result
-  or an error to read), idle, ended, past (it ended with an earlier run of Disnodo; the
-  developer can resume it there). Each delegate shows in Disnodo's sidebar like any work.
+  or an error to read), idle, ended, past (Disnodo ended it, with a quit or an archive; the
+  developer can reopen it there). Each delegate shows in Disnodo's sidebar like any work.
   After Disnodo restarts, this terminal's delegates are reachable again only from this same
-  agent session, once the developer resumes it.
+  agent session, once the developer reopens it.
   Agents: ${agentIds.join(', ')}.`;
 
 /** How long wait gives an agent that is not native to report anything. */
@@ -182,7 +182,7 @@ async function main(args: readonly string[]): Promise<void> {
         if (status.state === 'past') {
           print(status, json, () => describe(status));
           throw new Exit(
-            `${status.name} ended with an earlier run of Disnodo, so its work was cut off. The developer can reopen it in Disnodo.`,
+            `Disnodo ended ${status.name}, so its work was cut off. The developer can reopen it in Disnodo.`,
             4,
           );
         }

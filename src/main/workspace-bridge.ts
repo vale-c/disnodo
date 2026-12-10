@@ -194,15 +194,13 @@ export function registerWorkspaceBridge(router: IpcRouter, options: WorkspaceBri
     attempt(async () => {
       if (!(await mayEndJobsOf(id, 'archive', contents))) return false;
       // A server in one of its terminals may hold the workspace's ports, so they end first.
+      // Its conversations stay, to reopen once it is restored.
       for (const session of terminals.list()) {
         if (session.workspaceId === id && terminals.get(session.id)) {
-          void terminalBridge.close(session.id);
+          void terminalBridge.endKeeping(session.id);
         }
       }
-      // What earlier runs left goes only now: a refused archive keeps it.
-      await manager.archive(id, () => {
-        void closeSessionsOf(id);
-      });
+      await manager.archive(id);
       return true;
     }),
   );

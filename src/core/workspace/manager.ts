@@ -554,14 +554,12 @@ export class WorkspaceManager {
     return stopped;
   }
 
-  /** A refused archive skips `afterArchive`, keeping what earlier runs left. */
-  async archive(id: WorkspaceId, afterArchive?: () => void): Promise<StopResult> {
+  async archive(id: WorkspaceId): Promise<StopResult> {
     this.#record(id);
     return this.#closingAs(id, 'archived', async () => {
       const stopped = await this.#stopCompletely(id, 'archive the workspace');
       this.#catalog.setArchived(id, Date.now());
       this.#emitChange();
-      afterArchive?.();
       return stopped;
     });
   }
