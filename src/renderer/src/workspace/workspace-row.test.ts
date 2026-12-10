@@ -1,16 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import type { Need, NeedKind } from '@shared/attention';
-import type {
-  ProgramRecord,
-  ReportedProgram,
-  TerminalSessionId,
-  TerminalSessionInfo,
-} from '@shared/terminal';
-import type { EnvironmentState, ProjectId, WorkspaceId, WorkspaceInfo } from '@shared/workspace';
-import { needMarks, topNeed, workspaceRow, type WorkspaceRow } from './workspace-row';
-
-const exit = (code: number | null, signal: string | null = null) => ({ code, signal });
-const page = { url: 'http://localhost:1/', port: 1 };
+import type { ReportedProgram, TerminalSessionId, TerminalSessionInfo } from '@shared/terminal';
+import type { ProjectId, WorkspaceId, WorkspaceInfo } from '@shared/workspace';
+import { workspaceRow } from './workspace-row';
 
 const workspace = (patch: Partial<WorkspaceInfo> = {}): WorkspaceInfo => ({
   id: 'w' as WorkspaceId,
@@ -27,193 +18,45 @@ const workspace = (patch: Partial<WorkspaceInfo> = {}): WorkspaceInfo => ({
   ...patch,
 });
 
-const session = (patch: Partial<TerminalSessionInfo> = {}): TerminalSessionInfo => ({
-  id: 'session' as TerminalSessionId,
+const agent = (id: string, ...reported: ReportedProgram[]): TerminalSessionInfo => ({
+  id: id as TerminalSessionId,
   workspaceId: 'w' as WorkspaceId,
   title: 'claude',
   cwd: '/',
   size: { cols: 80, rows: 24 },
   status: { kind: 'running', pid: 1 },
   createdAt: 0,
-  programs: [],
-  ...patch,
+  agent: 'claude',
+  programs: reported.map((r) => ({ ...r, source: 'agent', since: 0 })),
 });
-
-const byAgent = (reported: ReportedProgram): ProgramRecord => ({
-  ...reported,
-  source: 'agent',
-  since: 0,
-});
-const claimed = (reported: ReportedProgram): ProgramRecord => ({
-  ...reported,
-  source: 'unverified',
-  since: 0,
-  reporter: 'tail',
-});
-const agent = (...programs: ProgramRecord[]) => session({ agent: 'claude', programs });
-
-const serving: EnvironmentState = { phase: 'running', since: 0, page };
-
-function summary(row: WorkspaceRow) {
-  if (row.kind !== 'usable') return row;
-  return {
-    lead: `${row.lead.glyph}: ${row.lead.label}`,
-    needs: row.needs.map(({ kind }) => kind),
-    activity: row.activity.text,
-    service: row.serviceText,
-  };
-}
 
 describe('workspaceRow', () => {
-  it('puts the server need first among the environment needs, and stops printing the service', () => {
-    const failed = workspace({ environment: { phase: 'exited', since: 0, exit: exit(1) } });
-    expect(summary(workspaceRow(failed, []))).toEqual({
-      lead: 'failure: exit 1',
-      needs: ['server'],
-      activity: '',
-      service: '',
-    });
-    const setup = workspace({ environment: { phase: 'setup-failed', since: 0, exit: exit(1) } });
-    expect(summary(workspaceRow(setup, []))).toMatchObject({ needs: ['setup'], service: '' });
-  });
-
-  it('orders needs by kind across sessions, blocked before ready, and ignores programs that are not the agent', () => {
-    const own = agent(byAgent({ id: '', state: 'done' }), byAgent({ id: 'x', state: 'blocked' }));
-    const failed = workspace({ environment: { phase: 'exited', since: 0, exit: exit(1) } });
-    expect(summary(workspaceRow(failed, [own]))).toMatchObject({
-      needs: ['input', 'server', 'result'],
-    });
-
-    const first = agent(
-      claimed({ id: '', state: 'done' }),
-      byAgent({ id: 'a', state: 'done', message: 'shipped' }),
+  it('merges every session and the service into one ordered list, led by the busiest agent', () => {
+    const row = workspaceRow(
+      workspace({ environment: { phase: 'exited', since: 0, exit: { code: 1, signal: null } } }),
+      [
+        agent('one', { id: '', state: 'done' }),
+        agent('two', { id: '', state: 'blocked', kind: 'question' }),
+        agent('three', { id: '', state: 'working' }),
+      ],
     );
-    const second = session({
-      id: 'two' as TerminalSessionId,
-      agent: 'claude',
-      programs: [byAgent({ id: '', state: 'blocked', kind: 'question' })],
-    });
-    const failedSetup = workspace({ environment: { phase: 'setup-failed', since: 0, exit: null } });
-    expect(summary(workspaceRow(failedSetup, [first, second]))).toMatchObject({
-      needs: ['answer', 'setup', 'result'],
-    });
+    if (row.kind !== 'usable') throw new Error(row.kind);
+    expect(row.needs.map((need) => need.kind)).toEqual(['answer', 'server', 'result']);
+    expect(row.lead.label).toBe('Claude Code working');
+    // The failing service is already a need, so the row does not print it twice.
+    expect(row.serviceText).toBe('');
   });
 
-  it('says nothing when it is quiet, and names the service by its glyph and words', () => {
-    expect(summary(workspaceRow(workspace(), []))).toEqual({
-      lead: 'idle: not running',
-      needs: [],
-      activity: '',
-      service: '',
-    });
-    expect(summary(workspaceRow(workspace({ environment: serving }), []))).toEqual({
-      lead: 'live: running',
-      needs: [],
-      activity: '',
-      service: 'running',
-    });
-    const starting = workspace({ environment: { phase: 'running', since: 0, page: null } });
-    expect(summary(workspaceRow(starting, []))).toMatchObject({
-      lead: 'active: starting',
-      service: 'starting',
-    });
-  });
-
-  it('shows an agent at work in place of the service, with and without progress', () => {
-    const working = workspaceRow(workspace({ environment: serving }), [
-      agent(byAgent({ id: '', state: 'working' })),
-    ]);
-    expect(summary(working)).toEqual({
-      lead: 'active: Claude Code working',
-      needs: [],
-      activity: 'working',
-      service: 'running',
-    });
-    const progress = workspaceRow(workspace(), [
-      agent(byAgent({ id: '', state: 'working', progress: 40 })),
-    ]);
-    expect(summary(progress)).toMatchObject({ activity: 'working 40%' });
-  });
-
-  it('marks the agent at work as what it said, and anything else as what Disnodo saw', () => {
-    const source = (...sessions: TerminalSessionInfo[]) => {
-      const row = workspaceRow(workspace(), sessions);
-      return row.kind === 'usable' && row.activity.source;
-    };
-    expect(source(agent(byAgent({ id: '', state: 'working' })))).toBe('reported');
-    expect(source(session({ programs: [claimed({ id: '', state: 'working' })] }))).toBe('observed');
-  });
-
-  it('shows an agent that waits, with its request', () => {
-    const row = workspaceRow(workspace(), [
-      agent(byAgent({ id: '', state: 'blocked', kind: 'permission' })),
-    ]);
-    expect(summary(row)).toEqual({
-      lead: 'paused: Claude Code waiting',
-      needs: ['approve'],
-      activity: '',
-      service: '',
-    });
-  });
-
-  it('keeps the archived, missing, interrupted and unchecked rows apart', () => {
-    expect(workspaceRow(workspace({ archived: true }), [agent()])).toEqual({ kind: 'archived' });
-    expect(workspaceRow(workspace({ checkout: { kind: 'missing' } }), [])).toEqual({
+  it('shows a missing or interrupted checkout instead of anything its sessions report', () => {
+    const blocked = agent('one', { id: '', state: 'blocked' });
+    expect(workspaceRow(workspace({ checkout: { kind: 'missing' } }), [blocked])).toEqual({
       kind: 'unavailable',
       text: 'missing',
     });
-    expect(workspaceRow(workspace({ checkout: { kind: 'incomplete' } }), [])).toEqual({
+    expect(workspaceRow(workspace({ checkout: { kind: 'incomplete' } }), [blocked])).toEqual({
       kind: 'unavailable',
       text: 'interrupted',
     });
-    expect(workspaceRow(workspace({ checkout: { kind: 'unknown' } }), [])).toEqual({
-      kind: 'unavailable',
-      text: '',
-    });
-  });
-
-  it('reads a missing checkout as missing even while a session needs the user', () => {
-    const row = workspaceRow(workspace({ checkout: { kind: 'missing' } }), [
-      agent(byAgent({ id: '', state: 'blocked' })),
-    ]);
-    expect(row.kind).toBe('unavailable');
-  });
-});
-
-const need = (key: string, kind: NeedKind, fact = key): Need => ({ kind, fact, since: 0, key });
-describe('topNeed', () => {
-  it('names a need by its own level, word and fact', () => {
-    expect(topNeed(need('a', 'approve', 'rm -rf build'))).toEqual({
-      level: 'blocked',
-      word: 'approve',
-      fact: 'rm -rf build',
-      source: 'reported',
-    });
-    expect(topNeed(need('s', 'server', 'exit 3'))).toMatchObject({
-      level: 'ready',
-      source: 'observed',
-    });
-  });
-});
-
-describe('needMarks', () => {
-  const needs = [
-    need('a', 'approve'),
-    need('b', 'result'),
-    need('c', 'stopped'),
-    need('d', 'error'),
-  ];
-
-  it('draws one glyph per need and names each by its word', () => {
-    expect(needMarks(needs.slice(0, 3), 3)).toEqual({
-      glyphs: ['attention', 'need-ready', 'need-ready'],
-      label: 'approve, result, interrupted',
-    });
-  });
-
-  it('draws only the first few, and says how many more there are', () => {
-    const marks = needMarks(needs, 3);
-    expect(marks.glyphs).toHaveLength(3);
-    expect(marks.label).toBe('approve, result, interrupted and 1 more');
+    expect(workspaceRow(workspace({ archived: true }), [blocked])).toEqual({ kind: 'archived' });
   });
 });

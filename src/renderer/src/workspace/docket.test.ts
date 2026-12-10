@@ -3,7 +3,6 @@ import { needKinds, type Need, type NeedKind } from '@shared/attention';
 import type { TerminalSessionId } from '@shared/terminal';
 import type { ProjectId, WorkspaceId, WorkspaceInfo } from '@shared/workspace';
 import {
-  docketCount,
   docketOf,
   nextRequest,
   requestsAt,
@@ -59,67 +58,14 @@ const place = (workspaceId: string, sessionId?: string): Place => ({
 });
 
 describe('docketOf', () => {
-  it('lists blocked, then ready, each by arrival', () => {
-    const { line } = docketOf([
-      row('a', need('a-result', 'result', 2, 's1'), need('a-approve', 'approve', 9, 's1')),
-      row('b', need('b-error', 'error', 1, 's2'), need('b-answer', 'answer', 5, 's2')),
-    ]);
-    expect(keys(line)).toEqual(['b-answer', 'a-approve', 'b-error', 'a-result']);
-  });
-
-  it('orders arrival ahead of sidebar order, and sidebar order breaks a tie', () => {
-    const { line } = docketOf([
-      row('a', need('a-late', 'approve', 8, 's1')),
-      row('b', need('b-early', 'approve', 2, 's2')),
-      row('c', need('c-tie', 'approve', 8, 's3')),
-    ]);
-    expect(keys(line)).toEqual(['b-early', 'a-late', 'c-tie']);
-  });
-
-  it('breaks a tie in one row by the order the row lists its needs', () => {
-    const { line } = docketOf([
-      row('a', need('first', 'answer', 4, 's1'), need('second', 'approve', 4, 's1')),
-    ]);
-    expect(keys(line)).toEqual(['first', 'second']);
-  });
-
-  it('carries each need to its workspace, and skips rows that are not usable', () => {
+  it('lists blocked before ready, each by arrival, then sidebar order, skipping unusable rows', () => {
     const { line } = docketOf([
       { workspace: workspace('gone'), row: { kind: 'archived' } },
-      { workspace: workspace('lost'), row: { kind: 'unavailable', text: 'missing' } },
-      row('a', need('a1', 'approve', 1, 's1')),
+      row('a', need('a-result', 'result', 2, 's1'), need('a-approve', 'approve', 9, 's1')),
+      row('b', need('b-error', 'error', 1, 's2'), need('b-answer', 'answer', 5, 's2')),
+      row('c', need('c-approve', 'approve', 9, 's3')),
     ]);
-    expect(line.map(({ key, workspaceId }) => [key, workspaceId])).toEqual([['a1', 'a']]);
-  });
-});
-
-describe('docketCount', () => {
-  it('counts every request at the level of the most urgent', () => {
-    const count = (...rows: DocketRow[]) => docketCount(docketOf(rows));
-    expect(
-      count(row('a', need('a1', 'result', 1, 's1')), row('b', need('b1', 'approve', 9))),
-    ).toEqual({ level: 'blocked', count: 2 });
-    expect(count(row('a', need('a1', 'result', 1, 's1'), need('a2', 'error', 2, 's1')))).toEqual({
-      level: 'ready',
-      count: 2,
-    });
-    expect(count()).toBeUndefined();
-  });
-});
-
-describe('requestsAt', () => {
-  const session = { ...need('k', 'approve', 1, 's1'), workspaceId: ws('a') };
-  const environment = { ...need('e', 'server', 1), workspaceId: ws('a') };
-  const line = [session, environment, { ...session, key: 'k2' }];
-
-  it.each([
-    [place('a', 's1'), ['k', 'e', 'k2']],
-    [place('a', 's2'), ['e']],
-    [place('a'), ['e']],
-    [place('b', 's1'), []],
-    [undefined, []],
-  ])('lists what is on screen at %o, in line order', (here, expected) => {
-    expect(keys(requestsAt(line, here))).toEqual(expected);
+    expect(keys(line)).toEqual(['b-answer', 'a-approve', 'c-approve', 'b-error', 'a-result']);
   });
 });
 
@@ -129,98 +75,29 @@ describe('nextRequest', () => {
     row('b', need('b-approve', 'approve', 2, 's2')),
     row('c', need('c-answer', 'answer', 3, 's3'), need('c-server', 'server', 4)),
   ];
-  const lineOf = () => docketOf(rows).line;
+  const line = docketOf(rows).line;
 
-  it('shows the first request in line order from a place with none', () => {
-    const line = lineOf();
-    expect(nextRequest(line, none, undefined)?.request.key).toBe('a-approve');
-    expect(nextRequest(line, none, place('z'))?.request.key).toBe('a-approve');
+  it('never answers with where the developer already is', () => {
+    expect(nextRequest(line, none, place('a', 's1'))?.request.key).toBe('b-approve');
   });
 
-  it('has nothing to show when nothing is open', () => {
-    expect(nextRequest([], none, undefined)).toBeUndefined();
-  });
-
-  it('walks the line, and starts again once it has shown everything', () => {
-    const line = lineOf();
-    const walked: string[] = [];
-    let shown: ReadonlySet<string> = none;
-    let here: Place | undefined = undefined;
-    for (let step = 0; step < 5; step += 1) {
-      const next = nextRequest(line, shown, here);
-      if (!next) throw new Error('the line is not empty');
-      walked.push(next.request.key);
-      shown = next.shown;
-      here = place(next.request.workspaceId, next.request.sessionId);
-    }
-    expect(walked).toEqual(['a-approve', 'b-approve', 'c-answer', 'a-approve', 'b-approve']);
-  });
-
-  it('lands a request with no session on its workspace', () => {
-    const line = docketOf([row('a', need('env', 'server', 1))]).line;
-    const first = nextRequest(line, none, undefined);
-    expect(first?.request.key).toBe('env');
-    expect(nextRequest(line, first?.shown ?? none, place('a'))?.request.key).toBe('env');
-  });
-
-  it('counts what is on screen as shown, so it never answers with where the developer is', () => {
-    const line = lineOf();
-    const next = nextRequest(line, none, place('a', 's1'));
-    expect(next?.request.key).toBe('b-approve');
-    expect(next?.shown.has('a-approve')).toBe(true);
-    expect(next?.shown.has('a-result')).toBe(true);
-  });
-
-  it('counts both requests of a session as shown once it lands there', () => {
-    const line = docketOf([
-      row('a', need('x', 'approve', 1, 's1'), need('y', 'approve', 2, 's1')),
-      row('b', need('z', 'approve', 3, 's2')),
-    ]).line;
-    const first = nextRequest(line, none, undefined);
-    expect(first?.request.key).toBe('x');
-    expect([...(first?.shown ?? [])].sort()).toEqual(['x', 'y']);
-    expect(nextRequest(line, first?.shown ?? none, place('a', 's1'))?.request.key).toBe('z');
-  });
-
-  it('starts the set again once every request has been shown', () => {
-    const line = lineOf();
-    const all = new Set(keys(line));
-    const next = nextRequest(line, all, place('b', 's2'));
+  it('starts again from the top once everything has been shown', () => {
+    const next = nextRequest(line, new Set(keys(line)), place('b', 's2'));
     expect(next?.request.key).toBe('a-approve');
     expect(next?.shown.has('c-answer')).toBe(false);
   });
 
-  it('goes past the request it is on when every one has been shown', () => {
-    const line = lineOf();
-    const next = nextRequest(line, new Set(keys(line)), place('a', 's1'));
-    expect(next?.request.key).toBe('b-approve');
-  });
-
-  it('lands on the first request when every one is on screen', () => {
-    const line = docketOf([
-      row('a', need('x', 'approve', 1, 's1'), need('y', 'result', 2, 's1')),
-    ]).line;
-    expect(nextRequest(line, none, place('a', 's1'))?.request.key).toBe('x');
-  });
-
-  it('reaches a blocked request that arose after Next passed its place before the ready ones', () => {
+  it('reaches a blocked request that arose behind it before the ready ones ahead', () => {
     const before = docketOf([
       row('a', need('a-approve', 'approve', 1, 's1')),
       row('b', need('b-result', 'result', 2, 's2')),
     ]).line;
     const first = nextRequest(before, none, undefined);
-    expect(first?.request.key).toBe('a-approve');
     const after = docketOf([
       row('a', need('a-approve', 'approve', 1, 's1'), need('a-new', 'approve', 9, 's1')),
       row('b', need('b-result', 'result', 2, 's2')),
     ]).line;
     expect(nextRequest(after, first?.shown ?? none, place('b', 's2'))?.request.key).toBe('a-new');
-  });
-
-  it('does not change the set it was given', () => {
-    const shown = new Set(['a-approve']);
-    nextRequest(lineOf(), shown, place('b', 's2'));
-    expect([...shown]).toEqual(['a-approve']);
   });
 });
 

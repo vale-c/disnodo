@@ -35,33 +35,18 @@ async function checkout(): Promise<string> {
   return root;
 }
 
-it('lists tracked and untracked files and leaves ignored ones out', async () => {
+it('lists tracked and untracked files but not ignored ones, and reads text and names binaries', async () => {
   const root = await checkout();
-  const { paths, truncated } = await listFiles(root, gitEnv);
-  expect(paths).toEqual(['.gitignore', 'image.bin', 'new.md', 'src/a.ts']);
-  expect(truncated).toBe(false);
-});
-
-it('reads text, names binaries, and reads nothing outside the checkout', async () => {
-  const root = await checkout();
+  expect(await listFiles(root, gitEnv)).toEqual({
+    paths: ['.gitignore', 'image.bin', 'new.md', 'src/a.ts'],
+    truncated: false,
+  });
   expect(await readWorkspaceFile(root, 'src/a.ts')).toMatchObject({
     kind: 'text',
     text: 'export const a = 1;\n',
     readOnly: null,
   });
   expect(await readWorkspaceFile(root, 'image.bin')).toEqual({ kind: 'binary' });
-
-  await symlink(join(dir, 'outside.txt'), join(root, 'link.txt'));
-  await symlink(dir, join(root, 'up'));
-  for (const path of [
-    '../outside.txt',
-    'src/../../outside.txt',
-    join(dir, 'outside.txt'),
-    'link.txt',
-    'up/outside.txt',
-  ]) {
-    await expect(readWorkspaceFile(root, path)).rejects.toThrow('not inside the task’s folder');
-  }
 });
 
 async function opened(root: string, path: string) {
@@ -122,13 +107,23 @@ it('opens read-only what a save would rewrite or what the disk refuses', async (
   expect(await readFile(join(root, 'locked.txt'), 'utf8')).toBe('locked\n');
 });
 
-it('saves nothing outside the checkout', async () => {
+it('reads and saves nothing outside the checkout', async () => {
   const root = await checkout();
-  const outside = await readWorkspaceFile(join(dir), 'outside.txt');
+  const outside = await readWorkspaceFile(dir, 'outside.txt');
   if (outside.kind !== 'text') throw new Error('fixture');
   await symlink(join(dir, 'outside.txt'), join(root, 'link.txt'));
-  for (const path of ['../outside.txt', join(dir, 'outside.txt'), 'link.txt']) {
-    await expect(writeWorkspaceFile(root, path, 'gotcha\n', outside.version)).rejects.toThrow(
+  await symlink(dir, join(root, 'up'));
+  for (const path of [
+    '../outside.txt',
+    'src/../../outside.txt',
+    join(dir, 'outside.txt'),
+    'link.txt',
+    'up/outside.txt',
+  ]) {
+    await expect(readWorkspaceFile(root, path), path).rejects.toThrow(
+      'not inside the task’s folder',
+    );
+    await expect(writeWorkspaceFile(root, path, 'gotcha\n', outside.version), path).rejects.toThrow(
       'not inside the task’s folder',
     );
   }

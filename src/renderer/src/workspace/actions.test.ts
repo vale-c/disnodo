@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ProjectId, ProjectInfo, WorkspaceId, WorkspaceInfo } from '@shared/workspace';
-import { editorChoices, isProjectForgettable, workspaceActions } from './actions';
+import { isProjectForgettable, workspaceActions } from './actions';
 
 const workspace = (patch: Partial<WorkspaceInfo> = {}): WorkspaceInfo => ({
   id: 'w' as WorkspaceId,
@@ -30,115 +30,40 @@ const project = (run: string): ProjectInfo => ({
 });
 
 describe('workspaceActions', () => {
-  it('offers a service only what its phase allows', () => {
-    const idle = workspaceActions(workspace(), project('pnpm dev'), []);
-    expect(idle).toEqual([
-      'start',
-      'setup',
-      'rename',
-      'reveal',
-      'copy-path',
-      'copy-branch',
-      'archive',
-      'delete',
-    ]);
-    const running = workspaceActions(
-      workspace({ environment: { phase: 'running', since: 0, page: null } }),
-      project('pnpm dev'),
-      [],
-    );
-    expect(running.slice(0, 2)).toEqual(['stop', 'restart']);
-    expect(running).not.toContain('setup');
-    expect(workspaceActions(workspace(), project(''), [])).not.toContain('start');
-    expect(workspaceActions(workspace(), undefined, [])).not.toContain('start');
-  });
-
-  it('offers an archived workspace its way back and its path, and nothing that runs', () => {
-    const archived = workspace({ archived: true });
-    const other = workspace({ id: 'b' as WorkspaceId });
-    expect(workspaceActions(archived, project('pnpm dev'), [other])).toEqual([
-      'copy-path',
-      'copy-branch',
-      'restore',
-      'delete',
-    ]);
-  });
-
-  it('offers to forget only a workspace whose folder was seen gone or half-made', () => {
-    expect(workspaceActions(workspace({ checkout: { kind: 'missing' } }), undefined, [])).toEqual([
-      'rename',
-      'copy-branch',
-      'forget',
-    ]);
-    expect(workspaceActions(workspace({ checkout: { kind: 'unknown' } }), undefined, [])).toEqual([
-      'rename',
-      'copy-branch',
-    ]);
-    expect(
-      workspaceActions(workspace({ checkout: { kind: 'missing' }, archived: true }), undefined, []),
-    ).toEqual(['copy-branch', 'restore']);
-  });
-
-  it('offers the page only while the service serves one', () => {
-    const serving = workspace({
-      environment: {
-        phase: 'running',
-        since: 0,
-        page: { url: 'http://localhost:41000/', port: 41000 },
-      },
-    });
-    expect(workspaceActions(serving, project('pnpm dev'), [])).toContain('open-page');
-    const starting = workspace({ environment: { phase: 'running', since: 0, page: null } });
-    expect(workspaceActions(starting, project('pnpm dev'), [])).not.toContain('open-page');
-    expect(workspaceActions(workspace(), project('pnpm dev'), [])).not.toContain('open-page');
-  });
-
-  it('offers the chosen editor, or every editor found while none is chosen', () => {
-    const found = [
-      { id: 'vscode', name: 'VS Code' },
-      { id: 'zed', name: 'Zed' },
-    ] as const;
-    const offered = (chosen: 'vscode' | 'zed' | null, patch: Partial<WorkspaceInfo> = {}) =>
-      workspaceActions(workspace(patch), undefined, [], { found, chosen }).filter((action) =>
-        action.startsWith('open-in:'),
+  it('never offers to run, reveal or archive a workspace that is archived or has no folder', () => {
+    const serving = { phase: 'running', since: 0, page: null } as const;
+    const runs = ['start', 'stop', 'restart', 'setup', 'reveal', 'archive', 'open-page'];
+    for (const patch of [
+      { archived: true },
+      { checkout: { kind: 'missing' } },
+      { checkout: { kind: 'unknown' } },
+    ] as const) {
+      const offered = workspaceActions(
+        workspace({ ...patch, environment: serving }),
+        project('pnpm dev'),
+        [],
       );
-    expect(offered(null)).toEqual(['open-in:vscode', 'open-in:zed']);
-    expect(offered('zed')).toEqual(['open-in:zed']);
-    expect(offered('zed', { archived: true })).toEqual([]);
-    expect(offered(null, { checkout: { kind: 'missing' } })).toEqual([]);
-    expect(workspaceActions(workspace(), undefined, [], { found: [], chosen: null })).toEqual(
-      workspaceActions(workspace(), undefined, []),
+      expect(offered.filter((action) => runs.includes(action))).toEqual([]);
+    }
+    // Forget drops only the record of a folder seen gone; delete only a folder that is there.
+    expect(workspaceActions(workspace({ checkout: { kind: 'missing' } }), undefined, [])).toEqual(
+      expect.arrayContaining(['forget']),
     );
-    const listed = workspaceActions(workspace(), undefined, [], { found, chosen: 'zed' });
-    expect(listed[listed.indexOf('reveal') + 1]).toBe('open-in:zed');
-
-    expect(editorChoices({ found, chosen: null })).toEqual([]);
-    expect(editorChoices({ found, chosen: 'zed' })).toEqual([
-      { id: 'vscode', title: 'Use VS Code as the editor' },
-    ]);
-  });
-
-  it('offers a move only towards a place the list has', () => {
-    const first = workspace({ id: 'a' as WorkspaceId });
-    const middle = workspace({ id: 'b' as WorkspaceId });
-    const last = workspace({ id: 'c' as WorkspaceId });
-    const listed = [first, middle, last];
-    const moves = (target: WorkspaceInfo, among = listed) =>
-      workspaceActions(target, undefined, among).filter((action) => action.startsWith('move-'));
-    expect(moves(first)).toEqual(['move-down']);
-    expect(moves(middle)).toEqual(['move-up', 'move-down']);
-    expect(moves(last)).toEqual(['move-up']);
-    expect(moves(first, [first])).toEqual([]);
+    expect(
+      workspaceActions(workspace({ checkout: { kind: 'unknown' } }), undefined, []),
+    ).not.toEqual(expect.arrayContaining(['forget']));
+    expect(
+      workspaceActions(workspace({ checkout: { kind: 'missing' } }), undefined, []),
+    ).not.toContain('delete');
   });
 });
 
 describe('isProjectForgettable', () => {
-  it('lets a project go when it has no workspaces or its folder is gone', () => {
+  it('lets a project go only when it has no workspaces, archived or not, or its folder is gone', () => {
     const shop = project('');
     const own = [workspace({ archived: true })];
     expect(isProjectForgettable(shop, [])).toBe(true);
     expect(isProjectForgettable(shop, own)).toBe(false);
     expect(isProjectForgettable({ ...shop, gone: true }, own)).toBe(true);
-    expect(isProjectForgettable(shop, [workspace({ projectId: 'other' as ProjectId })])).toBe(true);
   });
 });

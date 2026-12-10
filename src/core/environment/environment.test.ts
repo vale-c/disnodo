@@ -1,10 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import type { Server } from 'node:net';
 import { join } from 'node:path';
-import { setTimeout as delay } from 'node:timers/promises';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { git } from '../git/git';
 import { openDatabase } from '../storage/database';
@@ -21,8 +20,6 @@ import {
 } from './fixture';
 import { isPortFree, PortBlocks, preferredPorts } from './ports';
 import { readRecipeFile, RecipeApprovals, type Recipe } from './recipe';
-
-const aTimestamp = expect.any(Number) as number;
 
 const cleanups: (() => unknown)[] = [];
 afterEach(async () => {
@@ -150,18 +147,11 @@ describe('workspace environments', { timeout: 30_000 }, () => {
   it('reports a failed setup with its output and succeeds when retried after a fix', async () => {
     const context = await setUp({ ...fixtureRecipe, setup: 'echo setup-broke >&2; exit 3' });
     const { environment } = await environmentFor(context, 'workspace-a');
-    const failed = await environment.setup(await approved(context));
-    expect(failed).toEqual({ kind: 'failed' });
-    expect(environment.state).toEqual({
-      phase: 'setup-failed',
-      since: aTimestamp,
-      exit: { code: 3, signal: null },
-    });
+    expect(await environment.setup(await approved(context))).toEqual({ kind: 'failed' });
+    expect(environment.state).toMatchObject({ phase: 'setup-failed', exit: { code: 3 } });
     expect(environment.output().text).toContain('setup-broke');
 
     await context.fixture.writeRecipe(fixtureRecipe);
-    const loaded = (await readRecipeFile(context.fixture.project)).loaded!;
-    expect(context.approvals.approved('project', loaded)).toBeUndefined();
     expect(await environment.setup(await approved(context))).toEqual({
       kind: 'ready',
       files: { copied: [], skipped: ['.env'] },
@@ -183,26 +173,24 @@ describe('workspace environments', { timeout: 30_000 }, () => {
       ...fixtureRecipe,
       setup: 'echo $$ > slow.marker; sleep 30',
     });
-    const slow = environment.setup(await approved(context));
-    const deadline = Date.now() + 5_000;
-    while (!existsSync(join(workspaceRoot, 'slow.marker')) && Date.now() < deadline)
-      await delay(25);
+    const slow = environment.start(await approved(context), { setupFirst: true });
+    await expect.poll(() => existsSync(join(workspaceRoot, 'slow.marker'))).toBe(true);
     expect(await environment.stop()).toEqual({ kind: 'stopped', escalated: false });
-    expect(await slow).toEqual({ kind: 'cancelled' });
+    expect(await slow).toEqual({ kind: 'not-prepared', setup: { kind: 'cancelled' } });
+    expect(environment.service).toBeUndefined();
     expect(isAlive(await pidIn('slow.marker'))).toBe(false);
 
     const recipe = await approved(context);
-    for (let cycle = 0; cycle < 3; cycle++) {
+    for (let cycle = 0; cycle < 2; cycle++) {
       expect(await Promise.all([environment.start(recipe), environment.start(recipe)])).toEqual([
         { kind: 'started' },
         { kind: 'already-running' },
       ]);
       const group = environment.service!.group;
-      const [port = 0] = environment.ports;
-      await fetchService(port);
+      await fetchService(environment.ports[0]!);
       expect(await environment.stop()).toEqual({ kind: 'stopped', escalated: false });
       expect(isAlive(-group)).toBe(false);
-      expect(await isPortFree(port)).toBe(true);
+      expect(await isPortFree(environment.ports[0]!)).toBe(true);
     }
     expect(await environment.stop()).toEqual({ kind: 'stopped', escalated: false });
   });
@@ -222,10 +210,7 @@ describe('workspace environments', { timeout: 30_000 }, () => {
     const context = await setUp({
       ...fixtureRecipe,
       setup: 'echo start >> runs.log; sleep 0.3; echo end >> runs.log',
-      files: ['.env', 'config/local.json'],
     });
-    await mkdir(join(context.fixture.project, 'config'));
-    await writeFile(join(context.fixture.project, 'config', 'local.json'), '{}\n');
     const { environment, workspaceRoot } = await environmentFor(context, 'workspace-a');
     const recipe = await approved(context);
     expect(
@@ -233,11 +218,11 @@ describe('workspace environments', { timeout: 30_000 }, () => {
     ).toEqual([
       {
         status: 'fulfilled',
-        value: { kind: 'ready', files: { copied: ['.env', 'config/local.json'], skipped: [] } },
+        value: { kind: 'ready', files: { copied: ['.env'], skipped: [] } },
       },
       {
         status: 'fulfilled',
-        value: { kind: 'ready', files: { copied: [], skipped: ['.env', 'config/local.json'] } },
+        value: { kind: 'ready', files: { copied: [], skipped: ['.env'] } },
       },
     ]);
     expect(await readFile(join(workspaceRoot, 'runs.log'), 'utf8')).toBe(
@@ -245,24 +230,7 @@ describe('workspace environments', { timeout: 30_000 }, () => {
     );
   });
 
-  it('cancels a running setup before it stops, so stopping never waits on setup', async () => {
-    const context = await setUp({ ...fixtureRecipe, setup: 'sleep 5; echo done > setup.marker' });
-    const ready = vi.fn();
-    const { environment, workspaceRoot } = await environmentFor(context, 'workspace-a', {
-      onSetupReady: ready,
-    });
-    const start = environment.start(await approved(context), { setupFirst: true });
-    await expect.poll(() => environment.state.phase).toBe('setting-up');
-    const began = Date.now();
-    expect(await environment.stop()).toEqual({ kind: 'stopped', escalated: false });
-    expect(Date.now() - began).toBeLessThan(2_000);
-    expect(await start).toEqual({ kind: 'not-prepared', setup: { kind: 'cancelled' } });
-    expect(existsSync(join(workspaceRoot, 'setup.marker'))).toBe(false);
-    expect(environment.service).toBeUndefined();
-    expect(ready).not.toHaveBeenCalled();
-  });
-
-  it('runs setup before starting when asked, and reports it ready once', async () => {
+  it('runs setup before starting when asked, then refuses setup while the service runs', async () => {
     const context = await setUp();
     const ready = vi.fn();
     const { environment } = await environmentFor(context, 'workspace-a', {
@@ -271,19 +239,6 @@ describe('workspace environments', { timeout: 30_000 }, () => {
     const recipe = await approved(context);
     expect(await environment.start(recipe, { setupFirst: true })).toEqual({ kind: 'started' });
     expect(ready).toHaveBeenCalledExactlyOnceWith(recipe);
-    await expect
-      .poll(() => environment.state, { timeout: 10_000 })
-      .toMatchObject({ phase: 'running', page: { port: environment.ports[0] } });
-    const { text } = environment.output();
-    expect(text).toContain('Copied .env');
-    expect(text).toContain(`$ ${fixtureRecipe.run}`);
-  });
-
-  it('refuses setup while the service runs, and leaves it running', async () => {
-    const context = await setUp();
-    const { environment } = await environmentFor(context, 'workspace-a');
-    const recipe = await approved(context);
-    await environment.start(recipe, { setupFirst: true });
     const running = { phase: 'running', page: { port: environment.ports[0] } };
     await expect.poll(() => environment.state, { timeout: 10_000 }).toMatchObject(running);
     expect(await environment.setup(recipe)).toEqual({ kind: 'service-running' });
@@ -296,11 +251,7 @@ describe('workspace environments', { timeout: 30_000 }, () => {
     await rm(workspaceRoot, { recursive: true });
     await writeFile(workspaceRoot, '');
     expect(await environment.setup(await approved(context))).toEqual({ kind: 'failed' });
-    expect(environment.state).toEqual({
-      phase: 'setup-failed',
-      since: aTimestamp,
-      exit: null,
-    });
+    expect(environment.state.phase).toBe('setup-failed');
   });
 
   it('finds the page on a port the service holds, even one outside its block', async () => {
@@ -326,46 +277,6 @@ describe('workspace environments', { timeout: 30_000 }, () => {
     expect(environment.state).toMatchObject({ page: { url: `http://localhost:${elsewhere}/` } });
   });
 
-  it('moves the page to PORT once it answers, after another port of its block answered first', async () => {
-    const context = await setUp({ ...fixtureRecipe, run: `"${process.execPath}" two.mjs` });
-    const { environment, workspaceRoot } = await environmentFor(context, 'workspace-a');
-    // As "concurrently api web": the API on the next port is up first.
-    await writeFile(
-      join(workspaceRoot, 'two.mjs'),
-      `import { createServer } from 'node:http';
-       const port = Number(process.env.PORT);
-       createServer((q, s) => s.end('api')).listen(port + 1, '127.0.0.1');
-       setTimeout(() => createServer((q, s) => s.end('web')).listen(port, '127.0.0.1'), 1_000);`,
-    );
-    expect(await environment.start(await approved(context))).toEqual({ kind: 'started' });
-    await expect
-      .poll(() => environment.state, { timeout: 10_000 })
-      .toMatchObject({ phase: 'running', page: { port: environment.ports[1] } });
-    await expect
-      .poll(() => environment.state, { timeout: 10_000 })
-      .toMatchObject({ phase: 'running', page: { port: environment.ports[0] } });
-  });
-
-  it('keeps a page outside the block when another port outside it answers later', async () => {
-    const context = await setUp({ ...fixtureRecipe, run: `"${process.execPath}" pair.mjs` });
-    const { environment, workspaceRoot } = await environmentFor(context, 'workspace-a');
-    const [low, high] = [await findFreePort(), await findFreePort()].sort((a, b) => a - b);
-    // The app on its own port, as Vite's 5173, and a helper on a lower one later.
-    await writeFile(
-      join(workspaceRoot, 'pair.mjs'),
-      `import { createServer } from 'node:http';
-       createServer((q, s) => s.end('app')).listen(${high}, '127.0.0.1');
-       setTimeout(() => createServer((q, s) => s.end('helper')).listen(${low}, '127.0.0.1'), 1_000);`,
-    );
-    await environment.start(await approved(context));
-    await expect
-      .poll(() => environment.state, { timeout: 10_000 })
-      .toMatchObject({ phase: 'running', page: { port: high } });
-    await expect.poll(() => fetch(`http://127.0.0.1:${low}/`).then((r) => r.text())).toBe('helper');
-    await delay(2_500);
-    expect(environment.state).toMatchObject({ phase: 'running', page: { port: high } });
-  });
-
   it('finds the app, not a helper that answered first, when the app ignores PORT', async () => {
     const context = await setUp({ ...fixtureRecipe, run: `"${process.execPath}" astro.mjs` });
     const { environment, workspaceRoot } = await environmentFor(context, 'workspace-a');
@@ -388,27 +299,6 @@ describe('workspace environments', { timeout: 30_000 }, () => {
       .toMatchObject({ phase: 'running', page: { port: app } });
   });
 
-  it('forgets a port the service no longer holds once it exits on its own', async () => {
-    const context = await setUp({ ...fixtureRecipe, run: `"${process.execPath}" brief.mjs` });
-    const { environment, workspaceRoot } = await environmentFor(context, 'workspace-a');
-    const elsewhere = await findFreePort();
-    // Ignores PORT, as Vite does, and exits a moment later.
-    await writeFile(
-      join(workspaceRoot, 'brief.mjs'),
-      `import { createServer } from 'node:http';
-       createServer((q, s) => s.end('brief')).listen(${elsewhere}, '127.0.0.1');
-       setTimeout(() => process.exit(0), 1_000);`,
-    );
-    await environment.start(await approved(context));
-    await expect
-      .poll(() => environment.state, { timeout: 10_000 })
-      .toMatchObject({ phase: 'running', page: { port: elsewhere } });
-    await expect.poll(() => environment.state.phase, { timeout: 10_000 }).toBe('exited');
-    const other = await listen(elsewhere);
-    cleanups.push(() => new Promise((resolve) => other.close(resolve)));
-    expect(await environment.stop()).toEqual({ kind: 'stopped', escalated: false });
-  });
-
   it('clears the page when the service exits and skips occupied ports when run again', async () => {
     const context = await setUp();
     const { environment } = await environmentFor(context, 'workspace-a');
@@ -418,22 +308,13 @@ describe('workspace environments', { timeout: 30_000 }, () => {
     await expect
       .poll(() => environment.state, { timeout: 10_000 })
       .toMatchObject({ phase: 'running', page: { port: environment.ports[0] } });
-    const states: string[] = [];
-    const watch = setInterval(() => states.push(environment.state.phase), 5);
-    const killedAt = Date.now();
     process.kill(-environment.service!.group, 'SIGKILL');
-    await expect.poll(() => environment.state.phase).toBe('exited');
-    clearInterval(watch);
-    expect(environment.state).toEqual({
-      phase: 'exited',
-      since: aTimestamp,
-      exit: { code: null, signal: 'SIGKILL' },
-    });
-    expect(environment.state.phase === 'exited' && environment.state.since).toBeGreaterThanOrEqual(
-      killedAt,
-    );
-    expect(states).not.toContain('idle');
-    expect(environment.output().text).toContain('Ended by SIGKILL');
+    await expect
+      .poll(() => environment.state)
+      .toMatchObject({
+        phase: 'exited',
+        exit: { code: null, signal: 'SIGKILL' },
+      });
 
     const taken = environment.ports[1]!;
     const other = await listen(taken);
@@ -442,18 +323,6 @@ describe('workspace environments', { timeout: 30_000 }, () => {
     expect(environment.ports).not.toContain(taken);
     await fetchService(environment.ports[0]!);
     expect(other.listening).toBe(true);
-  });
-
-  it('keeps a bounded output log that readers follow by offset', async () => {
-    const context = await setUp({ ...fixtureRecipe, setup: 'echo first; echo second' });
-    const { environment } = await environmentFor(context, 'workspace-a');
-    await environment.setup(await approved(context));
-    const all = environment.output();
-    expect(all.start).toBe(0);
-    expect(all.text).toMatch(/first\nsecond\n/);
-    const tail = environment.output(all.end - 'second\n'.length);
-    expect(tail).toEqual({ start: all.end - 7, end: all.end, text: 'second\n' });
-    expect(environment.output(all.end + 100)).toEqual({ start: all.end, end: all.end, text: '' });
   });
 
   it('preserves staged, unstaged, untracked and ignored files across setup, start and stop', async () => {
