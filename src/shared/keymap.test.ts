@@ -84,7 +84,6 @@ describe('keymap', () => {
       'settings.open': true,
       'agent.new': true,
       'agent.followUp': true,
-      'app.quitAndStop': true,
     };
     const commands = [
       ...(Object.keys(application) as AppCommandId[]),

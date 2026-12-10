@@ -53,7 +53,9 @@ describe('agents', () => {
     const prompt = `fix "it's" $(rm -rf ~); exit`;
     const quoted = `'fix "it'\\''s" $(rm -rf ~); exit'`;
     const extra = ['--model', 'x'];
-    expect(line('codex', shell, { extra, prompt })).toBe(`codex '--model' 'x' ${quoted}${reopen}`);
+    expect(line('codex', shell, { extra, prompt })).toBe(
+      `codex '--no-daemon' '--model' 'x' ${quoted}${reopen}`,
+    );
     expect(line('qwen', shell, { extra, prompt })).toBe(
       `qwen '--model' 'x' '-i' ${quoted}${reopen}`,
     );
@@ -64,7 +66,9 @@ describe('agents', () => {
       command: { args: ['-l', '-i', '-c', `aider '--model' 'x'${reopen}`, 'disnodo-agent'] },
       paste: prompt,
     });
-    expect(line('codex', shell, { prompt: '--help' })).toBe(`codex ' --help'${reopen}`);
+    expect(line('codex', shell, { prompt: '--help' })).toBe(
+      `codex '--no-daemon' ' --help'${reopen}`,
+    );
   });
 
   it('starts Claude Code under a chosen id and resumes each agent its own way', () => {
@@ -76,9 +80,11 @@ describe('agents', () => {
     expect(line('claude', shell, { extra, prompt: 'go', sessionId: id, resume: true })).toBe(
       `claude '--resume' '${id}' '--model' 'x'${reopen}`,
     );
-    expect(line('codex', shell, { extra, prompt: 'go' })).toBe(`codex '--model' 'x' 'go'${reopen}`);
+    expect(line('codex', shell, { extra, prompt: 'go' })).toBe(
+      `codex '--no-daemon' '--model' 'x' 'go'${reopen}`,
+    );
     expect(line('codex', shell, { extra, sessionId: id, resume: true })).toBe(
-      `codex 'resume' '${id}' '--model' 'x'${reopen}`,
+      `codex '--no-daemon' 'resume' '${id}' '--model' 'x'${reopen}`,
     );
     expect(() => line('claude', shell, { resume: true })).toThrow(/only by a session id/);
     expect(() => line('codex', shell, { resume: true })).toThrow(/only by a session id/);

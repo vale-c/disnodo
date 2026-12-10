@@ -31,7 +31,6 @@ test('renderer is served from the app scheme with no Node access', async () => {
       'workspaces',
       'settings',
       'toggleDevTools',
-      'quitAndStopAll',
       'openLink',
       'onCommand',
       'notify',
@@ -95,7 +94,7 @@ test('new windows and foreign navigation are denied', async () => {
 
 test('only web addresses leave for the browser, and the window names no command', async () => {
   const { app, window: page, workspace } = launched;
-  // Whatever the window sends, the runtime decides. Each of these can start a program.
+  // Whatever the window sends, the main process decides. Each of these can start a program.
   for (const address of [
     'file:///etc/passwd',
     'javascript:alert(1)',

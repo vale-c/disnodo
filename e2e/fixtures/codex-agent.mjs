@@ -12,7 +12,7 @@ if (args.length === 1 && args[0] === '--version') {
   process.exit(0);
 }
 appendFileSync(process.env.CODEX_ARGS_LOG, `${JSON.stringify(args)}\n`);
-if (args[0] !== 'resume') {
+if (!args.includes('resume')) {
   const now = new Date();
   const two = (n) => String(n).padStart(2, '0');
   const folder = join(

@@ -6,7 +6,6 @@ import type { ProgramRecord } from '@shared/terminal';
 import type { WorkspaceId } from '@shared/workspace';
 import { TerminalHost } from './terminal-host';
 import { ProgramStatus } from './program-status';
-import { spawnHere } from './test-spawner';
 
 const procfs = vi.hoisted(() => ({ failing: false }));
 
@@ -59,9 +58,9 @@ describe('ProgramStatus', () => {
 
 describe('terminal queries', () => {
   it('are left to the attached window', async () => {
-    const host = new TerminalHost({ baseEnv: process.env, platform: 'linux', spawner: spawnHere });
+    const host = new TerminalHost({ baseEnv: process.env, platform: 'linux' });
     try {
-      const { id } = await host.create({
+      const { id } = host.create({
         workspaceId: 'test-workspace' as WorkspaceId,
         cwd: tmpdir(),
         size: { cols: 80, rows: 24 },
@@ -101,10 +100,9 @@ describe('an agent session whose launch cannot be read for a while', () => {
     const host = new TerminalHost({
       baseEnv: { ...process.env, PS1: '$ ' },
       platform: 'linux',
-      spawner: spawnHere,
     });
     try {
-      await agentSession(
+      agentSession(
         host,
         // The reports as `printf` writes them: ESC, BEL and the closing backslash in octal.
         `sh -c 'printf "\\033]7501;state=working\\033\\134"; sleep 0.6; printf "\\033]133;A\\007"; sleep 1.5'`,
@@ -127,14 +125,10 @@ describe('an agent session whose launch cannot be read for a while', () => {
     const host = new TerminalHost({
       baseEnv: { ...process.env, PS1: '$ ' },
       platform: 'linux',
-      spawner: spawnHere,
     });
     try {
       procfs.failing = true;
-      await agentSession(
-        host,
-        `sh -c 'sleep 1.6; printf "\\033]7501;state=done\\033\\134"; sleep 0.5'`,
-      );
+      agentSession(host, `sh -c 'sleep 1.6; printf "\\033]7501;state=done\\033\\134"; sleep 0.5'`);
       // Past the once-a-second launch check, which fails this time.
       await new Promise((resolve) => setTimeout(resolve, 1_300));
       procfs.failing = false;

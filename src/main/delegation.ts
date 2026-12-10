@@ -159,7 +159,7 @@ export class Delegation {
   /** Only a past session can be resumed into its delegating place: other work is dropped. */
   #load(): void {
     const { host, store } = this.#options;
-    // Past sessions, and live ones the persistent runtime kept through the restart.
+    // Only past sessions: nothing an earlier run started is still running.
     const sessions = new Map(host.list().map((session) => [session.id, session.status.kind]));
     let links: DelegationLink[] = [];
     try {
@@ -299,7 +299,7 @@ export class Delegation {
           request.from === undefined ? undefined : from.path,
         );
         const agent = request.agent ?? this.#options.defaultAgent();
-        const session = await host.create(
+        const session = host.create(
           await launch({
             workspaceId: workspace.id,
             size: delegateSize,

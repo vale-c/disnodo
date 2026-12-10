@@ -1,27 +1,24 @@
-import { app, type BrowserWindow } from 'electron';
+import { app, BrowserWindow } from 'electron';
 import { confirmEnding } from './confirmation';
 
 interface QuitFlowOptions {
-  /** With `everything`, every terminal's; otherwise those that do not outlive the app. */
-  readonly runningJobs: (everything: boolean) => Promise<readonly string[]>;
+  readonly runningJobs: () => Promise<readonly string[]>;
   readonly unsavedFiles: () => readonly string[];
   readonly forgetUnsaved: () => void;
-  /** With `everything`, also the sessions that would keep running. The app exits once it settles. */
-  readonly shutdown: (everything: boolean) => Promise<unknown>;
+  /** Ends every terminal and service; the app exits once it settles. */
+  readonly shutdown: () => Promise<unknown>;
   readonly window: () => BrowserWindow | undefined;
 }
 
 /** Asks before ending running jobs or losing unsaved edits. On macOS closing the window asks only about unsaved edits. */
 export function installQuitFlow(options: QuitFlowOptions): {
   readonly guardWindow: (window: BrowserWindow) => void;
-  readonly quitAndStopAll: () => void;
 } {
   let state: 'idle' | 'confirming' | 'stopping' | 'done' = 'idle';
-  let everything = false;
 
   const confirmed = async () => {
     try {
-      const jobs = await options.runningJobs(everything);
+      const jobs = await options.runningJobs();
       const unsaved = options.unsavedFiles();
       const contents = options.window()?.webContents;
       return (
@@ -37,12 +34,13 @@ export function installQuitFlow(options: QuitFlowOptions): {
   const confirmThenShutDown = async () => {
     if (!(await confirmed())) {
       state = 'idle';
-      everything = false;
       return;
     }
     state = 'stopping';
+    // Gone at once; stopping what ran can take a few seconds.
+    for (const window of BrowserWindow.getAllWindows()) window.hide();
     try {
-      await options.shutdown(everything);
+      await options.shutdown();
     } catch (error) {
       console.error('[quit] shutdown failed', error);
     }
@@ -80,12 +78,5 @@ export function installQuitFlow(options: QuitFlowOptions): {
       app.quit();
     });
   };
-  return {
-    guardWindow,
-    quitAndStopAll: () => {
-      if (state !== 'idle') return;
-      everything = true;
-      app.quit();
-    },
-  };
+  return { guardWindow };
 }

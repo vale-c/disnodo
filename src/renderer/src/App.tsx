@@ -912,13 +912,6 @@ export function App() {
         if (activeSession && canFollowUp(activeSession)) composeFollowUp(activeSession);
       },
     },
-    'app.quitAndStop': {
-      title: 'Quit and stop all sessions',
-      // Otherwise a plain quit already stops everything.
-      offered:
-        settings.keepRunning && allSessions.some((session) => session.status.kind === 'running'),
-      run: () => void api.quitAndStopAll(),
-    },
   };
 
   const rowActions: RowActions = {

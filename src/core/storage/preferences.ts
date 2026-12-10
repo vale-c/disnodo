@@ -9,7 +9,6 @@ export type PreferenceKey =
   | 'appearance'
   | 'clone-parent'
   | 'notify'
-  | 'persistent-sessions'
   | `agent-args:${AgentId}`
   | `agent-launch:${AgentId}`;
 

@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { agentCommand, agentLaunch, installLaunch } from '../core/agents/agents';
 import { findCodexSession } from '../core/agents/codex-sessions';
 import { agentProvider, isAgentId } from '@shared/agents';
-import { agentWords, applyTheme, keepRunning, registerSettingsBridge } from './settings-bridge';
+import { agentWords, applyTheme, registerSettingsBridge } from './settings-bridge';
 import { loginShellEnvironment } from '../core/process/shell-environment';
 import { openDatabase } from '../core/storage/database';
 import { Preferences } from '../core/storage/preferences';
@@ -19,13 +19,11 @@ import { originOf } from '@shared/origin';
 import type { TerminalSessionId } from '@shared/terminal';
 import { registerAppBridge } from './app-bridge';
 import { appOrigin, registerAppProtocol, registerAppScheme } from './app-protocol';
-import { messageBox } from './confirmation';
 import { IpcRouter, send } from './ipc';
 import { installApplicationMenu } from './menu';
 import { PreviewController, type PreviewTarget } from './preview';
 import { registerPreviewBridge } from './preview-bridge';
 import { installQuitFlow } from './quit';
-import { SessionRuntime, type UnreachableRuntime } from './session-runtime';
 import { applyAppSessionPolicy, applyGlobalWebContentsPolicy } from './security';
 import { registerTerminalBridge, type TerminalLauncher } from './terminal-bridge';
 import { Delegation } from './delegation';
@@ -144,26 +142,6 @@ function openState(): ReturnType<typeof openDatabase> | undefined {
   }
 }
 
-function tell(options: Electron.MessageBoxOptions): void {
-  void messageBox(mainWindow?.webContents, options);
-}
-
-async function offerToStop(runtime: SessionRuntime, found: readonly UnreachableRuntime[]) {
-  const why = found.some(({ why }) => why === 'unresponsive')
-    ? 'The process that holds them does not answer.'
-    : 'They were started by another version of Disnodo, which this one cannot reconnect to.';
-  const { response } = await messageBox(mainWindow?.webContents, {
-    type: 'warning',
-    message: 'Sessions from an earlier run are still running',
-    detail: `${why}\n\nThey keep running until they end or are stopped, with any dev servers they kept, which Disnodo cannot show or stop until then. Stopping them hangs up their terminals and ends those servers.`,
-    buttons: ['Stop Them', 'Leave Running'],
-    defaultId: 1,
-    cancelId: 1,
-  });
-  if (response !== 0) return;
-  await Promise.all(found.map(({ runtime: identity }) => runtime.terminate(identity)));
-}
-
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
@@ -180,31 +158,14 @@ if (!app.requestSingleInstanceLock()) {
   let environment = readEnvironment();
   let terminals: TerminalHost | undefined;
   let manager: WorkspaceManager | undefined;
-  const runtime = new SessionRuntime({
-    userData: app.getPath('userData'),
-    build: `${__DISNODO_BUILD__.version}+${__DISNODO_BUILD__.commit}`,
-    script: join(import.meta.dirname, 'runtime.js'),
-  });
-  let keepSessions = () => false;
   let unsavedFiles: readonly string[] = [];
-  const { guardWindow, quitAndStopAll } = installQuitFlow({
-    // Kept running, nothing ends.
-    runningJobs: async (everything) =>
-      everything || !keepSessions() ? ((await terminals?.runningJobs()) ?? []) : [],
+  const { guardWindow } = installQuitFlow({
+    runningJobs: async () => (await terminals?.runningJobs()) ?? [],
     unsavedFiles: () => unsavedFiles,
     forgetUnsaved: () => {
       unsavedFiles = [];
     },
-    shutdown: async (everything) => {
-      const stopAll = everything || !keepSessions();
-      runtime.prepareToQuit();
-      await Promise.allSettled([terminals?.shutdown({ stopAll }), manager?.shutdown({ stopAll })]);
-      if (stopAll)
-        await runtime.stopAll().catch((error: unknown) => {
-          console.error('[runtime] stopping the session runtime failed', error);
-        });
-      else runtime.disconnect();
-    },
+    shutdown: () => Promise.allSettled([terminals?.shutdown(), manager?.shutdown()]),
     window: () => mainWindow,
   });
 
@@ -214,54 +175,28 @@ if (!app.requestSingleInstanceLock()) {
     mainWindow.focus();
   });
 
-  void app.whenReady().then(async () => {
+  void app.whenReady().then(() => {
     const db = openState();
     if (!db) {
       app.exit(1);
       return;
     }
     const preferences = new Preferences(db);
-    keepSessions = () => keepRunning(preferences);
-    runtime.setKeep(keepSessions());
     const host = new TerminalHost({
       baseEnv: process.env,
       platform: process.platform,
       keptSessions: new KeptSessions(db),
-      spawner: runtime.spawner,
     });
     terminals = host;
-    // Kept sessions come back before anything reads the session list.
-    runtime.onConnected((connection) => {
-      host.adopt((changed) => connection.adopt(changed));
-      // At startup the services wait for the workspaces, which open after the sessions.
-      if (manager) void manager.adoptServices(connection.adoptServices());
-    });
-    const reconnected = await runtime.reconnect();
-    runtime.onLost((reason) => {
-      console.error('[runtime] the session runtime was lost:', reason);
-      tell({
-        type: 'error',
-        message: 'Terminals and dev servers have ended',
-        detail: `The process that ran them stopped. ${reason}`,
-      });
-    });
-    const workspaces = new WorkspaceManager({
-      db,
-      workspacesRoot,
-      environment,
-      startService: runtime.serviceStarter,
-    });
+    const workspaces = new WorkspaceManager({ db, workspacesRoot, environment });
     manager = workspaces;
-    if (runtime.connection) void workspaces.adoptServices(runtime.connection.adoptServices());
     registerAppProtocol();
     applyAppSessionPolicy(rendererOrigin);
     installApplicationMenu();
     applyTheme(preferences);
     const router = new IpcRouter(rendererOrigin);
-    registerAppBridge(router, () => mainWindow, quitAndStopAll);
-    registerSettingsBridge(router, preferences, (on) => {
-      runtime.setKeep(on);
-    });
+    registerAppBridge(router, () => mainWindow);
+    registerSettingsBridge(router, preferences);
     router.on(
       ipc.workspaces.reportUnsaved,
       z.tuple([z.array(z.string().max(4_096)).max(1_000)]),
@@ -370,17 +305,6 @@ if (!app.requestSingleInstanceLock()) {
       void workspaces.refresh().catch(() => undefined);
     });
     openWindow();
-    if (reconnected.unreachable.length > 0) {
-      void offerToStop(runtime, reconnected.unreachable);
-    }
-    if (reconnected.died) {
-      tell({
-        type: 'warning',
-        message: 'Sessions that kept running have ended',
-        detail:
-          'The process that held them stopped while Disnodo was closed. Agent sessions that can be resumed are listed with the ones from earlier runs.',
-      });
-    }
 
     app.on('activate', () => {
       if (!mainWindow) openWindow();

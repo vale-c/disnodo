@@ -197,8 +197,6 @@ export const ipc = {
     set: invoke<[change: SettingsChange], CommandResult<Settings>>('settings:set'),
   },
   toggleDevTools: invoke('app:toggle-dev-tools'),
-  /** Including the sessions that would keep running. */
-  quitAndStopAll: invoke('app:quit-and-stop-all'),
   /** In the default browser; anything but http and https is refused in words for the user. */
   openLink: invoke<[address: string], CommandResult>('app:open-link'),
   /** A shortcut pressed while a native view had focus. */
@@ -249,7 +247,6 @@ export interface SettingsChange {
     | undefined;
   readonly appearance?: Partial<Appearance> | undefined;
   readonly notify?: Partial<NotifySettings> | undefined;
-  readonly keepRunning?: boolean | undefined;
 }
 
 export interface DesktopNotification {

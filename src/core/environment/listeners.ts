@@ -10,7 +10,7 @@ export interface Listener {
 
 type Holders = { readonly group: number } | { readonly session: number } | { readonly pid: number };
 
-/** Loopback ports `group` listens on, minus the runtime's own (inherited). The macOS lsof path is untested. */
+/** Loopback ports `group` listens on, minus Disnodo's own (inherited). The macOS lsof path is untested. */
 export function ownedListeners(group: number): Promise<Listener[]> {
   return heldListeners({ group });
 }
@@ -25,11 +25,11 @@ async function heldListeners(holders: Holders): Promise<Listener[]> {
     listenersOf(holders),
     listenersOf({ pid: process.pid }),
   ]);
-  const runtimePorts = new Set(inherited.map((listener) => listener.port));
+  const ownPorts = new Set(inherited.map((listener) => listener.port));
   const byPort = new Map<number, Listener>();
   // Prefer IPv4 when a port is open on both families.
   for (const listener of listeners) {
-    if (runtimePorts.has(listener.port)) continue;
+    if (ownPorts.has(listener.port)) continue;
     const known = byPort.get(listener.port);
     if (!known || (known.host === '::1' && listener.host === '127.0.0.1')) {
       byPort.set(listener.port, listener);

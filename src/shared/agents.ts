@@ -112,6 +112,9 @@ export const agentProviders = [
     id: 'codex',
     name: 'Codex',
     commands: ['codex'],
+    // Its commands run as its own children, so they end with the session. The shared server
+    // another Codex client may have started would keep them running after Disnodo quits.
+    leadingArgs: ['--no-daemon'],
     prompt: positional,
     integration: 'native',
     resume: { words: (id) => ['resume', id] },
