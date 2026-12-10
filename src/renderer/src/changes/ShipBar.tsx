@@ -2,7 +2,7 @@ import { useState } from 'react';
 import type { WorkspaceInfo } from '@shared/workspace';
 import { Button } from '../ui/Button';
 import { PullRequestFeedback } from './PullRequestFeedback';
-import { usePolled } from './usePolled';
+import { usePolled } from '../live';
 import styles from './ChangesView.module.css';
 
 /** From reviewed work to a pull request: commit everything, push, open it, follow its checks and review. */

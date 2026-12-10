@@ -1,5 +1,30 @@
 import { useEffect, useEffectEvent, useState } from 'react';
 
+/** What `read` answers, read again whenever `subscribe` reports a change; undefined until then. */
+export function useLive<T>(
+  read: () => Promise<T>,
+  subscribe: (changed: () => void) => () => void,
+): T | undefined {
+  const [value, setValue] = useState<T>();
+  const readNow = useEffectEvent(read);
+  const subscribeOnce = useEffectEvent(subscribe);
+  useEffect(() => {
+    let current = true;
+    const refresh = () => {
+      void readNow().then((next) => {
+        if (current) setValue(() => next);
+      });
+    };
+    const stop = subscribeOnce(refresh);
+    refresh();
+    return () => {
+      current = false;
+      stop();
+    };
+  }, []);
+  return value;
+}
+
 /**
  * What `read` answers, again every `ms` while the window is visible. `read` answers
  * `undefined` for no news. The answer belongs to `key`: another key reads at once and, unless

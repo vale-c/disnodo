@@ -1,6 +1,6 @@
 import type { CommandResult } from '@shared/ipc';
 import type { FileContent, WorkspaceFiles, WorkspaceId } from '@shared/workspace';
-import { usePolled } from '../changes/usePolled';
+import { usePolled } from '../live';
 
 export type Loaded<T> =
   | { readonly kind: 'loading' }
