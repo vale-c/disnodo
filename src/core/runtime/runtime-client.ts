@@ -32,6 +32,7 @@ import {
   type RuntimeMessage,
   type ServiceInfo,
 } from './protocol';
+import { assertPrivateSocket } from './endpoint';
 
 interface Pending {
   resolve: (value: unknown) => void;
@@ -75,6 +76,7 @@ export class RuntimeConnection {
 
   static connect(path: string): Promise<RuntimeConnection> {
     return new Promise((resolve, reject) => {
+      assertPrivateSocket(path);
       const socket = createConnection(path);
       let connection: RuntimeConnection | undefined;
       const fail = (error: Error) => {

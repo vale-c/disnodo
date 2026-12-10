@@ -14,7 +14,7 @@ import {
 } from 'node:fs';
 import { createConnection, createServer, type Server, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
-import { isAbsolute, join } from 'node:path';
+import { dirname, isAbsolute, join } from 'node:path';
 import { z } from 'zod';
 import { exists, statFields } from '../process/inspect';
 import { protocolVersion, type RuntimeIdentity } from './protocol';
@@ -55,6 +55,23 @@ export function preparePrivateDir(dir: string): void {
   const uid = process.getuid?.();
   if (uid !== undefined && stat.uid !== uid) throw new Error(`${dir} belongs to another user`);
   if ((stat.mode & 0o077) !== 0) chmodSync(dir, 0o700);
+}
+
+/**
+ * The app trusts whatever answers on the socket, so it connects only to this user's socket in a
+ * folder only this user can enter: the long-path fallback folder sits under a shared tmpdir.
+ */
+export function assertPrivateSocket(socketPath: string): void {
+  const uid = process.getuid?.();
+  if (uid === undefined) return;
+  const dir = lstatSync(dirname(socketPath));
+  if (!dir.isDirectory() || dir.uid !== uid || (dir.mode & 0o077) !== 0) {
+    throw new Error(`${dirname(socketPath)} is not a folder only this user can enter`);
+  }
+  const socket = lstatSync(socketPath);
+  if (!socket.isSocket() || socket.uid !== uid) {
+    throw new Error(`${socketPath} is not this user's socket`);
+  }
 }
 
 type Liveness = 'live' | 'dead' | 'unknown';

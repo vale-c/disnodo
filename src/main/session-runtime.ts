@@ -121,7 +121,7 @@ export class SessionRuntime {
     this.#connection = undefined;
   }
 
-  /** A runtime that does not answer is killed: nothing Disnodo ran may outlive a stop of everything. */
+  /** A runtime that does not answer, or an older build's, is killed: nothing Disnodo ran may outlive a stop of everything. */
   async stopAll(): Promise<void> {
     this.#quitting = true;
     const connection = this.#connection;
@@ -129,6 +129,7 @@ export class SessionRuntime {
     await connection?.shutdown();
     const left = readIdentity(this.#paths.identity);
     if (left) await this.terminate(left);
+    for (const older of otherRuntimes(this.#paths.dir)) await this.terminate(older);
   }
 
   /** Signals only the process an identity file still names, started when it says. */
