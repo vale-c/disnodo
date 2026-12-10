@@ -1,17 +1,6 @@
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import {
-  closeSync,
-  constants,
-  copyFileSync,
-  existsSync,
-  mkdirSync,
-  openSync,
-  readdirSync,
-  renameSync,
-  rmSync,
-  statSync,
-} from 'node:fs';
+import { closeSync, existsSync, openSync, renameSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { ServiceStarter } from '../core/process/owned-process';
@@ -217,6 +206,12 @@ export class SessionRuntime {
 
   /** Own session, process group and (on Linux) systemd scope, so the app's quit, crash or OOM kill leaves it running. */
   async #launch(): Promise<void> {
+    if (process.env['APPIMAGE']) {
+      // Its files go when the app quits, and would take every session with them.
+      throw new Error(
+        'Disnodo runs from an AppImage, whose files end with the app. Install it with scripts/install.sh, which keeps each version in a folder of its own.',
+      );
+    }
     const command = runtimeCommand(this.#options, this.#paths);
     const attempts = command.scoped
       ? [command, runtimeCommand(this.#options, this.#paths, false)]
@@ -255,13 +250,6 @@ function runtimeCommand(
     DISNODO_RUNTIME_DIR: paths.dir,
     DISNODO_RUNTIME_BUILD: options.build,
   };
-  // Only this app asks for a hand-off, never an inherited environment.
-  delete env['DISNODO_RUNTIME_EXEC'];
-  const appImage = process.env['APPIMAGE'];
-  if (process.platform === 'linux' && appImage) {
-    // The app's AppImage mount dies with the app, so the runtime re-execs from a private copy; an inherited descriptor would pin the app's mount.
-    env['DISNODO_RUNTIME_EXEC'] = privateAppImage(appImage, paths, options.build);
-  }
   const userManager =
     process.env['XDG_RUNTIME_DIR'] &&
     existsSync(join(process.env['XDG_RUNTIME_DIR'], 'systemd/private'));
@@ -284,25 +272,6 @@ function runtimeCommand(
     };
   }
   return { file: process.execPath, args: [options.script], env, scoped: false };
-}
-
-/** Once per build, as a reflink where the file system allows. */
-function privateAppImage(appImage: string, paths: RuntimePaths, build: string): string {
-  const dir = join(paths.dir, 'app');
-  mkdirSync(dir, { recursive: true, mode: 0o700 });
-  const name = `disnodo-${build.replace(/[^\w.+-]/g, '_')}.AppImage`;
-  const target = join(dir, name);
-  const size = statSync(appImage).size;
-  if (!existsSync(target) || statSync(target).size !== size) {
-    const temp = `${target}.${process.pid}`;
-    copyFileSync(appImage, temp, constants.COPYFILE_FICLONE);
-    renameSync(temp, target);
-  }
-  // Copies of other builds go: a runtime still running from one keeps the file it opened.
-  for (const other of readdirSync(dir)) {
-    if (other !== name) rmSync(join(dir, other), { force: true });
-  }
-  return target;
 }
 
 const maxLogBytes = 2 * 1024 * 1024;
