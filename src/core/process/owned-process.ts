@@ -7,28 +7,25 @@ import { liveGroupMembers } from './inspect';
 
 /**
  * Supervisor run by /bin/sh as the leader of a new process group. It starts
- * the command, then watches a lifeline pipe on fd 3 whose write end only the
- * runtime holds. If the runtime dies, even by SIGKILL, the pipe reaches EOF
- * and the watcher terminates the whole group: TERM, then KILL after a grace
- * period. When the command exits on its own, the supervisor stops watching
- * and exits with the command's status.
+ * the command and a watcher of a lifeline pipe on fd 3 whose write end only the
+ * runtime holds, then exits with the command's status. If the runtime dies,
+ * even by SIGKILL, the pipe reaches EOF and the watcher terminates the whole
+ * group: TERM, then KILL after a grace period. The watcher ignores SIGTERM and
+ * outlives the command, so it still guards whatever the command left in the
+ * group or a stop is still ending; the runtime ends it once it is alone.
  */
 export const supervisorScript = `
 sh -c "$1" 3<&- </dev/null &
 child=$!
 (
-  while read -r _ <&3; do :; done
   trap '' TERM
+  while read -r _ <&3; do :; done
   kill -TERM 0
   sleep 5
   kill -KILL 0
-) &
-watcher=$!
+) >/dev/null 2>&1 &
 exec 3<&-
 wait "$child"
-status=$?
-kill "$watcher" 2>/dev/null
-exit "$status"
 `;
 
 export interface OwnedProcessSpec {
@@ -77,6 +74,10 @@ export const startLocalService: ServiceStarter = (_workspaceId, spec) => OwnedPr
 const outputLimit = 256 * 1024;
 /** How often a group left behind by a command that exited is looked at. */
 const groupWatchMs = 250;
+/** How often such a group is counted, to end its watcher once nothing else is left. */
+const groupCountMs = 2_000;
+/** How often a stop counts the group, to end the watcher once the rest has gone. */
+const stopCountMs = 100;
 /** How long an exit waits for output: processes left in the group may hold the pipes open. */
 const drainLimitMs = 250;
 
@@ -166,7 +167,7 @@ export class OwnedProcess implements ServiceProcess {
    */
   async stop({ graceMs = 5_000 }: { graceMs?: number } = {}): Promise<StopResult> {
     if (!this.#signal('SIGTERM')) return { escalated: false };
-    if (await this.#waitForExit(graceMs)) return { escalated: false };
+    if (await this.#waitForExit(graceMs, true)) return { escalated: false };
     this.#signal('SIGKILL');
     if (!(await this.#waitForExit(2_000))) {
       throw new Error(`Process group ${this.#group} survived SIGKILL`);
@@ -188,11 +189,28 @@ export class OwnedProcess implements ServiceProcess {
         return false;
       }
     };
-    if (gone()) return;
+    if (gone() || this.#endLoneWatcher()) return;
+    let counted = Date.now();
     const timer = setInterval(() => {
-      if (gone()) clearInterval(timer);
+      if (gone()) {
+        clearInterval(timer);
+      } else if (Date.now() - counted >= groupCountMs) {
+        counted = Date.now();
+        if (this.#endLoneWatcher()) clearInterval(timer);
+      }
     }, groupWatchMs);
     timer.unref();
+  }
+
+  /**
+   * Ends the lifeline watcher once it is all that is left of the group, so a command that is done
+   * leaves nothing running. True when it did.
+   */
+  #endLoneWatcher(): boolean {
+    const members = liveGroupMembers(this.#group);
+    if (members === undefined || members > 1) return false;
+    this.#signal('SIGKILL');
+    return true;
   }
 
   /** Signals the group unless it is known to be gone; false when it no longer exists. */
@@ -213,10 +231,16 @@ export class OwnedProcess implements ServiceProcess {
     }
   }
 
-  async #waitForExit(timeoutMs: number): Promise<boolean> {
+  /** True once the group is gone; `endWatcher` also ends the watcher once it is alone. */
+  async #waitForExit(timeoutMs: number, endWatcher = false): Promise<boolean> {
     const deadline = Date.now() + timeoutMs;
+    let counted = Date.now();
     while (this.#signal(0)) {
       if (Date.now() >= deadline) return false;
+      if (endWatcher && Date.now() - counted >= stopCountMs) {
+        counted = Date.now();
+        this.#endLoneWatcher();
+      }
       await delay(25);
     }
     return true;
