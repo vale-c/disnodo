@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process';
 import { readdir, readFile, readlink } from 'node:fs/promises';
 import { promisify } from 'node:util';
+import { statFields } from '../process/inspect';
 
 /** A TCP port that a process listens on, and the loopback address that reaches it. */
 export interface Listener {
@@ -111,10 +112,7 @@ async function processesWith(field: 'group' | 'session', id: number): Promise<nu
 
 async function statField(pid: number, field: 'group' | 'session'): Promise<number | undefined> {
   try {
-    const stat = await readFile(`/proc/${pid}/stat`, 'utf8');
-    // The command name is in parentheses and may contain anything, spaces included. After it
-    // come the state, the parent, the process group and the session.
-    const fields = stat.slice(stat.lastIndexOf(')') + 2).split(' ');
+    const fields = statFields(await readFile(`/proc/${pid}/stat`, 'utf8'));
     return Number(fields[field === 'group' ? 2 : 3]);
   } catch {
     // Exited meanwhile.

@@ -66,7 +66,7 @@ import {
   findBranch,
   git,
   listBranches,
-  parseWorktreeList,
+  listWorktrees,
   type WorktreeEntry,
 } from '../git/git';
 import { childEnvironment } from '../process/environment';
@@ -380,9 +380,7 @@ export class WorkspaceManager {
       });
     }
     const prunable = new Set(
-      parseWorktreeList(
-        await git(['worktree', 'list', '--porcelain', '-z'], { cwd: project.root, env }),
-      )
+      (await listWorktrees(project.root, env))
         .filter((entry) => entry.prunable)
         .map((entry) => entry.path),
     );
@@ -755,12 +753,9 @@ export class WorkspaceManager {
 
   /** Git's entry for the workspace's folder; deletion acts on no folder Git does not list. */
   async #worktreeEntry(record: WorkspaceRecord, project: ProjectRecord): Promise<WorktreeEntry> {
-    const output = await git(['worktree', 'list', '--porcelain', '-z'], {
-      cwd: project.root,
-      env: await this.#gitEnv(),
-    });
+    const worktrees = await listWorktrees(project.root, await this.#gitEnv());
     const path = await realpath(record.path);
-    const entry = parseWorktreeList(output).find((found) => found.path === path);
+    const entry = worktrees.find((found) => found.path === path);
     if (!entry || entry.path === project.root) {
       throw new WorkspaceError(
         `Git does not list ${record.path} as a worktree of ${project.name}, so Disnodo will not delete it.`,

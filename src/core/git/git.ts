@@ -348,10 +348,7 @@ async function removeClaimed(
     git(args, { cwd: repository, ...(env === undefined ? {} : { env }) });
   const ref = `${heads}${branch}`;
   const checkedOut = new Map(
-    parseWorktreeList(await undo(['worktree', 'list', '--porcelain', '-z'])).map((entry) => [
-      entry.path,
-      entry.ref,
-    ]),
+    (await listWorktrees(repository, env)).map((entry) => [entry.path, entry.ref]),
   );
   if (checkedOut.get(worktree) === ref) {
     // `git worktree remove` would delete ignored files, which may be someone's work.
@@ -393,8 +390,15 @@ export interface WorktreeEntry {
   readonly prunable: boolean;
 }
 
-/** Parses `git worktree list --porcelain -z`. */
-export function parseWorktreeList(output: string): WorktreeEntry[] {
+/** The worktrees of the repository at `cwd`, the main worktree first. */
+export async function listWorktrees(
+  cwd: string,
+  env?: NodeJS.ProcessEnv,
+): Promise<WorktreeEntry[]> {
+  const output = await git(['worktree', 'list', '--porcelain', '-z'], {
+    cwd,
+    ...(env === undefined ? {} : { env }),
+  });
   const entries: WorktreeEntry[] = [];
   let current: { -readonly [K in keyof WorktreeEntry]: WorktreeEntry[K] } | undefined;
   for (const field of output.split('\0')) {
