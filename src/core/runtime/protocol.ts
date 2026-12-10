@@ -12,7 +12,7 @@ import type { ProcessExit } from '../process/owned-process';
 // One JSON message per line over a Unix socket. Only the socket's 0600 mode and 0700 folder keep
 // other users out.
 
-/** Part of the socket's and identity file's names: bump it for any change an older runtime or app cannot read. */
+/** Names the socket and identity file: bump it for any change an older runtime or app cannot read. */
 export const protocolVersion = 2;
 
 const maxLineLength = 32 * 1024 * 1024;
