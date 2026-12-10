@@ -81,8 +81,8 @@ describe('workspaceRow', () => {
 
   it('orders needs by kind across sessions, blocked before ready, and ignores programs that are not the agent', () => {
     const own = agent(byAgent({ id: '', state: 'done' }), byAgent({ id: 'x', state: 'blocked' }));
-    const conflict = workspace({ environment: { phase: 'port-conflict', since: 0, ports: [1] } });
-    expect(summary(workspaceRow(conflict, [own]))).toMatchObject({
+    const held = workspace({ environment: { phase: 'ports-still-bound', since: 0, ports: [1] } });
+    expect(summary(workspaceRow(held, [own]))).toMatchObject({
       needs: ['input', 'server', 'result'],
     });
 

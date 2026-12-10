@@ -38,7 +38,7 @@ import {
   type StartResult,
   type StopResult,
 } from '../environment/environment';
-import { PortLeases, type LeaseOptions } from '../environment/leases';
+import { PortBlocks, preferredPorts } from '../environment/ports';
 import {
   draftOf,
   readRecipeFile,
@@ -78,7 +78,6 @@ export interface WorkspaceManagerOptions {
   readonly db: DatabaseSync;
   readonly workspacesRoot: string;
   readonly environment: Promise<NodeJS.ProcessEnv>;
-  readonly leases?: LeaseOptions;
   readonly home?: string;
 }
 
@@ -97,10 +96,10 @@ export type Refusal = { readonly kind: 'no-recipe' } | { readonly kind: 'needs-a
 
 export class WorkspaceManager {
   readonly #catalog: Catalog;
-  readonly #leases: PortLeases;
   readonly #approvals: RecipeApprovals;
   readonly #options: WorkspaceManagerOptions;
   readonly #environments = new Map<WorkspaceId, WorkspaceEnvironment>();
+  readonly #portBlocks = new PortBlocks();
   readonly #checkouts = new Map<WorkspaceId, CheckoutState>();
   readonly #creating = new Set<WorkspaceId>();
   readonly #closing = new Map<WorkspaceId, Closing>();
@@ -112,15 +111,9 @@ export class WorkspaceManager {
   constructor(options: WorkspaceManagerOptions) {
     this.#options = options;
     this.#catalog = new Catalog(options.db);
-    this.#leases = new PortLeases(options.db, options.leases);
     this.#approvals = new RecipeApprovals(options.db);
     this.#commandEnv = options.environment.then(childEnvironment);
     this.#gitEnv = options.environment;
-  }
-
-  async reconcile(): Promise<void> {
-    this.#leases.reconcile(new Set(this.#catalog.workspaces().map((record) => record.id)));
-    await this.refresh();
   }
 
   async refresh(): Promise<void> {
@@ -257,10 +250,7 @@ export class WorkspaceManager {
       }
       beforeRemoval?.(records.map((record) => record.id));
       inTransaction(this.#options.db, () => {
-        for (const record of records) {
-          this.#leases.release(record.id);
-          this.#catalog.deleteWorkspace(record.id);
-        }
+        for (const record of records) this.#catalog.deleteWorkspace(record.id);
         this.#approvals.forget(id);
         this.#catalog.deleteProject(id);
       });
@@ -445,7 +435,6 @@ export class WorkspaceManager {
       }
       this.#creating.add(record.id);
       try {
-        await this.#leases.allocate(record.id);
         await addWorktree(
           project.root,
           record.path,
@@ -454,7 +443,6 @@ export class WorkspaceManager {
         );
         this.#checkouts.set(record.id, { kind: 'ready', branch: record.branch });
       } catch (error) {
-        this.#leases.release(record.id);
         this.#catalog.deleteWorkspace(record.id);
         const message = errorMessage(error);
         if (!(error instanceof AlreadyExists)) throw new WorkspaceError(message, { cause: error });
@@ -578,7 +566,6 @@ export class WorkspaceManager {
       beforeRemoval?.();
       this.#environments.delete(id);
       await rmdir(record.path).catch(() => undefined);
-      this.#leases.release(id);
       this.#catalog.deleteWorkspace(id);
       this.#checkouts.delete(id);
       this.#emitChange();
@@ -635,7 +622,6 @@ export class WorkspaceManager {
         await this.refresh();
         throw new WorkspaceError(errorMessage(error));
       }
-      this.#leases.release(id);
       this.#catalog.deleteWorkspace(id);
       this.#checkouts.delete(id);
       this.#emitChange();
@@ -829,15 +815,15 @@ export class WorkspaceManager {
     if (existing) return existing;
     const record = this.#record(id);
     const project = this.#project(record.projectId);
-    const lease = await this.#leases.allocate(id);
     const baseEnv = await this.#commandEnv;
     // Another call may have created it meanwhile.
     const raced = this.#environments.get(id);
     if (raced) return raced;
     const environment = new WorkspaceEnvironment({
+      workspaceId: id,
       projectRoot: project.root,
       workspaceRoot: record.path,
-      lease,
+      portBlocks: this.#portBlocks,
       baseEnv,
       onSetupReady: (recipe) => {
         this.#catalog.setSetupFingerprint(id, setupFingerprintOf(recipe));
@@ -932,7 +918,7 @@ export class WorkspaceManager {
       displayPath: displayPath(record.path, this.#options.home),
       archived: record.archivedAt !== null,
       checkout: this.#checkouts.get(record.id) ?? { kind: 'unknown' },
-      ports: this.#leases.get(record.id)?.ports ?? [],
+      ports: this.#environments.get(record.id)?.ports ?? preferredPorts(record.id),
       prepared: setupFingerprint !== null && record.setupFingerprint === setupFingerprint,
       environment: this.environmentState(record.id),
     };

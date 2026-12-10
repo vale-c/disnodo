@@ -271,8 +271,8 @@ if (!app.requestSingleInstanceLock()) {
     const openWindow = () => {
       openMainWindow(guardWindow, preferences, previewTarget());
     };
-    void workspaces.reconcile().catch((error: unknown) => {
-      console.error('[workspace] reconciling saved workspaces failed', error);
+    void workspaces.refresh().catch((error: unknown) => {
+      console.error('[workspace] checking saved workspaces failed', error);
     });
     // Worktrees change outside Disnodo; look again whenever the user comes back.
     app.on('browser-window-focus', () => {
