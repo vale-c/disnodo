@@ -243,12 +243,6 @@ export function registerWorkspaceBridge(router: IpcRouter, options: WorkspaceBri
   router.handle(ipc.workspaces.ship, schemas.ship, ([id, message]) =>
     attempt(() => manager.ship(id, message)),
   );
-  router.handle(ipc.workspaces.pullRequestFailures, schemas.workspace, ([id]) =>
-    attempt(() => manager.pullRequestFailures(id)),
-  );
-  router.handle(ipc.workspaces.pullRequestReview, schemas.workspace, ([id]) =>
-    attempt(() => manager.pullRequestReview(id)),
-  );
   router.handle(ipc.workspaces.discardFile, schemas.file, ([id, path]) =>
     attempt(() => manager.discardFile(id, path)),
   );

@@ -273,37 +273,6 @@ export interface PullRequestInfo {
   readonly review: 'approved' | 'changes requested' | 'review required' | 'commented' | null;
 }
 
-export interface FailedCheck {
-  readonly name: string;
-  readonly conclusion: string;
-  readonly url: string | null;
-  /** Null for a check that is not a GitHub Actions job. */
-  readonly log: string | null;
-}
-
-export interface ReviewThreadComment {
-  readonly author: string;
-  readonly body: string;
-}
-
-export interface ReviewThread {
-  readonly path: string;
-  /** Null for a comment on the whole file. */
-  readonly line: number | null;
-  readonly comments: readonly ReviewThreadComment[];
-}
-
-export interface PullRequestReview {
-  readonly number: number;
-  readonly threads: readonly ReviewThread[];
-  readonly requests: readonly ReviewThreadComment[];
-}
-
-export interface PullRequestFailures {
-  readonly number: number;
-  readonly checks: readonly FailedCheck[];
-}
-
 export interface ShipState {
   readonly branch: string | null;
   readonly uncommitted: number;
