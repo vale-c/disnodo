@@ -10,7 +10,7 @@ const initial: Settings = {
   agentLaunch: {},
   appearance: currentAppearance(),
   notify: defaultNotify,
-  persistentSessions: { on: false },
+  keepRunning: false,
 };
 
 export function useSettings(): {

@@ -249,7 +249,7 @@ export interface SettingsChange {
     | undefined;
   readonly appearance?: Partial<Appearance> | undefined;
   readonly notify?: Partial<NotifySettings> | undefined;
-  readonly persistentSessions?: boolean | undefined;
+  readonly keepRunning?: boolean | undefined;
 }
 
 export interface DesktopNotification {

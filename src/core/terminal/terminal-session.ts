@@ -57,7 +57,6 @@ export interface TerminalAttachment {
 
 export interface HostedSession {
   readonly info: TerminalSessionInfo;
-  readonly persistent: boolean;
   /** Settles once the process has exited, even after dispose. */
   readonly ended: Promise<void>;
   attach(sink: TerminalSink): TerminalAttachment;
@@ -104,7 +103,6 @@ function clampSize(size: TerminalSize): TerminalSize {
 
 /** One pty process plus a headless mirror of its screen, which survives consumers detaching. */
 export class TerminalSession implements HostedSession {
-  readonly persistent = false;
   readonly #pty: IPty;
   readonly #mirror: HeadlessTerminal;
   readonly #serializer = new SerializeAddon();

@@ -14,7 +14,7 @@ import {
 } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { startLocalService, type ServiceStarter } from '../core/process/owned-process';
+import type { ServiceStarter } from '../core/process/owned-process';
 import { inheritableDescriptors } from '../core/runtime/descriptors';
 import {
   otherRuntimes,
@@ -27,7 +27,7 @@ import {
 } from '../core/runtime/endpoint';
 import type { RuntimeIdentity } from '../core/runtime/protocol';
 import { RuntimeConnection } from '../core/runtime/runtime-client';
-import { spawnLocal, type SessionSpawner } from '../core/terminal/terminal-host';
+import type { SessionSpawner } from '../core/terminal/terminal-host';
 
 export interface SessionRuntimeOptions {
   readonly userData: string;
@@ -41,15 +41,15 @@ export interface UnreachableRuntime {
   readonly why: 'older-version' | 'unresponsive';
 }
 
-/** A detached process, so its sessions outlive a quit, crash or update of the app. */
+/** The detached process every terminal and dev server runs in, so they can outlive a quit, crash or update of the app. */
 export class SessionRuntime {
   readonly #options: SessionRuntimeOptions;
   readonly #paths: RuntimePaths;
   #connection: RuntimeConnection | undefined;
   #connecting: Promise<RuntimeConnection> | undefined;
   readonly #lostListeners = new Set<(reason: string) => void>();
-  #onUnavailable: ((reason: string) => void) | undefined;
-  #saidUnavailable = false;
+  /** Whether sessions outlive the app; told to each runtime this app connects to. */
+  #keep = false;
   #onConnected: ((connection: RuntimeConnection) => void) | undefined;
   /** A connection lost now is expected, not news. */
   #quitting = false;
@@ -85,23 +85,15 @@ export class SessionRuntime {
     }
   }
 
-  /** Falls back to running the session in the app. */
-  readonly spawner: SessionSpawner = async (id, spec, size, onChange) => {
-    const connection = await this.#usable();
-    return connection
-      ? connection.spawner(id, spec, size, onChange)
-      : spawnLocal(id, spec, size, onChange);
-  };
+  readonly spawner: SessionSpawner = async (id, spec, size, onChange) =>
+    (await this.#usable()).spawner(id, spec, size, onChange);
 
-  readonly serviceStarter: ServiceStarter = async (workspaceId, spec) => {
-    const connection = await this.#usable();
-    return connection
-      ? connection.startService(workspaceId, spec)
-      : startLocalService(workspaceId, spec);
-  };
+  readonly serviceStarter: ServiceStarter = async (workspaceId, spec) =>
+    (await this.#usable()).startService(workspaceId, spec);
 
-  onUnavailable(listener: (reason: string) => void): void {
-    this.#onUnavailable = listener;
+  setKeep(on: boolean): void {
+    this.#keep = on;
+    this.#connection?.send({ op: 'keep', on });
   }
 
   onLost(listener: (reason: string) => void): void {
@@ -156,17 +148,17 @@ export class SessionRuntime {
     runtimeDiedHere(this.#paths.identity);
   }
 
-  async #usable(): Promise<RuntimeConnection | undefined> {
+  /** Each call tries again, so a failed start is never final. */
+  async #usable(): Promise<RuntimeConnection> {
     try {
       return await this.#ensure();
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
       console.error('[runtime] the session runtime cannot be used:', reason);
-      if (!this.#saidUnavailable) {
-        this.#saidUnavailable = true;
-        this.#onUnavailable?.(reason);
-      }
-      return undefined;
+      throw new Error(
+        `Disnodo could not start the process that runs terminals and dev servers. ${reason} Try again; its log is ${this.#paths.log}.`,
+        { cause: error },
+      );
     }
   }
 
@@ -193,7 +185,9 @@ export class SessionRuntime {
     if ((await probe(this.#paths.socket)) !== 'dead') return this.#open();
     // Its socket is gone but it runs: another would overwrite the identity file that stops it.
     if (readIdentity(this.#paths.identity)) {
-      throw new Error('A session runtime runs whose socket is gone.');
+      throw new Error(
+        'A session runtime from an earlier run is still running but cannot be reached. Quit and stop all sessions to end it.',
+      );
     }
     preparePrivateDir(this.#paths.dir);
     await this.#launch();
@@ -201,7 +195,7 @@ export class SessionRuntime {
   }
 
   async #open(): Promise<RuntimeConnection> {
-    const connection = await RuntimeConnection.connect(this.#paths.socket);
+    const connection = await RuntimeConnection.connect(this.#paths.socket, this.#keep);
     connection.onLost((reason) => {
       if (this.#connection !== connection) return;
       this.#connection = undefined;

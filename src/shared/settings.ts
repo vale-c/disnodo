@@ -13,13 +13,8 @@ export interface Settings {
   readonly agentLaunch: Readonly<Partial<Record<AgentId, LaunchChoices>>>;
   readonly appearance: Appearance;
   readonly notify: NotifySettings;
-  /** Experimental. */
-  readonly persistentSessions: PersistentSessions;
-}
-
-export interface PersistentSessions {
-  readonly on: boolean;
-  readonly unavailable?: string;
+  /** Terminals, agents and dev servers outlive a quit or crash. */
+  readonly keepRunning: boolean;
 }
 
 export interface NotifySettings {

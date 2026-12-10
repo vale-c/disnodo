@@ -914,10 +914,9 @@ export function App() {
     },
     'app.quitAndStop': {
       title: 'Quit and stop all sessions',
-      // A plain quit already stops everything else.
-      offered: allSessions.some(
-        (session) => session.persistent && session.status.kind === 'running',
-      ),
+      // Otherwise a plain quit already stops everything.
+      offered:
+        settings.keepRunning && allSessions.some((session) => session.status.kind === 'running'),
       run: () => void api.quitAndStopAll(),
     },
   };

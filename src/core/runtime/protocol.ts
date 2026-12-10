@@ -12,14 +12,19 @@ import type { ProcessExit } from '../process/owned-process';
 // JSON lines over a Unix socket; only its 0600 mode and 0700 folder keep other users out.
 
 /** Names the socket and identity file: bump it for any change an older runtime or app cannot read. */
-export const protocolVersion = 2;
+export const protocolVersion = 3;
 
 const maxLineLength = 32 * 1024 * 1024;
 
 const sessionId = z.uuid().transform((id) => id as TerminalSessionId);
 const size = z.object({ cols: z.number().int().positive(), rows: z.number().int().positive() });
 
-export const hello = z.object({ t: z.literal('hello'), protocol: z.number().int() });
+/** `keep` false: the runtime stops everything once this app disconnects, as when it quits or crashes. */
+export const hello = z.object({
+  t: z.literal('hello'),
+  protocol: z.number().int(),
+  keep: z.boolean(),
+});
 
 const launchSpec = z.object({
   file: z.string().min(1),
@@ -68,6 +73,7 @@ export const call = z.intersection(
       id: serviceId,
       graceMs: z.number().int().nonnegative(),
     }),
+    z.object({ op: z.literal('keep'), on: z.boolean() }),
     z.object({ op: z.literal('shutdown') }),
   ]),
 );

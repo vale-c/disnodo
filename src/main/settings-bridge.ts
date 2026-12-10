@@ -35,17 +35,14 @@ const change = z.tuple([
         waits: z.boolean().exactOptional(),
         finishes: z.boolean().exactOptional(),
       }),
-      persistentSessions: z.boolean(),
+      keepRunning: z.boolean(),
     })
     .partial(),
 ]);
 
-/** `unavailable` says why sessions cannot outlive the app here. */
-export function persistentSessionsOn(
-  preferences: Preferences,
-  unavailable: string | undefined,
-): boolean {
-  return unavailable === undefined && preferences.get('persistent-sessions') === 'on';
+/** Stored under its first name. */
+export function keepRunning(preferences: Preferences): boolean {
+  return preferences.get('persistent-sessions') === 'on';
 }
 
 function readTheme(preferences: Preferences): Theme {
@@ -53,7 +50,7 @@ function readTheme(preferences: Preferences): Theme {
   return themes.includes(theme as Theme) ? (theme as Theme) : 'system';
 }
 
-function readSettings(preferences: Preferences, unavailable: string | undefined): Settings {
+function readSettings(preferences: Preferences): Settings {
   const agent = preferences.get('agent');
   return {
     theme: readTheme(preferences),
@@ -68,10 +65,7 @@ function readSettings(preferences: Preferences, unavailable: string | undefined)
       }),
     ),
     agentLaunch: Object.fromEntries(agentIds.map((id) => [id, readLaunch(preferences, id)])),
-    persistentSessions: {
-      on: persistentSessionsOn(preferences, unavailable),
-      ...(unavailable !== undefined && { unavailable }),
-    },
+    keepRunning: keepRunning(preferences),
   };
 }
 
@@ -138,9 +132,9 @@ export function applyTheme(preferences: Preferences): void {
 export function registerSettingsBridge(
   router: IpcRouter,
   preferences: Preferences,
-  unavailable: string | undefined,
+  onKeepRunning: (on: boolean) => void,
 ): void {
-  router.handle(ipc.settings.get, z.tuple([]), () => readSettings(preferences, unavailable));
+  router.handle(ipc.settings.get, z.tuple([]), () => readSettings(preferences));
   router.handle(ipc.settings.set, change, ([update]) =>
     attempt(() => {
       if (update.agentArgs) {
@@ -179,16 +173,15 @@ export function registerSettingsBridge(
         });
         preferences.set('notify', JSON.stringify(next));
       }
-      if (update.persistentSessions !== undefined) {
-        if (update.persistentSessions && unavailable !== undefined)
-          throw new WorkspaceError(unavailable);
-        preferences.set('persistent-sessions', update.persistentSessions ? 'on' : 'off');
+      if (update.keepRunning !== undefined) {
+        preferences.set('persistent-sessions', update.keepRunning ? 'on' : 'off');
+        onKeepRunning(update.keepRunning);
       }
       if (update.theme) {
         preferences.set('theme', update.theme);
         nativeTheme.themeSource = update.theme;
       }
-      return readSettings(preferences, unavailable);
+      return readSettings(preferences);
     }),
   );
 }

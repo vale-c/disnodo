@@ -36,7 +36,6 @@ export interface StopResult {
 }
 
 export interface ServiceProcess {
-  readonly persistent: boolean;
   readonly group: number;
   readonly exit: ProcessExit | undefined;
   readonly exited: Promise<ProcessExit>;
@@ -50,8 +49,6 @@ export type ServiceStarter = (
   spec: OwnedProcessSpec,
 ) => Promise<ServiceProcess>;
 
-export const startLocalService: ServiceStarter = (_workspaceId, spec) => OwnedProcess.start(spec);
-
 const outputLimit = 256 * 1024;
 const groupWatchMs = 250;
 const groupCountMs = 2_000;
@@ -61,7 +58,6 @@ const drainLimitMs = 250;
 
 /** A command identified by its process group, so stopping it stops everything it started. POSIX only. */
 export class OwnedProcess implements ServiceProcess {
-  readonly persistent = false;
   readonly #group: number;
   readonly #listeners = new Set<(chunk: string) => void>();
   #output = '';

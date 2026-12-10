@@ -10,6 +10,7 @@ import type { ProjectId, WorkspaceId, WorkspaceInfo } from '@shared/workspace';
 import { agentLaunch } from '../core/agents/agents';
 import { openDatabase } from '../core/storage/database';
 import { TerminalHost } from '../core/terminal/terminal-host';
+import { spawnHere } from '../core/terminal/test-spawner';
 import type { WorkspaceManager } from '../core/workspace/manager';
 import { Delegation } from './delegation';
 import { KeptDelegations } from './delegation-store';
@@ -32,7 +33,11 @@ async function until(check: () => boolean | Promise<boolean>, what = 'condition'
 async function delegation(command: string) {
   const dir = await mkdtemp(join(tmpdir(), 'disnodo-delegation-'));
   cleanups.push(() => rm(dir, { recursive: true, force: true }));
-  const host = new TerminalHost({ baseEnv: { ...process.env, PS1: '$ ' }, platform: 'linux' });
+  const host = new TerminalHost({
+    baseEnv: { ...process.env, PS1: '$ ' },
+    platform: 'linux',
+    spawner: spawnHere,
+  });
   cleanups.push(() => host.shutdown({ graceMs: 200 }));
   const db = openDatabase(':memory:');
   cleanups.push(() => {

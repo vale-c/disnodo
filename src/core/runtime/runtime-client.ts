@@ -74,7 +74,7 @@ export class RuntimeConnection {
     });
   }
 
-  static connect(path: string): Promise<RuntimeConnection> {
+  static connect(path: string, keep: boolean): Promise<RuntimeConnection> {
     return new Promise((resolve, reject) => {
       assertPrivateSocket(path);
       const socket = createConnection(path);
@@ -125,7 +125,7 @@ export class RuntimeConnection {
       socket.once('close', () => {
         if (!connection) fail(new Error('The runtime closed the connection.'));
       });
-      socket.write(`${JSON.stringify({ t: 'hello', protocol: protocolVersion })}\n`);
+      socket.write(`${JSON.stringify({ t: 'hello', protocol: protocolVersion, keep })}\n`);
     });
   }
 
@@ -343,7 +343,6 @@ function parseMessage(line: string): RuntimeMessage | undefined {
 }
 
 class RemoteSession implements HostedSession {
-  readonly persistent = true;
   readonly #connection: RuntimeConnection;
   readonly #onChange: () => void;
   #info: TerminalSessionInfo;
@@ -352,7 +351,7 @@ class RemoteSession implements HostedSession {
 
   constructor(connection: RuntimeConnection, info: TerminalSessionInfo, onChange: () => void) {
     this.#connection = connection;
-    this.#info = { ...info, persistent: true };
+    this.#info = info;
     this.#onChange = onChange;
     this.ended = new Promise((resolve) => {
       this.#resolveEnded = resolve;
@@ -365,7 +364,7 @@ class RemoteSession implements HostedSession {
   }
 
   update(info: TerminalSessionInfo): void {
-    this.#info = { ...info, persistent: true };
+    this.#info = info;
     if (info.status.kind === 'exited') this.#resolveEnded();
     this.#onChange();
   }
@@ -472,7 +471,6 @@ const serviceOutputLimit = 256 * 1024;
 
 /** A service whose process group belongs to the runtime: only the runtime signals it. */
 class RemoteService implements ServiceProcess {
-  readonly persistent = true;
   readonly group: number;
   readonly exited: Promise<ProcessExit>;
   readonly #connection: RuntimeConnection;
