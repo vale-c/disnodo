@@ -1,23 +1,24 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import {
-  branchRefusals,
   workspaceNameLimit,
   workspaceSlug,
-  type BranchHolder,
   type BranchInfo,
+  type ProjectId,
   type ProjectInfo,
   type RecipeStatus,
+  type WorkspaceId,
   type WorkspaceInfo,
 } from '@shared/workspace';
 import { isAgentId, type AgentId, type AgentInfo, type LaunchChoices } from '@shared/agents';
-import { ArrowRight, Bot, ChevronDown, GitBranch, Plus, X } from 'lucide-react';
-import { CommandPalette, type PaletteWords } from '../shell/CommandPalette';
+import { Bot, Plus, X } from 'lucide-react';
 import { platform } from '../platform';
 import { Button } from '../ui/Button';
 import { Select, type SelectOption } from '../ui/Select';
 import { LaunchSelects, type LaunchChange } from './LaunchChoices';
 import { attemptLimit, attemptNames } from './attempts';
 import { AgentLogo } from '../ui/AgentLogo';
+import { DestinationPicker } from './Destination';
+import { attemptBranches, type Destination } from './destination';
 import styles from './NewWorkspace.module.css';
 
 export interface Task {
@@ -32,6 +33,9 @@ export interface Attempt {
 
 interface NewWorkspaceProps {
   readonly project: ProjectInfo;
+  /** The project's own. */
+  readonly workspaces: readonly WorkspaceInfo[];
+  readonly onGoTo: (id: WorkspaceId) => void;
   readonly agents: readonly AgentInfo[];
   readonly defaultAgent: AgentId | undefined;
   readonly launch: Readonly<Partial<Record<AgentId, LaunchChoices>>>;
@@ -52,16 +56,13 @@ export const startInBackground = 'Start in background';
 // Alt: Ctrl+Enter reads as send elsewhere, and a start is not undone.
 const backgroundShortcut = platform === 'darwin' ? '⌥Enter' : 'Alt+Enter';
 
-const branchWords: PaletteWords = {
-  label: 'Branches',
-  placeholder: 'Find a branch',
-  list: 'Branches',
-  empty: 'No matching branches',
-};
-const readingWords: PaletteWords = { ...branchWords, empty: 'Reading the branches…' };
+/** Unsent text per project, kept while the developer looks at other work. */
+const drafts = new Map<ProjectId, string>();
 
 export function NewWorkspace({
   project,
+  workspaces,
+  onGoTo,
   agents,
   defaultAgent,
   launch,
@@ -72,14 +73,19 @@ export function NewWorkspace({
   onBackground,
   backgroundRequest,
 }: NewWorkspaceProps) {
-  const [text, setText] = useState('');
+  const [text, setDraft] = useState(() => drafts.get(project.id) ?? '');
+  const setText = (next: string) => {
+    drafts.set(project.id, next);
+    setDraft(next);
+  };
   const [picked, setAgent] = useState<AgentId | null>();
   const agent = picked === undefined ? (defaultAgent ?? null) : picked;
   const [more, setMore] = useState<readonly AgentId[]>([]);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string>();
-  const [offered, setOffered] = useState<readonly BranchInfo[] | 'reading'>();
-  const [existing, setExisting] = useState<BranchInfo>();
+  const [ownName, setOwnName] = useState('');
+  const [destination, setDestination] = useState<Destination>({ kind: 'new' });
+  const [branches, setBranches] = useState<readonly BranchInfo[] | 'reading'>('reading');
   const nameField = useRef<HTMLTextAreaElement>(null);
   const mounted = useRef(true);
   useEffect(() => {
@@ -88,53 +94,50 @@ export function NewWorkspace({
       mounted.current = false;
     };
   }, []);
-  // Focus the name field again: the branch button that had it is gone.
+  const readBranches = (id: ProjectId) =>
+    window.disnodo.workspaces.branches(id).then((listed) => {
+      if (!mounted.current) return;
+      // A failed read keeps what an earlier one found.
+      setBranches((now) => (listed.ok ? listed.value : now === 'reading' ? [] : now));
+    });
+  // Read ahead, so the picker opens with the list.
   useEffect(() => {
-    nameField.current?.focus();
-  }, [existing]);
+    void readBranches(project.id);
+  }, [project.id]);
+
   const prompt = agent ? text.trim() : '';
   const team: readonly AgentId[] = agent ? [agent, ...more] : [];
   const agentName = (id: AgentId) => agents.find((option) => option.id === id)?.name ?? id;
+  const chosenName = agent ? ownName.trim() : text.trim();
+  const named = chosenName !== '';
   const names = agent
-    ? existing
-      ? [nameFor(existing)]
-      : attemptNames(taskName(prompt), team.map(agentName))
-    : [text.trim()];
+    ? attemptNames(chosenName || taskName(prompt), team.map(agentName))
+    : [chosenName];
   const name = names[0] ?? '';
-  const slug = workspaceSlug(name);
+  const madeUp = workspaceSlug(name);
+  const ownBranch = destination.kind === 'new' ? destination.branch : undefined;
+  const takenBranches = new Set([
+    ...workspaces.map((each) => each.branch),
+    ...(branches === 'reading' ? [] : branches.map((each) => each.name)),
+  ]);
+  // Each attempt's branch, shown before anything is made.
+  const ownBranches =
+    ownBranch !== undefined && names.length > 1
+      ? attemptBranches(ownBranch, names.length, takenBranches)
+      : undefined;
+  const shownBranches =
+    names.length > 1
+      ? (ownBranches ??
+        names.map((each) => attemptBranches(workspaceSlug(each), 1, takenBranches)[0] ?? ''))
+      : undefined;
+  const ready = name !== '' && (madeUp !== '' || destination.kind === 'existing' || ownBranch);
   const chosenAgent = agents.find((option) => option.id === agent);
-  const canAdd = agent !== null && !existing && team.length < attemptLimit;
-  const refusal = existing?.holder
-    ? branchRefusals.checkedOut(existing.name, existing.holder)
-    : undefined;
-
-  const chooseBranch = async () => {
-    setError(undefined);
-    // Open at once so keys typed right after the press reach the search.
-    setOffered('reading');
-    const listed = await window.disnodo.workspaces.branches(project.id);
-    if (!mounted.current) return;
-    if (listed.ok) {
-      // Closed meanwhile, it stays closed.
-      setOffered((now) => (now === undefined ? now : listed.value));
-    } else {
-      setOffered(undefined);
-      setError(listed.error);
-    }
-  };
-
-  const namedForBranch = !agent && existing !== undefined && text === nameFor(existing);
-
-  const take = (branch: BranchInfo) => {
-    setExisting(branch);
-    setError(undefined);
-    if (!agent && (text.trim() === '' || namedForBranch)) setText(nameFor(branch));
-  };
+  const canAdd = agent !== null && destination.kind === 'new' && team.length < attemptLimit;
 
   const background = agent !== null && onBackground !== undefined ? onBackground : undefined;
 
   const start = async (leave?: () => void) => {
-    if (!slug || pending || refusal) return;
+    if (!ready || pending) return;
     setPending(true);
     setError(undefined);
     const attempts = names.map((each, index) => {
@@ -145,13 +148,17 @@ export function NewWorkspace({
     for (const [index, { name: each, task }] of attempts.entries()) {
       const creating = window.disnodo.workspaces.create(project.id, {
         name: each,
-        // A task's name is made from its prompt, so it may repeat and a better title may replace it.
-        named: task === undefined,
-        branch: existing ? { kind: 'existing', name: existing.name } : { kind: 'new' },
+        // A name made from the prompt may repeat, and a better title may replace it.
+        named,
+        branch:
+          destination.kind === 'existing'
+            ? { kind: 'existing', name: destination.branch }
+            : { kind: 'new', name: ownBranches?.[index] ?? ownBranch, from: destination.from },
       });
       if (index === 0) leave?.();
       const result = await creating;
       if (index === 0) setPending(false);
+      if (index === 0 && result.ok) drafts.delete(project.id);
       const waited = index === 0 && mounted.current;
       const attempt = attempts.length > 1 ? { index, names } : undefined;
       if (result.ok) onCreated(result.value, waited, task, attempt);
@@ -282,7 +289,7 @@ export function NewWorkspace({
             className={styles.submit}
             shortcut="Enter"
             title={background ? `Start (Enter) · ${backgroundShortcut} keeps you here` : undefined}
-            disabled={!slug || pending || refusal !== undefined}
+            disabled={!ready || pending}
           >
             {!agent
               ? 'Create workspace'
@@ -293,58 +300,31 @@ export function NewWorkspace({
         </div>
       </div>
       <div className={styles.where}>
-        {existing ? (
-          <button
-            type="button"
-            className={styles.chip}
-            disabled={pending}
-            title="Start a new branch instead"
-            onClick={() => {
-              setExisting(undefined);
-              setError(undefined);
-              if (namedForBranch) setText('');
-            }}
-          >
-            <GitBranch aria-hidden />
-            <span className={styles.chipMono}>{existing.name}</span>
-            <X aria-hidden />
-          </button>
-        ) : (
-          <button
-            type="button"
-            className={styles.chip}
-            // One folder per checked-out branch, so each attempt makes its own.
-            disabled={pending || more.length > 0}
-            title={more.length > 0 ? 'Each agent starts a new branch' : 'Use an existing branch'}
-            onClick={() => void chooseBranch()}
-          >
-            <GitBranch aria-hidden />
-            New branch from {project.base || 'HEAD'}
-            <ChevronDown aria-hidden />
-          </button>
-        )}
-        {slug && (
-          <span
-            className={styles.path}
-            title={`${project.workspacesDisplayRoot}/${names.length > 1 ? '' : slug}`}
-          >
-            {existing ? (
-              <>as it is, at {existing.commit}</>
-            ) : (
-              <>
-                <ArrowRight aria-hidden />
-                <span>{names.map((each) => workspaceSlug(each)).join(', ')}</span>
-              </>
-            )}
-          </span>
-        )}
+        <DestinationPicker
+          destination={destination}
+          onDestination={(next) => {
+            setDestination(next);
+            setError(undefined);
+          }}
+          name={agent ? { value: ownName, onChange: setOwnName } : undefined}
+          madeUp={names.length > 1 ? '' : madeUp}
+          base={project.base || 'HEAD'}
+          branches={branches}
+          workspaces={workspaces}
+          attemptBranches={shownBranches}
+          attempts={names.length}
+          disabled={pending}
+          onOpen={() => void readBranches(project.id)}
+          onGoTo={onGoTo}
+          prompt={nameField}
+        />
         {canAdd && (
           <button
             type="button"
             className={styles.chip}
             data-push
             aria-label="Add an agent"
-            title="Also send the task to another agent, each in a workspace of its own"
+            title="Also send the task to another agent, each in a workspace and branch of its own"
             disabled={pending}
             onClick={() => {
               setMore((now) => [...now, team.at(-1) ?? agent]);
@@ -366,37 +346,15 @@ export function NewWorkspace({
             .join(' ')}
         </p>
       )}
-      {(refusal ?? error) && (
+      {error && (
         <p className={styles.error} role="alert">
-          {refusal ?? error}
+          {error}
         </p>
       )}
     </form>
   );
 
-  return (
-    <>
-      {form}
-      {/* Outside the form so Enter and Escape in the list never reach it. */}
-      {offered && (
-        <CommandPalette
-          open
-          words={offered === 'reading' ? readingWords : branchWords}
-          commands={(offered === 'reading' ? [] : inOrder(offered)).map((branch) => ({
-            id: branch.name,
-            title: branch.name,
-            note: branch.holder ? heldNote(branch.holder) : branch.commit,
-            run: () => {
-              take(branch);
-            },
-          }))}
-          onClose={() => {
-            setOffered(undefined);
-          }}
-        />
-      )}
-    </>
-  );
+  return form;
 }
 
 export function taskName(prompt: string): string {
@@ -409,14 +367,6 @@ export function taskName(prompt: string): string {
   }
   return name.slice(0, 40).replace(/[\s.,:;!?-]+$/, '');
 }
-
-const nameFor = (branch: BranchInfo) => branch.name.slice(0, workspaceNameLimit);
-const heldNote = ({ workspace, displayPath, gone }: BranchHolder) =>
-  `in ${workspace?.name ?? displayPath}${gone ? ', folder gone' : ''}`;
-const inOrder = (branches: readonly BranchInfo[]) => [
-  ...branches.filter((branch) => branch.holder === null),
-  ...branches.filter((branch) => branch.holder !== null),
-];
 
 function plan(recipe: RecipeStatus): string {
   if (recipe.kind !== 'approved') return '';
