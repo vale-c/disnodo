@@ -263,7 +263,7 @@ export function App() {
   const renaming = useRename(focusTerminal);
 
   const choose = (next: Selection) => {
-    // Every way out of a workspace passes here, so this is where Previous workspace learns of it.
+    // Every way out of a workspace passes here.
     setTrail((current) => trailTo(current, workspace?.id, next));
     setChosen(next);
     setRunView('page');
@@ -349,7 +349,6 @@ export function App() {
     return undefined;
   };
 
-  /** Starts a session, which becomes the one its workspace shows. */
   const startSession = async (
     workspaceId: WorkspaceId,
     request: Omit<CreateTerminalRequest, 'workspaceId' | 'size'> = {},
@@ -365,7 +364,7 @@ export function App() {
     focusTerminal();
   };
 
-  /** Shows the dock's shell, opening one when it has none. Only `focus` moves the keyboard. */
+  /** Only `focus` moves the keyboard. */
   const openDockTerminal = async (focus: boolean) => {
     if (!usable) return;
     showDockTab('terminal');
@@ -491,7 +490,7 @@ export function App() {
       focusTerminal();
       return;
     }
-    // Attempts at one task say so once, when the last has started, and open at the first.
+    // Attempts report once, after the last starts, and open at the first.
     if (attempt && attempt.index < attempt.names.length - 1) return;
     const first = attempt
       ? current.find(
@@ -511,7 +510,7 @@ export function App() {
             id: 'open',
             title: 'Open',
             run: () => {
-              // Run renders later, when the workspace on screen is another one than now.
+              // Runs later, when another workspace may be on screen.
               latestSelectWorkspace.current(first.id);
             },
           },
@@ -545,7 +544,6 @@ export function App() {
     }
   };
 
-  /** Edits a name where it is read, which needs its row on screen. */
   const beginRename = (target: RenameTarget) => {
     if (sidebarCollapsed) moveSidebar('expand');
     // The menu that offered it ends first, so the keyboard is back where the edit returns it.
@@ -597,7 +595,6 @@ export function App() {
   const openLink = (address: string) =>
     attempt(api.openLink(address.slice(0, maxAddressLength + 1)));
 
-  /** Opening in an editor makes it the choice. */
   const openInEditor = async (target: WorkspaceInfo, editor: EditorId) => {
     const result = await api.workspaces.openInEditor(target.id, editor);
     if (!result.ok) {
@@ -622,10 +619,7 @@ export function App() {
     await refreshEditors();
   };
 
-  /**
-   * The runtime refuses a recipe that is missing or changed on disk; the recipe editor then opens
-   * if the workspace is still on screen. No run command is known only after setup, so a notice.
-   */
+  // A missing or changed recipe is refused before anything runs; a missing run command only after setup.
   const runService = async (target: WorkspaceInfo): Promise<void> => {
     const outcome = await attempt(api.workspaces.start(target.id));
     if (outcome === undefined || outcome === 'started') return;
@@ -785,14 +779,12 @@ export function App() {
     setHandingOff(null);
     const started = await startSession(from.workspaceId, { agent, prompt: note });
     if (started) sentHistory.remember(from.workspaceId, note);
-    // The developer asked for the new agent, so it is what the keyboard goes to.
     if (started && from.workspaceId !== workspace?.id) {
       choose({ kind: 'workspace', id: from.workspaceId });
     }
     focusTerminal();
   };
 
-  /** What each command does, and whether the palette offers it now. */
   const commands: Record<AppCommandId, { title: string; offered: unknown; run: () => void }> = {
     'palette.toggle': {
       title: 'Command palette',
@@ -925,7 +917,6 @@ export function App() {
     },
   };
 
-  /** The rows, their menus and the palette all read this. */
   const rowActions: RowActions = {
     project: (target) => [
       {
@@ -1006,7 +997,6 @@ export function App() {
   const inspectKeyActs = useEffectEvent(
     () => Boolean(usable && preview?.target) || (preview?.inspect.kind ?? 'off') !== 'off',
   );
-  /** The session the notification named, or its workspace once that session is gone. */
   const onNotificationClicked = useEffectEvent(({ workspaceId, sessionId }: NotificationTarget) => {
     const session = allSessions.find(
       (candidate) => candidate.id === sessionId && candidate.workspaceId === workspaceId,
