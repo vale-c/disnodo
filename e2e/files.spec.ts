@@ -1,7 +1,7 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
-import { answerConfirmations, askedConfirmations, quitApp } from './quit-helpers';
+import { answerConfirmations, askedConfirmations, quitApp } from './launch';
 import { launchWorkspace, type LaunchedWorkspace } from './workspace';
 
 // The Files panel edits a file by hand. A save never overwrites a write it has not seen,
@@ -24,7 +24,7 @@ async function openReadme(launched: LaunchedWorkspace) {
 }
 
 test('a file is edited, searched and saved by hand, and an agent’s write is never overwritten', async () => {
-  const launched = await launchWorkspace({}, { terminal: false });
+  const launched = await launchWorkspace({}, { session: false });
   const page = launched.window;
   const readme = join(launched.worktree, 'README.md');
   const onDisk = () => readFile(readme, 'utf8');
@@ -93,7 +93,7 @@ test('a file is edited, searched and saved by hand, and an agent’s write is ne
 });
 
 test('unsaved edits outlive leaving the file and stop a quit that would lose them', async () => {
-  const launched = await launchWorkspace({}, { terminal: false });
+  const launched = await launchWorkspace({}, { session: false });
   const { app, window: page } = launched;
   try {
     await openReadme(launched);
@@ -129,7 +129,7 @@ test('unsaved edits outlive leaving the file and stop a quit that would lose the
 });
 
 test('an agent’s write keeps a CRLF file’s line endings, and a revert to older bytes shows', async () => {
-  const launched = await launchWorkspace({}, { terminal: false });
+  const launched = await launchWorkspace({}, { session: false });
   const page = launched.window;
   const readme = join(launched.worktree, 'README.md');
   const lines = () => page.locator('.cm-content .cm-line').allTextContents();

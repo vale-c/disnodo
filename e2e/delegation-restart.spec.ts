@@ -1,11 +1,16 @@
-import { rm } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
 import { createAgentShim } from './agent-shim';
-import { launchApp, type LaunchedApp } from './launch';
-import { quitApp } from './quit-helpers';
-import { listSessions, rowOf, startSession } from './sidebar-helpers';
-import { killSessions, terminalText, typeInTerminal, waitForTerminal } from './terminal-helpers';
-import { addProject, createRepo, createWorkspace, openTerminal } from './workspace';
+import { quitApp, sameState } from './launch';
+import {
+  listSessions,
+  openTerminal,
+  rowOf,
+  startSession,
+  terminalText,
+  typeInTerminal,
+  waitForTerminal,
+} from './ui';
+import { addProject, createRepo, createWorkspace } from './workspace';
 
 // `claude` is the status fixture. `sh <command>` has it run a command as an agent runs a tool,
 // with its terminal's environment, so `disnodo` speaks for the agent's own session.
@@ -35,12 +40,9 @@ test('delegated work outlives a restart and is reached again only by the same ag
   test.setTimeout(180_000);
   const shim = await createAgentShim();
   const repo = await createRepo();
-  const runs: LaunchedApp[] = [];
-  let userDataDir: string | undefined;
+  const runs = sameState(shim.env);
   try {
-    const first = await launchApp(shim.env, { keepUserData: true });
-    runs.push(first);
-    userDataDir = first.userDataDir;
+    const first = await runs.launch();
     let page = first.window;
     const project = await addProject(first, repo.root);
     await createWorkspace(page, project, 'Lead');
@@ -53,9 +55,7 @@ test('delegated work outlives a restart and is reached again only by the same ag
     await expect(rowOf(page, 'Login fix')).toBeVisible();
     await quitApp(first);
 
-    const second = await launchApp(shim.env, { keepUserData: true, userDataDir });
-    runs.push(second);
-    page = second.window;
+    page = (await runs.launch()).window;
     await expect(rowOf(page, 'Login fix')).toBeVisible();
 
     // A fresh agent session in the delegating workspace is not the session that delegated.
@@ -108,11 +108,7 @@ test('delegated work outlives a restart and is reached again only by the same ag
       'Login fix [working]',
     );
   } finally {
-    for (const run of runs) {
-      await killSessions(run.window);
-      await run.close().catch(() => undefined);
-    }
-    if (userDataDir) await rm(userDataDir, { recursive: true, force: true });
+    await runs.dispose();
     await shim.remove();
     await repo.remove();
   }

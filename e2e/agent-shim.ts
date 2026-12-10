@@ -1,46 +1,67 @@
-import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { testShellEnv } from './terminal-helpers';
+import { testShellEnv } from './launch';
 
-export const statusAgentCommand = `'${process.execPath}' '${join(process.cwd(), 'e2e/fixtures/status-agent.mjs')}'`;
+const fixture = (name: string) =>
+  `'${process.execPath}' '${join(process.cwd(), 'e2e/fixtures', name)}'`;
+export const statusAgentCommand = fixture('status-agent.mjs');
 
-const codexAgent = join(process.cwd(), 'e2e/fixtures/codex-agent.mjs');
+export interface AgentShimOptions {
+  /** What `claude` runs, by default the status fixture. */
+  readonly claude?: string;
+  /** Other stand-ins, by name, as shell script bodies. */
+  readonly commands?: Record<string, string>;
+}
+
+export interface AgentShim {
+  /** The stand-ins' folder, also where a test's fixtures write. */
+  readonly dir: string;
+  readonly env: Record<string, string>;
+  /** The arguments of each Codex run, and where the last new one recorded its session id. */
+  codexRuns(): Promise<string[][]>;
+  readonly codexIdFile: string;
+  readonly codexHome: string;
+  remove(): Promise<void>;
+}
 
 /**
- * Makes `claude` resolve to `command`, by default the status fixture, and `codex` to the Codex
- * fixture, through the login shell's PATH, as the app finds the real ones. `commands` adds
- * other stand-ins, by name, as shell script bodies.
+ * Puts `claude` and `codex` stand-ins on the login shell's PATH only, where the app finds the real
+ * ones.
  */
-export async function createAgentShim(
-  command = statusAgentCommand,
-  commands: Record<string, string> = {},
-): Promise<{
-  /** The folder the stand-ins live in, for files they read. */
-  readonly bin: string;
-  readonly env: Record<string, string>;
-  remove(): Promise<void>;
-}> {
-  const bin = await mkdtemp(join(tmpdir(), 'disnodo-bin-'));
+export async function createAgentShim({
+  claude = statusAgentCommand,
+  commands = {},
+}: AgentShimOptions = {}): Promise<AgentShim> {
+  const dir = await mkdtemp(join(tmpdir(), 'disnodo-bin-'));
+  const codexLog = join(dir, 'codex-args.jsonl');
   try {
     const script = async (file: string, body: string) => {
-      await writeFile(join(bin, file), `#!/bin/sh\n${body}\n`);
-      await chmod(join(bin, file), 0o755);
+      await writeFile(join(dir, file), `#!/bin/sh\n${body}\n`);
+      await chmod(join(dir, file), 0o755);
     };
-    await script('claude', `exec ${command} "$@"`);
-    await script('codex', `exec '${process.execPath}' '${codexAgent}' "$@"`);
+    await script('claude', `exec ${claude} "$@"`);
+    await script('codex', `exec ${fixture('codex-agent.mjs')} "$@"`);
     for (const [name, body] of Object.entries(commands)) await script(name, body);
     await script(
       'login-shell',
-      `PATH='${bin}':"$PATH"; export PATH\nexec '${testShellEnv.SHELL}' "$@"`,
+      `PATH='${dir}':"$PATH"; export PATH\nexec '${testShellEnv.SHELL}' "$@"`,
     );
   } catch (error) {
-    await rm(bin, { recursive: true, force: true });
+    await rm(dir, { recursive: true, force: true });
     throw error;
   }
+  const codexHome = join(dir, 'codex-home');
   return {
-    bin,
-    env: { ...testShellEnv, SHELL: join(bin, 'login-shell') },
-    remove: () => rm(bin, { recursive: true, force: true }),
+    dir,
+    env: { SHELL: join(dir, 'login-shell'), CODEX_HOME: codexHome, CODEX_ARGS_LOG: codexLog },
+    codexRuns: async () =>
+      (await readFile(codexLog, 'utf8').catch(() => ''))
+        .split('\n')
+        .filter(Boolean)
+        .map((line) => JSON.parse(line) as string[]),
+    codexIdFile: `${codexLog}.id`,
+    codexHome,
+    remove: () => rm(dir, { recursive: true, force: true }),
   };
 }

@@ -1,14 +1,12 @@
 import { expect, test } from '@playwright/test';
-import { createAgentShim } from './agent-shim';
-import { listSessions, rowOf } from './sidebar-helpers';
-import { killSessions, terminalText, typeInTerminal } from './terminal-helpers';
+import { chords } from './keys';
+import { listSessions, rowOf, terminalText, typeInTerminal } from './ui';
 import { launchWorkspace } from './workspace';
 
 // `claude` is the status fixture: it reads lines and reports what it is told to.
 test('an agent in a terminal delegates two tasks, follows them and sends a follow-up, and reaches nothing else', async () => {
   test.setTimeout(90_000);
-  const shim = await createAgentShim();
-  const launched = await launchWorkspace(shim.env);
+  const launched = await launchWorkspace();
   try {
     const { window: page } = launched;
     await typeInTerminal(page, 'disnodo new "Login fix" fix the login form');
@@ -44,7 +42,7 @@ test('an agent in a terminal delegates two tasks, follows them and sends a follo
     await expect.poll(() => terminalText(page)).toMatch(/Add tests \[\w+\][\s\S]*status protocol/);
 
     // Another terminal delegated nothing, so it reaches none of it.
-    await page.keyboard.press(process.platform === 'darwin' ? 'Meta+T' : 'Control+Shift+T');
+    await page.keyboard.press(chords.newTerminal);
     await expect.poll(async () => (await listSessions(page)).length).toBe(4);
     await expect.poll(() => terminalText(page)).toMatch(/^bash-[\d.]+\$\s*$/);
     await typeInTerminal(page, 'disnodo send "Login fix" y; disnodo list');
@@ -62,8 +60,6 @@ test('an agent in a terminal delegates two tasks, follows them and sends a follo
     await page.waitForTimeout(1_000);
     await expect(rowOf(page, 'Login fix')).toHaveAttribute('data-needs', 'blocked');
   } finally {
-    await killSessions(launched.window);
     await launched.close();
-    await shim.remove();
   }
 });
