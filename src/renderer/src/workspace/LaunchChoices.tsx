@@ -11,12 +11,10 @@ import type { SettingsChange } from '@shared/ipc';
 import { Select, type SelectOption } from '../ui/Select';
 import styles from './LaunchChoices.module.css';
 
-/** The value that leaves the choice to the agent's own configuration. */
 const own = 'default';
 
 export type LaunchChange = NonNullable<SettingsChange['agentLaunch']>;
 
-/** The models and efforts offered for `agent`, as a list can show them. */
 export function launchOptions(
   agent: AgentInfo,
   choices: LaunchChoices,
@@ -30,7 +28,7 @@ export function launchOptions(
         ]
       : [];
   const chosen = agent.models.find((model) => model.id === choices.model);
-  // A model that lists its levels takes only those; otherwise every level some model takes.
+  // A model that lists its levels takes only those; else every level some model takes.
   const known = chosen?.efforts ?? [
     ...new Set(agent.models.flatMap((model) => model.efforts ?? [])),
   ];
@@ -46,7 +44,6 @@ export function launchOptions(
   return { models, efforts };
 }
 
-/** Whether `agent` can run fast on `model`, or on its own default model when none is chosen. */
 export function offersFast(agent: AgentInfo, model: string | undefined): boolean {
   if (!agentProvider(agent.id).fast) return false;
   const chosen = agent.models.find((each) => each.id === model);
@@ -54,17 +51,12 @@ export function offersFast(agent: AgentInfo, model: string | undefined): boolean
   return agent.models.length === 0 || agent.models.some((each) => each.fast !== false);
 }
 
-/** What fast mode costs, said wherever it can be turned on. */
 export const fastHint = 'Faster replies, billed at a premium.';
 
 const effortNames: Record<string, string> = { xhigh: 'Extra high' };
 const effortName = (level: string) =>
   effortNames[level] ?? `${level[0]?.toUpperCase() ?? ''}${level.slice(1)}`;
 
-/**
- * The model, effort and, as a chip, speed an agent starts with. A choice is the agent's from then
- * on, wherever it starts: a task, a new session or a resumed one.
- */
 export function LaunchSelects({
   agent,
   choices = defaultLaunch,
@@ -94,12 +86,10 @@ export function LaunchSelects({
           onChange={(value) => {
             const model = value === own ? null : value;
             const next = agent.models.find((each) => each.id === model);
-            // An effort the new model does not take goes back to the model's own.
             const keepsEffort =
               choices.effort === undefined ||
               next?.efforts === undefined ||
               next.efforts.includes(choices.effort);
-            // So does fast mode, on a model without it.
             const keepsFast = !choices.fast || offersFast(agent, model ?? undefined);
             onChange({
               id,

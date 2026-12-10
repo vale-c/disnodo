@@ -115,12 +115,7 @@
   color: var(--text-tertiary);
 }
 
-/*
- * Line one: state, name, what changed, the slot's key. Line two, only when
- * there is something to say: what the workspace needs or is doing.
- * The last column is always kept, so the archive button takes the key's place
- * on hover and never lands on the change counts.
- */
+/* Keep the last column so the archive button takes the key's place on hover, not the change counts. */
 .itemButton[data-rows] {
   display: grid;
   grid-template-columns: 12px minmax(0, 1fr) auto 20px;
@@ -168,11 +163,6 @@
   grid-area: name;
 }
 
-/*
- * The slot's digit closes the name line, a quiet keycap that brightens with
- * the row. A lone workspace shows none: it has nothing to be told apart from.
- * The empty alt text keeps the digit out of the row's accessible name.
- */
 .tree:has([data-slot='2']) .itemButton[data-slot]::before {
   grid-area: slot;
   min-width: 16px;
@@ -294,7 +284,6 @@
   padding-right: var(--space-2);
 }
 
-/* Takes the slot key's place on the name line, so it covers nothing else. */
 .hoverAction {
   position: absolute;
   right: var(--space-1);
@@ -411,7 +400,7 @@
   text-decoration: line-through;
 }
 
-/* An attempt's task gives way first, so " · Codex" always shows which attempt the row is. */
+/* The task truncates first so " · Codex" always shows. */
 .attempt {
   display: flex;
 }
