@@ -19,7 +19,6 @@ describe('webAddress', () => {
     expect(webAddress('http://user:secret@localhost:8080/a?b#c')).toBe(
       'http://localhost:8080/a?b#c',
     );
-    // The longest host there is still opens.
     const longest = `${'a.'.repeat(120)}evil.example`;
     expect(longest).toHaveLength(252);
     expect(webAddress(`https://${longest}/`)).toBe(`https://${longest}/`);

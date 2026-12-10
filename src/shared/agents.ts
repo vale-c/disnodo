@@ -16,7 +16,6 @@ export interface AgentProvider {
   readonly resume?: SessionResume;
   readonly fullAccess?: readonly string[];
   readonly install?: string;
-  /** Why it is no longer offered. */
   readonly retired?: string;
   /** `choices` are offered when the CLI lists none. */
   readonly model?: {
@@ -259,7 +258,6 @@ export const agentProviders = [
 
 export type AgentId = (typeof agentProviders)[number]['id'];
 
-/** A tuple, as `z.enum` takes. */
 export const agentIds = agentProviders.map((provider) => provider.id) as [AgentId, ...AgentId[]];
 
 export function isAgentId(value: unknown): value is AgentId {

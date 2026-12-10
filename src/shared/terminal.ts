@@ -70,7 +70,6 @@ export interface TerminalSessionInfo {
   readonly resumeId?: string;
   /** Kept until the session closes. */
   readonly endedDuring?: 'working' | 'blocked';
-  /** Epoch ms. */
   readonly endedAt?: number;
   /** Least recent first. */
   readonly programs: readonly ProgramRecord[];
