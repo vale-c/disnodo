@@ -19,7 +19,8 @@ function initialDraft(project: ProjectInfo): RecipeDraft {
       return project.recipe.suggestion;
     case 'invalid':
       return blank;
-    default:
+    case 'unapproved':
+    case 'approved':
       return project.recipe.recipe;
   }
 }

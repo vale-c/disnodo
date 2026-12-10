@@ -34,7 +34,15 @@ function packagedExecutable(): string {
       return join('release', `linux${arch}-unpacked`, 'disnodo');
     case 'darwin':
       return join('release', `mac${arch}`, 'Disnodo.app', 'Contents', 'MacOS', 'Disnodo');
-    default:
+    case 'win32':
+    case 'aix':
+    case 'android':
+    case 'cygwin':
+    case 'freebsd':
+    case 'haiku':
+    case 'netbsd':
+    case 'openbsd':
+    case 'sunos':
       throw new Error(`No packaged build for ${process.platform}`);
   }
 }
