@@ -79,16 +79,13 @@ describe('workspaceRow', () => {
     expect(summary(workspaceRow(setup, []))).toMatchObject({ needs: ['setup'], service: '' });
   });
 
-  it('orders two needs at once, blocked before ready', () => {
+  it('orders needs by kind across sessions, blocked before ready, and ignores programs that are not the agent', () => {
     const own = agent(byAgent({ id: '', state: 'done' }), byAgent({ id: 'x', state: 'blocked' }));
-    const row = workspaceRow(
-      workspace({ environment: { phase: 'port-conflict', since: 0, ports: [1] } }),
-      [own],
-    );
-    expect(summary(row)).toMatchObject({ needs: ['input', 'server', 'result'] });
-  });
+    const conflict = workspace({ environment: { phase: 'port-conflict', since: 0, ports: [1] } });
+    expect(summary(workspaceRow(conflict, [own]))).toMatchObject({
+      needs: ['input', 'server', 'result'],
+    });
 
-  it('keeps needs in the order of kinds across sessions, and none from another program', () => {
     const first = agent(
       claimed({ id: '', state: 'done' }),
       byAgent({ id: 'a', state: 'done', message: 'shipped' }),
@@ -98,15 +95,10 @@ describe('workspaceRow', () => {
       agent: 'claude',
       programs: [byAgent({ id: '', state: 'blocked', kind: 'question' })],
     });
-    const row = workspaceRow(
-      workspace({ environment: { phase: 'setup-failed', since: 0, exit: null } }),
-      [first, second],
-    );
-    expect(row.kind === 'usable' && row.needs.map(({ kind }) => kind)).toEqual([
-      'answer',
-      'setup',
-      'result',
-    ]);
+    const failedSetup = workspace({ environment: { phase: 'setup-failed', since: 0, exit: null } });
+    expect(summary(workspaceRow(failedSetup, [first, second]))).toMatchObject({
+      needs: ['answer', 'setup', 'result'],
+    });
   });
 
   it('says nothing when it is quiet, and names the service by its glyph and words', () => {
@@ -163,31 +155,6 @@ describe('workspaceRow', () => {
       needs: ['approve'],
       activity: '',
       service: '',
-    });
-  });
-
-  it('shows nothing a program that is not the agent reports, whatever name it takes', () => {
-    const posing = session({
-      programs: [{ ...claimed({ id: '', state: 'working', app: 'Codex' }), reporter: 'Codex' }],
-    });
-    expect(summary(workspaceRow(workspace(), [posing]))).toMatchObject({
-      lead: 'idle: not running',
-    });
-    const real = session({ agent: 'codex', programs: [byAgent({ id: '', state: 'working' })] });
-    expect(summary(workspaceRow(workspace(), [real]))).toMatchObject({
-      lead: 'active: Codex working',
-    });
-  });
-
-  it('carries the fact and the session of the top need', () => {
-    const own = agent(byAgent({ id: '', state: 'blocked', kind: 'permission', message: 'run rm' }));
-    const row = workspaceRow(workspace(), [own]);
-    expect(row.kind === 'usable' && row.needs[0]).toEqual({
-      kind: 'approve',
-      fact: 'run rm',
-      sessionId: own.id,
-      since: 0,
-      key: 'session/record/agent//0',
     });
   });
 

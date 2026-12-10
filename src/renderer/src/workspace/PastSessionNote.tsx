@@ -8,22 +8,15 @@ import styles from './Placeholder.module.css';
 interface PastSessionNoteProps {
   readonly session: TerminalSessionInfo;
   readonly onClose: () => void;
-  /** Picks the agent's own session up again, where its provider can. */
   readonly onResume?: (() => void) | undefined;
-  /** What the workspace offers next, below what the session left. */
   readonly children: ReactNode;
 }
 
-/**
- * Stands in for the terminal of a session from an earlier run. Its screen was
- * not kept; what it left is, each in full, until it is closed. No control here
- * takes focus, so a key typed on arrival closes nothing.
- */
+/** Stands in for a past session's terminal. No control takes focus, so a key typed on arrival closes nothing. */
 export function PastSessionNote({ session, onClose, onResume, children }: PastSessionNoteProps) {
   const needs = sortNeeds(sessionNeeds(session));
   const heading = useRef<HTMLHeadingElement>(null);
-  // Focus left on the page itself is lost to the keyboard and to a screen
-  // reader. The heading takes it, and typing at a heading does nothing.
+  // Focus left on the body is lost to the keyboard and screen readers.
   useEffect(() => {
     if (document.activeElement === document.body) heading.current?.focus();
   }, []);

@@ -2,10 +2,7 @@ import { editorIds, editorNames, type EditorChoice, type EditorId } from '@share
 import { isForgettable, type ProjectInfo, type WorkspaceInfo } from '@shared/workspace';
 import { siblingAttempts } from './attempts';
 
-/**
- * What the user can do to a workspace, with the words every surface uses for it: the row's
- * menu, the palette and a button. The order here is the order they are listed in.
- */
+/** Every workspace action with its title, in the order they are listed. */
 export const workspaceActionTitles = {
   start: 'Run service',
   stop: 'Stop service',
@@ -26,7 +23,6 @@ export const workspaceActionTitles = {
 } as const;
 
 type NamedAction = keyof typeof workspaceActionTitles;
-/** Opening the workspace's folder in one editor. Its title names the editor. */
 export type EditorAction = `open-in:${EditorId}`;
 export type WorkspaceAction = NamedAction | EditorAction;
 
@@ -36,7 +32,6 @@ const editorActions = new Map(
   editorIds.map((id): [WorkspaceAction, EditorId] => [`open-in:${id}`, id]),
 );
 
-/** The editor an action opens the folder in, when that is what it does. */
 export function editorOf(action: WorkspaceAction): EditorId | undefined {
   return editorActions.get(action);
 }
@@ -51,21 +46,14 @@ export function workspaceActionTitle(action: WorkspaceAction): string {
   return editor ? `Open in ${editorNames[editor]}` : '';
 }
 
-/** What is known before the runtime has looked. */
 export const noEditors: EditorChoice = { found: [], chosen: null };
 
-/**
- * The editors a workspace's folder is offered in: the chosen one, or every one found while
- * none is chosen. Opening in one is what chooses it.
- */
+/** The chosen editor, or every one found while none is chosen; opening in one chooses it. */
 function offeredEditors({ found, chosen }: EditorChoice): EditorId[] {
   return chosen === null ? found.map(({ id }) => id) : [chosen];
 }
 
-/**
- * The actions a workspace offers as it is now. The one rule for when each is available.
- * `listed` is its project's workspaces that are not archived, in the order the sidebar lists them.
- */
+/** `listed` is the project's unarchived workspaces in sidebar order. */
 export function workspaceActions(
   workspace: WorkspaceInfo,
   project: ProjectInfo | undefined,
@@ -83,17 +71,15 @@ export function workspaceActions(
     stop: usable && running,
     restart: usable && phase === 'running',
     setup: usable && !running,
-    // An archived workspace has no place among the listed ones, and its group may be closed.
     rename: !workspace.archived,
     'move-up': place > 0,
     'move-down': place !== -1 && place < listed.length - 1,
     reveal: usable,
     'open-page':
       usable && workspace.environment.phase === 'running' && workspace.environment.page !== null,
-    // An archived workspace keeps its folder, and its path is how to reach it from outside.
+    // An archived workspace keeps its folder.
     'copy-path': hasFolder,
     'copy-branch': true,
-    // The other attempts at its task are archived, so they keep every file.
     keep: !workspace.archived && siblingAttempts(workspace, listed).length > 0,
     archive: usable,
     restore: workspace.archived,
@@ -103,17 +89,13 @@ export function workspaceActions(
   return workspaceActionOrder
     .filter((action) => offered[action])
     .flatMap((action): WorkspaceAction[] =>
-      // The editors come after the folder they open.
       action === 'reveal'
         ? [action, ...offeredEditors(editors).map((editor): EditorAction => `open-in:${editor}`)]
         : [action],
     );
 }
 
-/**
- * The editors the palette offers to make the choice, by the words it offers them in. While
- * none is chosen there is nothing to change: opening a workspace in one chooses it.
- */
+/** Editors the palette offers as the new choice; none while nothing is chosen yet. */
 export function editorChoices({ found, chosen }: EditorChoice): { id: EditorId; title: string }[] {
   if (chosen === null) return [];
   return found
@@ -121,14 +103,9 @@ export function editorChoices({ found, chosen }: EditorChoice): { id: EditorId; 
     .map(({ id, name }) => ({ id, title: `Use ${name} as the editor` }));
 }
 
-/** What the rows of a project and of a session offer besides what their commands do. */
 export const projectActionTitles = { forget: 'Forget project' } as const;
 export const sessionActionTitles = { rename: 'Rename terminal' } as const;
 
-/**
- * Whether the project can be forgotten: it has no workspaces, or its folder is gone. Only
- * Disnodo's records go, so nothing on disk decides it.
- */
 export function isProjectForgettable(
   project: ProjectInfo,
   workspaces: readonly WorkspaceInfo[],

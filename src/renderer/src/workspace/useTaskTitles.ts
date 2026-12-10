@@ -5,16 +5,11 @@ import { titleForTask } from './task-title';
 
 interface Named {
   readonly sessionId: TerminalSessionId;
-  /** The name the workspace took from the task's first words. */
   readonly name: string;
   readonly prompt: string;
 }
 
-/**
- * A workspace started on a task is named from the task's first words, which rarely name the
- * work. Its agent soon titles the task in a few words, and the workspace takes that title, unless
- * the developer has named it meanwhile. Once renamed, the name is the developer's to change.
- */
+/** Renames a task's workspace to the title its agent gives the task, unless the developer renamed it first. */
 export function useTaskTitles(
   workspaces: readonly WorkspaceInfo[],
   sessions: readonly TerminalSessionInfo[],
@@ -38,7 +33,7 @@ export function useTaskTitles(
       const title = titleForTask(session.title, { prompt: named.prompt, folder });
       if (title === undefined) continue;
       waiting.current.delete(id);
-      // A name another workspace holds is refused, and the task's name stays.
+      // A name another workspace holds is refused.
       if (title !== workspace.name) void window.disnodo.workspaces.rename(id, title);
     }
   }, [workspaces, sessions]);
