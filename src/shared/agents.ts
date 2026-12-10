@@ -316,5 +316,4 @@ export interface ProviderDiagnosis {
 
 export interface ProviderReport {
   readonly providers: readonly ProviderDiagnosis[];
-  readonly delegation: boolean;
 }
