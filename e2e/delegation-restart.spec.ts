@@ -76,7 +76,7 @@ test('delegated work outlives a restart and is reached again only by the same ag
     await typeInTerminal(page, 'args');
     await waitForTerminal(page, new RegExp(`args --resume ${parent!.resumeId}\\b`));
     const listed = await viaAgent(page, 'disnodo list', /Login fix \[past\]/);
-    expect(listed).toContain('ended with an earlier run of Disnodo');
+    expect(listed).toContain('Disnodo ended its agent');
     expect(
       await viaAgent(page, 'disnodo send "Login fix" y', /nothing can be sent to it until/),
     ).not.toContain('Sent to');

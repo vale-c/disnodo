@@ -22,7 +22,7 @@ Heavy agent users first, especially frontend and full-stack developers who run, 
 | Coordinate | Switch tasks fast and notice what needs you without watching every session. |
 | Inspect | The right running app, the diff and the checks, within reach. |
 | Refine | Feedback to the agent in context: diff comments, inspected elements, console errors. |
-| Resume or finish | Resume interrupted sessions; archive or delete safely. |
+| Reopen or finish | Reopen stopped conversations in place; archive or delete safely. |
 | Compose | Open work in the developer's own editor and tools. |
 
 Before adding scope, ask whether it removes observed friction from that loop, strengthens existing capabilities and justifies its maintenance. Prefer a small improvement to a frequent interaction over a large disconnected feature. Customization is a pillar: one appearance colours the interface, terminal and code, and adding an agent provider is one table entry.

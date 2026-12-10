@@ -13,7 +13,7 @@ Disnodo should feel like a precision instrument: calm, compact and fast, made fo
 ## Operations
 
 - **Object first.** Every action on a project, workspace or session is in the object's menu (pointer, `Shift+F10` or the menu key) and in the palette, with one name, one availability rule and one behaviour everywhere. A shortcut is only for actions used many times a day.
-- **One meaning per verb.** Close ends a session. Stop ends a service. Archive puts a workspace away, ends what runs and keeps every file. Restore brings it back and starts nothing. Forget drops Disnodo's record and touches nothing on disk. Remove deletes a folder.
+- **One meaning per verb.** Close ends a session. Stop ends a service. Archive puts a workspace away, ends what runs and keeps every file and conversation. Restore brings it back and starts nothing. Forget drops Disnodo's record and touches nothing on disk. Remove deletes a folder.
 - **Ask only before a loss.** An action that loses nothing asks nothing. A question names what is lost and what is kept, asks one thing, and its Cancel changes nothing.
 - **Focus goes back** to where it was when a menu, rename or question ends. While a name is edited, no key reaches a terminal.
 - **Links are followed on purpose:** `Ctrl`+click (`Cmd` on macOS). A plain click belongs to the program in the terminal.

@@ -29,7 +29,7 @@ Start a task, let any agent work on it in a real terminal, look at the running a
 - **Review beside the work.** The dock shows live diffs you can comment on and send back as a review, a file tree with a quick editor, a local browser with element inspection and console errors, and a second shell. Commit, push and open a pull request without leaving.
 - **Run the app.** Disnodo suggests how a project installs and runs, runs nothing until you approve it, and previews the page the workspace's own server serves.
 - **Delegation.** An agent can hand work to other agents with the `disnodo` command. Delegates are ordinary workspaces you can watch and answer.
-- **Nothing lost.** Archive keeps every file. Delete names any uncommitted work before it removes anything. Disnodo never stops a process it did not start.
+- **Nothing lost.** Archive keeps every file and conversation. Delete names any uncommitted work before it removes anything. Disnodo never stops a process it did not start.
 - **Yours.** Themes colour the interface, terminal and diffs together. Every command is in the palette (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd>) and on the right-click menu of what it acts on.
 
 <p align="center">

@@ -159,7 +159,9 @@ test('a folder becomes a running workspace through the window, and stops, archiv
   await expect
     .poll(() => askedConfirmations(app))
     .toEqual(['Archive Fix login with sleep running?']);
-  await expect(page.getByText('Archived. Its worktree, branch and files are kept')).toBeVisible();
+  await expect(
+    page.getByText('Archived. Its worktree, branch, files and conversations are kept'),
+  ).toBeVisible();
   const archived = page.getByRole('status');
   await expect(archived).toContainText('Archived Fix login');
   await expect(archived).not.toContainText(/undo/i);

@@ -317,10 +317,10 @@ describe('a session from an earlier run', () => {
   it('says an agent that was working or waiting was not seen to end', () => {
     expect(
       kindAndFact(sessionNeeds(past({ status: { kind: 'past', lastSeen: 'working' } }))),
-    ).toEqual([['stopped', 'was mid-turn when Disnodo ended']]);
+    ).toEqual([['stopped', 'was mid-turn when Disnodo ended it']]);
     expect(
       kindAndFact(sessionNeeds(past({ status: { kind: 'past', lastSeen: 'blocked' } }))),
-    ).toEqual([['stopped', 'was waiting when Disnodo ended']]);
+    ).toEqual([['stopped', 'was waiting when Disnodo ended it']]);
   });
 
   it('keeps the words for an end that was observed', () => {

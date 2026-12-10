@@ -169,6 +169,21 @@ export class TerminalHost {
     this.#emitChange();
   }
 
+  /** Ends its process as quitting does: what it leaves stays listed, to reopen. */
+  endKeeping(id: TerminalSessionId): Promise<boolean> {
+    const session = this.#sessions.get(id);
+    if (!session) return Promise.resolve(true);
+    this.#identify(id, { now: true });
+    this.#keep(id, { evenIfUnchanged: true });
+    // Taken first: an agent that clears its records on hangup must not empty what is kept.
+    const left = remainsOf(session.info);
+    this.#sessions.delete(id);
+    this.#unidentified.delete(id);
+    if (left) this.#past.set(id, left);
+    this.#emitChange();
+    return this.#end(session, closeGraceMs);
+  }
+
   /** True once everything the session started has ended; see `TerminalSession.end`. */
   close(id: TerminalSessionId): Promise<boolean> {
     const session = this.#sessions.get(id);

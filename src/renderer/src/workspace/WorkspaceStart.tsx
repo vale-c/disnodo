@@ -38,7 +38,8 @@ export function WorkspaceNext({
     return (
       <>
         <p className={styles.detail}>
-          Archived. Its worktree, branch and files are kept, and nothing runs until you restore it.
+          Archived. Its worktree, branch, files and conversations are kept, and nothing runs until
+          you restore it.
         </p>
         <div className={styles.actions}>
           <Button variant="primary" onClick={onRestore}>
