@@ -8,28 +8,23 @@ import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { git } from './git';
 
-/** Plain patches whatever the user's config says, so the window can parse their headers. */
+/** Plain patches whatever the user's config says, so the window can parse them. */
 const patchFlags = ['--no-color', '--no-ext-diff', '--src-prefix=a/', '--dst-prefix=b/'];
-/** Untracked files shown as additions; past this, the rest are counted, not diffed. */
+/** Untracked files diffed; past this the rest are counted only. */
 const untrackedLimit = 200;
-/** Patch text sent to the window; a larger change set is cut at a file boundary. */
+/** Patch size sent to the window; more is cut at a file boundary. */
 const patchLimit = 4 * 1024 * 1024;
 
 interface ChangeOptions {
-  /** The checkout. */
   readonly cwd: string;
-  /** The branch the workspace's work is compared with, such as main. */
+  /** The branch the work is compared with, such as main. */
   readonly base: string;
-  /** Where to compare from when the base branch has no common history with HEAD. */
+  /** Where to compare from when base shares no history with HEAD. */
   readonly fallback: string;
   readonly env: NodeJS.ProcessEnv;
 }
 
-/**
- * The commit the workspace's work starts from: where HEAD and the base branch meet. Comparing
- * the working tree with it shows the branch's commits and its uncommitted changes together,
- * as a pull request would, and stays right after the base branch moves on.
- */
+/** Where HEAD and the base branch meet: comparing with it shows commits and uncommitted changes as a pull request would. */
 async function startOf({ cwd, base, fallback, env }: ChangeOptions): Promise<string> {
   try {
     return (await git(['merge-base', 'HEAD', base], { cwd, env })).trim();
@@ -38,13 +33,11 @@ async function startOf({ cwd, base, fallback, env }: ChangeOptions): Promise<str
   }
 }
 
-/** Files changed since the merge-base, with line counts, untracked files included. */
 export async function changeSummary(options: ChangeOptions): Promise<ChangeSummary> {
   const { files } = await listChanges(options, await startOf(options));
   return summarize(files);
 }
 
-/** Every change since the merge-base, with a patch the window can render. */
 export async function workspaceChanges(options: ChangeOptions): Promise<WorkspaceChanges> {
   const { cwd, env } = options;
   const start = await startOf(options);
@@ -68,10 +61,9 @@ export async function workspaceChanges(options: ChangeOptions): Promise<Workspac
   return { base: options.base, ...summarize(files), files, patch, truncated };
 }
 
-/** Commits listed by name; past this, the rest are counted. */
+/** Commits listed; past this the rest are counted. */
 const commitLimit = 30;
 
-/** The commits on HEAD since the merge-base, newest first. */
 export async function workspaceCommits(options: ChangeOptions): Promise<WorkspaceCommits> {
   const { cwd, env } = options;
   const range = `${await startOf(options)}..HEAD`;
@@ -122,7 +114,7 @@ async function listChanges(
   return { files, untracked };
 }
 
-/** `git diff --numstat -z`: counts by new path; null counts for a binary file. */
+/** Counts by new path; null for a binary file. */
 function parseNumstat(
   output: string,
 ): Map<string, { additions: number | null; deletions: number | null }> {
@@ -133,7 +125,7 @@ function parseNumstat(
     if (field === '') continue;
     const [added = '-', deleted = '-', path = ''] = field.split('\t');
     const count = (value: string) => (value === '-' ? null : Number(value));
-    // A rename has an empty path here, then the old and the new path as fields of their own.
+    // A rename has an empty path, then the old and new paths as their own fields.
     const newPath = path === '' ? (fields[(index += 2)] ?? '') : path;
     counts.set(newPath, { additions: count(added), deletions: count(deleted) });
   }
@@ -150,7 +142,6 @@ const statuses: Record<string, ChangedFile['status']> = {
   U: 'modified',
 };
 
-/** `git diff --name-status -z`. */
 function parseNameStatus(output: string): Omit<ChangedFile, 'additions' | 'deletions'>[] {
   const files: Omit<ChangedFile, 'additions' | 'deletions'>[] = [];
   const fields = output.split('\0');
@@ -169,7 +160,7 @@ function parseNameStatus(output: string): Omit<ChangedFile, 'additions' | 'delet
   return files;
 }
 
-/** A new file's patch. `diff --no-index` exits 1 when the files differ, which they do. */
+/** `diff --no-index` exits 1 when the files differ. */
 function untrackedPatch(cwd: string, path: string, env: NodeJS.ProcessEnv): Promise<string> {
   return git(['diff', ...patchFlags, '--no-index', '--', '/dev/null', path], {
     cwd,
@@ -192,12 +183,7 @@ async function lineCount(
   return added === undefined || added === '' || added === '-' ? null : Number(added);
 }
 
-/**
- * Puts one changed file back as it is at the merge-base, in the working tree and the index:
- * edits and deletions are undone, a file the work added is removed, and a renamed file goes
- * back to its old name. Commits stay as they are, so the result is an uncommitted change.
- * Refuses a path that is not among the workspace's changes now.
- */
+/** Puts one changed file back as at the merge-base, in the working tree and index; commits stay. */
 export async function discardFile(options: ChangeOptions, path: string): Promise<void> {
   const { cwd, env } = options;
   const start = await startOf(options);

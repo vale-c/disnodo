@@ -6,14 +6,11 @@ import { basename, dirname, isAbsolute, join, normalize, sep } from 'node:path';
 import { isWithin } from '../environment/files';
 import { git } from './git';
 
-/** Paths sent to the window; a checkout with more lists this many. */
 const fileLimit = 20_000;
-/** Bytes read to show or save a file; a larger one is named, not shown. */
 const readLimit = 1024 * 1024;
-/** Bytes looked at for a NUL, as Git does, to tell binary from text. */
+/** Bytes searched for a NUL, as Git does, to tell binary from text. */
 const binaryProbe = 8_000;
 
-/** Tracked and untracked files, ignored ones aside, sorted as paths. */
 export async function listFiles(cwd: string, env: NodeJS.ProcessEnv): Promise<WorkspaceFiles> {
   const out = await git(['ls-files', '-z', '--cached', '--others', '--exclude-standard'], {
     cwd,
@@ -24,10 +21,7 @@ export async function listFiles(cwd: string, env: NodeJS.ProcessEnv): Promise<Wo
   return { paths: paths.slice(0, fileLimit), truncated: paths.length > fileLimit };
 }
 
-/**
- * Resolves a path of the checkout to the real file. It must stay inside the checkout once every
- * symlink is resolved, so the window cannot reach anything else on disk through it.
- */
+/** Resolves to the real file, which must stay inside the checkout once symlinks are resolved. */
 async function resolveInside(root: string, path: string): Promise<string> {
   const normalized = normalize(path);
   if (isAbsolute(path) || normalized === '..' || normalized.startsWith(`..${sep}`)) {
@@ -41,7 +35,6 @@ async function resolveInside(root: string, path: string): Promise<string> {
 
 const versionOf = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 
-/** Reads a file of the checkout to show it and, when its bytes survive a round trip, to edit it. */
 export async function readWorkspaceFile(root: string, path: string): Promise<FileContent> {
   const real = await resolveInside(root, path);
   const handle = await open(real, 'r');
@@ -65,11 +58,10 @@ export async function readWorkspaceFile(root: string, path: string): Promise<Fil
   }
 }
 
-/** Why saving this file could change bytes the developer did not touch, or refuse; null if neither. */
+/** Why the file must open read-only, or null. */
 async function readOnlyReason(real: string, bytes: Buffer, text: string): Promise<string | null> {
-  // Anything but UTF-8 would be rewritten as UTF-8 on save.
   if (!Buffer.from(text, 'utf8').equals(bytes)) return 'Not UTF-8 text, so it opens read-only.';
-  // The editor keeps one line ending, so a file that mixes them would be rewritten.
+  // The editor keeps one line ending.
   const crlf = text.split('\r\n').length - 1;
   const cr = text.split('\r').length - 1;
   const lf = text.split('\n').length - 1;
@@ -79,7 +71,7 @@ async function readOnlyReason(real: string, bytes: Buffer, text: string): Promis
   } catch {
     return 'Read-only on disk.';
   }
-  // A save replaces the file, so its folder must take a new entry too.
+  // A save replaces the file, so the folder must take a new entry.
   try {
     await access(dirname(real), constants.W_OK);
   } catch {
@@ -88,11 +80,7 @@ async function readOnlyReason(real: string, bytes: Buffer, text: string): Promis
   return null;
 }
 
-/**
- * Saves text to an existing file of the checkout, only if the file still holds the bytes that
- * `version` names, so an agent's write since the developer loaded it is never overwritten.
- * The new bytes go to a temporary file beside it with the same mode, then replace it whole.
- */
+/** Saves only while the file still holds the bytes `version` names, so an agent's newer write is never overwritten. */
 export async function writeWorkspaceFile(
   root: string,
   path: string,
@@ -103,7 +91,6 @@ export async function writeWorkspaceFile(
   try {
     real = await resolveInside(root, path);
   } catch (error) {
-    // A file removed since it was read is a change on disk like any other.
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { kind: 'conflict' };
     throw error;
   }
@@ -134,14 +121,14 @@ export async function writeWorkspaceFile(
   try {
     try {
       await handle.writeFile(bytes);
-      // The mode is set after creation, so the umask cannot narrow it.
+      // chmod after creation: the umask cannot narrow it.
       await handle.chmod(stats.mode & 0o7777);
       await handle.chown(stats.uid, stats.gid).catch(() => undefined);
       await handle.sync();
     } finally {
       await handle.close();
     }
-    // Checked again just before the swap, so the window for an unseen write stays tiny.
+    // Checked again just before the swap.
     if (!(await unchanged())) {
       await rm(temporary, { force: true });
       return { kind: 'conflict' };

@@ -12,22 +12,17 @@ interface Options {
   readonly env: NodeJS.ProcessEnv;
 }
 
-/** Lines kept from the end of each failed job's log. */
-export const logLines = 150;
-/** Characters of log kept across every failed check, so the agent gets a message, not a dump. */
+const logLines = 150;
+/** Characters of log kept across all failed checks. */
 export const logBudget = 8_000;
-/** Characters kept of one review comment. */
 const bodyLimit = 4_000;
 const checksLimit = 20;
 const threadsLimit = 50;
 
-/**
- * Text from GitHub, made safe to show and to type into an agent: no escape sequences or
- * control characters other than newline and tab, and at most `limit` characters.
- */
+/** GitHub text made safe to show and type into an agent: no escapes or control characters but newline and tab. */
 export function plainText(text: string, limit = bodyLimit): string {
   const plain = text
-    // CSI and OSC sequences first, so their parameters go with them.
+    // CSI and OSC first, so their parameters go with them.
     // eslint-disable-next-line no-control-regex
     .replace(/\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)?/g, '')
     .replace(/\r\n?/g, '\n')
@@ -37,11 +32,7 @@ export function plainText(text: string, limit = bodyLimit): string {
   return plain.length > limit ? `${plain.slice(0, limit)}…` : plain;
 }
 
-/**
- * The end of a failed job's log as `gh run view --log-failed` prints it: each line loses its
- * job, step and timestamp columns, blank lines and Actions' grouping markers go, and what is
- * left is cut to the last `lines` lines and `chars` characters.
- */
+/** The tail of `gh run view --log-failed` output without its job, step and timestamp columns, blanks and group markers. */
 export function trimLog(raw: string, lines = logLines, chars = logBudget): string {
   const kept = plainText(raw, Number.POSITIVE_INFINITY)
     .split('\n')
@@ -56,7 +47,6 @@ export function trimLog(raw: string, lines = logLines, chars = logBudget): strin
   let text = kept.join('\n');
   if (text.length > chars) {
     text = text.slice(text.length - chars);
-    // Start at a whole line.
     const newline = text.indexOf('\n');
     text = `…\n${newline === -1 ? text : text.slice(newline + 1)}`;
   }
@@ -82,7 +72,7 @@ const failed = new Set([
   'STARTUP_FAILURE',
 ]);
 
-/** The repository and Actions job a check's link names, so `gh` can read the job's log. */
+/** The repository and Actions job a check's link names. */
 export function actionsJob(
   url: string | null,
 ): { readonly repo: string; readonly job: string } | null {
@@ -98,21 +88,18 @@ export function actionsJob(
   }
 }
 
-/** `host/owner/name` of a pull request's address. */
-export function pullRequestRepo(url: string): string | null {
+function pullRequestAddress(url: string) {
   const match = /^https:\/\/([^/]+)\/([^/]+)\/([^/]+)\/pull\/\d+/.exec(url);
-  return match ? `${match[1] ?? ''}/${match[2] ?? ''}/${match[3] ?? ''}` : null;
+  return match ? { host: match[1] ?? '', owner: match[2] ?? '', name: match[3] ?? '' } : null;
 }
 
-/**
- * The workspace branch's pull request's failed checks. A GitHub Actions job brings the end of
- * the log of its failed steps; any other check brings only its name, conclusion and link.
- */
+/** Failed checks of the branch's pull request; an Actions job brings its failed log, others only name, conclusion and link. */
 export async function pullRequestFailures(options: Options): Promise<PullRequestFailures> {
   const pr = JSON.parse(
     await gh(['pr', 'view', '--json', 'number,url,statusCheckRollup'], options),
   ) as { number: number; url: string; statusCheckRollup: RawCheck[] | null };
-  const own = pullRequestRepo(pr.url);
+  const address = pullRequestAddress(pr.url);
+  const own = address && `${address.host}/${address.owner}/${address.name}`;
   const checks = (pr.statusCheckRollup ?? [])
     .filter((check) => failed.has(check.conclusion ?? check.state ?? ''))
     .slice(0, checksLimit);
@@ -120,11 +107,9 @@ export async function pullRequestFailures(options: Options): Promise<PullRequest
   const results = await Promise.all(
     checks.map(async (check): Promise<FailedCheck> => {
       const url = check.detailsUrl ?? check.targetUrl ?? null;
-      // Any app can post a check, and its link can name another repository the user can read;
-      // only the pull request's own repository's logs are read.
+      // Any app can post a check linking another repository; only this repository's logs are read.
       const job = actionsJob(url);
-      const actions =
-        job && own !== null && job.repo.toLowerCase() === own.toLowerCase() ? job : null;
+      const actions = job?.repo.toLowerCase() === own?.toLowerCase() ? job : null;
       let log: string | null = null;
       if (actions) {
         const args = ['run', 'view', '--repo', actions.repo, '--job', actions.job, '--log-failed'];
@@ -176,10 +161,7 @@ const comment = (body: string, author: { login: string } | null): ReviewThreadCo
   body: plainText(body),
 });
 
-/**
- * What reviewers left on the workspace branch's pull request that is still to do: review
- * threads nobody resolved, and the bodies of reviews that request changes.
- */
+/** Unresolved review threads and the bodies of reviews requesting changes. */
 export async function pullRequestReview(options: Options): Promise<PullRequestReview> {
   const pr = JSON.parse(
     await gh(['pr', 'view', '--json', 'number,url,latestReviews'], options),
@@ -189,9 +171,9 @@ export async function pullRequestReview(options: Options): Promise<PullRequestRe
     latestReviews:
       readonly { state: string; body: string; author: { login: string } | null }[] | null;
   };
-  const where = /^https:\/\/([^/]+)\/([^/]+)\/([^/]+)\/pull\/\d+/.exec(pr.url);
-  if (!where) throw new Error(`The pull request’s address is not GitHub’s: ${pr.url}`);
-  const [, host = '', owner = '', name = ''] = where;
+  const address = pullRequestAddress(pr.url);
+  if (!address) throw new Error(`The pull request’s address is not GitHub’s: ${pr.url}`);
+  const { host, owner, name } = address;
   const raw = JSON.parse(
     await gh(
       [

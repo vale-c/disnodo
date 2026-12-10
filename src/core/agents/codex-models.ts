@@ -2,11 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { ModelChoice } from '@shared/agents';
 
-/**
- * The models Codex offers in its own picker, from the list it caches in its home folder, each with
- * the effort levels it takes and whether it has fast mode. Empty when the cache is missing or unreadable: Codex then runs its
- * own default model.
- */
+/** The models in Codex's own picker with their efforts and fast mode, from its cache; empty when unreadable. */
 export async function codexModels(codexHome: string): Promise<ModelChoice[]> {
   let cache: unknown;
   try {

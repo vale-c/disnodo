@@ -2,23 +2,21 @@ import { constants } from 'node:fs';
 import { access, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { setTimeout as delay } from 'node:timers/promises';
-import { basename, delimiter, isAbsolute, join } from 'node:path';
+import { basename } from 'node:path';
 import {
   agentProviders,
   type ProviderDiagnosis,
   type ProviderInstall,
   type ProviderVersion,
 } from '@shared/agents';
+import { childEnvironment } from '../process/environment';
 import { OwnedProcess } from '../process/owned-process';
-import { findOnPath } from '../process/path';
+import { findOnPath, pathCandidates, shellQuote } from '../process/path';
 
 const versionTimeoutMs = 5000;
 const outputLimit = 16 * 1024;
 
-/**
- * Every provider in the registry, with whether its command is on `env`'s PATH (the login
- * shell's, as Disnodo launches agents) and, where it is, what its `--version` says.
- */
+/** Each provider with whether its command is on PATH and, if so, its `--version`. */
 export async function diagnoseProviders(
   env: NodeJS.ProcessEnv,
   timeoutMs = versionTimeoutMs,
@@ -63,13 +61,11 @@ async function diagnoseInstall(
   };
 }
 
-/** A file called `command` on PATH that would run if it were executable. */
 async function findNonExecutable(
   env: NodeJS.ProcessEnv,
   command: string,
 ): Promise<string | undefined> {
-  for (const directory of (env['PATH'] ?? '').split(delimiter).filter(isAbsolute)) {
-    const file = join(directory, command);
+  for (const file of pathCandidates(env, command)) {
     try {
       if (!(await stat(file)).isFile()) continue;
       await access(file, constants.X_OK);
@@ -80,11 +76,7 @@ async function findNonExecutable(
   return undefined;
 }
 
-/**
- * Runs `file --version` with no input as an owned process, so a call that hangs, or leaves
- * something running, has its whole process group stopped, and nothing outlives Disnodo. Only
- * a version-looking word counts as known.
- */
+/** Runs `file --version` as an owned process, so a hang or leftovers are stopped with the group. */
 export async function probeVersion(
   file: string,
   env: NodeJS.ProcessEnv,
@@ -96,7 +88,7 @@ export async function probeVersion(
     owned = await OwnedProcess.start({
       command: `${shellQuote(file)} --version`,
       cwd: homedir(),
-      env: definedEnv({ ...env, NO_COLOR: '1' }),
+      env: childEnvironment({ ...env, NO_COLOR: '1' }),
     });
   } catch (error) {
     return {
@@ -110,7 +102,6 @@ export async function probeVersion(
     delay(timeoutMs, undefined, { signal: cancel.signal }).catch(() => undefined),
   ]);
   cancel.abort();
-  // Whatever the call started and left behind goes with it.
   await owned.stop({ graceMs: 500 }).catch(() => undefined);
   if (exit === undefined) {
     return { kind: 'unknown', reason: `${call} did not answer within ${timeoutMs / 1000} s.` };
@@ -128,20 +119,9 @@ export async function probeVersion(
     : { kind: 'unknown', reason: `${call} printed no version.` };
 }
 
-function shellQuote(text: string): string {
-  return `'${text.replace(/'/g, `'\\''`)}'`;
-}
-
-function definedEnv(env: NodeJS.ProcessEnv): Record<string, string> {
-  return Object.fromEntries(
-    Object.entries(env).filter((entry): entry is [string, string] => entry[1] !== undefined),
-  );
-}
-
 // eslint-disable-next-line no-control-regex
 const ansi = /\x1b\[[0-9;?]*[ -/]*[@-~]/g;
 
-/** The first version-looking word in `text`: 2.1.3, v0.42.0, 1.0.0-beta.2. */
 export function versionIn(text: string): string | undefined {
   return /\bv?(\d+\.\d+(?:\.\d+)?(?:[-+][0-9A-Za-z.-]+)?)\b/.exec(text.replace(ansi, ''))?.[1];
 }

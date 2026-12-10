@@ -7,13 +7,12 @@ export interface Rectangle {
   readonly height: number;
 }
 
-/** The window as it was last seen: its bounds while not maximized, and whether it was. */
 export interface WindowPlace {
   readonly bounds: Rectangle;
   readonly maximized: boolean;
 }
 
-/** No display is this far from another, or this large. A value beyond it was not written here. */
+/** A value beyond this was not written here. */
 const farthest = 1_000_000;
 const coordinate = z.number().int().min(-farthest).max(farthest);
 const extent = z.number().int().positive().max(farthest);
@@ -30,7 +29,6 @@ export function writePlace({ bounds, maximized }: WindowPlace): string {
   return JSON.stringify({ x, y, width, height, maximized });
 }
 
-/** What `writePlace` wrote. Anything else is no place, and the window opens as on a first run. */
 export function parsePlace(text: string | undefined): WindowPlace | undefined {
   if (text === undefined) return undefined;
   let value: unknown;
@@ -51,11 +49,7 @@ function overlap(a: Rectangle, b: Rectangle): number {
   return width > 0 && height > 0 ? width * height : 0;
 }
 
-/**
- * Where a window with those bounds opens on the displays there are now. It opens whole on the
- * display that held most of it, no larger than that display's work area. When none holds any
- * of it, the display it was on is gone, and it opens in the middle of the primary one.
- */
+/** Opens whole on the display holding most of it, capped to its work area; centred on the primary when none holds any. */
 export function placeOn(
   bounds: Rectangle,
   workAreas: readonly Rectangle[],

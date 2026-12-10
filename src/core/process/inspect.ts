@@ -1,26 +1,21 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 
-/**
- * What a process's arguments read as: each argument (procfs), one line with the arguments
- * joined by spaces (`ps`, where there is no procfs), or why there is nothing to compare.
- * `unreadable`: the read failed while the process may still be there, so it says nothing.
- */
+/** Arguments (procfs), one joined line (`ps`), or why there are none; `unreadable` means the process may still be there. */
 export type LaunchRead = 'exited' | 'unreadable' | readonly string[] | { readonly command: string };
 
-/** The process fields agent verification and foreground jobs need. */
-export interface ProcessStat {
+interface ProcessStat {
   readonly ppid: number;
   readonly pgrp: number;
-  /** The foreground process group of the terminal the process controls. */
+  /** The foreground process group of the process's terminal. */
   readonly tpgid: number;
 }
 
 const procfs = process.platform === 'linux';
-/** `ps` answers in milliseconds; a hung one must not stall the main process. */
+/** A hung `ps` must not stall the main process. */
 const psTimeoutMs = 1_000;
 
-/** The arguments `pid` runs with now. `useProcfs` is false only to test the `ps` reading on Linux. */
+/** `useProcfs` is false only to test the `ps` reading on Linux. */
 export function launchArguments(pid: number, useProcfs = procfs): LaunchRead {
   if (!useProcfs) {
     const read = ps(pid);
@@ -33,13 +28,12 @@ export function launchArguments(pid: number, useProcfs = procfs): LaunchRead {
     // Arguments end with NUL; a zombie has none.
     return text === '' ? [] : (text.endsWith('\0') ? text.slice(0, -1) : text).split('\0');
   } catch (error) {
-    // Only a missing process has exited. Too many open files, say, would end the agent's credit for nothing.
+    // Only a missing process has exited; EMFILE and the like say nothing.
     const code = error instanceof Error && 'code' in error ? error.code : undefined;
     return code === 'ENOENT' || code === 'ESRCH' ? 'exited' : 'unreadable';
   }
 }
 
-/** `pid`'s parent, group and terminal foreground group; undefined when it cannot be read. */
 export function processStat(pid: number, useProcfs = procfs): ProcessStat | undefined {
   if (!useProcfs) return ps(pid)?.stat;
   try {
@@ -50,7 +44,7 @@ export function processStat(pid: number, useProcfs = procfs): ProcessStat | unde
   }
 }
 
-/** A report reads the same process several times in a row; one `ps` serves them all. */
+/** A report reads one process several times in a row. */
 const psCacheMs = 200;
 const psCache = new Map<number, { readonly at: number; readonly read: PsRead | undefined }>();
 
@@ -59,7 +53,6 @@ interface PsRead {
   readonly command: string;
 }
 
-/** One process's fields and arguments from `ps`, wide and headerless; undefined on any failure. */
 function ps(pid: number): PsRead | undefined {
   const now = Date.now();
   const cached = psCache.get(pid);
@@ -93,10 +86,7 @@ function readPs(pid: number): PsRead | undefined {
   }
 }
 
-/**
- * How many processes in group `pgid` are alive, zombies left out; undefined when `ps`
- * fails, which callers treat as alive.
- */
+/** Live processes in group `pgid`, zombies excluded; undefined when `ps` fails (callers treat that as alive). */
 export function liveGroupMembers(pgid: number): number | undefined {
   try {
     const out = execFileSync('/bin/ps', ['-A', '-o', 'pgid=,stat='], {
@@ -125,10 +115,7 @@ export function exists(pid: number): boolean {
   }
 }
 
-/**
- * The /proc/<pid>/stat fields after the command name, which is parenthesized and may contain
- * anything, spaces included: state ppid pgrp session tty_nr tpgid ...
- */
+/** /proc/<pid>/stat after the parenthesized command name, which may hold anything: state ppid pgrp session tty_nr tpgid ... */
 export function statFields(stat: string): string[] {
   return stat.slice(stat.lastIndexOf(')') + 2).split(' ');
 }

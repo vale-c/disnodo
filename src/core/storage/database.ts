@@ -1,10 +1,7 @@
 import { existsSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 
-/**
- * Ordered schema steps. A released step never changes; new schema appends a
- * step. `PRAGMA user_version` records how many have been applied.
- */
+/** A released step never changes; new schema appends one. `PRAGMA user_version` counts those applied. */
 const migrations: readonly string[] = [
   `CREATE TABLE port_leases (
      workspace_id TEXT PRIMARY KEY,
@@ -44,8 +41,7 @@ const migrations: readonly string[] = [
      workspace_id TEXT NOT NULL REFERENCES workspaces (id) ON DELETE CASCADE,
      info TEXT NOT NULL
    );`,
-  // A workspace's place among its project's workspaces. The rows keep the order they had,
-  // which was by creation.
+  // Rows keep their creation order.
   `ALTER TABLE workspaces ADD COLUMN position INTEGER NOT NULL DEFAULT 0;
    UPDATE workspaces SET position = (
      SELECT COUNT(*) FROM workspaces AS earlier
@@ -53,13 +49,10 @@ const migrations: readonly string[] = [
        AND (earlier.created_at < workspaces.created_at
          OR (earlier.created_at = workspaces.created_at AND earlier.id < workspaces.id))
    );`,
-  // The user's small durable choices, by name.
   `CREATE TABLE preferences (
      key TEXT PRIMARY KEY,
      value TEXT NOT NULL
    );`,
-  // Work an agent session handed to another: the delegating session's record, and the
-  // delegate's workspace and session.
   `CREATE TABLE delegations (
      workspace_id TEXT PRIMARY KEY REFERENCES workspaces (id) ON DELETE CASCADE,
      parent_session TEXT NOT NULL,
@@ -69,9 +62,7 @@ const migrations: readonly string[] = [
      created_at INTEGER NOT NULL
    );
    CREATE INDEX delegations_parent ON delegations (parent_session);`,
-  // The terminal a delegation token was given to, by the token's SHA-256 and never the token, so
-  // a session the persistent runtime kept running through a restart still reaches its work. A
-  // token goes when its session ends, and at startup unless its session still runs.
+  // Keyed by the token's SHA-256, never the token, so a session the runtime kept running through a restart still reaches its work.
   `CREATE TABLE delegation_tokens (
      token_hash TEXT PRIMARY KEY,
      workspace_id TEXT NOT NULL REFERENCES workspaces (id) ON DELETE CASCADE,
@@ -81,15 +72,9 @@ const migrations: readonly string[] = [
    );`,
 ];
 
-/** The schema this version writes. */
 export const schemaVersion = migrations.length;
 
-/**
- * Opens the runtime's durable state, migrating it forward. Refuses state
- * written by a newer version and never resets damaged data: the error
- * surfaces and the file stays as it was. Before migrating existing state,
- * a copy is kept next to it.
- */
+/** Opens and migrates the durable state. Refuses newer state and never resets damaged data; existing state is copied aside before migrating. */
 export function openDatabase(file: string): DatabaseSync {
   const existed = file !== ':memory:' && existsSync(file);
   const db = new DatabaseSync(file, { timeout: 2_000 });
@@ -102,27 +87,21 @@ export function openDatabase(file: string): DatabaseSync {
     }
     if (version < schemaVersion) {
       const backup = `${file}.schema-${version}.bak`;
-      // An earlier, interrupted attempt may have kept the copy already.
+      // An interrupted attempt may have kept the copy already.
       if (existed && version > 0 && !existsSync(backup)) db.prepare('VACUUM INTO ?').run(backup);
       for (const [index, migration] of migrations.entries()) {
         if (index < version) continue;
-        // IMMEDIATE takes the write lock up front. Another process opening the
-        // same file may have applied this step while this one waited for it.
-        db.exec('BEGIN IMMEDIATE');
-        try {
+        // Another process may have applied this step while this one waited for the lock.
+        inTransaction(db, () => {
           if (userVersion(db) <= index) {
             db.exec(migration);
             db.exec(`PRAGMA user_version = ${index + 1}`);
           }
-          db.exec('COMMIT');
-        } catch (error) {
-          db.exec('ROLLBACK');
-          throw error;
-        }
+        });
       }
     }
     db.exec('PRAGMA journal_mode = WAL');
-    // Per connection: SQLite leaves foreign keys unenforced by default.
+    // Per connection; SQLite defaults to unenforced.
     db.exec('PRAGMA foreign_keys = ON');
     return db;
   } catch (error) {
@@ -131,7 +110,6 @@ export function openDatabase(file: string): DatabaseSync {
   }
 }
 
-/** Runs `change` so that all of it is stored or none of it is. */
 export function inTransaction<T>(db: DatabaseSync, change: () => T): T {
   db.exec('BEGIN IMMEDIATE');
   try {

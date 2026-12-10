@@ -2,14 +2,7 @@ import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import {
-  actionsJob,
-  logBudget,
-  plainText,
-  pullRequestFailures,
-  pullRequestReview,
-  trimLog,
-} from './feedback';
+import { actionsJob, logBudget, plainText, pullRequestFailures, trimLog } from './feedback';
 
 describe('trimLog', () => {
   it('keeps the last lines without gh’s columns, colors, blanks or group markers', () => {
@@ -59,7 +52,6 @@ afterEach(async () => {
   for (const cleanup of cleanups.splice(0)) await cleanup();
 });
 
-/** A `gh` on PATH that answers from a script and records each call's arguments. */
 async function fakeGh(script: string) {
   const bin = await mkdtemp(join(tmpdir(), 'disnodo-gh-'));
   cleanups.push(() => rm(bin, { recursive: true, force: true }));
@@ -125,56 +117,5 @@ esac`);
     expect(calls).toContain('run view --repo github.com/o/r --job 9 --log-failed');
     // A check may link to any repository; only the pull request's own logs are read.
     expect(calls.filter((call) => call.startsWith('run '))).toHaveLength(1);
-  });
-});
-
-describe('pullRequestReview', () => {
-  it('gathers unresolved threads and change requests of the branch’s own pull request', async () => {
-    const pr = JSON.stringify({
-      number: 7,
-      url: 'https://github.com/o/r/pull/7',
-      latestReviews: [
-        { state: 'CHANGES_REQUESTED', body: 'Needs tests.', author: { login: 'ana' } },
-        { state: 'COMMENTED', body: 'Nice.', author: { login: 'bo' } },
-      ],
-    });
-    const threads = JSON.stringify({
-      data: {
-        repository: {
-          pullRequest: {
-            reviewThreads: {
-              nodes: [
-                {
-                  isResolved: false,
-                  path: 'src/a.ts',
-                  line: 3,
-                  originalLine: 2,
-                  comments: { nodes: [{ body: 'Rename this.', author: { login: 'ana' } }] },
-                },
-                {
-                  isResolved: true,
-                  path: 'src/b.ts',
-                  line: 1,
-                  originalLine: 1,
-                  comments: { nodes: [{ body: 'Done.', author: { login: 'bo' } }] },
-                },
-              ],
-            },
-          },
-        },
-      },
-    });
-    const gh = await fakeGh(`case "$1" in
-  pr) printf '%s' '${pr}' ;;
-  api) printf '%s' '${threads}' ;;
-esac`);
-    expect(await pullRequestReview(gh.options)).toEqual({
-      number: 7,
-      threads: [{ path: 'src/a.ts', line: 3, comments: [{ author: 'ana', body: 'Rename this.' }] }],
-      requests: [{ author: 'ana', body: 'Needs tests.' }],
-    });
-    const calls = (await gh.calls()).join('\n');
-    expect(calls).toContain('api graphql --hostname github.com');
-    expect(calls).toContain('owner=o --raw-field name=r --field number=7');
   });
 });
