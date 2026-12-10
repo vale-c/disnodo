@@ -116,6 +116,19 @@ describe('launchWords', () => {
     ]);
   });
 
+  it('turns on fast mode in each CLI that has one, and nowhere else', () => {
+    expect(launchWords('claude', { access: 'ask', fast: true })).toEqual([
+      '--settings',
+      '{"fastMode":true}',
+    ]);
+    expect(launchWords('codex', { access: 'ask', fast: true })).toEqual([
+      '-c',
+      'service_tier=fast',
+    ]);
+    expect(launchWords('amp', { access: 'ask', fast: true })).toEqual(['--fast']);
+    expect(launchWords('gemini', { access: 'ask', fast: true })).toEqual([]);
+  });
+
   it('adds nothing for ask, for an unknown level, or for a word a shell would read', () => {
     expect(launchWords('claude', { access: 'ask', effort: 'ultra' })).toEqual([]);
     expect(launchWords('claude', { access: 'ask', model: 'opus; rm -rf ~' })).toEqual([]);

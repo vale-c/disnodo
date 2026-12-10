@@ -221,6 +221,7 @@ export interface SettingsChange {
     readonly id: AgentId;
     readonly model?: string | null;
     readonly effort?: string | null;
+    readonly fast?: boolean;
     readonly access?: 'full' | 'ask';
   };
   /** The appearance fields to change; the others keep their values. */
