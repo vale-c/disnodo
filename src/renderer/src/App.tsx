@@ -92,31 +92,8 @@ interface Notice {
 
 type SessionMap = Partial<Record<WorkspaceId, TerminalSessionId>>;
 
-const commandTitles: Record<Exclude<AppCommandId, 'palette.toggle'>, string> = {
-  'workspace.new': 'New task',
-  'workspace.previous': 'Previous workspace',
-  'terminal.new': 'New terminal',
-  'terminal.close': 'Close terminal',
-  'terminal.next': 'Next terminal',
-  'terminal.previous': 'Previous terminal',
-  'terminal.focus': 'Focus terminal',
-  'request.next': 'Next request',
-  'sidebar.toggle': 'Toggle sidebar',
-  'preview.toggle': 'Toggle dock',
-  'preview.reload': 'Reload page',
-  'preview.devtools': 'Browser developer tools',
-  'preview.inspect': 'Inspect an element in the browser',
-  'changes.toggle': 'Show changes',
-  'settings.open': 'Settings',
-  'agent.new': 'New agent session',
-  'agent.followUp': 'Queue a follow-up',
-  'app.quitAndStop': 'Quit and stop all sessions',
-};
-
 /** Panes scroll themselves; a panel scrollbar would steal space from the terminal. */
 const panelStyle = { overflow: 'hidden', position: 'relative' } as const;
-
-type PaletteCommandId = keyof typeof commandTitles;
 
 function movePanel(
   panel: PanelImperativeHandle | null,
@@ -815,12 +792,145 @@ export function App() {
     focusTerminal();
   };
 
+  /** What each command does, and whether the palette offers it now. */
+  const commands: Record<AppCommandId, { title: string; offered: unknown; run: () => void }> = {
+    'palette.toggle': {
+      title: 'Command palette',
+      offered: false,
+      run: () => {
+        setPaletteOpen((open) => !open);
+      },
+    },
+    'workspace.new': {
+      title: 'New task',
+      offered: projects.length > 0,
+      run: () => {
+        newWorkspace();
+      },
+    },
+    'workspace.previous': {
+      title: 'Previous workspace',
+      offered: previous,
+      // Leaving for it makes this workspace the previous one, so the key goes back and forth.
+      run: () => {
+        if (previous) land({ selection: { kind: 'workspace', id: previous.id } });
+      },
+    },
+    'terminal.new': { title: 'New terminal', offered: usable, run: () => void newSession() },
+    'terminal.close': {
+      title: 'Close terminal',
+      offered: workspaceSessions.length,
+      run: () => {
+        if (activeId) void closeSession(activeId);
+      },
+    },
+    'terminal.next': {
+      title: 'Next terminal',
+      offered: workspaceSessions.length,
+      run: () => {
+        cycle(1);
+      },
+    },
+    'terminal.previous': {
+      title: 'Previous terminal',
+      offered: workspaceSessions.length,
+      run: () => {
+        cycle(-1);
+      },
+    },
+    'terminal.focus': {
+      title: 'Focus terminal',
+      offered: workspaceSessions.length,
+      run: focusTerminal,
+    },
+    'request.next': {
+      title: 'Next request',
+      offered: attending.docket.line.length,
+      run: attending.next,
+    },
+    'sidebar.toggle': {
+      title: 'Toggle sidebar',
+      offered: true,
+      run: () => {
+        moveSidebar('toggle');
+        focusTerminal();
+      },
+    },
+    'preview.toggle': {
+      title: 'Toggle dock',
+      offered: true,
+      run: () => {
+        if (usable) wantDock(!dockShown);
+      },
+    },
+    'preview.reload': {
+      title: 'Reload page',
+      offered: page,
+      run: () => void api.preview.reload(),
+    },
+    'preview.devtools': {
+      title: 'Browser developer tools',
+      offered: page,
+      run: () => void api.preview.toggleDevTools(),
+    },
+    'preview.inspect': {
+      title: 'Inspect an element in the browser',
+      offered: usable && preview?.target,
+      run: () => {
+        if (preview && preview.inspect.kind !== 'off') {
+          void api.preview.inspect(false);
+          return;
+        }
+        if (!usable || !preview?.target) return;
+        showDockTab('preview');
+        setRunView('page');
+        setInspectRequest((request) => request + 1);
+      },
+    },
+    'changes.toggle': {
+      title: 'Show changes',
+      offered: true,
+      run: () => {
+        if (usable) toggleDockTab('changes');
+      },
+    },
+    'settings.open': {
+      title: 'Settings',
+      offered: true,
+      run: () => {
+        setSettingsOpen(true);
+      },
+    },
+    'agent.new': {
+      title: 'New agent session',
+      offered: true,
+      run: () => {
+        if (defaultAgent) void newSession(defaultAgent.id);
+      },
+    },
+    'agent.followUp': {
+      title: 'Queue a follow-up',
+      offered: activeSession && canFollowUp(activeSession),
+      run: () => {
+        if (activeSession && canFollowUp(activeSession)) composeFollowUp(activeSession);
+      },
+    },
+    'app.quitAndStop': {
+      title: 'Quit and stop all sessions',
+      // A plain quit already stops everything else.
+      offered: allSessions.some(
+        (session) => session.persistent && session.status.kind === 'running',
+      ),
+      run: () => void api.quitAndStopAll(),
+    },
+  };
+
   /** The rows, their menus and the palette all read this. */
   const rowActions: RowActions = {
     project: (target) => [
       {
         id: 'new-workspace',
-        title: commandTitles['workspace.new'],
+        title: commands['workspace.new'].title,
         run: () => {
           newWorkspace(target.id);
         },
@@ -853,7 +963,7 @@ export function App() {
       }),
       ...when(canFollowUp(target), {
         id: 'followUp',
-        title: commandTitles['agent.followUp'],
+        title: commands['agent.followUp'].title,
         run: () => {
           rowMenus.dismiss();
           composeFollowUp(target);
@@ -869,7 +979,7 @@ export function App() {
       }),
       {
         id: 'close',
-        title: commandTitles['terminal.close'],
+        title: commands['terminal.close'].title,
         run: () => void closeSession(target.id),
       },
     ],
@@ -888,74 +998,7 @@ export function App() {
       return;
     }
     if (command !== 'palette.toggle') setPaletteOpen(false);
-    switch (command) {
-      case 'palette.toggle':
-        setPaletteOpen((open) => !open);
-        break;
-      case 'workspace.new':
-        newWorkspace();
-        break;
-      case 'workspace.previous':
-        // Leaving for it makes this workspace the previous one, so the key goes back and forth.
-        if (previous) land({ selection: { kind: 'workspace', id: previous.id } });
-        break;
-      case 'terminal.new':
-        void newSession();
-        break;
-      case 'terminal.close':
-        if (activeId) void closeSession(activeId);
-        break;
-      case 'terminal.next':
-        cycle(1);
-        break;
-      case 'terminal.previous':
-        cycle(-1);
-        break;
-      case 'terminal.focus':
-        focusTerminal();
-        break;
-      case 'request.next':
-        attending.next();
-        break;
-      case 'sidebar.toggle':
-        moveSidebar('toggle');
-        focusTerminal();
-        break;
-      case 'preview.toggle':
-        if (usable) wantDock(!dockShown);
-        break;
-      case 'preview.reload':
-        void api.preview.reload();
-        break;
-      case 'preview.devtools':
-        void api.preview.toggleDevTools();
-        break;
-      case 'preview.inspect':
-        if (preview && preview.inspect.kind !== 'off') {
-          void api.preview.inspect(false);
-          break;
-        }
-        if (!usable || !preview?.target) break;
-        showDockTab('preview');
-        setRunView('page');
-        setInspectRequest((request) => request + 1);
-        break;
-      case 'settings.open':
-        setSettingsOpen(true);
-        break;
-      case 'agent.new':
-        if (defaultAgent) void newSession(defaultAgent.id);
-        break;
-      case 'agent.followUp':
-        if (activeSession && canFollowUp(activeSession)) composeFollowUp(activeSession);
-        break;
-      case 'changes.toggle':
-        if (usable) toggleDockTab('changes');
-        break;
-      case 'app.quitAndStop':
-        void api.quitAndStopAll();
-        break;
-    }
+    commands[command].run();
   };
 
   const onCommand = useEffectEvent(run);
@@ -1016,50 +1059,20 @@ export function App() {
     };
   }, [api]);
 
-  const available = (command: PaletteCommandId): boolean => {
-    switch (command) {
-      case 'workspace.new':
-        return projects.length > 0;
-      case 'workspace.previous':
-        return previous !== undefined;
-      case 'terminal.new':
-        return Boolean(usable);
-      case 'terminal.close':
-      case 'terminal.next':
-      case 'terminal.previous':
-      case 'terminal.focus':
-        return workspaceSessions.length > 0;
-      case 'request.next':
-        return attending.docket.line.length > 0;
-      case 'preview.reload':
-      case 'preview.devtools':
-        return Boolean(page);
-      case 'preview.inspect':
-        return Boolean(usable && preview?.target);
-      case 'agent.followUp':
-        return activeSession !== undefined && canFollowUp(activeSession);
-      case 'app.quitAndStop':
-        // A plain quit already stops everything else.
-        return allSessions.some(
-          (session) => session.persistent && session.status.kind === 'running',
-        );
-      default:
-        return true;
-    }
-  };
-
   const contextual = (title: string, enabled: unknown, run: () => void) =>
     when(enabled, { id: title, title, run });
 
   const paletteCommands: PaletteCommand[] = [
-    ...(Object.keys(commandTitles) as PaletteCommandId[]).filter(available).map((command) => ({
-      id: command,
-      title: commandTitles[command],
-      shortcut: shortcutLabel(command),
-      run: () => {
-        run(command);
-      },
-    })),
+    ...(Object.keys(commands) as AppCommandId[])
+      .filter((command) => commands[command].offered)
+      .map((command) => ({
+        id: command,
+        title: commands[command].title,
+        shortcut: shortcutLabel(command),
+        run: () => {
+          run(command);
+        },
+      })),
     ...contextual(startInBackground, selection?.kind === 'new' && project && hasOtherWork, () => {
       setBackgroundRequest((request) => request + 1);
     }),
