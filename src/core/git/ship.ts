@@ -9,7 +9,7 @@ interface ShipOptions {
   readonly base: string;
 }
 
-export function gh(
+function gh(
   args: readonly string[],
   { cwd, env }: Pick<ShipOptions, 'cwd' | 'env'>,
   timeoutMs = 30_000,

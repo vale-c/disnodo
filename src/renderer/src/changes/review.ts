@@ -1,5 +1,5 @@
 import { useStored } from '../useStored';
-import type { PullRequestFailures, PullRequestReview, WorkspaceId } from '@shared/workspace';
+import type { WorkspaceId } from '@shared/workspace';
 
 export type Side = 'deletions' | 'additions';
 
@@ -78,38 +78,6 @@ export function formatReview(comments: readonly ReviewComment[]): string {
     return item(where, comment.text);
   });
   return `Please address these review comments on your changes:\n\n${items.join('\n')}`;
-}
-
-export const reviewBudget = 30_000;
-
-export function formatPullRequestReview(review: PullRequestReview): string {
-  const threads = [...review.threads]
-    .sort((a, b) => a.path.localeCompare(b.path) || (a.line ?? 0) - (b.line ?? 0))
-    .map((thread) =>
-      item(
-        thread.line === null ? thread.path : `${thread.path}:${thread.line}`,
-        thread.comments.map((each) => `${each.author}: ${each.body}`).join('\n'),
-      ),
-    );
-  const requests = review.requests.map((each) =>
-    item(`Changes requested by ${each.author}`, each.body),
-  );
-  const message = `Please address these review comments on pull request #${review.number}:\n\n${[...threads, ...requests].join('\n')}`;
-  // A bot's long review must stay within what a terminal paste carries.
-  return message.length > reviewBudget
-    ? `${message.slice(0, reviewBudget)}\n\n(The review is longer; read the rest on the pull request.)`
-    : message;
-}
-
-export function formatFailures(failures: PullRequestFailures): string {
-  const items = failures.checks.map((check) => {
-    const lines = [
-      check.url,
-      check.log === null ? null : `Log of the failed steps, last lines:\n${check.log}`,
-    ];
-    return item(`${check.name} (${check.conclusion})`, lines.filter(Boolean).join('\n'));
-  });
-  return `These checks fail on pull request #${failures.number}. Please find the cause and fix it:\n\n${items.join('\n')}`;
 }
 
 export function signature(text: string): string {

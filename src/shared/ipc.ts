@@ -21,9 +21,7 @@ import type {
   OutputSlice,
   ProjectId,
   ProjectInfo,
-  PullRequestFailures,
   PullRequestInfo,
-  PullRequestReview,
   RecipeDraft,
   Removal,
   ShipState,
@@ -140,12 +138,6 @@ export const ipc = {
     /** Commits everything, pushes, and opens a pull request if there is none. */
     ship: invoke<[id: WorkspaceId, message: string | null], CommandResult<ShipState>>(
       'workspace:ship',
-    ),
-    pullRequestFailures: invoke<[id: WorkspaceId], CommandResult<PullRequestFailures>>(
-      'workspace:pull-request-failures',
-    ),
-    pullRequestReview: invoke<[id: WorkspaceId], CommandResult<PullRequestReview>>(
-      'workspace:pull-request-review',
     ),
     files: invoke<[id: WorkspaceId], CommandResult<WorkspaceFiles>>('workspace:files'),
     readFile: invoke<[id: WorkspaceId, path: string], CommandResult<FileContent>>(
