@@ -27,8 +27,9 @@ import type {
 } from '@shared/workspace';
 import { shortcutLabel } from '../platform';
 import { Button } from '../ui/Button';
-import { Glyph, type GlyphState } from '../ui/Glyph';
+import { Glyph } from '../ui/Glyph';
 import { IconButton } from '../ui/IconButton';
+import type { RowAction } from '../ui/RowMenu';
 import menuStyles from '../ui/RowMenu.module.css';
 import { useWorkspaceOutput } from '../workspace/useWorkspaceOutput';
 import { serviceState } from '../workspace/workspace-row';
@@ -162,33 +163,25 @@ export function RunPane(props: RunPaneProps) {
   });
   const fileCount =
     changes.kind === 'ready' ? changes.changes.fileCount : props.changeSummary?.fileCount;
-  const previewGlyph: GlyphState | undefined = recipeNeedsAttention
+  const service = serviceState(environment).glyph;
+  const previewGlyph = recipeNeedsAttention
     ? 'attention'
-    : environment.phase === 'idle' || (environment.phase === 'exited' && status.glyph === 'idle')
+    : service === 'idle'
       ? undefined
-      : serviceState(environment).glyph;
+      : service;
 
-  const more = [
-    // An address entered by hand is not the service's page to open.
-    ...(page && originOf(preview?.url ?? page.url) === originOf(page.url)
-      ? [
-          {
-            id: 'open',
-            title: 'Open in browser',
-            run: () => void api.openPage(workspace.id),
-          },
-        ]
-      : []),
-    ...(showsPage
-      ? [
-          {
-            id: 'devtools',
-            title: 'Browser developer tools',
-            run: () => void previewApi.toggleDevTools(),
-          },
-        ]
-      : []),
-  ];
+  const more: RowAction[] = [];
+  // An address entered by hand is not the service's page to open.
+  if (page && originOf(preview?.url ?? page.url) === originOf(page.url)) {
+    more.push({ id: 'open', title: 'Open in browser', run: () => void api.openPage(workspace.id) });
+  }
+  if (showsPage) {
+    more.push({
+      id: 'devtools',
+      title: 'Browser developer tools',
+      run: () => void previewApi.toggleDevTools(),
+    });
+  }
 
   return (
     <section className={`${styles.pane} panel-card`} aria-label="Workspace panel">
@@ -394,6 +387,7 @@ export function RunPane(props: RunPaneProps) {
               state={preview}
               overlay={overlay}
               viewport={viewport}
+              frame={frame}
               onFrame={setFrame}
               onShowOutput={() => {
                 props.onViewChange('output');
@@ -452,8 +446,6 @@ export function RunPane(props: RunPaneProps) {
                 <EnvironmentDetail
                   project={project}
                   workspace={workspace}
-                  environment={environment}
-                  recipe={approved}
                   elapsed={elapsed}
                   waiting={waiting}
                   onStart={props.onRun}
@@ -478,10 +470,8 @@ export function RunPane(props: RunPaneProps) {
 const off = { kind: 'off' } as const;
 
 interface EnvironmentDetailProps {
-  readonly project: ProjectInfo | undefined;
+  readonly project: ProjectInfo;
   readonly workspace: WorkspaceInfo;
-  readonly environment: EnvironmentState;
-  readonly recipe: RecipeDraft | undefined;
   readonly elapsed: number;
   readonly waiting: boolean;
   readonly onStart: () => void;
@@ -493,8 +483,6 @@ interface EnvironmentDetailProps {
 function EnvironmentDetail({
   project,
   workspace,
-  environment,
-  recipe,
   elapsed,
   waiting,
   onStart,
@@ -502,6 +490,8 @@ function EnvironmentDetail({
   onSetup,
   onEditRun,
 }: EnvironmentDetailProps) {
+  const environment = workspace.environment;
+  const recipe = project.recipe.kind === 'approved' ? project.recipe.recipe : undefined;
   const port = workspace.ports[0];
   const edit = (
     <Button variant="quiet" disabled={waiting} onClick={onEditRun}>
@@ -517,7 +507,7 @@ function EnvironmentDetail({
   switch (environment.phase) {
     case 'idle': {
       if (!recipe) return null;
-      const missing = missingFor(project?.missingPackageManager, recipe);
+      const missing = missingFor(project.missingPackageManager, recipe);
       return (
         <Notice
           actions={
@@ -640,8 +630,8 @@ function Notice({
   );
 }
 
-function explained(missing: MissingTool, project: ProjectInfo | undefined): MissingTool {
-  const known = project?.missingPackageManager;
+function explained(missing: MissingTool, project: ProjectInfo): MissingTool {
+  const known = project.missingPackageManager;
   return known?.command === missing.command ? known : missing;
 }
 
