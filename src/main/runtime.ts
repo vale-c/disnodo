@@ -1,7 +1,5 @@
-/**
- * The persistent session runtime's entry point. The app starts it detached, as its own
- * executable in Node mode, and hands it the shared key on stdin. It must not import Electron.
- */
+// The persistent session runtime, started detached in Node mode with its key on stdin.
+// It must not import Electron.
 import { accessSync, constants } from 'node:fs';
 import {
   closeInherited,
@@ -16,7 +14,7 @@ const log = (...args: unknown[]) => {
   console.log(new Date().toISOString(), `[runtime ${process.pid}]`, ...args);
 };
 
-/** The first line on stdin: the key, as hex. Nothing else ever arrives there. */
+/** The first line on stdin, as hex. */
 function readKey(): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     let text = '';
@@ -42,8 +40,8 @@ function readKey(): Promise<Buffer> {
 }
 
 /**
- * What the app listed as handed down to this process by accident: Chromium's caches and pipes,
- * which a runtime holding them open kept the next run of the app from starting.
+ * Chromium's caches and pipes, handed down by accident: held open, they kept the next run of the
+ * app from starting.
  */
 function closeWhatTheAppLeft(): void {
   const listed = process.env['DISNODO_RUNTIME_INHERITED'];
@@ -59,16 +57,16 @@ function closeWhatTheAppLeft(): void {
 }
 
 /**
- * Under an AppImage, the app starts this from its own mount, which must end with the app. Having
- * closed every descriptor an exec would pass on, this becomes the runtime of the AppImage's
- * private copy, whose mount then holds nothing of the app's. Its pid, scope, stdin and log stay.
+ * Under an AppImage this starts from the app's own mount, which must end with the app. Having
+ * closed every descriptor an exec would pass on, it becomes the private copy's runtime. Its pid,
+ * scope, stdin and log stay.
  */
 function handOff(): void {
   const copy = process.env['DISNODO_RUNTIME_EXEC'];
   if (!copy) return;
   delete process.env['DISNODO_RUNTIME_EXEC'];
   delete process.env['DISNODO_RUNTIME_INHERITED'];
-  // What the app's AppImage set for itself; the copy sets its own.
+  // The app's AppImage set these for itself; the copy sets its own.
   const appDir = process.env['APPDIR'];
   delete process.env['APPDIR'];
   delete process.env['APPIMAGE'];
@@ -83,12 +81,11 @@ function handOff(): void {
   if (libraries?.length) process.env['LD_LIBRARY_PATH'] = libraries.join(':');
   else delete process.env['LD_LIBRARY_PATH'];
   if (process.execve === undefined) throw new Error('this Electron cannot replace its process');
-  // An exec that fails aborts Electron outright, with a core dump; a copy that is missing, or on a
-  // filesystem mounted noexec, is refused here instead, and the app runs its sessions itself.
+  // A failed exec aborts Electron with a core dump; refuse a missing or noexec copy here instead.
   accessSync(copy, constants.X_OK);
   log('becomes', copy);
-  // Everything an exec would pass on: what the app left, and what this process opened itself,
-  // such as the app's asar and V8 snapshot. Only stdin, with the key, and the log go along.
+  // Including what this process opened itself, such as the asar and V8 snapshot. Only stdin and
+  // the log go along.
   closeInherited(inheritableDescriptors([]));
   process.execve(
     copy,
@@ -107,7 +104,6 @@ async function main(): Promise<void> {
   const dir = process.env['DISNODO_RUNTIME_DIR'];
   if (!dir) throw new Error('DISNODO_RUNTIME_DIR is not set');
   const build = process.env['DISNODO_RUNTIME_BUILD'] ?? 'unknown';
-  // Read before anything else, then dropped from the environment the sessions never see anyway.
   delete process.env['DISNODO_RUNTIME_DIR'];
   delete process.env['DISNODO_RUNTIME_BUILD'];
   const key = await readKey();
@@ -126,7 +122,7 @@ async function main(): Promise<void> {
     log('another runtime already serves this folder; exiting');
     process.exit(0);
   }
-  // Detached from the app and from any terminal: a hangup is not this process's to act on.
+  // Detached from the app and any terminal: a hangup is not this process's to act on.
   process.on('SIGHUP', () => {
     log('ignored SIGHUP');
   });
