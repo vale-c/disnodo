@@ -11,7 +11,6 @@ import {
   applyTheme,
   persistentSessionsOn,
   registerSettingsBridge,
-  type Persistence,
 } from './settings-bridge';
 import { loginShellEnvironment } from '../core/process/shell-environment';
 import { openDatabase } from '../core/storage/database';
@@ -21,7 +20,7 @@ import { KeptDelegations } from './delegation-store';
 import { startLocalService } from '../core/process/owned-process';
 import { defaultShell, spawnLocal, TerminalHost } from '../core/terminal/terminal-host';
 import { WorkspaceManager } from '../core/workspace/manager';
-import { channels } from '@shared/ipc';
+import { ipc } from '@shared/ipc';
 import { originOf } from '@shared/origin';
 import type { TerminalSessionId } from '@shared/terminal';
 import { registerAppBridge } from './app-bridge';
@@ -116,13 +115,13 @@ function openMainWindow(
   const contents = window.webContents;
   const windowPreview = new PreviewController(window, {
     onChange: () => {
-      send(contents, channels.previewChanged);
+      send(contents, ipc.preview.onChanged);
     },
     // A shortcut pressed in the page runs in the app, which takes the focus back.
     onCommand: (command) => {
       if (contents.isDestroyed()) return;
       contents.focus();
-      send(contents, channels.appCommand, command);
+      send(contents, ipc.onCommand, command);
     },
   });
   windowPreview.setTarget(previewTarget);
@@ -235,11 +234,7 @@ if (!app.requestSingleInstanceLock()) {
     }
     const preferences = new Preferences(db);
     const unavailable = runtime ? undefined : 'Not available on Windows yet.';
-    const persistence: Persistence = {
-      known: () => unavailable,
-      check: () => Promise.resolve(unavailable),
-    };
-    keepSessions = () => runtime !== undefined && persistentSessionsOn(preferences, persistence);
+    keepSessions = () => persistentSessionsOn(preferences, unavailable);
     const host = new TerminalHost({
       baseEnv: process.env,
       platform: process.platform,
@@ -283,10 +278,14 @@ if (!app.requestSingleInstanceLock()) {
     applyTheme(preferences);
     const router = new IpcRouter(rendererOrigin);
     registerAppBridge(router, () => mainWindow, quitAndStopAll);
-    registerSettingsBridge(router, preferences, persistence);
-    router.on(channels.filesUnsaved, z.array(z.string().max(4_096)).max(1_000), (paths) => {
-      unsavedFiles = paths;
-    });
+    registerSettingsBridge(router, preferences, unavailable);
+    router.on(
+      ipc.workspaces.reportUnsaved,
+      z.tuple([z.array(z.string().max(4_096)).max(1_000)]),
+      ([paths]) => {
+        unsavedFiles = paths;
+      },
+    );
     const launch: TerminalLauncher = async ({
       workspaceId,
       size,

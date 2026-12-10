@@ -9,8 +9,8 @@ import { WorkspaceError } from '../core/workspace/errors';
 import type { Refusal, WorkspaceManager } from '../core/workspace/manager';
 import type { SetupResult, StartResult } from '../core/environment/environment';
 import type { ProviderReport } from '@shared/agents';
-import { editorIds, editorNames, type EditorChoice } from '@shared/editor';
-import { channels, type StartOutcome } from '@shared/ipc';
+import { editorIds, editorNames } from '@shared/editor';
+import { ipc, type StartOutcome } from '@shared/ipc';
 import {
   workspaceNameLimit,
   type ProjectId,
@@ -29,51 +29,41 @@ const command = z.string().max(4_096);
 // Never a command or a file.
 const editor = z.enum(editorIds);
 
+const filePath = z.string().min(1).max(4_096);
 const schemas = {
-  none: z.undefined(),
-  diagnose: z
-    .object({ again: z.boolean() })
-    .optional()
-    .transform((request) => ({ again: request?.again ?? false })),
-  workspace: z.object({ id: workspaceId }),
-  ship: z.object({ id: workspaceId, message: z.string().max(20_000).nullable() }),
+  none: z.tuple([]),
+  diagnose: z.tuple([z.boolean().optional()]),
+  workspace: z.tuple([workspaceId]),
+  ship: z.tuple([workspaceId, z.string().max(20_000).nullable()]),
   // The manager refuses a path that leaves the checkout.
-  file: z.object({ id: workspaceId, path: z.string().min(1).max(4_096) }),
-  writeFile: z.object({
-    id: workspaceId,
-    path: z.string().min(1).max(4_096),
-    text: z.string().max(4 * 1024 * 1024),
-    version: fingerprint,
-  }),
-  delete: z.object({
-    id: workspaceId,
-    // The fingerprint of the changes the user agreed to lose.
-    discard: z.string().max(128).nullable(),
-  }),
-  project: z.object({ id: projectId }),
-  clone: z.object({ source: z.string().min(1).max(2048) }),
-  create: z.object({ name: z.string().min(1).max(100) }),
-  rename: z.object({ id: workspaceId, name: z.string().max(workspaceNameLimit) }),
-  move: z.object({ id: workspaceId, towards: z.enum(['start', 'end']) }),
-  editor: z.object({ editor }),
-  openInEditor: z.object({ id: workspaceId, editor }),
-  newWorkspace: z.object({
+  file: z.tuple([workspaceId, filePath]),
+  writeFile: z.tuple([workspaceId, filePath, z.string().max(4 * 1024 * 1024), fingerprint]),
+  // The fingerprint of the changes the user agreed to lose.
+  delete: z.tuple([workspaceId, z.string().max(128).nullable()]),
+  project: z.tuple([projectId]),
+  clone: z.tuple([z.string().min(1).max(2048)]),
+  create: z.tuple([z.string().min(1).max(100)]),
+  rename: z.tuple([workspaceId, z.string().max(workspaceNameLimit)]),
+  move: z.tuple([workspaceId, z.enum(['start', 'end'])]),
+  editor: z.tuple([editor]),
+  openInEditor: z.tuple([workspaceId, editor]),
+  newWorkspace: z.tuple([
     projectId,
-    name: z.string().max(workspaceNameLimit),
-    branch: z.string().min(1).max(4_096).optional(),
-    numbered: z.boolean().optional(),
-  }),
-  save: z.object({
+    z.string().max(workspaceNameLimit),
+    z.string().min(1).max(4_096).optional(),
+    z.boolean().optional(),
+  ]),
+  save: z.tuple([
     projectId,
-    recipe: z.object({
+    z.object({
       setup: command,
       run: command,
       files: z.array(z.string().max(1_024)).max(100),
     }),
-    revision: fingerprint.nullable(),
-  }),
-  approve: z.object({ projectId, fingerprint }),
-  output: z.object({ id: workspaceId, since: z.number().int().nonnegative() }),
+    fingerprint.nullable(),
+  ]),
+  approve: z.tuple([projectId, fingerprint]),
+  output: z.tuple([workspaceId, z.number().int().nonnegative()]),
 };
 
 /** How long deleting waits for the workspace's terminals to exit after hanging them up. */
@@ -126,8 +116,8 @@ export function registerWorkspaceBridge(router: IpcRouter, options: WorkspaceBri
     ]);
   };
 
-  router.handle(channels.projectList, schemas.none, () => manager.projects());
-  router.handle(channels.projectAdd, schemas.none, (_payload, contents) =>
+  router.handle(ipc.workspaces.projects, schemas.none, () => manager.projects());
+  router.handle(ipc.workspaces.addProject, schemas.none, (_payload, contents) =>
     attempt(async () => {
       const folder = await chooseFolder(contents, {
         title: 'Add a project',
@@ -155,13 +145,13 @@ export function registerWorkspaceBridge(router: IpcRouter, options: WorkspaceBri
       preferences.set('clone-parent', parent);
       return make(parent);
     });
-  router.handle(channels.projectClone, schemas.clone, ({ source }, contents) =>
+  router.handle(ipc.workspaces.cloneProject, schemas.clone, ([source], contents) =>
     inNewFolder(contents, 'Clone here', (parent) => manager.cloneProject(source, parent)),
   );
-  router.handle(channels.projectCreate, schemas.create, ({ name }, contents) =>
+  router.handle(ipc.workspaces.createProject, schemas.create, ([name], contents) =>
     inNewFolder(contents, 'Create here', (parent) => manager.createProject(name, parent)),
   );
-  router.handle(channels.projectForget, schemas.project, ({ id }, contents) =>
+  router.handle(ipc.workspaces.forgetProject, schemas.project, ([id], contents) =>
     attempt(async () => {
       const name = (await manager.projects()).find((info) => info.id === id)?.name ?? '';
       const own = (await manager.workspaces()).filter((info) => info.projectId === id);
@@ -172,33 +162,33 @@ export function registerWorkspaceBridge(router: IpcRouter, options: WorkspaceBri
       });
     }),
   );
-  router.handle(channels.recipeSave, schemas.save, ({ projectId, recipe, revision }) =>
-    attempt(() => manager.saveRecipe(projectId, recipe, revision).then(() => undefined)),
+  router.handle(ipc.workspaces.saveRecipe, schemas.save, ([projectId, recipe, revision]) =>
+    attempt(() => manager.saveRecipe(projectId, recipe, revision)),
   );
-  router.handle(channels.recipeApprove, schemas.approve, ({ projectId, fingerprint }) =>
-    attempt(() => manager.approveRecipe(projectId, fingerprint).then(() => undefined)),
+  router.handle(ipc.workspaces.approveRecipe, schemas.approve, ([projectId, fingerprint]) =>
+    attempt(() => manager.approveRecipe(projectId, fingerprint)),
   );
 
-  router.handle(channels.workspaceList, schemas.none, () => manager.workspaces());
+  router.handle(ipc.workspaces.list, schemas.none, () => manager.workspaces());
   router.handle(
-    channels.workspaceCreate,
+    ipc.workspaces.create,
     schemas.newWorkspace,
-    ({ projectId, name, branch, numbered }) =>
+    ([projectId, name, branch, numbered]) =>
       attempt(() => manager.createWorkspace(projectId, name, branch, undefined, numbered)),
   );
-  router.handle(channels.workspaceBranches, schemas.project, ({ id }) =>
+  router.handle(ipc.workspaces.branches, schemas.project, ([id]) =>
     attempt(() => manager.branches(id)),
   );
-  router.handle(channels.workspaceStart, schemas.workspace, ({ id }) =>
+  router.handle(ipc.workspaces.start, schemas.workspace, ([id]) =>
     attempt(async () => outcome(await manager.start(id))),
   );
-  router.handle(channels.workspaceSetup, schemas.workspace, ({ id }) =>
+  router.handle(ipc.workspaces.setup, schemas.workspace, ([id]) =>
     attempt(async () => outcome(await manager.setup(id))),
   );
-  router.handle(channels.workspaceStop, schemas.workspace, ({ id }) =>
+  router.handle(ipc.workspaces.stop, schemas.workspace, ([id]) =>
     attempt(() => manager.stop(id).then(() => undefined)),
   );
-  router.handle(channels.workspaceArchive, schemas.workspace, ({ id }, contents) =>
+  router.handle(ipc.workspaces.archive, schemas.workspace, ([id], contents) =>
     attempt(async () => {
       if (!(await mayEndJobsOf(id, 'archive', contents))) return false;
       // A server in one of its terminals may hold the workspace's ports, so they end first.
@@ -214,13 +204,12 @@ export function registerWorkspaceBridge(router: IpcRouter, options: WorkspaceBri
       return true;
     }),
   );
-  router.handle(channels.workspaceRestore, schemas.workspace, ({ id }) =>
+  router.handle(ipc.workspaces.restore, schemas.workspace, ([id]) =>
     attempt(() => {
       manager.restore(id);
-      return undefined;
     }),
   );
-  router.handle(channels.workspaceForget, schemas.workspace, ({ id }, contents) =>
+  router.handle(ipc.workspaces.forget, schemas.workspace, ([id], contents) =>
     attempt(async () => {
       if (!(await mayEndJobsOf(id, 'forget', contents))) return;
       // Sessions end before the record goes, so none can write for a workspace that is gone.
@@ -229,14 +218,14 @@ export function registerWorkspaceBridge(router: IpcRouter, options: WorkspaceBri
       });
     }),
   );
-  router.handle(channels.workspaceRemoval, schemas.workspace, ({ id }) =>
+  router.handle(ipc.workspaces.removal, schemas.workspace, ([id]) =>
     attempt(async () => {
       const jobs = await terminals.runningJobs((session) => session.workspaceId === id);
       return { ...(await manager.removal(id)), jobs };
     }),
   );
   // The window asked first, naming the changes and the jobs that deleting ends.
-  router.handle(channels.workspaceDelete, schemas.delete, ({ id, discard }) =>
+  router.handle(ipc.workspaces.delete, schemas.delete, ([id, discard]) =>
     attempt(() =>
       // Writers stop before the manager checks the changes again and removes the folder.
       manager.remove(id, discard, async () => {
@@ -248,58 +237,55 @@ export function registerWorkspaceBridge(router: IpcRouter, options: WorkspaceBri
       }),
     ),
   );
-  router.handle(channels.workspaceShipState, schemas.workspace, ({ id }) =>
+  router.handle(ipc.workspaces.shipState, schemas.workspace, ([id]) =>
     attempt(() => manager.shipState(id)),
   );
-  router.handle(channels.workspaceShip, schemas.ship, ({ id, message }) =>
+  router.handle(ipc.workspaces.ship, schemas.ship, ([id, message]) =>
     attempt(() => manager.ship(id, message)),
   );
-  router.handle(channels.workspacePullRequestFailures, schemas.workspace, ({ id }) =>
+  router.handle(ipc.workspaces.pullRequestFailures, schemas.workspace, ([id]) =>
     attempt(() => manager.pullRequestFailures(id)),
   );
-  router.handle(channels.workspacePullRequestReview, schemas.workspace, ({ id }) =>
+  router.handle(ipc.workspaces.pullRequestReview, schemas.workspace, ([id]) =>
     attempt(() => manager.pullRequestReview(id)),
   );
-  router.handle(channels.workspaceDiscardFile, schemas.file, ({ id, path }) =>
+  router.handle(ipc.workspaces.discardFile, schemas.file, ([id, path]) =>
     attempt(() => manager.discardFile(id, path)),
   );
-  router.handle(channels.workspaceFiles, schemas.workspace, ({ id }) =>
+  router.handle(ipc.workspaces.files, schemas.workspace, ([id]) =>
     attempt(() => manager.files(id)),
   );
-  router.handle(channels.workspaceReadFile, schemas.file, ({ id, path }) =>
+  router.handle(ipc.workspaces.readFile, schemas.file, ([id, path]) =>
     attempt(() => manager.readFile(id, path)),
   );
-  router.handle(channels.workspaceWriteFile, schemas.writeFile, ({ id, path, text, version }) =>
+  router.handle(ipc.workspaces.writeFile, schemas.writeFile, ([id, path, text, version]) =>
     attempt(() => manager.writeFile(id, path, text, version)),
   );
-  router.handle(channels.workspaceChanges, schemas.workspace, ({ id }) =>
+  router.handle(ipc.workspaces.changes, schemas.workspace, ([id]) =>
     attempt(() => manager.changes(id)),
   );
-  router.handle(channels.workspaceCommits, schemas.workspace, ({ id }) =>
+  router.handle(ipc.workspaces.commits, schemas.workspace, ([id]) =>
     attempt(() => manager.commits(id)),
   );
-  router.handle(channels.workspaceChangeSummaries, schemas.none, () => manager.changeSummaries());
-  router.handle(channels.workspacePullRequests, schemas.none, () => manager.pullRequests());
-  router.handle(channels.workspaceRename, schemas.rename, ({ id, name }) =>
+  router.handle(ipc.workspaces.changeSummaries, schemas.none, () => manager.changeSummaries());
+  router.handle(ipc.workspaces.pullRequests, schemas.none, () => manager.pullRequests());
+  router.handle(ipc.workspaces.rename, schemas.rename, ([id, name]) =>
     attempt(() => {
       manager.rename(id, name);
-      return undefined;
     }),
   );
-  router.handle(channels.workspaceMove, schemas.move, ({ id, towards }) =>
+  router.handle(ipc.workspaces.move, schemas.move, ([id, towards]) =>
     attempt(() => {
       manager.move(id, towards);
-      return undefined;
     }),
   );
-  router.handle(channels.workspaceReveal, schemas.workspace, ({ id }) =>
+  router.handle(ipc.workspaces.reveal, schemas.workspace, ([id]) =>
     attempt(async () => {
       const failure = await shell.openPath(manager.checkoutPath(id));
       if (failure) throw new WorkspaceError(failure);
-      return undefined;
     }),
   );
-  router.handle(channels.workspaceOpenPage, schemas.workspace, ({ id }) =>
+  router.handle(ipc.workspaces.openPage, schemas.workspace, ([id]) =>
     attempt(async () => {
       // The address the runtime found the service on, never one from the window.
       const state = manager.environmentState(id);
@@ -308,7 +294,7 @@ export function registerWorkspaceBridge(router: IpcRouter, options: WorkspaceBri
       await openInBrowser(page.url);
     }),
   );
-  router.handle(channels.workspaceOpenInEditor, schemas.openInEditor, ({ id, editor }) =>
+  router.handle(ipc.workspaces.openInEditor, schemas.openInEditor, ([id, editor]) =>
     attempt(async () => {
       const folder = manager.checkoutPath(id);
       const env = await options.environment();
@@ -324,28 +310,26 @@ export function registerWorkspaceBridge(router: IpcRouter, options: WorkspaceBri
       preferences.set('editor', editor);
     }),
   );
-  router.handle(channels.editorList, schemas.none, async (): Promise<EditorChoice> => {
+  router.handle(ipc.workspaces.editors, schemas.none, async () => {
     const found = (await availableEditors(await options.environment())).map(({ id, name }) => ({
       id,
       name,
     }));
     return { found, chosen: chosenEditor(preferences.get('editor'), found) };
   });
-  router.handle(channels.editorChoose, schemas.editor, ({ editor }) =>
+  router.handle(ipc.workspaces.chooseEditor, schemas.editor, ([editor]) =>
     attempt(async () => {
       const found = await availableEditors(await options.environment());
       if (!found.some((other) => other.id === editor)) throw new WorkspaceError(notFound(editor));
       preferences.set('editor', editor);
     }),
   );
-  router.handle(channels.workspaceOutput, schemas.output, ({ id, since }) =>
-    manager.output(id, since),
-  );
-  router.handle(channels.agentList, schemas.none, async () =>
+  router.handle(ipc.workspaces.output, schemas.output, ([id, since]) => manager.output(id, since));
+  router.handle(ipc.workspaces.agents, schemas.none, async () =>
     availableAgents(await options.environment()),
   );
   let diagnosis: Promise<ProviderReport> | undefined;
-  router.handle(channels.agentDiagnose, schemas.diagnose, ({ again }) => {
+  router.handle(ipc.workspaces.diagnoseAgents, schemas.diagnose, ([again = false]) => {
     if (again) diagnosis = undefined;
     diagnosis ??= (again ? options.rereadEnvironment() : options.environment()).then(
       async (env) => ({
@@ -358,12 +342,12 @@ export function registerWorkspaceBridge(router: IpcRouter, options: WorkspaceBri
 
   manager.onChange(
     coalesce(50, () => {
-      broadcast(channels.workspaceChanged);
+      broadcast(ipc.workspaces.onChanged);
     }),
   );
   const grown = new Set<WorkspaceId>();
   const announceOutput = coalesce(100, () => {
-    for (const id of grown) broadcast(channels.workspaceOutputChanged, id);
+    for (const id of grown) broadcast(ipc.workspaces.onOutput, id);
     grown.clear();
   });
   manager.onOutput((id) => {

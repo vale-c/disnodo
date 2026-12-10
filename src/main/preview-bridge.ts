@@ -1,29 +1,35 @@
 import { z } from 'zod';
 import type { WorkspaceManager } from '../core/workspace/manager';
-import { channels } from '@shared/ipc';
+import { ipc } from '@shared/ipc';
 import { isPreviewableUrl, minimumZoom, viewports } from '@shared/preview';
 import type { WorkspaceId } from '@shared/workspace';
 import { attempt, type IpcRouter } from './ipc';
 import type { PreviewController, PreviewTarget } from './preview';
 
 const coordinate = z.number();
-const bounds = z
-  .object({
-    x: coordinate,
-    y: coordinate,
-    width: coordinate.min(0),
-    height: coordinate.min(0),
-    zoom: z.number().min(minimumZoom).max(1),
-  })
-  .nullable();
-const none = z.undefined();
-const workspaceId = z
-  .uuid()
-  .transform((id) => id as WorkspaceId)
-  .nullable();
-const inspectRequest = z.object({ note: z.string().max(10_000), viewport: z.enum(viewports) });
+const bounds = z.tuple([
+  z
+    .object({
+      x: coordinate,
+      y: coordinate,
+      width: coordinate.min(0),
+      height: coordinate.min(0),
+      zoom: z.number().min(minimumZoom).max(1),
+    })
+    .nullable(),
+]);
+const none = z.tuple([]);
+const workspaceId = z.tuple([
+  z
+    .uuid()
+    .transform((id) => id as WorkspaceId)
+    .nullable(),
+]);
+const inspectRequest = z.tuple([
+  z.object({ note: z.string().max(10_000), viewport: z.enum(viewports) }),
+]);
 // The preview never loads anything but a local address, whatever the window asks.
-const address = z.string().max(2_048).refine(isPreviewableUrl, 'Not a local address');
+const address = z.tuple([z.string().max(2_048).refine(isPreviewableUrl, 'Not a local address')]);
 
 /**
  * Points the window's preview at the shown workspace's page. Returns the current target, for a
@@ -55,11 +61,11 @@ export function registerPreviewBridge(
   };
   manager.onChange(sync);
 
-  router.on(channels.previewShow, workspaceId, (id) => {
+  router.on(ipc.preview.show, workspaceId, ([id]) => {
     shown = id;
     sync();
   });
-  router.handle(channels.previewOpen, address, (url) =>
+  router.handle(ipc.preview.open, address, ([url]) =>
     attempt(() => {
       if (shown === null) return;
       entered.set(shown, url);
@@ -67,32 +73,32 @@ export function registerPreviewBridge(
       preview()?.open(target);
     }),
   );
-  router.handle(channels.previewState, none, () => preview()?.state ?? null);
-  router.on(channels.previewSetBounds, bounds, (value) => {
+  router.handle(ipc.preview.state, none, () => preview()?.state ?? null);
+  router.on(ipc.preview.setBounds, bounds, ([value]) => {
     preview()?.setBounds(value);
   });
-  router.handle(channels.previewCapture, none, () => preview()?.capture() ?? null);
-  router.handle(channels.previewReload, none, () => {
+  router.handle(ipc.preview.capture, none, () => preview()?.capture() ?? null);
+  router.handle(ipc.preview.reload, none, () => {
     preview()?.reload();
   });
-  router.handle(channels.previewBack, none, () => {
+  router.handle(ipc.preview.back, none, () => {
     preview()?.back();
   });
-  router.handle(channels.previewForward, none, () => {
+  router.handle(ipc.preview.forward, none, () => {
     preview()?.forward();
   });
-  router.handle(channels.previewClearErrors, none, () => {
+  router.handle(ipc.preview.clearErrors, none, () => {
     preview()?.clearErrors();
   });
-  router.handle(channels.previewToggleDevTools, none, () => {
+  router.handle(ipc.preview.toggleDevTools, none, () => {
     preview()?.toggleDevTools();
   });
-  router.handle(channels.previewInspect, z.boolean(), (on) =>
+  router.handle(ipc.preview.inspect, z.tuple([z.boolean()]), ([on]) =>
     attempt(async () => {
       await preview()?.inspect(on);
     }),
   );
-  router.handle(channels.previewInspectPrompt, inspectRequest, ({ note, viewport }) =>
+  router.handle(ipc.preview.inspectPrompt, inspectRequest, ([{ note, viewport }]) =>
     attempt(async () => {
       const controller = preview();
       if (!controller || shown === null) throw new Error('No page is shown.');

@@ -7,7 +7,7 @@ import {
 } from 'electron';
 import type { z } from 'zod';
 import { WorkspaceError } from '../core/workspace/errors';
-import type { CommandResult, RendererEvents } from '@shared/ipc';
+import type { CommandResult, Invoke, Push, Send } from '@shared/ipc';
 import { originOf } from '@shared/origin';
 
 /** Answers only the application renderer's main frame, and parses every payload first. */
@@ -18,10 +18,13 @@ export class IpcRouter {
     this.#trustedOrigin = trustedOrigin;
   }
 
-  handle<Schema extends z.ZodType>(
-    channel: string,
+  handle<Args extends unknown[], Result, Schema extends z.ZodType<Args>>(
+    { channel }: Invoke<Args, Result>,
     schema: Schema,
-    handler: (payload: z.output<Schema>, sender: WebContents) => unknown,
+    handler: (
+      args: z.output<Schema>,
+      sender: WebContents,
+    ) => NoInfer<Result> | Promise<NoInfer<Result>>,
   ): void {
     ipcMain.handle(channel, (event, raw: unknown) => {
       if (!this.#isTrusted(event)) throw new Error(`Untrusted sender on ${channel}`);
@@ -29,10 +32,10 @@ export class IpcRouter {
     });
   }
 
-  on<Schema extends z.ZodType>(
-    channel: string,
+  on<Args extends unknown[], Schema extends z.ZodType<Args>>(
+    { channel }: Send<Args>,
     schema: Schema,
-    handler: (payload: z.output<Schema>, sender: WebContents) => void,
+    handler: (args: z.output<Schema>, sender: WebContents) => void,
   ): void {
     ipcMain.on(channel, (event, raw: unknown) => {
       if (!this.#isTrusted(event)) {
@@ -58,23 +61,18 @@ export class IpcRouter {
   }
 }
 
-type Payload<Channel extends keyof RendererEvents> = RendererEvents[Channel] extends undefined
-  ? []
-  : [RendererEvents[Channel]];
+type Payload<T> = [T] extends [undefined] ? [] : [T];
 
-export function send<Channel extends keyof RendererEvents>(
+export function send<T>(
   contents: WebContents,
-  channel: Channel,
-  ...payload: Payload<Channel>
+  route: Push<T>,
+  ...payload: Payload<NoInfer<T>>
 ): void {
-  if (!contents.isDestroyed()) contents.send(channel, ...payload);
+  if (!contents.isDestroyed()) contents.send(route.channel, ...payload);
 }
 
-export function broadcast<Channel extends keyof RendererEvents>(
-  channel: Channel,
-  ...payload: Payload<Channel>
-): void {
-  for (const window of BrowserWindow.getAllWindows()) send(window.webContents, channel, ...payload);
+export function broadcast<T>(route: Push<T>, ...payload: Payload<NoInfer<T>>): void {
+  for (const window of BrowserWindow.getAllWindows()) send(window.webContents, route, ...payload);
 }
 
 /** Runs `run` once, `ms` after the first call of a burst. */
