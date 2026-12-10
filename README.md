@@ -17,24 +17,24 @@ Start a task, let any agent work on it in a real terminal, look at the running a
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset=".github/readme/workspace-dark.png">
-    <img src=".github/readme/workspace-light.png" width="100%" alt="Disnodo with a project and its running workspace in the sidebar, a bash session showing the Git log, and the workspace's web app in the Browser tab of the dock">
+    <img src=".github/readme/workspace-light.png" width="100%" alt="Disnodo with a project and its running task in the sidebar, a bash terminal showing the Git log, and the task's web app in the Browser tab of the dock">
   </picture>
 </p>
 
 ## What it does
 
-- **A task in one step.** Write a prompt, pick an agent and a branch, and Disnodo creates the workspace and starts the agent. Workspaces come from a local folder, a Git URL, `owner/repo` or a new repository.
+- **A task in one step.** Write a prompt, pick an agent and a branch, and Disnodo creates the task and starts the agent. Projects come from a local folder, a Git URL, `owner/repo` or a new repository.
 - **Any agent, natively.** Claude Code, Codex, Antigravity, Grok Build, OpenCode, Copilot and more run as their own programs in a real terminal. Claude Code, Codex, Grok Build, Qwen Code and Copilot conversations reopen after a quit.
-- **Attention without watching.** Each workspace says whether its agent is working, waiting for you or done, and names what it wants. <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>J</kbd> jumps to the next request.
-- **Review beside the work.** The dock shows live diffs you can comment on and send back as a review, a file tree with a quick editor, a local browser with element inspection and console errors, and a second shell. Commit, push and open a pull request without leaving.
-- **Run the app.** Disnodo suggests how a project installs and runs, runs nothing until you approve it, and previews the page the workspace's own server serves.
+- **Attention without watching.** Each task says whether its agent is working, waiting for you or done, and names what it wants. <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>J</kbd> jumps to the next request.
+- **Review beside the work.** The dock shows live diffs you can comment on and send back as a review, a file tree with a quick editor, a local browser with element inspection and console errors, and a second terminal. Commit, push and open a pull request without leaving.
+- **Run the app.** Disnodo suggests how a project installs and runs, runs nothing until you approve it, and previews the page the task's own server serves.
 - **Nothing lost.** Archive keeps every file and conversation. Delete names any uncommitted work before it removes anything. Disnodo never stops a process it did not start.
 - **Yours.** Themes colour the interface, terminal and diffs together. Every command is in the palette (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd>) and on the right-click menu of what it acts on.
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset=".github/readme/changes-dark.png">
-    <img src=".github/readme/changes-light.png" width="100%" alt="A workspace's Changes view beside its terminal, showing two changed files with their diffs, Discard and Reviewed on each, and Commit and push above them">
+    <img src=".github/readme/changes-light.png" width="100%" alt="A task's Changes view beside its terminal, showing two changed files with their diffs, Discard and Reviewed on each, and Commit and push above them">
   </picture>
 </p>
 
@@ -50,7 +50,7 @@ pnpm start
 
 To install the latest master instead, run `scripts/install.sh`. It keeps each version in a folder of its own under `~/.local/share/disnodo`, so an update never pulls files from under the copy that is open, and adds a desktop launcher.
 
-`pnpm start` keeps its state in `~/.config/Disnodo` and its workspaces in `~/.disnodo/workspaces`. `pnpm dev` uses separate state, so you can work on Disnodo while using it. Builds rewrite `out/`, so run your daily copy from a different checkout.
+`pnpm start` keeps its state in `~/.config/Disnodo` and its task folders in `~/.disnodo/workspaces`. `pnpm dev` uses separate state, so you can work on Disnodo while using it. Builds rewrite `out/`, so run your daily copy from a different checkout.
 
 ## Develop
 

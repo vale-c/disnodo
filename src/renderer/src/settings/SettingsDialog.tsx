@@ -113,7 +113,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
             </Section>
             <Section title="Editor">
               <Row
-                label="Open workspaces in"
+                label="Open tasks in"
                 hint={
                   editors.found.length === 0
                     ? 'No editor found on your login shell’s PATH.'

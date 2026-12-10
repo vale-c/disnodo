@@ -5,7 +5,7 @@ Disnodo keeps developers in flow however many agents, tools or tasks they work w
 ## Principles
 
 - **Human attention is scarce.** Surface what needs judgment and keep everything else reachable without asking for attention.
-- **Work outlives tools.** Organize around persistent workspaces, not agents, conversations, terminals or providers. Agents are interchangeable tools inside a workspace.
+- **Work outlives tools.** Organize around persistent tasks, not agents, conversations, terminals or providers. Agents are interchangeable tools inside a task.
 - **Creation and verification belong together.** Inspecting and refining a result is as close as starting the work.
 - **Strong defaults, open composition.** A coherent experience out of the box, a few building blocks that compose, existing tools kept.
 - **Craft is functional.** Speed, responsiveness, accessibility and visual refinement change how well people work.
@@ -19,7 +19,7 @@ Heavy agent users first, especially frontend and full-stack developers who run, 
 | --- | --- |
 | Start | A task context with minimal setup, project recipes reused, existing files preserved. |
 | Execute | Native agents in real terminals, the app running with its own environment and ports. |
-| Coordinate | Switch tasks fast and notice what needs you without watching every session. |
+| Coordinate | Switch tasks fast and notice what needs you without watching every agent. |
 | Inspect | The right running app, the diff and the checks, within reach. |
 | Refine | Feedback to the agent in context: diff comments, inspected elements, console errors. |
 | Reopen or finish | Reopen stopped conversations in place; archive or delete safely. |
@@ -29,14 +29,14 @@ Before adding scope, ask whether it removes observed friction from that loop, st
 
 ## Out of scope
 
-A proprietary agent, a general-purpose IDE (the file editor stays a one-file quick fix), required cloud services, accounts or telemetry, container orchestration, project management, an autonomous workflow platform or lead agent, a marketplace or plugins, a mobile client, a chat UI that replaces the terminal, key rebinding, a trash for removed worktrees, self-sorting lists, multi-row actions and layout presets. Workspace isolation keeps work apart; it is not a security sandbox. Reconsider any of these only with evidence from use and the owner's approval.
+A proprietary agent, a general-purpose IDE (the file editor stays a one-file quick fix), required cloud services, accounts or telemetry, container orchestration, project management, an autonomous workflow platform or lead agent, a marketplace or plugins, a mobile client, a chat UI that replaces the terminal, key rebinding, a trash for removed worktrees, self-sorting lists, multi-row actions and layout presets. Task isolation keeps work apart; it is not a security sandbox. Reconsider any of these only with evidence from use and the owner's approval.
 
 ## Now
 
 1. **Daily use.** The owner works a full week in Disnodo and keeps a friction log. The log, not this list, decides what comes next.
 2. **Integration reliability.** A consented smoke run against the real agent CLIs. macOS arm64 is validated by hand (issue #63) and not yet supported.
-3. **UX refinement** from the friction log, then speed budgets for cold start, workspace switch and terminal echo.
+3. **UX refinement** from the friction log, then speed budgets for cold start, task switch and terminal echo.
 4. **Provider coverage.** Native status for Antigravity, OpenCode and Grok Build, and resume for Antigravity and OpenCode.
 5. **Distribution.** Signed builds with in-app updates. Publishing a release needs the owner's go-ahead.
 
-Next architectural direction, after that: remote workspaces over the system `ssh` with strict host verification and no stored credentials. Windows waits for demand.
+Next architectural direction, after that: remote tasks over the system `ssh` with strict host verification and no stored credentials. Windows waits for demand.

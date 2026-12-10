@@ -418,7 +418,7 @@ export function App() {
     if (!target) {
       setNotice({
         tone: 'failure',
-        text: `No agent is running in this workspace. Start one, then send ${subject}.`,
+        text: `No agent is running in this task. Start one, then send ${subject}.`,
       });
       return false;
     }
@@ -577,7 +577,7 @@ export function App() {
     const left =
       folders.length === 0
         ? ''
-        : ` Its ${folders.length === 1 ? 'workspace folder stays' : `${folders.length} workspace folders stay`} in ${target.workspacesDisplayRoot}.`;
+        : ` Its ${folders.length === 1 ? 'task folder stays' : `${folders.length} task folders stay`} in ${target.workspacesDisplayRoot}.`;
     setNotice({
       tone: 'done',
       text: `Forgot ${target.name}. No file was changed.${left}`,
@@ -600,7 +600,7 @@ export function App() {
     if (editors.chosen === null && editors.found.length > 1) {
       setNotice({
         tone: 'done',
-        text: `Workspaces now open in ${editorNames[editor]}. The palette offers the others.`,
+        text: `Tasks now open in ${editorNames[editor]}. The palette offers the others.`,
       });
     }
     await refreshEditors();
@@ -608,8 +608,7 @@ export function App() {
 
   const chooseEditor = async (editor: EditorId) => {
     const result = await api.workspaces.chooseEditor(editor);
-    if (result.ok)
-      setNotice({ tone: 'done', text: `Workspaces now open in ${editorNames[editor]}.` });
+    if (result.ok) setNotice({ tone: 'done', text: `Tasks now open in ${editorNames[editor]}.` });
     else setNotice({ tone: 'failure', text: result.error });
     await refreshEditors();
   };
@@ -696,7 +695,7 @@ export function App() {
         if (await attempt(api.workspaces.archive(id))) {
           setNotice({
             tone: 'done',
-            text: `Archived ${name}. Restoring it brings back the workspace and its conversations to reopen; nothing starts by itself.`,
+            text: `Archived ${name}. Restoring it brings back the task and its conversations to reopen; nothing starts by itself.`,
             action: {
               id: 'restore',
               title: workspaceActionTitles.restore,
@@ -735,7 +734,7 @@ export function App() {
       },
     },
     'workspace.previous': {
-      title: 'Previous workspace',
+      title: 'Previous task',
       offered: previous,
       // Leaving for it makes this workspace the previous one, so the key goes back and forth.
       run: () => {
@@ -830,7 +829,7 @@ export function App() {
       },
     },
     'agent.new': {
-      title: 'New agent session',
+      title: 'New agent',
       offered: true,
       run: () => {
         if (defaultAgent) void newSession(defaultAgent.id);
@@ -972,7 +971,7 @@ export function App() {
       setBackgroundRequest((request) => request + 1);
     }),
     ...agents.flatMap((agent) =>
-      contextual(`New ${agent.name} session`, usable, () => void newSession(agent.id)),
+      contextual(`Start ${agent.name}`, usable, () => void newSession(agent.id)),
     ),
     ...(workspace ? rowActions.workspace(workspace) : []).map(({ id, title, run: act }) => ({
       id: `workspace.${id}`,
@@ -1021,7 +1020,7 @@ export function App() {
         const slot = slotOf(order, candidate.id);
         return {
           id: `workspace:${candidate.id}`,
-          title: `Workspace: ${candidate.name}`,
+          title: `Task: ${candidate.name}`,
           shortcut: slot && shortcutLabel(slotCommand(slot)),
           run: () => {
             selectWorkspace(candidate.id);
@@ -1205,7 +1204,7 @@ export function App() {
                 <WorkspaceNext
                   workspace={workspace}
                   agents={agents}
-                  startLabel="Start a new session in this workspace"
+                  startLabel="Start an agent or a terminal in this task"
                   onStart={(agent) => void newSession(agent)}
                   onRestore={() => void actOn(workspace, 'restore')}
                   onForget={() => void actOn(workspace, 'forget')}

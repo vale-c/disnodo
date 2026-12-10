@@ -161,7 +161,7 @@ export async function shipState(options: ShipOptions): Promise<ShipState> {
 export async function ship(options: ShipOptions, message: string | null): Promise<ShipState> {
   const { cwd, env, base } = options;
   const before = await shipState(options);
-  if (!before.branch) throw new Error('The workspace is not on a branch, so it cannot be pushed.');
+  if (!before.branch) throw new Error('This task is not on a branch, so it cannot be pushed.');
   if (before.uncommitted > 0) {
     if (!message?.trim()) throw new Error('Write a commit message first.');
     await git(['add', '-A'], { cwd, env });

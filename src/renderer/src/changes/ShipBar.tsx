@@ -82,7 +82,7 @@ export function ShipBar({
               onFinish('archive');
             }}
           >
-            Archive workspace
+            Archive task
           </Button>
           <Button
             onClick={() => {

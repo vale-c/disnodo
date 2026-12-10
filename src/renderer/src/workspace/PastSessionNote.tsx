@@ -37,7 +37,7 @@ export function PastSessionNote({ session, onClose, onReopen, children }: PastSe
           {onReopen
             ? 'Not running. Reopening brings the conversation back where it left off, without sending anything.'
             : canResume(session)
-              ? 'Not running. Its conversation is kept, to reopen once the workspace is back.'
+              ? 'Not running. Its conversation is kept, to reopen once the task is back.'
               : 'Not running. What it left stays here until you close it.'}
         </p>
         <ul className={styles.needs} aria-label={`Left by ${session.title}`}>

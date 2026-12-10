@@ -21,8 +21,8 @@ interface TerminalServersProps {
 export function TerminalServers({ servers, onOpen }: TerminalServersProps) {
   if (servers.length === 0) return null;
   return (
-    <section className={styles.servers} aria-label="Servers in this workspace">
-      <p className={styles.label}>Started in this workspace’s terminals</p>
+    <section className={styles.servers} aria-label="Servers in this task">
+      <p className={styles.label}>Started in this task’s terminals</p>
       <ul className={styles.list}>
         {servers.map((server) => {
           const address = `localhost:${server.port}`;

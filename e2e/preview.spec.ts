@@ -74,9 +74,7 @@ test('an empty error page says what answered instead of showing white', async ()
   );
   try {
     await showPreviewTab(launched.window);
-    const alert = launched.window
-      .getByRole('region', { name: 'Workspace panel' })
-      .getByRole('alert');
+    const alert = launched.window.getByRole('region', { name: 'Dock' }).getByRole('alert');
     await expect(alert).toContainText(/answered 403 Forbidden with an empty page/, {
       timeout: 30_000,
     });
@@ -133,7 +131,7 @@ test('a server started in the workspace is offered, any local one loads from the
     );
     const [, port] = await waitForTerminal(page, /listening on (\d+)/);
     await openDockTab(page, 'Browser');
-    const servers = page.getByRole('region', { name: 'Servers in this workspace' });
+    const servers = page.getByRole('region', { name: 'Servers in this task' });
     const server = servers.getByRole('button', { name: new RegExp(`localhost:${port}`) });
     await expect(server).toBeVisible({ timeout: 10_000 });
     await expect(

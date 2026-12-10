@@ -140,12 +140,12 @@ export class TerminalHost {
     const live = this.#sessions.get(id);
     const before = live?.info ?? this.#past.get(id);
     if (!before || before.status.kind === 'running') {
-      throw new Error('That session is running or gone.');
+      throw new Error('That agent is running or gone.');
     }
     // What its last process left behind ends first; the session stays listed, and closable, meanwhile.
     if (live) await this.#end(live, closeGraceMs);
     if (live ? this.#sessions.get(id) !== live : !this.#past.has(id)) {
-      throw new Error('That session was closed.');
+      throw new Error('That agent was closed.');
     }
     const kept = live ? remainsOf(live.info) : this.#past.get(id);
     this.#sessions.delete(id);

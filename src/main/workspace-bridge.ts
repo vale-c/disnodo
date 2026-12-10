@@ -231,7 +231,7 @@ export function registerWorkspaceBridge(router: IpcRouter, options: WorkspaceBri
       manager.remove(id, discard, async () => {
         if (!(await closeSessionsOf(id))) {
           throw new Error(
-            'A program in the workspace’s terminals did not end, so nothing was deleted. End it, then delete the workspace again.',
+            'A program in the task’s terminals did not end, so nothing was deleted. End it, then delete the task again.',
           );
         }
       }),
@@ -286,7 +286,7 @@ export function registerWorkspaceBridge(router: IpcRouter, options: WorkspaceBri
       // The address Disnodo found the service on, never one from the window.
       const state = manager.environmentState(id);
       const page = state.phase === 'running' ? state.page : null;
-      if (!page) throw new WorkspaceError('That workspace is not serving a page.');
+      if (!page) throw new WorkspaceError('That task is not serving a page.');
       await openInBrowser(page.url);
     }),
   );

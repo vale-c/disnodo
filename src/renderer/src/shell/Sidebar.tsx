@@ -114,7 +114,7 @@ export function Sidebar(props: SidebarProps) {
         </IconButton>
       </header>
 
-      <nav className={styles.tree} aria-label="Workspaces">
+      <nav className={styles.tree} aria-label="Tasks">
         {projects.map((project) => {
           const active = order.filter((workspace) => workspace.projectId === project.id);
           const archived = workspaces.filter(
@@ -271,7 +271,7 @@ function WorkspaceItem(
         )}
       </RowMenu>
       {selected && listed && (
-        <ul className={styles.sessions} aria-label={`${workspace.name} sessions`}>
+        <ul className={styles.sessions} aria-label={`${workspace.name} terminals`}>
           {own.map((session) => {
             const line = sessionLine(session, seen);
             const active = session.id === activeSessionId;

@@ -60,7 +60,7 @@ test('keys typed straight after a jump never reach the terminal that was left', 
     await page.keyboard.press(chords.palette);
     const palette = page.getByRole('dialog', { name: 'Command palette' });
     await expect(palette.getByRole('combobox')).toBeFocused();
-    await page.keyboard.type('Workspace: Empty');
+    await page.keyboard.type('Task: Empty');
     await expect(palette.getByRole('option')).toHaveCount(1);
     await burst(page, 'Enter', 'qqp');
     await expect(rows(page).nth(2)).toHaveAttribute('aria-current', 'true');
@@ -70,7 +70,7 @@ test('keys typed straight after a jump never reach the terminal that was left', 
     await page.keyboard.press(chords.palette);
     await expect(palette.getByRole('combobox')).toBeFocused();
     await page.keyboard.type('Archive');
-    await expect(palette.getByRole('option').first()).toContainText('Archive workspace');
+    await expect(palette.getByRole('option').first()).toContainText('Archive task');
     await burst(page, 3, 'Enter');
     await expect(rows(page).nth(2)).toHaveAttribute('aria-current', 'true');
     await expect(palette).toBeHidden();

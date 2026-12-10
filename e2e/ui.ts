@@ -4,7 +4,7 @@ import { chords } from './keys';
 
 export async function openTerminal(page: Page, choice = 'Terminal'): Promise<void> {
   await page
-    .getByRole('group', { name: /^Start a (new )?session/ })
+    .getByRole('group', { name: /^Start an agent or a terminal/ })
     .getByRole('button', { name: new RegExp(`^${choice}`) })
     .click();
   await page.locator('[data-testid="terminal"]:visible textarea').waitFor();
@@ -31,7 +31,7 @@ export async function waitForTerminal(page: Page, pattern: RegExp): Promise<RegE
   return match!;
 }
 
-export const tree = (page: Page) => page.getByRole('navigation', { name: 'Workspaces' });
+export const tree = (page: Page) => page.getByRole('navigation', { name: 'Tasks' });
 // A workspace's row button is the first thing in its list item; a session's sits in the item.
 export const workspaceRows = 'li > div > button:first-child';
 export const rowOf = (page: Page, name: string): Locator =>
