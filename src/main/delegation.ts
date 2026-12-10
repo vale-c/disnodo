@@ -295,9 +295,8 @@ export class Delegation {
           throw new Error('The workspace this terminal belongs to is gone.');
         const workspace = await manager.createWorkspace(
           from.projectId,
-          request.name,
-          undefined,
-          request.from === undefined ? undefined : { ref: request.from, cwd: from.path },
+          { name: request.name, branch: { kind: 'new', from: request.from } },
+          request.from === undefined ? undefined : from.path,
         );
         const agent = request.agent ?? this.#options.defaultAgent();
         const session = await host.create(

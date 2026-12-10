@@ -97,10 +97,10 @@ export async function createWorkspace(
   project: ProjectInfo,
   name: string,
 ): Promise<WorkspaceInfo> {
-  const result = await page.evaluate(([id, value]) => window.disnodo.workspaces.create(id, value), [
-    project.id,
-    name,
-  ] as const);
+  const result = await page.evaluate(
+    ([id, value]) => window.disnodo.workspaces.create(id, { name: value }),
+    [project.id, name] as const,
+  );
   if (!result.ok) throw new Error(`creating ${name} failed: ${result.error}`);
   return result.value;
 }

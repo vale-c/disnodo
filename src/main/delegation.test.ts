@@ -59,7 +59,7 @@ async function delegation(command: string) {
   const workspaces = [workspace('caller')];
   const manager = {
     workspaces: () => Promise.resolve(workspaces),
-    createWorkspace: (_project: ProjectId, name: string) => {
+    createWorkspace: (_project: ProjectId, { name }: { name: string }) => {
       workspaces.push(workspace(name));
       return Promise.resolve(workspaces.at(-1));
     },

@@ -32,8 +32,8 @@ export function useTaskTitles(
       const title = titleForTask(session.title, { prompt: named.prompt, folder });
       if (title === undefined) continue;
       waiting.current.delete(id);
-      // A name another workspace holds is refused.
-      if (title !== workspace.name) void window.disnodo.workspaces.rename(id, title);
+      // Changes only a name Disnodo made up, and never to one another workspace holds.
+      if (title !== workspace.name) void window.disnodo.workspaces.retitle(id, title);
     }
   }, [workspaces, sessions]);
 

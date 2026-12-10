@@ -19,6 +19,8 @@ export interface WorkspaceRecord {
   readonly createdAt: number;
   readonly archivedAt: number | null;
   readonly setupFingerprint: string | null;
+  /** False while the name is one Disnodo made up. */
+  readonly named: boolean;
 }
 
 type Row = Record<string, SQLOutputValue>;
@@ -72,8 +74,8 @@ export class Catalog {
       this.#db
         .prepare(
           `INSERT INTO workspaces
-           (id, project_id, name, branch, path, base_commit, created_at, archived_at, setup_fingerprint, position)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?,
+           (id, project_id, name, branch, path, base_commit, created_at, archived_at, setup_fingerprint, named, position)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
            (SELECT COALESCE(MAX(position) + 1, 0) FROM workspaces WHERE project_id = ?))`,
         )
         .run(
@@ -86,15 +88,31 @@ export class Catalog {
           workspace.createdAt,
           workspace.archivedAt,
           workspace.setupFingerprint,
+          workspace.named ? 1 : 0,
           workspace.projectId,
         );
     });
   }
 
+  /** The name counts as chosen from then on. */
   renameWorkspace(id: WorkspaceId, name: string): boolean {
     return unlessTaken(() => {
-      this.#db.prepare('UPDATE workspaces SET name = ? WHERE id = ?').run(name, id);
+      this.#db.prepare('UPDATE workspaces SET name = ?, named = 1 WHERE id = ?').run(name, id);
     });
+  }
+
+  /** Only a name Disnodo made up changes; false when nothing did. */
+  retitleWorkspace(id: WorkspaceId, name: string): boolean {
+    let changed = false;
+    unlessTaken(() => {
+      changed =
+        Number(
+          this.#db
+            .prepare('UPDATE workspaces SET name = ? WHERE id = ? AND named = 0')
+            .run(name, id).changes,
+        ) > 0;
+    });
+    return changed;
   }
 
   /** False when no unarchived workspace lies that way. */
@@ -168,6 +186,7 @@ function toWorkspace(row: Row): WorkspaceRecord {
     createdAt: integer(row, 'created_at'),
     archivedAt: row['archived_at'] === null ? null : integer(row, 'archived_at'),
     setupFingerprint: row['setup_fingerprint'] === null ? null : text(row, 'setup_fingerprint'),
+    named: integer(row, 'named') !== 0,
   };
 }
 

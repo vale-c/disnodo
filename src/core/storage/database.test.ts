@@ -7,6 +7,8 @@ import { DatabaseSync } from 'node:sqlite';
 import { setTimeout as delay } from 'node:timers/promises';
 import { afterEach, describe, expect, it } from 'vitest';
 import { openDatabase, schemaVersion } from './database';
+import type { WorkspaceId } from '@shared/workspace';
+import { Catalog } from '../workspace/catalog';
 import { Preferences } from './preferences';
 
 const folders: string[] = [];
@@ -156,6 +158,29 @@ describe('openDatabase', () => {
       expect(existsSync(`${file}.schema-${from + 1}.bak`)).toBe(false);
     },
   );
+
+  it('keeps every workspace name, branch and folder, and counts the names as chosen', async () => {
+    const file = await stateFile();
+    const before = openDatabase(file);
+    before.exec(`
+      INSERT INTO projects VALUES ('p', '/repo', 'repo', 1);
+      INSERT INTO workspaces (id, project_id, name, branch, path, base_commit, created_at)
+        VALUES ('w1', 'p', 'Fix login', 'Feature/Login', '/w/fix-login', 'x', 1);
+      ALTER TABLE workspaces DROP COLUMN named;
+      PRAGMA user_version = ${schemaVersion - 1};`);
+    before.close();
+
+    const db = openDatabase(file);
+    const catalog = new Catalog(db);
+    expect(catalog.retitleWorkspace('w1' as WorkspaceId, 'A better title')).toBe(false);
+    expect(catalog.workspace('w1' as WorkspaceId)).toMatchObject({
+      name: 'Fix login',
+      branch: 'Feature/Login',
+      path: '/w/fix-login',
+      named: true,
+    });
+    db.close();
+  });
 
   it('refuses a file from a newer schema and leaves it as it was', async () => {
     const file = await stateFile();
