@@ -1,14 +1,13 @@
 import { Notification, type BrowserWindow } from 'electron';
 import { z } from 'zod';
 import { channels } from '@shared/ipc';
-import type { CommandId } from '@shared/keymap';
 import type { TerminalSessionId } from '@shared/terminal';
 import type { WorkspaceId } from '@shared/workspace';
 import { openInBrowser } from './browser';
-import { attempt, type IpcRouter } from './ipc';
+import { attempt, send, type IpcRouter } from './ipc';
 
 const none = z.undefined();
-// Longer than any address that opens, so that the refusal is the runtime's and has its words.
+// Longer than any address that opens, so the refusal is openInBrowser's, in its words.
 const link = z.object({ address: z.string().max(65_536) });
 const notification = z.object({
   title: z.string().max(200),
@@ -22,10 +21,9 @@ const notification = z.object({
   }),
 });
 
-/** Shown notifications, held so a click still reaches its handler after a collection. */
+/** Held so a click still reaches its handler after a garbage collection. */
 const shown = new Set<Notification>();
 
-/** Window-level queries and actions that do not belong to a specific subsystem. */
 export function registerAppBridge(
   router: IpcRouter,
   window: () => BrowserWindow | undefined,
@@ -40,9 +38,8 @@ export function registerAppBridge(
   router.handle(channels.appOpenLink, link, ({ address }) => attempt(() => openInBrowser(address)));
   router.on(channels.appNotify, notification, ({ title, body, target }) => {
     const current = window();
-    // The developer is here: the sidebar already says it, and nothing should pull at them.
+    // The developer is here, and the sidebar already says it.
     if (!current || current.isFocused() || !Notification.isSupported()) return;
-    // Never steals focus by itself; only the developer's click brings the window up.
     const note = new Notification({ title, body });
     const forget = () => shown.delete(note);
     note.on('click', () => {
@@ -51,17 +48,10 @@ export function registerAppBridge(
       if (current.isMinimized()) current.restore();
       current.show();
       current.focus();
-      current.webContents.send(channels.appNotificationClicked, target);
+      send(current.webContents, channels.appNotificationClicked, target);
     });
     note.on('close', forget);
     shown.add(note);
     note.show();
   });
-}
-
-/** Moves keyboard focus back to the app UI and runs a command there. */
-export function forwardCommand(window: BrowserWindow, command: CommandId): void {
-  if (window.isDestroyed()) return;
-  window.webContents.focus();
-  window.webContents.send(channels.appCommand, command);
 }

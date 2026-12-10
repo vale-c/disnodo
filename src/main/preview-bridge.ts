@@ -1,10 +1,10 @@
-import type { WebContents } from 'electron';
 import { z } from 'zod';
+import type { WorkspaceManager } from '../core/workspace/manager';
 import { channels } from '@shared/ipc';
 import { isPreviewableUrl, minimumZoom, viewports } from '@shared/preview';
-import { attempt, type IpcRouter } from './ipc';
 import type { WorkspaceId } from '@shared/workspace';
-import type { PreviewController } from './preview';
+import { attempt, type IpcRouter } from './ipc';
+import type { PreviewController, PreviewTarget } from './preview';
 
 const coordinate = z.number();
 const bounds = z
@@ -21,25 +21,53 @@ const workspaceId = z
   .uuid()
   .transform((id) => id as WorkspaceId)
   .nullable();
-
-const inspectRequest = z.object({
-  note: z.string().max(10_000),
-  viewport: z.enum(viewports),
-});
-
+const inspectRequest = z.object({ note: z.string().max(10_000), viewport: z.enum(viewports) });
+// The preview never loads anything but a local address, whatever the window asks.
 const address = z.string().max(2_048).refine(isPreviewableUrl, 'Not a local address');
 
-/** Connects the renderer's preview pane to the window's preview controller. */
+/**
+ * Points the window's preview at the shown workspace's page. Returns the current target, for a
+ * window opened later.
+ */
 export function registerPreviewBridge(
   router: IpcRouter,
+  manager: WorkspaceManager,
   preview: () => PreviewController | undefined,
-  show: (workspaceId: WorkspaceId | null) => void,
-  open: (url: string) => void,
-  /** The shown workspace's checkout, where screenshots for its agent go. */
-  checkout: () => string,
-): void {
+): () => PreviewTarget | null {
+  let shown: WorkspaceId | null = null;
+  let target: PreviewTarget | null = null;
+  // An address entered by hand holds over the service's page, so a server started by hand
+  // previews too and a route stays when the service moves.
+  const entered = new Map<WorkspaceId, string>();
+  const targetFor = (id: WorkspaceId, url: string) => ({
+    url,
+    // One per workspace, so workspaces never share cookies or storage.
+    partition: `persist:workspace-${id}`,
+  });
+
+  const sync = () => {
+    const state = shown === null ? undefined : manager.environmentState(shown);
+    const url =
+      (shown === null ? undefined : entered.get(shown)) ??
+      (state?.phase === 'running' ? state.page?.url : undefined);
+    target = shown !== null && url ? targetFor(shown, url) : null;
+    preview()?.setTarget(target);
+  };
+  manager.onChange(sync);
+
+  router.on(channels.previewShow, workspaceId, (id) => {
+    shown = id;
+    sync();
+  });
+  router.handle(channels.previewOpen, address, (url) =>
+    attempt(() => {
+      if (shown === null) return;
+      entered.set(shown, url);
+      target = targetFor(shown, url);
+      preview()?.open(target);
+    }),
+  );
   router.handle(channels.previewState, none, () => preview()?.state ?? null);
-  router.on(channels.previewShow, workspaceId, show);
   router.on(channels.previewSetBounds, bounds, (value) => {
     preview()?.setBounds(value);
   });
@@ -47,12 +75,6 @@ export function registerPreviewBridge(
   router.handle(channels.previewReload, none, () => {
     preview()?.reload();
   });
-  // Only a local address: the preview never loads anything else, whatever the window asks.
-  router.handle(channels.previewOpen, address, (url) =>
-    attempt(() => {
-      open(url);
-    }),
-  );
   router.handle(channels.previewBack, none, () => {
     preview()?.back();
   });
@@ -73,13 +95,10 @@ export function registerPreviewBridge(
   router.handle(channels.previewInspectPrompt, inspectRequest, ({ note, viewport }) =>
     attempt(async () => {
       const controller = preview();
-      if (!controller) throw new Error('No page is shown.');
-      return controller.inspectPrompt(note, viewport, checkout());
+      if (!controller || shown === null) throw new Error('No page is shown.');
+      // The screenshot goes in the checkout, where its agent can read it.
+      return controller.inspectPrompt(note, viewport, manager.checkoutPath(shown));
     }),
   );
-}
-
-/** Tells the renderer to re-query preview state. */
-export function notifyPreviewChanged(contents: WebContents): void {
-  if (!contents.isDestroyed()) contents.send(channels.previewChanged);
+  return () => target;
 }
