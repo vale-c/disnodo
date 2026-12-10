@@ -223,9 +223,11 @@ export function App() {
     api.preview.show(shownWorkspace);
   }, [api, shownWorkspace]);
 
+  // The panels mount only once there is a project; the dock is put in place then too.
+  const laidOut = projects.length > 0;
   useEffect(() => {
     movePanel(previewRef.current, dockShown ? 'expand' : 'collapse');
-  }, [dockShown, previewRef]);
+  }, [dockShown, laidOut, previewRef]);
 
   useEffect(() => {
     if (!notice) return;
