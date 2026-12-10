@@ -86,9 +86,3 @@
   gap: var(--space-2);
   margin-top: var(--space-2);
 }
-
-@media (prefers-color-scheme: dark) {
-  .backdrop {
-    background: oklch(0 0 0 / 0.45);
-  }
-}
