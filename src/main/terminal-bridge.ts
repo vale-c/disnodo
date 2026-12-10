@@ -58,8 +58,8 @@ export type TerminalLauncher = (request: {
 }) => Promise<CreateTerminalOptions>;
 
 export interface TerminalBridge {
-  /** Resolves once the process has exited, which one that ignores the hangup may never do. */
-  close(id: TerminalSessionId): Promise<void>;
+  /** True once everything the session started has ended. */
+  close(id: TerminalSessionId): Promise<boolean>;
 }
 
 /** Each web contents holds at most one attachment per session, dropped when its page goes. */

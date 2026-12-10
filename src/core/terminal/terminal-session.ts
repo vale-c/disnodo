@@ -19,7 +19,7 @@ import {
 import { enableUnicode11 } from '@shared/unicode-widths';
 import type { WorkspaceId } from '@shared/workspace';
 import type { AgentId } from '@shared/agents';
-import { launchArguments, processStat, startedBy, stillLive } from '../process/inspect';
+import { exists, launchArguments, processStat, startedBy, stillLive } from '../process/inspect';
 import { decideSource, type ForegroundJob, ProgramStatus } from './program-status';
 import { programTitle } from './program-title';
 
@@ -354,26 +354,40 @@ export class TerminalSession {
     };
   }
 
-  /** Hangs up the shell and ends everything it started, by force after `graceMs`. */
-  async end(graceMs: number): Promise<void> {
-    if (this.#running()) {
-      const shell = this.#pty.pid;
-      // Found first: an agent that dies orphans the commands it ran in sessions of their own.
-      const started = startedBy(shell).filter((pid) => pid !== shell);
-      this.#pty.kill('SIGHUP');
-      signal(started, 'SIGTERM');
-      const deadline = Date.now() + graceMs;
-      while (this.#running() || stillLive(started).length > 0) {
-        if (Date.now() > deadline) {
-          if (this.#running()) this.#pty.kill('SIGKILL');
-          signal([...started, ...startedBy(shell)], 'SIGKILL');
-          await settlesWithin(this.#ended, 1_000);
-          break;
-        }
-        await delay(50);
+  /**
+   * Hangs up the shell and ends everything it started, even after the shell itself exited; by force
+   * after `graceMs`. False when something outlived even that, such as a process run as root.
+   */
+  async end(graceMs: number): Promise<boolean> {
+    const shell = this.#pty.pid;
+    // A gone shell's pid may be another process's by now, though never while its jobs still live.
+    const found = () =>
+      this.#running() || !exists(shell) ? startedBy(shell).filter((pid) => pid !== shell) : [];
+    const ending = new Set<number>();
+    // Before the hangup: an agent that dies orphans the commands it ran in sessions of their own.
+    const terminate = () => {
+      for (const pid of found()) {
+        if (ending.has(pid)) continue;
+        ending.add(pid);
+        signal([pid], 'SIGTERM');
       }
+    };
+    terminate();
+    if (this.#running()) this.#pty.kill('SIGHUP');
+    const deadline = Date.now() + graceMs;
+    const left = () => this.#running() || stillLive([...ending]).length > 0;
+    while (left() && Date.now() < deadline) {
+      await delay(50);
+      // And whatever was forked since.
+      terminate();
+    }
+    if (left()) {
+      if (this.#running()) this.#pty.kill('SIGKILL');
+      signal([...ending, ...found()], 'SIGKILL');
+      await settlesWithin(this.#ended, 1_000);
     }
     this.dispose();
+    return !left();
   }
 
   #running(): boolean {
