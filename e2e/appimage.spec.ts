@@ -17,11 +17,7 @@ import {
 import { openTerminal, typeInTerminal, waitForTerminal } from './ui';
 import { addProject, createRepo, createWorkspace } from './workspace';
 
-// The packaged AppImage with kept sessions, across a crash and a replaced AppImage. Run with two
-// AppImages, the second built from the first's commit or a later one (an empty commit will do):
-//   DISNODO_TEST_APPIMAGE=A.AppImage DISNODO_TEST_APPIMAGE_NEXT=B.AppImage \
-//     pnpm playwright test e2e/appimage.spec.ts
-// Copies live beside A, never in /tmp.
+// Needs two AppImages, B built from A's commit or later; copies live beside A, never in /tmp: DISNODO_TEST_APPIMAGE=A.AppImage DISNODO_TEST_APPIMAGE_NEXT=B.AppImage pnpm playwright test e2e/appimage.spec.ts
 
 const first = process.env['DISNODO_TEST_APPIMAGE'];
 const next = process.env['DISNODO_TEST_APPIMAGE_NEXT'];

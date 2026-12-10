@@ -134,8 +134,7 @@ test("a shell inherits the terminal and none of the app's own open files", async
     const { window: page } = launched;
     await typeInTerminal(page, 'echo shell-pid-$$');
     const [, pid] = await waitForTerminal(page, /shell-pid-(\d+)/);
-    // Anything else would be Electron's: profile databases, IPC sockets, its stdout pipe.
-    // Programs started from the terminal, daemons included, would keep them open.
+    // Anything else is Electron's (profile databases, IPC sockets, stdout), which daemons started here would keep open.
     expect(openFiles(Number(pid)).filter((target) => !target.startsWith('/dev/pts/'))).toEqual([]);
   } finally {
     await launched.close();
@@ -207,8 +206,7 @@ test('a crashed window reloads and reattaches to the same shell', async () => {
     );
     process.kill(rendererPid, 'SIGKILL');
 
-    // Playwright retires a crashed Page for good, so the reloaded page is
-    // read and driven through its WebContents instead.
+    // Playwright retires a crashed Page for good, so the reloaded page is driven through its WebContents.
     const inReloadedPage = (script: string): Promise<unknown> =>
       app.evaluate(
         ({ BrowserWindow }, code) =>
