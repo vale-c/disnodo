@@ -10,7 +10,7 @@ afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
 
-/** A repository with `main` and an unmerged `victim` branch whose work exists nowhere else. */
+/** `victim` holds work that exists nowhere else. */
 async function repository() {
   const fixture = await createFixture();
   cleanups.push(() => fixture.remove());
@@ -24,7 +24,6 @@ async function repository() {
   return { fixture, run, refs };
 }
 
-/** Installs a post-checkout hook that records its PID, then outlasts any deadline. */
 async function slowHook(project: string, pidFile: string): Promise<() => Promise<void>> {
   const hook = join(project, '.git', 'hooks', 'post-checkout');
   await writeFile(hook, `#!/bin/sh\necho $$ > "${pidFile}"\nexec sleep 30\n`);
@@ -32,7 +31,7 @@ async function slowHook(project: string, pidFile: string): Promise<() => Promise
   return () => rm(hook);
 }
 
-/** Installs a hook that runs `body` with Git's repository variables unset, so it can run Git itself. */
+/** Git's repository variables are unset so the hook can run Git itself. */
 async function hook(project: string, name: string, body: string): Promise<() => Promise<void>> {
   const file = join(project, '.git', 'hooks', name);
   await writeFile(file, `#!/bin/sh\nunset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE\n${body}\n`);
@@ -40,7 +39,6 @@ async function hook(project: string, name: string, body: string): Promise<() => 
   return () => rm(file);
 }
 
-/** A reference-transaction hook body that runs `action` once `branch` has just been created. */
 function onBranchCreated(branch: string, action: string): string {
   return [
     '[ "$1" = committed ] || exit 0',
@@ -134,9 +132,7 @@ describe('addWorktree', { timeout: 30_000 }, () => {
   it('leaves a worktree another caller added at the path after Git abandoned this one', async () => {
     const { fixture, run } = await repository();
     const path = join(fixture.root, 'shared');
-    // While this add's post-checkout hook runs, another caller replaces its
-    // checkout with one for another branch and starts working there. Then
-    // the hook fails, so this add fails.
+    // The hook swaps this add's checkout for another branch's, then fails the add.
     await hook(
       fixture.project,
       'post-checkout',
@@ -366,7 +362,6 @@ describe('addWorktree for a branch that exists', { timeout: 30_000 }, () => {
     await run(['worktree', 'add', '--quiet', elsewhere, 'victim']);
     const before = await refs();
     const path = join(fixture.root, 'workspace');
-    // `main` is in the project's own folder, and `victim` in a second worktree.
     for (const [branch, holder] of [
       ['main', fixture.project],
       ['victim', elsewhere],
@@ -413,7 +408,7 @@ describe('addWorktree for a branch that exists', { timeout: 30_000 }, () => {
     const pidFile = join(fixture.root, 'hook.pid');
     const removeHook = await slowHook(fixture.project, pidFile);
     const path = join(fixture.root, 'slow');
-    // `victim` sits at one commit with no worktree, which is how a branch this call made looks.
+    // `victim` at one commit with no worktree looks like a branch this call made.
     await expect(
       addWorktree(fixture.project, path, 'victim', {
         env: gitEnv,
@@ -448,7 +443,6 @@ describe('local branches', { timeout: 30_000 }, () => {
     const { fixture, run } = await repository();
     const elsewhere = join(fixture.root, 'else where');
     await run(['worktree', 'add', '--quiet', '-b', 'busy', elsewhere]);
-    // A commit dated after every other, made without a checkout.
     const later = await git(['commit-tree', 'HEAD^{tree}', '-p', 'HEAD', '-m', 'later'], {
       cwd: fixture.project,
       env: { ...gitEnv, GIT_COMMITTER_DATE: '2035-01-01T00:00:00Z' },

@@ -34,10 +34,7 @@ interface RuntimeServerOptions {
   readonly onExit?: () => void;
 }
 
-/**
- * Holds terminal sessions and recipe services while the app comes and goes. One app controls it
- * at a time. It exits when it holds nothing and no app is connected, or when told to shut down.
- */
+/** Holds sessions and services while the app comes and goes; exits when idle with no app connected. */
 export class RuntimeServer {
   readonly #options: RuntimeServerOptions;
   readonly #sessions = new Map<TerminalSessionId, TerminalSession>();
@@ -59,7 +56,6 @@ export class RuntimeServer {
     };
   }
 
-  /** Resolves false when another runtime already serves this socket. */
   async start(): Promise<boolean> {
     const claimed = await claimEndpoint(this.#options.paths.socket, (socket) => {
       this.#serve(socket);
@@ -234,8 +230,7 @@ export class RuntimeServer {
     }
     const service: HostedService = { id: request.id, workspaceId, owned };
     this.#services.set(request.id, service);
-    // Past the backlog live output is skipped and the app told so once it reads again; the exit
-    // carries the log's end.
+    // Past the backlog, live output is skipped and the app told once; the exit carries the log's end.
     let skippedFor: Controller | undefined;
     const send = (controller: Controller, text: string) => {
       controller.send({ t: 'serviceOutput', id: request.id, text });

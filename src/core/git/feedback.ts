@@ -13,7 +13,6 @@ interface Options {
 }
 
 const logLines = 150;
-/** Characters of log kept across all failed checks. */
 export const logBudget = 8_000;
 const bodyLimit = 4_000;
 const checksLimit = 20;
@@ -32,7 +31,7 @@ export function plainText(text: string, limit = bodyLimit): string {
   return plain.length > limit ? `${plain.slice(0, limit)}…` : plain;
 }
 
-/** The tail of `gh run view --log-failed` output without its job, step and timestamp columns, blanks and group markers. */
+/** Strips job, step and timestamp columns, blanks and group markers. */
 export function trimLog(raw: string, lines = logLines, chars = logBudget): string {
   const kept = plainText(raw, Number.POSITIVE_INFINITY)
     .split('\n')
@@ -72,7 +71,6 @@ const failed = new Set([
   'STARTUP_FAILURE',
 ]);
 
-/** The repository and Actions job a check's link names. */
 export function actionsJob(
   url: string | null,
 ): { readonly repo: string; readonly job: string } | null {
@@ -93,7 +91,7 @@ function pullRequestAddress(url: string) {
   return match ? { host: match[1] ?? '', owner: match[2] ?? '', name: match[3] ?? '' } : null;
 }
 
-/** Failed checks of the branch's pull request; an Actions job brings its failed log, others only name, conclusion and link. */
+/** An Actions job brings its failed log; other checks only name, conclusion and link. */
 export async function pullRequestFailures(options: Options): Promise<PullRequestFailures> {
   const pr = JSON.parse(
     await gh(['pr', 'view', '--json', 'number,url,statusCheckRollup'], options),
@@ -161,7 +159,6 @@ const comment = (body: string, author: { login: string } | null): ReviewThreadCo
   body: plainText(body),
 });
 
-/** Unresolved review threads and the bodies of reviews requesting changes. */
 export async function pullRequestReview(options: Options): Promise<PullRequestReview> {
   const pr = JSON.parse(
     await gh(['pr', 'view', '--json', 'number,url,latestReviews'], options),

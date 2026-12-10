@@ -64,7 +64,6 @@ it('reads text, names binaries, and reads nothing outside the checkout', async (
   }
 });
 
-/** Reads a file to edit it, as the window does. */
 async function opened(root: string, path: string) {
   const content = await readWorkspaceFile(root, path);
   if (content.kind !== 'text') throw new Error(`${path} is not text`);
@@ -79,21 +78,18 @@ it('saves over the version it read, and never over a write it has not seen', asy
   expect(saved.kind).toBe('saved');
   expect(await readFile(file, 'utf8')).toBe('export const a = 2;\n');
 
-  // An agent writes after the editor read the file: the old version no longer saves.
   await writeFile(file, 'export const a = 3; // agent\n');
   expect(await writeWorkspaceFile(root, 'src/a.ts', 'mine\n', mine.version)).toEqual({
     kind: 'conflict',
   });
   expect(await readFile(file, 'utf8')).toBe('export const a = 3; // agent\n');
 
-  // A removed file is a change on disk too, and saving does not bring it back.
   const latest = await opened(root, 'src/a.ts');
   await rm(file);
   expect(await writeWorkspaceFile(root, 'src/a.ts', 'mine\n', latest.version)).toEqual({
     kind: 'conflict',
   });
   await expect(stat(file)).rejects.toThrow(/ENOENT/);
-  // No temporary file is left behind.
   expect(await readdir(join(root, 'src'))).toEqual([]);
 });
 
@@ -120,7 +116,6 @@ it('opens read-only what a save would rewrite or what the disk refuses', async (
   expect((await opened(root, 'mixed.txt')).readOnly).toMatch(/line endings/);
   const locked = await opened(root, 'locked.txt');
   expect(locked.readOnly).toMatch(/Read-only/);
-  // The window cannot get around it: main refuses the save and the file keeps its bytes.
   await expect(writeWorkspaceFile(root, 'locked.txt', 'x', locked.version)).rejects.toThrow(
     /read-only/,
   );

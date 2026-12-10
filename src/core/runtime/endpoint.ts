@@ -84,11 +84,7 @@ interface ClaimedEndpoint {
   readonly release: () => void;
 }
 
-/**
- * Binds a private name and links it into place, which fails if another runtime holds it; only a
- * dead socket is replaced. Two runtimes racing for a dead socket can both replace it: the loser
- * is unreachable and exits once idle, holding no sessions.
- */
+/** Replaces only a dead socket. Racing runtimes may both replace it; the loser is unreachable and exits once idle. */
 export async function claimEndpoint(
   socketPath: string,
   onConnection: (socket: Socket) => void,
@@ -176,7 +172,7 @@ function identityFile(path: string): z.output<typeof identity> | undefined {
   }
 }
 
-/** Whether a runtime died without cleaning up; forgets the file, so this is true once. */
+/** True once per runtime that died without cleaning up. */
 export function runtimeDiedHere(path: string): boolean {
   if (!identityFile(path) || readIdentity(path)) return false;
   tryUnlink(path);

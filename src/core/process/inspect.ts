@@ -7,7 +7,6 @@ export type LaunchRead = 'exited' | 'unreadable' | readonly string[] | { readonl
 interface ProcessStat {
   readonly ppid: number;
   readonly pgrp: number;
-  /** The foreground process group of the process's terminal. */
   readonly tpgid: number;
 }
 

@@ -80,7 +80,6 @@ export function git(args: readonly string[], options: GitOptions): Promise<strin
   });
 }
 
-/** Ends a process group, TERM then KILL; resolves once it is empty. */
 async function endGroup(group: number | undefined): Promise<void> {
   if (group === undefined) return;
   for (const signal of ['SIGTERM', 'SIGKILL'] as const) {
@@ -94,7 +93,6 @@ async function endGroup(group: number | undefined): Promise<void> {
   throw new Error(`Git's process group ${String(group)} survived SIGKILL`);
 }
 
-/** Signals a process group; false once it no longer exists. */
 function signalGroup(group: number, signal: NodeJS.Signals | 0): boolean {
   try {
     process.kill(-group, signal);
@@ -105,7 +103,7 @@ function signalGroup(group: number, signal: NodeJS.Signals | 0): boolean {
   }
 }
 
-/** `free-branch`: the branch exists but no worktree has it, so one could be added for it. */
+/** `free-branch`: the branch exists and no worktree has it. */
 export class AlreadyExists extends Error {
   constructor(
     message: string,
@@ -119,9 +117,8 @@ export class AlreadyExists extends Error {
 interface LocalBranch {
   readonly name: string;
   readonly commit: string;
-  /** The worktree that has it checked out; Git allows one at a time. */
   readonly worktree: string | undefined;
-  /** The ref this name points at when it is a symbolic ref, so a second name for another branch. */
+  /** Set when this name is a symbolic ref to another branch. */
   readonly aliasOf: string | undefined;
 }
 
@@ -162,7 +159,6 @@ async function readBranches(
   return branches;
 }
 
-/** Local branches, newest commit first; a second name for another branch is left out. */
 export async function listBranches(
   repository: string,
   options: Omit<GitOptions, 'cwd'> & { readonly limit?: number } = {},
@@ -175,7 +171,7 @@ export async function listBranches(
 export const branchName = (ref: string): string =>
   ref.startsWith(heads) ? ref.slice(heads.length) : ref;
 
-/** The local branch with exactly this name, never a revision: `main@{1}`, a tag or a remote's branch finds nothing. */
+/** Exact local branch names only: `main@{1}`, tags and remote branches find nothing. */
 export async function findBranch(
   repository: string,
   name: string,
@@ -190,12 +186,7 @@ type BranchSource =
   | { readonly base?: string; readonly existing?: never }
   | { readonly existing: true; readonly base?: never };
 
-/**
- * Creates a worktree for a new branch, or with `existing` for a branch that is there. Never
- * forces: an existing path, an existing branch when a new one was asked for, and a branch another
- * worktree has checked out are refused. The directory and a new branch are claimed atomically,
- * and a failed or timed-out attempt removes only what it can show is its own (`removeClaimed`).
- */
+/** Never forces; a failed attempt removes only what it can prove it made (`removeClaimed`). */
 export async function addWorktree(
   repository: string,
   path: string,
@@ -277,12 +268,7 @@ async function withUndo(error: unknown, undo: () => Promise<void>): Promise<unkn
   }
 }
 
-/**
- * Removes what a failed `addWorktree` created, each step only on proof it is its own: the
- * worktree only while it has this call's branch checked out and holds nothing but the checkout;
- * the directory only while empty; the branch only when `madeAt` says the call made it, it still
- * points there and no worktree has it. A checkout landing between the checks and the delete goes unseen.
- */
+/** Each step only on proof the failed `addWorktree` made it. A checkout landing between check and delete goes unseen. */
 async function removeClaimed(
   repository: string,
   worktree: string,

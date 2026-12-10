@@ -205,7 +205,6 @@ function isValidId(id: string): boolean {
   return segments.length <= maxIdDepth && segments.every((segment) => namePattern.test(segment));
 }
 
-/** Null when the report must be discarded. */
 function decodeText(
   encoded: string | undefined,
   limits: { readonly encoded: number; readonly decoded: number },
@@ -249,7 +248,7 @@ function sameRecord(a: ProgramRecord, b: ProgramRecord): boolean {
   return sameWords(a, b) && a.reporter === b.reporter && progressOf(a) === progressOf(b);
 }
 
-/** Progress is left out: a program may report it often with nothing new to say. So is the job behind the agent's report, which is not printed. */
+/** Ignores progress, which may repeat with nothing new, and the unprinted job behind the agent's report. */
 function sameWords(a: ProgramRecord, b: ProgramRecord): boolean {
   return (
     a.id === b.id &&
@@ -289,12 +288,7 @@ interface ProgramStatusHost {
   readonly reply: (text: string) => void;
 }
 
-/**
- * Unfinished records end with the program that made them: when the terminal's process exits, a
- * new shell prompt starts (OSC 133;A), or the reporting job loses the terminal to one it did not
- * start. A child the reporter hands the terminal to does not end them. When the dropped records
- * are the agent's, the host decides from the launch process whether the agent ended.
- */
+/** Unfinished records end with their program: on exit, a new prompt (OSC 133;A), or the reporter losing the terminal to a job it did not start. */
 export class ProgramStatus {
   readonly #host: ProgramStatusHost;
   readonly #probes = new ProgramStatusProbes();

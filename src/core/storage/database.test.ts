@@ -50,7 +50,6 @@ const schema3 = `
 const names = (db: DatabaseSync, table: string) =>
   db.prepare('SELECT name FROM sqlite_master WHERE name = ?').all(table);
 
-// Each case: the file as release `from` left it, and what must hold once it is migrated.
 const releases = [
   {
     from: 1,
@@ -90,7 +89,6 @@ const releases = [
       db.exec(schema1 + schema2 + schema3);
     },
     migrated: (db: DatabaseSync) => {
-      // Positions keep the order every release up to schema 3 listed workspaces in.
       const rows = db
         .prepare('SELECT project_id, id, position FROM workspaces ORDER BY position')
         .all();
@@ -116,7 +114,6 @@ const releases = [
   },
   {
     from: 4,
-    // Schema 4 as its release wrote it, reached by undoing the steps since.
     seed: (db: DatabaseSync) => {
       db.exec(schema1 + schema2);
       db.exec(`
@@ -185,7 +182,7 @@ describe('openDatabase', () => {
 
   it('lets two processes create the same fresh file at once', async () => {
     const file = await stateFile();
-    // While this holds the write lock, both processes read the empty schema and then wait.
+    // While this holds the write lock, both processes read the empty schema, then wait.
     const holder = new DatabaseSync(file);
     holder.exec('BEGIN IMMEDIATE');
     const source = `

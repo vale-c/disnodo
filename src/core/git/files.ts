@@ -21,7 +21,7 @@ export async function listFiles(cwd: string, env: NodeJS.ProcessEnv): Promise<Wo
   return { paths: paths.slice(0, fileLimit), truncated: paths.length > fileLimit };
 }
 
-/** Resolves to the real file, which must stay inside the checkout once symlinks are resolved. */
+/** The real path must stay inside the checkout. */
 async function resolveInside(root: string, path: string): Promise<string> {
   const normalized = normalize(path);
   if (isAbsolute(path) || normalized === '..' || normalized.startsWith(`..${sep}`)) {
@@ -58,7 +58,6 @@ export async function readWorkspaceFile(root: string, path: string): Promise<Fil
   }
 }
 
-/** Why the file must open read-only, or null. */
 async function readOnlyReason(real: string, bytes: Buffer, text: string): Promise<string | null> {
   if (!Buffer.from(text, 'utf8').equals(bytes)) return 'Not UTF-8 text, so it opens read-only.';
   // The editor keeps one line ending.
@@ -80,7 +79,7 @@ async function readOnlyReason(real: string, bytes: Buffer, text: string): Promis
   return null;
 }
 
-/** Saves only while the file still holds the bytes `version` names, so an agent's newer write is never overwritten. */
+/** Only while the file still holds the bytes `version` names, so an agent's newer write is never overwritten. */
 export async function writeWorkspaceFile(
   root: string,
   path: string,

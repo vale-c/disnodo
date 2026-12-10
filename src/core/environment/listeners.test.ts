@@ -46,7 +46,7 @@ describe('listening sockets', () => {
         ],
         { detached: true, stdio: ['ignore', 'pipe', 'inherit'] },
       );
-      // The runtime's own listening socket, handed to a child the way an fd without CLOEXEC leaks.
+      // An fd without CLOEXEC leaks the runtime's own socket to a child.
       const server = createServer();
       await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
       const inherited = spawn('sleep', ['30'], {
@@ -58,7 +58,6 @@ describe('listening sockets', () => {
         const port = Number(line.toString().trim());
         expect(await ownedListeners(groupOf(listener))).toEqual([{ port, host: '127.0.0.1' }]);
         expect(await ownedListeners(groupOf(inherited))).toEqual([]);
-        // A group with no processes holds nothing.
         expect(await ownedListeners(2 ** 22 + 17)).toEqual([]);
       } finally {
         listener.kill('SIGKILL');
@@ -69,7 +68,6 @@ describe('listening sockets', () => {
   );
 });
 
-/** A detached child leads its own process group. */
 function groupOf(child: ChildProcess): number {
   if (child.pid === undefined) throw new Error('not spawned');
   return child.pid;

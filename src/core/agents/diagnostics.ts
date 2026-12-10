@@ -16,7 +16,6 @@ import { findOnPath, pathCandidates, shellQuote } from '../process/path';
 const versionTimeoutMs = 5000;
 const outputLimit = 16 * 1024;
 
-/** Each provider with whether its command is on PATH and, if so, its `--version`. */
 export async function diagnoseProviders(
   env: NodeJS.ProcessEnv,
   timeoutMs = versionTimeoutMs,
@@ -76,7 +75,7 @@ async function findNonExecutable(
   return undefined;
 }
 
-/** Runs `file --version` as an owned process, so a hang or leftovers are stopped with the group. */
+/** As an owned process, so a hang or leftovers are stopped with the group. */
 export async function probeVersion(
   file: string,
   env: NodeJS.ProcessEnv,

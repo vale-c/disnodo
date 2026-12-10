@@ -17,7 +17,6 @@ describe('agents', () => {
     await Promise.all([mkdir(first), mkdir(second)]);
     await writeFile(join(first, 'codex'), '#!/bin/sh\n');
     await chmod(join(first, 'codex'), 0o755);
-    // Not executable, and a directory: neither counts.
     await writeFile(join(first, 'claude'), '');
     await mkdir(join(second, 'claude'));
     // Codex's models come from its own cache, which this CODEX_HOME does not have.
@@ -61,12 +60,10 @@ describe('agents', () => {
     expect(line('kiro', shell, { extra, prompt })).toBe(
       `kiro-cli 'chat' '--model' 'x' ${quoted}${reopen}`,
     );
-    // An agent that takes no prompt starts without it and gets it pasted.
     expect(agentLaunch('aider', shell, { extra, prompt })).toMatchObject({
       command: { args: ['-l', '-i', '-c', `aider '--model' 'x'${reopen}`, 'disnodo-agent'] },
       paste: prompt,
     });
-    // A prompt that looks like an option is still the prompt.
     expect(line('codex', shell, { prompt: '--help' })).toBe(`codex ' --help'${reopen}`);
   });
 
@@ -76,16 +73,13 @@ describe('agents', () => {
     expect(line('claude', shell, { extra, prompt: 'go', sessionId: id })).toBe(
       `claude '--session-id' '${id}' '--model' 'x' 'go'${reopen}`,
     );
-    // Resuming takes no prompt.
     expect(line('claude', shell, { extra, prompt: 'go', sessionId: id, resume: true })).toBe(
       `claude '--resume' '${id}' '--model' 'x'${reopen}`,
     );
-    // Codex takes no id to start under, and resumes by the one it chose.
     expect(line('codex', shell, { extra, prompt: 'go' })).toBe(`codex '--model' 'x' 'go'${reopen}`);
     expect(line('codex', shell, { extra, sessionId: id, resume: true })).toBe(
       `codex 'resume' '${id}' '--model' 'x'${reopen}`,
     );
-    // No agent falls back to the folder's latest session.
     expect(() => line('claude', shell, { resume: true })).toThrow(/only by a session id/);
     expect(() => line('codex', shell, { resume: true })).toThrow(/only by a session id/);
     expect(canResume({ agent: 'claude' })).toBe(false);
@@ -93,7 +87,6 @@ describe('agents', () => {
     expect(canResume({ agent: 'codex' })).toBe(false);
     expect(canResume({ agent: 'codex', resumeId: id })).toBe(true);
     expect(canResume({ agent: 'qwen', resumeId: id })).toBe(false);
-    // An agent without its own resume ignores the id.
     expect(line('qwen', shell, { sessionId: id })).toBe(`qwen${reopen}`);
   });
 });

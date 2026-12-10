@@ -52,7 +52,6 @@ async function launch(
   return host.get(id)!;
 }
 
-/** Receives everything, optionally acknowledging as it goes. */
 class Recorder implements TerminalSink {
   snapshot: string | undefined;
   output = '';
@@ -96,7 +95,6 @@ const programs = () => host.list()[0]?.programs;
 const seen = (recorder: Recorder) =>
   ((recorder.snapshot ?? '') + recorder.output).replace(/\s+/g, ' ');
 
-/** Replays a snapshot into a terminal of the same size, as a renderer would. */
 async function replayed(snapshot: string, cols: number, rows: number): Promise<HeadlessTerminal> {
   const replay = new HeadlessTerminal({ cols, rows, scrollback: 5_000, allowProposedApi: true });
   await new Promise<void>((resolve) => {
@@ -201,7 +199,6 @@ describe('TerminalHost', () => {
     await sleep(300);
     const plateau = slow.output.length;
     await sleep(300);
-    // Paused: nothing more arrives, and what arrived stays near the watermark.
     expect(slow.output.length).toBe(plateau);
     expect(plateau).toBeLessThan(flowHighWatermark + 256 * 1024);
 
@@ -371,8 +368,7 @@ describe('program status', () => {
   it('keeps what an agent reports while a child it started has the terminal', async () => {
     const session = await launch(shell);
     const blocked = report('state=blocked:kind=permission');
-    // The interactive bash takes the terminal in a process group of its own,
-    // reports from there, and gives the terminal back when it exits.
+    // Interactive bash takes the terminal in its own process group and gives it back on exit.
     session.write(
       `sh -c 'printf "${report('state=working')}"; sleep 0.3; bash --norc --noprofile -ic "sleep 0.3; printf \\"${blocked}\\"; sleep 1.2"; sleep 30'\r`,
     );
@@ -390,7 +386,7 @@ describe('program status', () => {
       `sh -c 'printf "${report('state=working:id=a')}"; sleep 0.3'; sh -c 'printf "${report('state=working:id=b')}"; sleep 5'\r`,
     );
     await until(() => programs()?.some((record) => record.id === 'b') === true);
-    // Before the next foreground check, which runs once a second.
+    // Before the next once-a-second foreground check.
     await until(() => programs()?.length === 1, 500);
     expect(programs()).toMatchObject([{ id: 'b', state: 'working' }]);
   });
@@ -423,9 +419,8 @@ describe('program status', () => {
   });
 
   it('stops crediting the agent once its launch shell is gone, even if no report was there to see it', async () => {
-    // The agent exits at once and reports nothing.
     const session = await agentSession('true');
-    // Past the launch check, which runs once a second.
+    // Past the once-a-second launch check.
     await sleep(1_300);
     // The later shell replaces itself with a command that ends with the launch arguments.
     // `true` after the sleep keeps the shell from replacing itself once more with `sleep`.
@@ -444,7 +439,6 @@ describe('program status', () => {
       const running = await agentSession('cat');
       expect(await running.sendToAgent('hello')).toEqual({ sent: true });
 
-      // The agent exits at once; its terminal is now a shell that would run the text.
       const ended = await agentSession('true');
       const ran = join(dir, 'ran');
       expect(await ended.sendToAgent(`touch '${ran}'`)).toEqual({ sent: false, reason: 'ended' });
@@ -458,8 +452,7 @@ describe('program status', () => {
   });
 
   it('credits the agent when the shell is a wrapper script that starts the real shell', async () => {
-    // The kernel runs the script as `/bin/sh <script> <arguments>`, and the script
-    // replaces itself with bash, its own flags in front of the arguments it was given.
+    // The kernel runs it as `/bin/sh <script> <args>`, which execs bash with its own flags first.
     await launch(
       {
         file: join(process.cwd(), 'e2e/fixtures/test-shell.sh'),
@@ -545,7 +538,7 @@ describe('program status', () => {
     );
     await until(() => programs()?.[0]?.state === 'done');
     await until(() => programs()?.length === 1);
-    // Past the foreground check, which runs once a second.
+    // Past the once-a-second foreground check.
     await sleep(1_500);
     expect(host.list()[0]?.endedDuring).toBeUndefined();
     expect(programs()).toMatchObject([{ state: 'done', source: 'agent' }]);
@@ -557,7 +550,6 @@ describe('program status', () => {
     );
     await until(() => programs()?.length === 1);
     await until(() => programs()?.length === 0);
-    // Outlasts the 1.5 s sleep.
     await sleep(2_500);
     expect(host.list()[0]?.endedDuring).toBeUndefined();
   });
@@ -566,7 +558,6 @@ describe('program status', () => {
     const session = await launch(shell);
     session.write(`sh -c 'printf "${report('state=blocked:kind=permission')}"; sleep 30'\r`);
     await until(() => programs()?.length === 1);
-    // Past two foreground checks, which run once a second.
     await sleep(2_300);
     expect(programs()).toHaveLength(1);
   });
@@ -600,7 +591,7 @@ describe('kept sessions', () => {
     await Promise.all(folders.splice(0).map((folder) => rm(folder, { recursive: true })));
   });
 
-  /** An agent that runs `script` as a file, so its launch process is never replaced and everything it writes counts as the agent's. */
+  /** Runs `script` as a file, so the launch process is never replaced. */
   const agentScript = async (script: string) => {
     const folder = await mkdtemp(join(tmpdir(), 'disnodo-agent-'));
     folders.push(folder);
@@ -723,17 +714,14 @@ describe('kept sessions', () => {
 
     host.rename(info.id, '  API server ');
     expect(title()).toBe('API server');
-    // Stored without waiting for a record to change or for a clean quit.
     expect(store.all()[0]?.title).toBe('API server');
 
-    // The program's next title arrives and changes nothing the user reads.
     await sleep(900);
     expect(title()).toBe('API server');
     expect(store.all()[0]?.title).toBe('API server');
 
     host.rename(info.id, '   ');
     expect(title()).toBe('second');
-    // A name longer than a row can use is cut between characters, never inside one.
     host.rename(info.id, `${'a'.repeat(199)}👩‍👩‍👧tail`);
     expect(title()).toBe(`${'a'.repeat(199)}👩‍👩‍👧`);
     host.rename(info.id, 'kept');
@@ -744,7 +732,6 @@ describe('kept sessions', () => {
   it('deletes nothing when it shuts down, whatever the sessions do while they end', async () => {
     const store = openStore();
     host = createHost({ keptSessions: store });
-    // On hangup it clears every record and lingers, as an agent that tidies up would.
     await agentScript(
       `trap 'printf "${report('state=clear')}"; sleep 0.5; exit 0' HUP; printf '${report('state=done:msg=UmViYXNlZA==')}${report('state=working:id=turn')}'; while :; do sleep 0.1; done`,
     );
@@ -791,7 +778,6 @@ describe('kept sessions', () => {
       await until(() => errors.length === 1);
       expect(host.list()[0]?.status.kind).toBe('running');
       expect(store.all()).toEqual([]);
-      // Nothing about the record changed, but it was never stored, so the next change stores it.
       await until(() => store.all().length === 1);
       expect(errors).toHaveLength(1);
     } finally {
@@ -829,7 +815,6 @@ describe('terminalEnvironment', () => {
       TERM_PROGRAM_VERSION: '3.5a',
       KITTY_WINDOW_ID: '1',
       KITTY_LISTEN_ON: 'unix:/tmp/kitty',
-      // The developer's own settings for those programs stay.
       KITTY_CONFIG_DIRECTORY: '/home/dev/kitty',
       TMUXINATOR_CONFIG: '/home/dev/tmuxinator',
     });
