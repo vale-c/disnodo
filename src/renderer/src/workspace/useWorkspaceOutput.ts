@@ -6,7 +6,6 @@ interface Output {
   readonly text: string;
 }
 
-/** A workspace's setup and service output, following it as it grows. */
 export function useWorkspaceOutput(id: WorkspaceId | undefined): string {
   const [output, setOutput] = useState<Output>();
 

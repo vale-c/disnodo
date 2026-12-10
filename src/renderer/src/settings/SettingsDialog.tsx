@@ -337,7 +337,6 @@ function SizeStepper(props: {
 
 const otherFont = ':other';
 
-/** A shipped font family, or any installed family typed by hand after choosing Other. */
 function FontField(props: {
   label: string;
   value: string;

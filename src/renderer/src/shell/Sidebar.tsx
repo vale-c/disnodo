@@ -56,7 +56,6 @@ export interface RowActions {
 
 export interface RowRename {
   readonly target: RenameTarget | undefined;
-  /** False when the text is refused and the reason has been said. */
   readonly commit: (text: string) => boolean;
   readonly end: (ending: RenameEnding, of: RenameTarget) => void;
 }
@@ -94,7 +93,6 @@ function menuOf({ menus }: SidebarProps, row: string) {
   };
 }
 
-/** Projects, their workspaces, and the selected workspace's sessions, in creation order. */
 export function Sidebar(props: SidebarProps) {
   const { projects, workspaces, rows, selection, onAddProject, onOpenPalette } = props;
   const paletteShortcut = shortcutLabel('palette.toggle');
@@ -241,7 +239,7 @@ function WorkspaceItem(
         }
       >
         {field ? (
-          // A text field cannot sit inside a button, so the row is not one while its name is edited.
+          // An input cannot sit inside a button.
           <div className={styles.itemButton} {...rowState}>
             {content}
           </div>
@@ -494,7 +492,6 @@ function PullRequestMark({ pr }: { readonly pr: PullRequestInfo }) {
   );
 }
 
-/** An attempt's agent stays whole while its task gives way. */
 function WorkspaceName({ name }: { readonly name: string }) {
   const attempt = splitAttempt(name);
   if (!attempt) return <span className={styles.itemTitle}>{name}</span>;

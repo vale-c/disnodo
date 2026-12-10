@@ -1,7 +1,7 @@
 import { agentProviders } from '@shared/agents';
 import type { WorkspaceInfo } from '@shared/workspace';
 
-/** Attempts are named "Fix login · Codex" or "Fix login · Claude Code 2"; the name is the whole record. */
+/** "Fix login · Claude Code 2": an attempt is recorded only in its name. */
 const separator = ' · ';
 
 export const attemptLimit = 4;
@@ -18,7 +18,6 @@ export function attemptNames(task: string, agents: readonly string[]): string[] 
 
 const agentNames = new Set<string>(agentProviders.map((provider) => provider.name));
 
-/** Splits an attempt's name into its task and the rest (" · Codex 2"), which the list never cuts. */
 export function splitAttempt(name: string): { task: string; agent: string } | undefined {
   const at = name.lastIndexOf(separator);
   if (at <= 0) return undefined;

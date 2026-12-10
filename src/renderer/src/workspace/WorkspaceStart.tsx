@@ -26,7 +26,6 @@ export function WorkspaceStart(props: WorkspaceStartProps) {
   );
 }
 
-/** `startLabel` names the subject of the start choices where something else on screen could be mistaken for it. */
 export function WorkspaceNext({
   workspace,
   agents,

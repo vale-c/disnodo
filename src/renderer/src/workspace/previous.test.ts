@@ -7,7 +7,6 @@ const [a, b, c] = ['a', 'b', 'c'] as unknown as [WorkspaceId, WorkspaceId, Works
 const to = (id: WorkspaceId): Selection => ({ kind: 'workspace', id });
 const form: Selection = { kind: 'new', projectId: 'p' as unknown as ProjectId };
 
-/** Follows the window through `steps`, the way it shows what it is told to. */
 function walk(start: WorkspaceId | undefined, steps: readonly Selection[]) {
   let trail: Trail = noTrail;
   let shown = start;
@@ -50,7 +49,6 @@ describe('Previous workspace', () => {
   });
 
   it('counts a workspace the window came to show without being told to', () => {
-    // On b, which is forgotten, so the window shows c. The one before c is b, though b is gone.
     const { trail } = walk(a, [to(b)]);
     expect(previousOf(trail, c)).toBe(b);
     expect(previousOf(trailTo(trail, c, to(a)), a)).toBe(c);

@@ -9,7 +9,6 @@ export interface SelectOption<Value extends string> {
   readonly detail?: string;
   /** Shown on the closed control instead of the label. */
   readonly short?: string;
-  /** A CSS font family for the label. */
   readonly font?: string;
   readonly mark?: ReactNode;
 }
@@ -26,7 +25,6 @@ interface SelectProps<Value extends string> {
   readonly returnFocus?: RefObject<HTMLElement | null> | undefined;
 }
 
-/** A choice from a short list, drawn in the app's own surfaces rather than the operating system's. */
 export function Select<Value extends string>(props: SelectProps<Value>) {
   const { label, value, options, onChange, variant = 'field', icon, disabled, returnFocus } = props;
   const trigger = useRef<HTMLButtonElement>(null);
@@ -49,7 +47,7 @@ export function Select<Value extends string>(props: SelectProps<Value>) {
         aria-label={label}
         title={variant === 'chip' ? label : undefined}
         onKeyDown={(event) => {
-          // A closed list would take a letter as a choice and change it unseen; send it to returnFocus instead.
+          // A closed list takes a letter as an unseen choice; send it to returnFocus.
           const letter =
             event.key.length === 1 &&
             event.key !== ' ' &&

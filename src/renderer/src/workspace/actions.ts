@@ -2,7 +2,6 @@ import { editorIds, editorNames, type EditorChoice, type EditorId } from '@share
 import { isForgettable, type ProjectInfo, type WorkspaceInfo } from '@shared/workspace';
 import { siblingAttempts } from './attempts';
 
-/** Every workspace action with its title, in the order they are listed. */
 export const workspaceActionTitles = {
   start: 'Run service',
   stop: 'Stop service',
@@ -48,7 +47,6 @@ export function workspaceActionTitle(action: WorkspaceAction): string {
 
 export const noEditors: EditorChoice = { found: [], chosen: null };
 
-/** The chosen editor, or every one found while none is chosen; opening in one chooses it. */
 function offeredEditors({ found, chosen }: EditorChoice): EditorId[] {
   return chosen === null ? found.map(({ id }) => id) : [chosen];
 }
@@ -95,7 +93,6 @@ export function workspaceActions(
     );
 }
 
-/** Editors the palette offers as the new choice; none while nothing is chosen yet. */
 export function editorChoices({ found, chosen }: EditorChoice): { id: EditorId; title: string }[] {
   if (chosen === null) return [];
   return found

@@ -21,7 +21,7 @@
   line-height: var(--leading-loose);
 }
 
-/* A heading that only receives focus from script is not a control, so it draws no ring. */
+/* Focused only by script, so not a control: no ring. */
 .title[tabindex='-1']:focus-visible {
   outline: none;
 }

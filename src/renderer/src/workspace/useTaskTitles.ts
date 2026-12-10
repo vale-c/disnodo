@@ -9,7 +9,6 @@ interface Named {
   readonly prompt: string;
 }
 
-/** Renames a task's workspace to the title its agent gives the task, unless the developer renamed it first. */
 export function useTaskTitles(
   workspaces: readonly WorkspaceInfo[],
   sessions: readonly TerminalSessionInfo[],

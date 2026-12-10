@@ -25,7 +25,6 @@ interface RowMenuProps {
   readonly children: ReactNode;
 }
 
-/** A row and its context menu: at the pointer on a right press, at the row on `Shift+F10`. */
 export function RowMenu(props: RowMenuProps) {
   const { label, actions, open, onOpen, onClose, row, children } = props;
   // Frozen while open, so a background update cannot move an item under the pointer.

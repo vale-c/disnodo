@@ -105,17 +105,14 @@ describe('workspaceActions', () => {
       );
     expect(offered(null)).toEqual(['open-in:vscode', 'open-in:zed']);
     expect(offered('zed')).toEqual(['open-in:zed']);
-    // Only a workspace with a folder to open.
     expect(offered('zed', { archived: true })).toEqual([]);
     expect(offered(null, { checkout: { kind: 'missing' } })).toEqual([]);
     expect(workspaceActions(workspace(), undefined, [], { found: [], chosen: null })).toEqual(
       workspaceActions(workspace(), undefined, []),
     );
-    // After the folder.
     const listed = workspaceActions(workspace(), undefined, [], { found, chosen: 'zed' });
     expect(listed[listed.indexOf('reveal') + 1]).toBe('open-in:zed');
 
-    // The palette changes a choice that exists, to an editor that is not it.
     expect(editorChoices({ found, chosen: null })).toEqual([]);
     expect(editorChoices({ found, chosen: 'zed' })).toEqual([
       { id: 'vscode', title: 'Use VS Code as the editor' },
@@ -169,7 +166,6 @@ describe('attempts', () => {
       kept,
       at(codex),
       at(again),
-      // Another task, a name that only looks like an attempt and another project's attempt.
       at('Fix logout · Codex'),
       at('Fix login · notes'),
       workspace({ id: 'q' as WorkspaceId, projectId: 'other' as ProjectId, name: codex ?? '' }),

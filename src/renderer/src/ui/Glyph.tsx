@@ -1,9 +1,6 @@
 import styles from './Glyph.module.css';
 
-/**
- * The state vocabulary shared by every surface. Each state has its own shape,
- * so it reads without colour; colour only reinforces it.
- */
+/** Each state has its own shape, so it reads without colour. */
 export type GlyphState =
   | 'live'
   | 'active'

@@ -27,7 +27,6 @@ interface TerminalPaneProps {
   readonly service?: ReactNode;
   readonly onShowSidebar: () => void;
   readonly onShowPreview: () => void;
-  /** Shown when no session is active or the active one has no screen. */
   readonly children: ReactNode;
   readonly footer?: ReactNode;
 }

@@ -32,7 +32,7 @@ interface CommandPaletteProps {
   readonly words?: PaletteWords;
 }
 
-/** Every command, one keystroke away. Opens without animation: it is used dozens of times a day. */
+/** No open animation: it is used dozens of times a day. */
 export function CommandPalette({
   open,
   commands,
@@ -58,8 +58,7 @@ export function CommandPalette({
       dialog.showModal();
     } else if (!open && dialog.open) {
       dialog.close();
-      // If the element focus returns to was hidden in this commit, focus stays in the closed
-      // dialog until the next frame and Enter would still run a command.
+      // Focus can stay in the closed dialog until the next frame, where Enter would run a command.
       const focused = document.activeElement;
       if (focused instanceof HTMLElement && dialog.contains(focused)) focused.blur();
     }

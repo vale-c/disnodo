@@ -1,7 +1,6 @@
 import { slotNumbers, type SlotNumber } from '@shared/keymap';
 import type { ProjectInfo, WorkspaceId, WorkspaceInfo } from '@shared/workspace';
 
-/** Unarchived workspaces in sidebar order; a workspace's slot is its place here, from 1. */
 export function slotOrder(
   projects: readonly ProjectInfo[],
   workspaces: readonly WorkspaceInfo[],

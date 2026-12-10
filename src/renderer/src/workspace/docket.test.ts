@@ -171,7 +171,6 @@ describe('nextRequest', () => {
       shown = next.shown;
       here = place(next.request.workspaceId, next.request.sessionId);
     }
-    // Landing on c's session shows c's server request on screen too, so it is not visited alone.
     expect(walked).toEqual(['a-approve', 'b-approve', 'c-answer', 'a-approve', 'b-approve']);
   });
 

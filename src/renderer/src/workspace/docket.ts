@@ -63,7 +63,6 @@ export function requestsAt(line: readonly Request[], here: Place | undefined): r
   return line.filter((request) => atPlace(request, here));
 }
 
-/** The caller keeps the returned `shown` and passes it to the next call. */
 export function nextRequest(
   line: readonly Request[],
   shown: ReadonlySet<string>,
@@ -79,7 +78,7 @@ export function nextRequest(
     seen = new Set(onScreen);
     request = line.find((candidate) => !seen.has(candidate.key)) ?? first;
   }
-  // Landing on a place shows everything that is on screen there, not only this request.
+  // Landing shows everything on screen there, not only this request.
   const there: Place = {
     workspaceId: request.workspaceId,
     ...(request.sessionId !== undefined && { sessionId: request.sessionId }),

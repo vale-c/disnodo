@@ -17,7 +17,6 @@ export interface ObservedWorkspace {
 
 const noteSections = ['Objective', 'Done', 'Left', 'Open questions'];
 
-/** Where the handoff comes from, the observed workspace facts, and empty sections for the developer. */
 export function handoffNote(from: string, observed: ObservedWorkspace): string {
   const header =
     `Handoff from ${from}, in this same workspace. Disnodo observed the workspace facts at ` +

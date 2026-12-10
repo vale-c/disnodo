@@ -17,9 +17,7 @@ interface HandOffProps {
   readonly onClose: () => void;
 }
 
-/** Starts another agent in the same workspace on a note the developer edits first; nothing is read from the session. */
 export function HandOff({ workspace, from, agents, pr, onSend, onClose }: HandOffProps) {
-  // Another provider first: a handoff most often moves the work to one.
   const [agent, setAgent] = useState<AgentId | undefined>(
     () => (agents.find((option) => option.id !== from.id) ?? agents[0])?.id,
   );
@@ -36,7 +34,6 @@ export function HandOff({ workspace, from, agents, pr, onSend, onClose }: HandOf
       window.disnodo.workspaces.commits(id),
     ]).then(([changes, commits]) => {
       if (!current) return;
-      // A part Git could not read is left out.
       setNote(
         handoffNote(from.name, {
           branch: currentBranch(workspace),
