@@ -1,5 +1,6 @@
 import { Archive, FolderPlus, Plus, Search, Settings, X } from 'lucide-react';
 import type { ReactNode } from 'react';
+import { agentName, type AgentId } from '@shared/agents';
 import { needKinds, type Need } from '@shared/attention';
 import type { SlotNumber } from '@shared/keymap';
 import type { TerminalSessionId, TerminalSessionInfo } from '@shared/terminal';
@@ -12,6 +13,7 @@ import type {
 } from '@shared/workspace';
 import { shortcutLabel, slotAriaShortcut } from '../platform';
 import { sessionLine } from '../terminal/session-state';
+import { AgentLogo } from '../ui/AgentLogo';
 import { Glyph } from '../ui/Glyph';
 import { IconButton } from '../ui/IconButton';
 import { RenameField } from '../ui/RenameField';
@@ -199,8 +201,14 @@ function WorkspaceItem(
   const { workspace, row, slot, seen, sessions, selection, activeSessionId } = props;
   const { onSelectWorkspace, onSelectSession } = props;
   const own = sessions.filter((session) => session.workspaceId === workspace.id);
+  // A task with one conversation is one row; its sessions are listed from the second on.
+  const only = own.length === 1 ? own[0] : undefined;
+  const listed = own.length > 1;
   const selected = selection?.kind === 'workspace' && selection.id === workspace.id;
-  const actions = props.actions.workspace(workspace);
+  const actions = [
+    ...props.actions.workspace(workspace),
+    ...(only ? props.actions.session(only).filter((action) => action.id === 'close') : []),
+  ];
   const archive = pick(actions, 'archive');
   const needs = row.kind === 'usable' ? row.needs : [];
   const [top] = needs;
@@ -210,6 +218,7 @@ function WorkspaceItem(
       title={field ?? <span className={styles.itemTitle}>{workspace.name}</span>}
       row={row}
       needs={needs}
+      agent={only?.agent}
       change={props.changes[workspace.id]}
       pullRequest={props.pullRequests[workspace.id]}
     />
@@ -228,11 +237,7 @@ function WorkspaceItem(
         actions={actions}
         {...menuOf(props, `workspace:${workspace.id}`)}
         row={
-          <div
-            className={styles.item}
-            data-row
-            data-active={(selected && own.length === 0) || undefined}
-          />
+          <div className={styles.item} data-row data-active={(selected && !listed) || undefined} />
         }
       >
         {field ? (
@@ -265,7 +270,7 @@ function WorkspaceItem(
           </IconButton>
         )}
       </RowMenu>
-      {selected && own.length > 0 && (
+      {selected && listed && (
         <ul className={styles.sessions} aria-label={`${workspace.name} sessions`}>
           {own.map((session) => {
             const line = sessionLine(session, seen);
@@ -331,9 +336,11 @@ function WorkspaceRowContent({
   title,
   row,
   needs,
+  agent,
   change,
   pullRequest,
 }: {
+  readonly agent: AgentId | undefined;
   readonly change?: ChangeSummary | undefined;
   readonly pullRequest?: PullRequestInfo | undefined;
   readonly title: ReactNode;
@@ -385,6 +392,11 @@ function WorkspaceRowContent({
               </span>
             )}
             {pullRequest && <PullRequestMark pr={pullRequest} />}
+            {agent && (
+              <span className={styles.agent} role="img" aria-label={agentName(agent)}>
+                <AgentLogo agent={agent} name={agentName(agent)} />
+              </span>
+            )}
           </span>
           {hasDetail(row, needs) && (
             <span className={styles.detail}>
