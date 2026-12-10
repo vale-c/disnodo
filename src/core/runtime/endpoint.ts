@@ -149,7 +149,6 @@ export function removeIdentity(path: string): void {
   if (readIdentity(path)?.pid === process.pid) tryUnlink(path);
 }
 
-/** The runtime that wrote `path`, if that same process still runs. */
 export function readIdentity(path: string): RuntimeIdentity | undefined {
   const parsed = identityFile(path);
   if (!parsed || !exists(parsed.pid)) return undefined;

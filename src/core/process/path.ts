@@ -13,7 +13,6 @@ export async function findOnPath(
   return undefined;
 }
 
-/** Quotes a value for a POSIX shell command line. */
 export function shellQuote(value: string): string {
   return `'${value.replaceAll("'", `'\\''`)}'`;
 }

@@ -84,7 +84,6 @@ import { currentBase, observeCheckouts, resolveRepository } from './repository';
 export interface WorkspaceManagerOptions {
   readonly db: DatabaseSync;
   readonly workspacesRoot: string;
-  /** The user's login-shell environment. */
   readonly environment: Promise<NodeJS.ProcessEnv>;
   readonly leases?: LeaseOptions;
   readonly home?: string;
@@ -464,7 +463,6 @@ export class WorkspaceManager {
     throw new Error('unreachable: the last name either returns or throws');
   }
 
-  /** The branch and folder keep their names. */
   rename(id: WorkspaceId, name: string): void {
     const record = this.#record(id);
     const trimmed = name.trim();
@@ -731,7 +729,6 @@ export class WorkspaceManager {
     return readWorkspaceFile(this.checkoutPath(id), path);
   }
 
-  /** Refused if the file changed on disk since `version` was read. */
   async writeFile(id: WorkspaceId, path: string, text: string, version: string): Promise<FileSave> {
     return writeWorkspaceFile(this.checkoutPath(id), path, text, version);
   }
