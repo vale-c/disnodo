@@ -1,13 +1,9 @@
 import { lstat, mkdir, readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { join, sep } from 'node:path';
 
-/** Screenshots kept per checkout; older ones go as new ones arrive. */
 const shotsKept = 20;
 
-/**
- * Saves a screenshot inside the checkout, where the agent can read it, in a folder that ignores
- * itself so Git never shows it. Only the newest are kept.
- */
+/** Inside the checkout, where the agent can read it, in a folder that ignores itself in Git. */
 export async function saveShot(checkout: string, tag: string, png: Buffer): Promise<string> {
   const root = await realpath(checkout);
   // A repository could commit either folder, or a file in it, as a symlink to anywhere.
@@ -25,7 +21,6 @@ export async function saveShot(checkout: string, tag: string, png: Buffer): Prom
   if (!(await realpath(directory)).startsWith(root + sep)) {
     throw new Error('The screenshot folder leads out of the checkout.');
   }
-  // Written once and never over anything already there.
   await writeFile(join(directory, '.gitignore'), '*\n', { flag: 'wx' }).catch((error: unknown) => {
     if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
   });
