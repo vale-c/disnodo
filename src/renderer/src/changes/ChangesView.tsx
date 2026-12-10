@@ -6,19 +6,19 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '../ui/Button';
 import { formatReview, signature, type Review, type ReviewComment, type Side } from './review';
 import type { ChangedFile, WorkspaceChanges } from '@shared/workspace';
-import type { ChangesState } from './useChanges';
+import type { Loaded } from '../files/useFiles';
 import styles from './ChangesView.module.css';
 
 export type DiffStyle = 'unified' | 'split';
 
 interface ChangesViewProps {
-  readonly state: ChangesState;
+  readonly state: Loaded<WorkspaceChanges>;
   readonly diffStyle: DiffStyle;
   readonly review: Review;
   readonly reveal?: string | undefined;
   readonly onRevealed?: () => void;
   readonly onSend: (text: string) => Promise<boolean>;
-  /** Answers Git's error when the file could not be put back. */
+  /** Answers Git's error, if any. */
   readonly onDiscard: (path: string) => Promise<string | undefined>;
 }
 
@@ -32,7 +32,7 @@ export function ChangesView(props: ChangesViewProps) {
       </p>
     );
   }
-  const { changes } = state;
+  const changes = state.value;
   if (changes.files.length === 0) {
     return (
       <div className={styles.empty}>
@@ -72,7 +72,8 @@ function Changes({
     }
     return byName;
   }, [changes.patch]);
-  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set());
+  // Flipped from the default: open, or folded once reviewed.
+  const [toggled, setToggled] = useState<ReadonlySet<string>>(() => new Set());
   const sections = useRef(new Map<string, HTMLElement>());
   const signatures = useMemo(() => {
     const byPath = new Map<string, string>();
@@ -86,9 +87,8 @@ function Changes({
   if (reveal !== revealed) {
     setRevealed(reveal);
     if (reveal) {
-      setCollapsed((previous) => {
+      setToggled((previous) => {
         const next = new Set(previous);
-        // `collapsed` inverts for a reviewed file: it is folded unless named.
         if (review.isReviewed(reveal, signatures.get(reveal) ?? '')) next.add(reveal);
         else next.delete(reveal);
         return next;
@@ -120,7 +120,7 @@ function Changes({
   ];
 
   const toggle = (path: string) => {
-    setCollapsed((previous) => {
+    setToggled((previous) => {
       const next = new Set(previous);
       if (!next.delete(path)) next.add(path);
       return next;
@@ -173,7 +173,7 @@ function Changes({
         const diff = diffs.get(file.path);
         const fileSignature = signatures.get(file.path) ?? '';
         const reviewed = review.isReviewed(file.path, fileSignature);
-        const open = reviewed ? collapsed.has(file.path) : !collapsed.has(file.path);
+        const open = reviewed !== toggled.has(file.path);
         return (
           <section
             key={file.path}
@@ -212,7 +212,7 @@ function Changes({
                   checked={reviewed}
                   onChange={(event) => {
                     review.setReviewed(file.path, fileSignature, event.target.checked);
-                    setCollapsed((previous) => {
+                    setToggled((previous) => {
                       const next = new Set(previous);
                       next.delete(file.path);
                       return next;
@@ -266,17 +266,17 @@ function Changes({
                 <FileDiff<Note>
                   fileDiff={diff}
                   lineAnnotations={notesFor(file.path)}
-                  renderAnnotation={(annotation) =>
-                    annotation.metadata.kind === 'comment' ? (
-                      <CommentNote comment={annotation.metadata.comment} onRemove={review.remove} />
+                  renderAnnotation={({ metadata: note }) =>
+                    note.kind === 'comment' ? (
+                      <CommentNote comment={note.comment} onRemove={review.remove} />
                     ) : (
                       <DraftNote
-                        draft={annotation.metadata.draft}
+                        draft={note.draft}
                         onCancel={() => {
                           setDraft(undefined);
                         }}
                         onSave={(text, andSend) => {
-                          const made = { ...draftOf(annotation.metadata), text };
+                          const made = { ...note.draft, text };
                           setDraft(undefined);
                           if (andSend) {
                             void onSend(formatReview([...comments, { ...made, id: '' }])).then(
@@ -424,11 +424,6 @@ function discardQuestion(file: ChangedFile, base: string): string {
   }
   return `Put ${file.path} back as it is on ${base}? ${lost[0]?.toUpperCase() ?? ''}${lost.slice(1)}, committed or not. Other files keep their changes.`;
 }
-
-const draftOf = (note: Note): Draft => {
-  if (note.kind !== 'draft') throw new Error('Not a draft');
-  return note.draft;
-};
 
 const statusLetters: Record<ChangedFile['status'], string> = {
   added: 'A',

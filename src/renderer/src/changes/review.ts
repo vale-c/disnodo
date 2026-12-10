@@ -14,7 +14,7 @@ export interface ReviewComment {
 
 interface StoredReview {
   readonly comments: readonly ReviewComment[];
-  /** Reviewed files by path, with the signature of the diff that was reviewed. */
+  /** Path to the signature of the diff that was reviewed. */
   readonly reviewed: Readonly<Record<string, string>>;
 }
 
@@ -29,7 +29,7 @@ export interface Review {
   setReviewed: (path: string, signature: string, reviewed: boolean) => void;
 }
 
-/** A workspace's review, kept across relaunches. Its pane is keyed by workspace, so `id` never changes. */
+/** Its pane is keyed by workspace, so `id` never changes. */
 export function useReview(id: WorkspaceId): Review {
   const [review, update] = useStored<StoredReview>(localStorage, `disnodo.review.${id}`, empty);
 
@@ -112,7 +112,6 @@ export function formatFailures(failures: PullRequestFailures): string {
   return `These checks fail on pull request #${failures.number}. Please find the cause and fix it:\n\n${items.join('\n')}`;
 }
 
-/** A reviewed mark lapses when the file's signature changes. */
 export function signature(text: string): string {
   let hash = 5381;
   for (let index = 0; index < text.length; index++) {

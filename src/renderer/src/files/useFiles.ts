@@ -24,7 +24,7 @@ export function useFileContent(
   );
 }
 
-function useLoaded<T>(
+export function useLoaded<T>(
   key: string | undefined,
   read: (() => Promise<CommandResult<T>>) | undefined,
   ms: number,
