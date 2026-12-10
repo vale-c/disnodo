@@ -241,8 +241,8 @@ if (!app.requestSingleInstanceLock()) {
       console.error('[runtime] the session runtime was lost:', reason);
       tell({
         type: 'error',
-        message: 'Sessions that keep running have ended',
-        detail: `The process that held them stopped. ${reason}`,
+        message: 'Terminals and dev servers have ended',
+        detail: `The process that ran them stopped. ${reason}`,
       });
     });
     const workspaces = new WorkspaceManager({
