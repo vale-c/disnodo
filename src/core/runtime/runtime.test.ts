@@ -434,6 +434,24 @@ describe('the runtime socket', () => {
     }
   });
 
+  it('is not connected to when its folder is open to other users, even if something answers', async () => {
+    const dir = join(folder(), 'shared');
+    mkdirSync(dir);
+    chmodSync(dir, 0o777);
+    const socket = join(dir, 'runtime.sock');
+    const received: string[] = [];
+    const impostor = createServer((connection) => {
+      connection.on('data', (chunk) => received.push(chunk.toString()));
+      connection.write(
+        `${JSON.stringify({ t: 'ready', runtime: { pid: 1, protocol: 2, build: 'test', startedAt: 0 }, sessions: [], services: [] })}\n`,
+      );
+    });
+    await new Promise<void>((resolve) => impostor.listen(socket, resolve));
+    cleanups.push(() => new Promise((resolve) => impostor.close(resolve)));
+    await expect(RuntimeConnection.connect(socket)).rejects.toThrow(/only this user/);
+    expect(received).toEqual([]);
+  });
+
   it('gives control only to an app that says hello, not to a probe', async () => {
     const { paths } = await startRuntime();
     const app = await connect(paths.socket);
