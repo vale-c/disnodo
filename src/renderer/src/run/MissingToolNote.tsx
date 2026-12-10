@@ -2,7 +2,6 @@ import { explainMissingTool, runsCommand, type MissingTool } from '@shared/missi
 import type { RecipeDraft } from '@shared/workspace';
 import styles from './RunPane.module.css';
 
-/** The missing tool, when the recipe's setup or run command starts with it. */
 export function missingFor(
   tool: MissingTool | null | undefined,
   recipe: Pick<RecipeDraft, 'setup' | 'run'>,
@@ -13,7 +12,6 @@ export function missingFor(
     : null;
 }
 
-/** Which command is missing, why the project wants it and the fix. Saving and editing stay open. */
 export function MissingToolNote({ tool }: { readonly tool: MissingTool }) {
   const { problem, why, fix } = explainMissingTool(tool);
   return (

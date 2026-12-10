@@ -8,12 +8,10 @@ import styles from './RunPane.module.css';
 interface PageErrorsProps {
   readonly url: string;
   readonly errors: readonly PreviewError[];
-  /** Gives the errors to the workspace's agent; false when no agent can take them. */
   readonly onSend: (text: string) => Promise<boolean>;
   readonly onOpenChange: (open: boolean) => void;
 }
 
-/** A quiet count of what went wrong in the page, which opens to list it and hand it on. */
 export function PageErrors({ url, errors, onSend, onOpenChange }: PageErrorsProps) {
   const [open, setOpen] = useState(false);
   const change = (next: boolean) => {
@@ -61,7 +59,6 @@ export function PageErrors({ url, errors, onSend, onOpenChange }: PageErrorsProp
                 onClick={() => {
                   void onSend(formatPreviewErrors(url, errors)).then((sent) => {
                     if (!sent) return;
-                    // Sent, as review comments are: what the page logs from here on is new.
                     void window.disnodo.preview.clearErrors();
                     change(false);
                   });

@@ -10,25 +10,16 @@ import styles from './RunPane.module.css';
 
 interface PreviewSurfaceProps {
   readonly state: PreviewState | null | undefined;
-  /**
-   * What lies over the pane, for which the native view must step aside. Under a `partial`
-   * overlay a still image stands in for the page.
-   */
+  /** Under a `partial` overlay the native view steps aside and a still image stands in. */
   readonly overlay: Overlay;
   readonly viewport: Viewport;
-  /** Reports where the page is laid out, whenever the surface or the viewport changes. */
   readonly onFrame: (frame: ViewportFrame | undefined) => void;
-  /** Shows the service's logs, where a server usually prints its address. */
   readonly onShowOutput: () => void;
 }
 
 export type Overlay = 'none' | 'partial';
 
-/**
- * The service's page. The page itself is a native view the runtime draws
- * over this element; the surface keeps it aligned and swaps in a still image
- * whenever an overlay needs the space.
- */
+/** The page is a native view drawn over this element, kept aligned with it here. */
 export function PreviewSurface({
   state,
   overlay,
@@ -103,7 +94,6 @@ export function PreviewSurface({
     onFrame(frame);
   }, [frame, onFrame]);
 
-  // A viewport narrower than the pane sits on the canvas, its edges drawn.
   const framed = frame && frame.bounds.x >= 1 ? frame.bounds : undefined;
 
   return (

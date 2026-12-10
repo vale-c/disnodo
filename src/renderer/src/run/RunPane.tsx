@@ -40,7 +40,7 @@ import { OutputView } from './OutputView';
 import { PageErrors } from './PageErrors';
 import { PreviewSurface, type Overlay } from './PreviewSurface';
 import { DockLauncher } from './DockLauncher';
-import { toolbarStatus, useElapsed } from './service-status';
+import { isRunning, recipeNeedsReview, toolbarStatus, useElapsed } from './service-status';
 import { TerminalServers, useTerminalServers } from './TerminalServers';
 import { panelTabs, tabTitles, type PanelTab } from './dock';
 import { useViewport, ViewportMenu } from './ViewportMenu';
@@ -49,51 +49,33 @@ import styles from './RunPane.module.css';
 export type RunView = 'page' | 'output';
 interface RunPaneProps {
   readonly project: ProjectInfo | undefined;
-  /** A workspace whose checkout is ready; the dock is not shown beside any other. */
   readonly workspace: WorkspaceInfo;
   readonly preview: PreviewState | null | undefined;
   readonly view: RunView;
   readonly onViewChange: (view: RunView) => void;
-  /** Undefined until a view is chosen for this workspace: the dock then lists its tools. */
+  /** Undefined until a view is chosen: the dock then lists its tools. */
   readonly tab: PanelTab | undefined;
   readonly onTabChange: (tab: PanelTab) => void;
-  /** The workspace's change counts, for the Changes tab before it is opened. */
   readonly changeSummary: ChangeSummary | undefined;
   readonly diffStyle: DiffStyle;
   readonly onDiffStyleChange: (style: DiffStyle) => void;
-  /** Runs the workspace's service, or asks how it runs first; the header's Run does the same. */
   readonly onRun: () => void;
-  /** Opens how the project runs, for review or a change. */
   readonly onEditRun: () => void;
-  /** An overlay covers the pane; the native view must step aside for it. */
   readonly overlay: Overlay;
   readonly onCollapse: () => void;
-  /** The developer asked to type an address; the address field takes the keyboard. */
   readonly focusAddress: boolean;
   readonly onAddressFocused: () => void;
-  /** Counts requests to inspect the page; each new one starts inspecting once the page shows. */
+  /** Each increment starts inspecting once the page shows. */
   readonly inspectRequest: number;
-  /**
-   * Gives text to the workspace's agent, such as review comments or the page's errors; false when
-   * no agent can take it. `subject` names it in the notice.
-   */
+  /** Resolves false when no agent can take the text; `subject` names it in the notice. */
   readonly onSendToAgent: (text: string, subject?: string) => Promise<boolean>;
-  /** The dock's own shell, shown in its Terminal tab. */
   readonly terminal: ReactNode;
-  /** What the Terminal tab holds, for the list of tools. */
   readonly terminalLine: string | undefined;
-  /** Archive or delete the workspace, offered once its pull request merged. */
   readonly onFinish: (action: 'archive' | 'delete') => void;
 }
 
-/** After this long without a page, say why there is none yet. */
 const pageHintAfterSeconds = 15;
 
-/**
- * The dock beside the terminal: what the agent changed, the files it works in, and a browser
- * for the running application. The service that serves the page, its recipe and its output
- * stay with the browser, out of the way until they are wanted.
- */
 export function RunPane(props: RunPaneProps) {
   const { project, workspace, preview, view } = props;
   const api = window.disnodo.workspaces;
@@ -106,27 +88,19 @@ export function RunPane(props: RunPaneProps) {
   const [viewport, setViewport] = useViewport(workspace.id);
   const [frame, setFrame] = useState<ViewportFrame>();
   const [errorsOpen, setErrorsOpen] = useState(false);
-  /** The file read in Files; kept while other tabs are shown. */
   const [openFile, setOpenFile] = useState<string>();
-  /** A file Changes scrolls to once, asked for from Files. */
   const [reveal, setReveal] = useState<string>();
   const elapsed = useElapsed('since' in environment ? environment.since : undefined);
 
-  // An action is pending until the environment moves or the command answers.
   const waiting = pending !== undefined && pending === environment.phase;
   const recipe = project?.recipe;
   const approved = recipe?.kind === 'approved' ? recipe.recipe : undefined;
   const running = isRunning(environment);
   const page = environment.phase === 'running' ? environment.page : null;
-  // A recipe that changed since its approval, or cannot be read, asks for a look. One that was
-  // never approved waits until the developer runs the workspace.
-  const recipeNeedsAttention =
-    recipe?.kind === 'invalid' || (recipe?.kind === 'unapproved' && recipe.changed);
+  const recipeNeedsAttention = recipeNeedsReview(recipe);
   const { tab } = props;
-  // Any page the browser loads shows: the service's, or a server the developer started.
   const browsing = Boolean(preview?.target);
   const showsPage = browsing && view === 'page' && tab === 'preview';
-  // Read for the list of tools too, so it says what changed before Changes is opened.
   const changes = useChanges(tab !== 'preview' ? workspace.id : undefined);
   const review = useReview(workspace.id);
   const changed = useMemo(() => {
@@ -140,21 +114,18 @@ export function RunPane(props: RunPaneProps) {
   const inspect = showsPage ? (preview?.inspect ?? off) : off;
   const inspectable = showsPage && !preview?.error;
   const previewApi = window.disnodo.preview;
-  // What the workspace's terminals serve, while the browser has no page to show instead.
   const servers = useTerminalServers(workspace.id, tab === 'preview' && !showsPage && !page);
   const [inspectError, setInspectError] = useState<string>();
   const startInspecting = async () => {
     const result = await previewApi.inspect(true);
     setInspectError(result.ok ? undefined : result.error);
   };
-  // A request made from elsewhere is acted on once the page shows here.
   const handledInspect = useRef(props.inspectRequest);
   useEffect(() => {
     if (props.inspectRequest === handledInspect.current || !inspectable) return;
     handledInspect.current = props.inspectRequest;
     void startInspecting();
   });
-  // Inspecting ends with the page leaving the pane, or the pane itself.
   const inspecting = (preview?.inspect.kind ?? 'off') !== 'off';
   useEffect(() => {
     if (inspecting && !showsPage) void previewApi.inspect(false);
@@ -165,7 +136,7 @@ export function RunPane(props: RunPaneProps) {
     },
     [previewApi],
   );
-  // The error list closes itself when a new load clears it, without saying so.
+  // The error list closes itself, silently, when a new load clears it.
   const overlay: Overlay =
     props.overlay === 'none' &&
     (menuOpen || viewportMenuOpen || (errorsOpen && pageErrors.length > 0))
@@ -182,8 +153,6 @@ export function RunPane(props: RunPaneProps) {
   const stop = () => void act(() => api.stop(workspace.id));
   const setup = () => void act(() => api.setup(workspace.id));
 
-  // A recipe nobody has set up yet is not a problem to flag: only one that changed reads as
-  // needing review.
   const status = toolbarStatus({
     environment,
     page,
@@ -193,7 +162,6 @@ export function RunPane(props: RunPaneProps) {
   });
   const fileCount =
     changes.kind === 'ready' ? changes.changes.fileCount : props.changeSummary?.fileCount;
-  // The preview's tab carries the service's state, so it reads from any tab.
   const previewGlyph: GlyphState | undefined = recipeNeedsAttention
     ? 'attention'
     : environment.phase === 'idle' || (environment.phase === 'exited' && status.glyph === 'idle')
@@ -201,7 +169,7 @@ export function RunPane(props: RunPaneProps) {
       : serviceState(environment).glyph;
 
   const more = [
-    // Opens the service's page; an address entered by hand is not the service's to open.
+    // An address entered by hand is not the service's page to open.
     ...(page && originOf(preview?.url ?? page.url) === originOf(page.url)
       ? [
           {
@@ -216,7 +184,7 @@ export function RunPane(props: RunPaneProps) {
           {
             id: 'devtools',
             title: 'Browser developer tools',
-            run: () => void window.disnodo.preview.toggleDevTools(),
+            run: () => void previewApi.toggleDevTools(),
           },
         ]
       : []),
@@ -230,7 +198,6 @@ export function RunPane(props: RunPaneProps) {
           role="tablist"
           aria-label="Workspace panel"
           onKeyDown={(event) => {
-            // Arrows move along the tabs and show each, as a tab list does.
             const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
             if (step === 0) return;
             event.preventDefault();
@@ -249,7 +216,6 @@ export function RunPane(props: RunPaneProps) {
               data-tab={each}
               className={styles.tab}
               aria-selected={tab === each}
-              // One stop in the tab order: the shown tab, or the first while none is.
               tabIndex={tab === each || (!tab && each === panelTabs[0]) ? 0 : -1}
               title={
                 each === 'changes'
@@ -459,7 +425,13 @@ export function RunPane(props: RunPaneProps) {
               }}
             />
             {!project ? null : !running && !approved ? (
-              <div className={styles.status}>
+              <Notice
+                actions={
+                  <Button onClick={recipeNeedsAttention ? props.onEditRun : props.onRun}>
+                    {recipeNeedsAttention ? 'Review' : 'Run'}
+                  </Button>
+                }
+              >
                 {(recipeNeedsAttention || servers.length === 0) && (
                   <p className={styles.headline}>
                     {recipeNeedsAttention
@@ -474,12 +446,7 @@ export function RunPane(props: RunPaneProps) {
                       ? `Type a server’s address in the bar above, or run this workspace’s own copy of ${project.name}.`
                       : `You can also type another address above, or run this workspace’s own copy of ${project.name}.`}
                 </p>
-                <div className={styles.actions}>
-                  <Button onClick={recipeNeedsAttention ? props.onEditRun : props.onRun}>
-                    {recipeNeedsAttention ? 'Review' : 'Run'}
-                  </Button>
-                </div>
-              </div>
+              </Notice>
             ) : (
               <>
                 <EnvironmentDetail
@@ -510,14 +477,6 @@ export function RunPane(props: RunPaneProps) {
 
 const off = { kind: 'off' } as const;
 
-export function isRunning(environment: EnvironmentState): boolean {
-  return (
-    environment.phase === 'setting-up' ||
-    environment.phase === 'running' ||
-    environment.phase === 'stopping'
-  );
-}
-
 interface EnvironmentDetailProps {
   readonly project: ProjectInfo | undefined;
   readonly workspace: WorkspaceInfo;
@@ -531,7 +490,6 @@ interface EnvironmentDetailProps {
   readonly onEditRun: () => void;
 }
 
-/** What the environment is doing, in a sentence, and the action that moves it on. */
 function EnvironmentDetail({
   project,
   workspace,
@@ -561,7 +519,21 @@ function EnvironmentDetail({
       if (!recipe) return null;
       const missing = missingFor(project?.missingPackageManager, recipe);
       return (
-        <div className={styles.status}>
+        <Notice
+          actions={
+            <>
+              {recipe.run
+                ? startButton('Run')
+                : !workspace.prepared &&
+                  recipe.setup && (
+                    <Button variant="primary" disabled={waiting} onClick={onSetup}>
+                      Run setup
+                    </Button>
+                  )}
+              {edit}
+            </>
+          }
+        >
           <RecipeSummary recipe={recipe} />
           {missing && <MissingToolNote tool={missing} />}
           <p className={styles.detail}>
@@ -571,18 +543,7 @@ function EnvironmentDetail({
                 ? `Starts the service on port ${port}.`
                 : `Runs setup first, then starts the service on port ${port}.`}
           </p>
-          <div className={styles.actions}>
-            {recipe.run
-              ? startButton('Run')
-              : !workspace.prepared &&
-                recipe.setup && (
-                  <Button variant="primary" disabled={waiting} onClick={onSetup}>
-                    Run setup
-                  </Button>
-                )}
-            {edit}
-          </div>
-        </div>
+        </Notice>
       );
     }
     case 'setting-up':
@@ -590,7 +551,14 @@ function EnvironmentDetail({
       return null;
     case 'setup-failed':
       return (
-        <div className={styles.status}>
+        <Notice
+          actions={
+            <>
+              {startButton('Retry')}
+              {edit}
+            </>
+          }
+        >
           {environment.missing ? (
             <MissingToolNote tool={explained(environment.missing, project)} />
           ) : (
@@ -600,23 +568,26 @@ function EnvironmentDetail({
                 : 'Setup could not copy the recipe’s files.'}
             </p>
           )}
-          <div className={styles.actions}>
-            {startButton('Retry')}
-            {edit}
-          </div>
-        </div>
+        </Notice>
       );
     case 'running':
       return !environment.page && elapsed >= pageHintAfterSeconds ? (
-        <div className={styles.status}>
+        <Notice>
           <p className={styles.detail}>
             No process this service started answers HTTP yet. The page appears as soon as one does.
           </p>
-        </div>
+        </Notice>
       ) : null;
     case 'exited':
       return (
-        <div className={styles.status}>
+        <Notice
+          actions={
+            <>
+              {startButton('Run again')}
+              {edit}
+            </>
+          }
+        >
           {environment.missing ? (
             <MissingToolNote tool={explained(environment.missing, project)} />
           ) : (
@@ -626,39 +597,49 @@ function EnvironmentDetail({
                 : `The service exited with ${describeExit(environment.exit)}.`}
             </p>
           )}
-          <div className={styles.actions}>
-            {startButton('Run again')}
-            {edit}
-          </div>
-        </div>
+        </Notice>
       );
     case 'port-conflict':
       return (
-        <div className={styles.status}>
+        <Notice actions={startButton('Run')}>
           <p className={styles.detail}>
             Another program is using {portList(environment.ports)}. Stop it, then run again.
           </p>
-          <div className={styles.actions}>{startButton('Run')}</div>
-        </div>
+        </Notice>
       );
     case 'ports-still-bound':
       return (
-        <div className={styles.status}>
+        <Notice
+          actions={
+            <Button disabled={waiting} onClick={onStop}>
+              Check again
+            </Button>
+          }
+        >
           <p className={styles.detail}>
             The service stopped, but processes it left behind still hold{' '}
             {portList(environment.ports)}.
           </p>
-          <div className={styles.actions}>
-            <Button disabled={waiting} onClick={onStop}>
-              Check again
-            </Button>
-          </div>
-        </div>
+        </Notice>
       );
   }
 }
 
-/** The project's own account of a missing package manager says why it is wanted. */
+function Notice({
+  children,
+  actions,
+}: {
+  readonly children: ReactNode;
+  readonly actions?: ReactNode;
+}) {
+  return (
+    <div className={styles.status}>
+      {children}
+      {actions && <div className={styles.actions}>{actions}</div>}
+    </div>
+  );
+}
+
 function explained(missing: MissingTool, project: ProjectInfo | undefined): MissingTool {
   const known = project?.missingPackageManager;
   return known?.command === missing.command ? known : missing;

@@ -10,14 +10,11 @@ import styles from './DockLauncher.module.css';
 interface DockLauncherProps {
   readonly workspace: WorkspaceInfo;
   readonly changes: ChangeSummary | undefined;
-  /** What the browser would show: the service's page, or why there is none. */
   readonly browser: ToolbarStatus;
-  /** The dock's own shell, if one is open. */
   readonly terminal: string | undefined;
   readonly onOpen: (tab: PanelTab) => void;
 }
 
-/** The key that opens each tool while the list holds the keyboard. */
 const keys: Record<PanelTab, string> = { changes: 'C', files: 'F', preview: 'B', terminal: 'T' };
 const icons: Record<PanelTab, LucideIcon> = {
   changes: FileDiff,
@@ -26,10 +23,6 @@ const icons: Record<PanelTab, LucideIcon> = {
   terminal: SquareTerminal,
 };
 
-/**
- * The dock before a view is chosen for the workspace: each tool, with what it would show now.
- * It reads as a list and works as one, and a tool's letter opens it.
- */
 export function DockLauncher({ workspace, changes, browser, terminal, onOpen }: DockLauncherProps) {
   const labelId = useId();
   const lines: Record<PanelTab, ReactNode> = {

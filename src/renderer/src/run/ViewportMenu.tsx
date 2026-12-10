@@ -1,8 +1,9 @@
 import { Menu } from '@base-ui/react/menu';
 import { Check, Monitor, Scan, Smartphone, Tablet } from 'lucide-react';
-import { useCallback, useState, type ReactNode } from 'react';
+import { useCallback, type ReactNode } from 'react';
 import { viewports, viewportWidths, type Viewport, type ViewportFrame } from '@shared/preview';
 import type { WorkspaceId } from '@shared/workspace';
+import { useStored } from '../useStored';
 import menuStyles from '../ui/RowMenu.module.css';
 import styles from './RunPane.module.css';
 
@@ -22,46 +23,32 @@ const icons: Record<Viewport, ReactNode> = {
   desktop: <Monitor />,
 };
 
-function readAll(): Partial<Record<WorkspaceId, Viewport>> {
-  try {
-    const value: unknown = JSON.parse(localStorage.getItem(storageKey) ?? '{}');
-    return value && typeof value === 'object' ? value : {};
-  } catch {
-    return {};
-  }
-}
-
-/** The viewport chosen for a workspace's preview, remembered across restarts. */
 export function useViewport(
   workspaceId: WorkspaceId | undefined,
 ): [Viewport, (viewport: Viewport) => void] {
-  const [all, setAll] = useState(readAll);
+  const [all, setAll] = useStored<Partial<Record<WorkspaceId, Viewport>>>(
+    localStorage,
+    storageKey,
+    {},
+  );
   const stored = workspaceId ? all[workspaceId] : undefined;
   const viewport = stored && viewports.includes(stored) ? stored : 'fit';
   const choose = useCallback(
     (next: Viewport) => {
-      if (!workspaceId) return;
-      const updated: Partial<Record<WorkspaceId, Viewport>> = {
-        ...readAll(),
-        [workspaceId]: next,
-      };
-      localStorage.setItem(storageKey, JSON.stringify(updated));
-      setAll(updated);
+      if (workspaceId) setAll((current) => ({ ...current, [workspaceId]: next }));
     },
-    [workspaceId],
+    [workspaceId, setAll],
   );
   return [viewport, choose];
 }
 
 interface ViewportMenuProps {
   readonly viewport: Viewport;
-  /** Where the page is laid out now, once the surface has measured itself. */
   readonly frame: ViewportFrame | undefined;
   readonly onChange: (viewport: Viewport) => void;
   readonly onOpenChange: (open: boolean) => void;
 }
 
-/** Picks the width the page is laid out at, and says what it actually gets. */
 export function ViewportMenu({ viewport, frame, onChange, onOpenChange }: ViewportMenuProps) {
   const zoom = frame?.bounds.zoom ?? 1;
   const size = frame && `${frame.width} × ${frame.height}`;
