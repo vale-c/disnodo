@@ -12,7 +12,6 @@ test('a follow-up queued while the agent works reaches it once, when it says it 
   try {
     const { window: page } = launched;
 
-    // The agent works, and ends its turn a while later, as an agent does.
     await typeInTerminal(page, 'state=working');
     await typeInTerminal(page, 'after 2500 state=done');
 
@@ -20,7 +19,7 @@ test('a follow-up queued while the agent works reaches it once, when it says it 
     const bar = page.getByRole('region', { name: 'Follow-ups for Claude Code' });
     const field = bar.getByRole('textbox', { name: 'Follow-up for Claude Code' });
     await expect(field).toBeFocused();
-    // The fixture runs a line starting with `sh` and prints its output, so each arrival leaves a line.
+    // The fixture runs a line starting with `sh`, so each arrival appends a line.
     const message = `sh echo arrived >> ${log}`;
     await field.fill(message);
     await field.press('Enter');
@@ -29,17 +28,14 @@ test('a follow-up queued while the agent works reaches it once, when it says it 
     await expect(queued).toHaveCount(1);
     await expect(queued).toContainText(message);
     await expect(bar.getByRole('status')).toHaveText('Sends when Claude Code finishes its turn.');
-    // Not before the agent says it is ready.
     expect(await delivered()).toBe('');
 
     await expect.poll(delivered, { timeout: 10_000 }).toBe('arrived\n');
     await expect(queued).toHaveCount(0);
-    // Exactly once: later renders and reports send nothing more.
     await typeInTerminal(page, 'state=idle');
     await page.waitForTimeout(1_500);
     expect(await delivered()).toBe('arrived\n');
 
-    // What Disnodo sent comes back with Up.
     await field.focus();
     await field.press('ArrowUp');
     await expect(field).toHaveValue(message);
@@ -65,7 +61,6 @@ test('a follow-up never reaches the shell an agent leaves when it quits', async 
     await field.fill(`echo leaked >> ${log}`);
     await field.press('Enter');
 
-    // It stays, says why, and the shell ran nothing.
     await expect(bar.getByRole('status')).toHaveText('The agent has ended, so nothing is sent.');
     await expect(
       bar.getByRole('list', { name: 'Queued follow-ups' }).getByRole('listitem'),

@@ -25,7 +25,6 @@ const page = `<!doctype html>
     'before\\x1b[201~\\x03echo escaped\\r\\n\\x1b]0;title\\x07\\u009b31m after';
 </script>`;
 
-/** Moves the pointer over `selector` in the preview, and clicks there when asked. */
 async function pointAt(app: ElectronApplication, selector: string, click: boolean): Promise<void> {
   await app.evaluate(
     async ({ webContents }, { selector, click }) => {
@@ -92,7 +91,6 @@ test('an element picked in the preview reaches the agent with its context and a 
       .poll(() => readFile(log, 'utf8').catch(() => ''), { timeout: 10_000 })
       .toMatch(/\r$/);
     const received = await readFile(log, 'utf8');
-    // One paste, then Enter: nothing from the page ended it early or ran as keys.
     expect(received.startsWith('\x1b[200~')).toBe(true);
     expect(received.endsWith('\x1b[201~\r')).toBe(true);
     const prompt = received.slice('\x1b[200~'.length, -'\x1b[201~\r'.length);
@@ -106,14 +104,12 @@ test('an element picked in the preview reaches the agent with its context and a 
     const shot = /Screenshot: (.+\.png)/.exec(prompt)?.[1];
     expect(shot?.startsWith(join(launched.worktree, '.disnodo', 'inspect'))).toBe(true);
     expect(existsSync(shot!)).toBe(true);
-    // The screenshots' folder ignores itself.
     const status = await ui.evaluate(
       (id) => window.disnodo.workspaces.changes(id),
       launched.workspace.id,
     );
     expect(status.ok && status.value.files).toEqual([]);
 
-    // Page text full of terminal escapes is typed as plain text.
     await inspect.click();
     await pointAt(app, '#hostile', true);
     await note.fill('Hide this');

@@ -4,13 +4,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-/**
- * A session bus of its own, with no services it can start, and a GNOME Keyring on it when asked.
- * The keyring keeps its files in a folder of its own and has no display to prompt on: it never
- * touches the developer's keyrings.
- */
 export interface IsolatedBus {
-  /** For DBUS_SESSION_BUS_ADDRESS. */
   readonly address: string;
   startKeyring(): Promise<void>;
   stopKeyring(): Promise<void>;

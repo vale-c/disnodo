@@ -23,7 +23,7 @@ test('a Codex session resumes by the id Codex gave it, not the folder’s latest
     const session = async () => (await listSessions(first.window)).find((s) => s.agent === 'codex');
     await expect.poll(async () => (await session())?.resumeId).toBe(id);
 
-    // Codex started by hand in the same folder later is that folder's latest session.
+    // Codex started by hand here later is the folder's latest session.
     const { cwd } = (await session())!;
     const now = new Date();
     const day = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((n) =>
@@ -42,7 +42,6 @@ test('a Codex session resumes by the id Codex gave it, not the folder’s latest
     await second.window.getByRole('button', { name: 'Resume Codex' }).click();
     await waitForTerminal(second.window, /status protocol supported/);
 
-    // Full access is the default.
     const bypass = '--dangerously-bypass-approvals-and-sandbox';
     expect(await shim.codexRuns()).toEqual([[bypass], ['resume', id, bypass]]);
     const resumed = (await listSessions(second.window)).filter((s) => s.agent === 'codex');

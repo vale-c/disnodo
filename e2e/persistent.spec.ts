@@ -21,10 +21,7 @@ const env = { DISNODO_TEST_INSECURE_RUNTIME_KEY: '1' };
 
 const keepSessions = async ({ window: page }: LaunchedApp, on = true) => {
   expect(
-    await page.evaluate(
-      (value) => window.disnodo.settings.set({ persistentSessions: value }),
-      on,
-    ),
+    await page.evaluate((value) => window.disnodo.settings.set({ persistentSessions: value }), on),
   ).toMatchObject({ ok: true });
 };
 
@@ -61,12 +58,10 @@ test('sessions survive a crash and a quit, answer terminal queries meanwhile, an
 
     const runtime = runtimePid(first.userDataDir);
     expect(runtimesFor(first.userDataDir)).toEqual([runtime]);
-    // The runtime holds no cache, lock or socket of the app's.
     const held = openFiles(runtime).filter(
       (target) => target.startsWith(first.userDataDir) && !target.includes('/runtime/'),
     );
     expect(held).toEqual([]);
-    // Neither the runtime's key nor its socket reaches the shells.
     for (const { pid } of shells) {
       const environ = readFileSync(`/proc/${pid}/environ`, 'latin1');
       expect(environ).not.toContain('DISNODO_RUNTIME');
@@ -74,7 +69,7 @@ test('sessions survive a crash and a quit, answer terminal queries meanwhile, an
       expect(openFiles(pid).filter((target) => target.startsWith('socket:'))).toEqual([]);
     }
 
-    // Asked while no window is attached, so the runtime answers it.
+    // Asked while no window is attached, so only the runtime can answer.
     await typeInTerminal(
       page,
       `sleep 3; printf '\\033[c'; IFS= read -rs -t 5 -d c r && echo "DA-""answered" || echo "DA-missing"`,
@@ -93,7 +88,6 @@ test('sessions survive a crash and a quit, answer terminal queries meanwhile, an
     await waitForTerminal(second.window, /DA-answered/);
     await typeInTerminal(second.window, 'echo "again-$$"');
     await waitForTerminal(second.window, new RegExp(`again-${shells[1]!.pid}`));
-    // The shell's delegation token outlived the crash with it.
     await typeInTerminal(second.window, 'disnodo list');
     await waitForTerminal(second.window, /delegated nothing yet/);
 
@@ -182,7 +176,6 @@ test('a recipe service keeps running through a quit, and dies with its runtime',
     expect(await servedPort(second)).toBe(port);
     const restarted = serverPid()!;
 
-    // Nothing the runtime ran outlives it, even when it is killed outright.
     process.kill(runtime, 'SIGKILL');
     await expect.poll(() => isProcessAlive(restarted), { timeout: 15_000 }).toBe(false);
     await expect.poll(async () => (await environment(second.window))?.phase).toBe('exited');

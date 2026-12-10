@@ -17,10 +17,6 @@ interface Spy {
   raised: string[];
 }
 
-/**
- * Stands in for the desktop at the runtime's boundary: whether the window has focus, the
- * notifications it shows, and every call that would bring the window up.
- */
 async function spyOnDesktop(app: ElectronApplication): Promise<void> {
   await app.evaluate(({ BrowserWindow, Notification }) => {
     const spy: Spy = { focused: true, shown: [], raised: [] };
@@ -59,13 +55,11 @@ test('an agent that finishes while the window is elsewhere notifies once, and on
     const { app, window: page } = launched;
     await spyOnDesktop(app);
 
-    // The developer is here: the sidebar says it, and the desktop stays quiet.
     await typeInTerminal(page, 'state=blocked:kind=permission:app=fixture');
     await expect(workspaceRow(page)).toHaveAttribute('data-needs', 'blocked');
     await page.waitForTimeout(2_000);
     expect((await desktop(app)).shown).toEqual([]);
 
-    // Elsewhere, with another terminal in front: the finished turn is news, told once.
     await setFocused(app, false);
     await typeInTerminal(page, 'after 1500 state=done');
     await page.keyboard.press(chords.newTerminal);
@@ -77,17 +71,14 @@ test('an agent that finishes while the window is elsewhere notifies once, and on
     const told = await desktop(app);
     expect(told.shown).toHaveLength(1);
     expect(told.raised).toEqual([]);
-    // Nothing moved: the terminal the developer opened is still the one in front.
     await expect(sessions(page).nth(1).locator('button[aria-current="true"]')).toBeVisible();
     await expect(workspaceRow(page)).toHaveAttribute('data-needs', 'ready');
 
-    // The developer's click brings the window up on the agent's terminal.
     await app.evaluate(() => {
       (globalThis as unknown as { spy: Spy }).spy.shown[0]?.emit('click');
     });
     await expect(sessions(page).first().locator('button[aria-current="true"]')).toBeVisible();
     expect((await desktop(app)).raised).toContain('focus');
-    // Looking at the result is what clears it.
     await expect(workspaceRow(page)).toHaveAttribute('data-needs', 'none');
   } finally {
     await launched.close();

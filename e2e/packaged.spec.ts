@@ -25,10 +25,6 @@ test('the packaged app runs a real shell and quits cleanly', async () => {
   }
 });
 
-/**
- * The package to run: DISNODO_PACKAGED_EXECUTABLE, such as an AppImage, or else the unpacked app
- * electron-builder puts in release/ for this platform and architecture.
- */
 function packagedExecutable(): string {
   const given = process.env['DISNODO_PACKAGED_EXECUTABLE'];
   if (given) return given;

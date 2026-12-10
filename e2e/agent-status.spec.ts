@@ -50,7 +50,6 @@ test('a report from a program the user typed raises nothing and shows nothing', 
     await typeInTerminal(page, statusAgentCommand);
     await waitForTerminal(page, /status protocol \w+/);
 
-    // Reported while another terminal is in front, so looking at it cannot be what hides it.
     await typeInTerminal(page, 'after 1500 state=blocked:kind=permission:app=fixture');
     await page.keyboard.press(chords.newTerminal);
     await expect(sessions(page)).toHaveCount(2);

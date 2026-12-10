@@ -10,7 +10,6 @@ const encode = (text: string) => Buffer.from(text).toString('base64');
 const said = (state: string, text?: string, extra = '') =>
   `state=${state}${extra}${text === undefined ? '' : `:msg=${encode(text)}`}`;
 
-/** What a session reports, and how its workspace's row reads while it is live and after a relaunch. */
 interface Seed {
   readonly say: readonly string[];
   readonly live: string;
@@ -43,10 +42,7 @@ const seeds = {
 type SeedName = keyof typeof seeds;
 const seedNames = Object.keys(seeds) as SeedName[];
 
-/**
- * Starts the agent in the workspace, has it report once the developer has left for the
- * new-task form, since looking at a result clears it, and waits until its row says so.
- */
+/** Reports from the new-task form, since looking at a result clears it. */
 async function seed(page: Page, name: SeedName): Promise<void> {
   await startSession(page, name, 'Claude Code');
   for (const line of seeds[name].say) await typeInTerminal(page, `after 1000 ${line}`);
@@ -54,22 +50,16 @@ async function seed(page: Page, name: SeedName): Promise<void> {
   await expect.poll(() => reading(rowOf(page, name), name)).toBe(seeds[name].live);
 }
 
-/** The sidebar and the terminal pane; the run pane has glyphs of its own. */
 const anywhere = (page: Page, glyph: string) =>
   page.locator(
     `nav svg[data-state="${glyph}"], section[aria-label="Terminal"] svg[data-state="${glyph}"]`,
   );
 
-/**
- * Nothing reads as working or waiting, every seed keeps its record, and every seed is named as it
- * is kept. A SIGKILL can lose the window's last stored selection, so the next run may show any
- * seed's own terminal, and a seed on screen is seen: its row is checked by its record alone.
- */
+/** A SIGKILL can lose the stored selection, so any seed may be on screen, and so read as seen. */
 async function expectKept(page: Page, names: readonly SeedName[], where: string): Promise<void> {
   for (const name of names) {
     const row = rowOf(page, name);
     const shown = async () => (await row.getAttribute('aria-current')) === 'true';
-    // A seed on screen reads as nothing, since looking at it cleared it.
     const read = async () => {
       const text = await reading(row, name);
       return (await shown()) && text === '' ? seeds[name].kept : text;
@@ -95,15 +85,11 @@ const ended = {
   quit: quitApp,
   kill: async (run: LaunchedApp) => {
     await killApp(run);
-    // The agents are hung up when their terminals go.
     await expect.poll(() => processesMentioning('status-agent.mjs')).toEqual([]);
   },
 } as const;
 
-/**
- * A note's Close deletes its record for good, so an Enter typed behind a slot key
- * or the palette must not reach it. Archiving a workspace removes its records.
- */
+/** A note's Close deletes its record for good, so an Enter behind a slot key or the palette must not reach it. */
 async function onlyAnArchiveRemovesRecords(page: Page): Promise<void> {
   const allKept = async (where: string) => {
     await expect(
@@ -145,7 +131,6 @@ for (const how of ['quit', 'kill'] as const) {
 
       const run = await runs.launch();
       await expectKept(run.window, seedNames, 'after the relaunch');
-      // A request that was open keeps no text: only finished records are stored.
       await expect(rowOf(run.window, 'Approval')).not.toContainText('stripe');
       if (how === 'quit') await onlyAnArchiveRemovesRecords(run.window);
       await run.close();

@@ -6,7 +6,6 @@ import { _electron, expect, test, type ElectronApplication, type Page } from '@p
 import electronPath from 'electron';
 import { killRuntimes } from './processes';
 
-/** A bash that reads no dotfiles and keeps no history. */
 export const testShellEnv = {
   SHELL: join(process.cwd(), 'e2e/fixtures/test-shell.sh'),
   HISTFILE: '/dev/null',
@@ -18,7 +17,6 @@ export interface LaunchedApp {
   readonly app: ElectronApplication;
   readonly window: Page;
   readonly userDataDir: string;
-  /** Ends every session, closes the app, and fails on a crash or a dialog no test answered. */
   close(): Promise<void>;
 }
 
@@ -28,16 +26,11 @@ export function openedInBrowser(app: ElectronApplication): Promise<string[]> {
 
 export interface LaunchOptions {
   readonly chromiumArgs?: readonly string[];
-  /** A packaged app's executable instead of the built app. */
   readonly executable?: string;
   readonly userDataDir?: string;
   readonly keepUserData?: boolean;
 }
 
-/**
- * Launches the built app, or a packaged `executable`, with isolated user data and the test shell,
- * headless unless DISNODO_E2E_HEADED=1.
- */
 export async function launchApp(
   env: Record<string, string> = {},
   { chromiumArgs = [], executable, keepUserData = false, ...options }: LaunchOptions = {},
@@ -122,7 +115,6 @@ async function killSessions(page: Page): Promise<void> {
     .catch(() => undefined);
 }
 
-/** Runs of the app on one user data folder, as a crash, a quit or an update leaves it. */
 export function sameState(env: Record<string, string> = {}, options: LaunchOptions = {}) {
   const runs: LaunchedApp[] = [];
   let userDataDir = options.userDataDir;
@@ -137,7 +129,6 @@ export function sameState(env: Record<string, string> = {}, options: LaunchOptio
       runs.push(run);
       return run;
     },
-    /** Closes every run, ends what is left of their runtime and deletes the folder. */
     async dispose(): Promise<void> {
       for (const run of runs) await run.close().catch(() => undefined);
       if (userDataDir === undefined) return;
@@ -147,7 +138,6 @@ export function sameState(env: Record<string, string> = {}, options: LaunchOptio
   };
 }
 
-/** Answers every confirmation dialog with button `response` and records what was asked. */
 export const answerConfirmations = (app: ElectronApplication, response: number) =>
   app.evaluate(({ dialog }, answer) => {
     const asked: string[] = [];
@@ -160,10 +150,7 @@ export const answerConfirmations = (app: ElectronApplication, response: number) 
 export const askedConfirmations = (app: ElectronApplication) =>
   app.evaluate(() => (globalThis as { asked?: string[] }).asked ?? []);
 
-/**
- * Quits, or quits and stops every kept session, and expects a clean exit. A confirmation gets
- * button `answer`: 1 (Cancel) proves that none was asked.
- */
+/** A confirmation gets button `answer`: 1 (Cancel) proves that none was asked. */
 export async function quitApp(
   { app, window: page }: Pick<LaunchedApp, 'app' | 'window'>,
   { stopAll = false, answer = 0 } = {},

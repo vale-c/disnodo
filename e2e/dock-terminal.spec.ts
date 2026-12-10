@@ -13,7 +13,6 @@ test('the dock keeps a shell of its own beside the centre terminal, without taki
     await typeInTerminal(page, 'echo centre-mark');
     await expect.poll(() => terminalText(page)).toContain('centre-mark');
 
-    // Opening the tab starts one shell; the keyboard stays where the developer left it.
     const tab = dock.getByRole('tab', { name: 'Terminal' });
     await tab.click();
     await expect(dockScreen).toBeVisible();
@@ -32,7 +31,6 @@ test('the dock keeps a shell of its own beside the centre terminal, without taki
       'dock-mark',
     );
 
-    // Its row in the sidebar brings the dock's terminal back, ready to type in.
     await dock.getByRole('tab', { name: 'Changes' }).click();
     await expect(dockScreen).toHaveCount(0);
     await sessions.nth(1).getByRole('button').first().click();
@@ -40,7 +38,6 @@ test('the dock keeps a shell of its own beside the centre terminal, without taki
     await expect(dockScreen.locator('textarea')).toBeFocused();
     await expect(dockScreen.locator('.xterm-rows')).toContainText('dock-mark');
 
-    // Showing it again reuses the same shell.
     await dock.getByRole('tab', { name: 'Files' }).click();
     await tab.click();
     await expect(sessions).toHaveCount(2);

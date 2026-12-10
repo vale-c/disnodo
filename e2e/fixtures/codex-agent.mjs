@@ -1,8 +1,6 @@
 #!/usr/bin/env node
-// A stand-in for the Codex CLI. It appends its arguments to $CODEX_ARGS_LOG, one JSON array per
-// run. Started without `resume`, it records a new session the way Codex does, as a rollout file
-// under $CODEX_HOME whose first line describes the session, and writes the session's id to
-// $CODEX_ARGS_LOG.id. Then it behaves as status-agent.mjs.
+// A stand-in Codex CLI: appends its arguments to $CODEX_ARGS_LOG and, unless resuming, records a
+// session as Codex does (a rollout under $CODEX_HOME, id in $CODEX_ARGS_LOG.id). Then status-agent.
 import { randomUUID } from 'node:crypto';
 import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -25,7 +23,6 @@ if (args[0] !== 'resume') {
     two(now.getDate()),
   );
   mkdirSync(folder, { recursive: true });
-  // A version-7 UUID, as Codex's are.
   const id = `${randomUUID().slice(0, 14)}7${randomUUID().slice(15)}`;
   writeFileSync(`${process.env.CODEX_ARGS_LOG}.id`, id);
   const meta = {
