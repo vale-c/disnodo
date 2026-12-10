@@ -244,14 +244,6 @@ export interface WorkspaceChanges extends ChangeSummary {
   readonly truncated: boolean;
 }
 
-/** Newest first. */
-export interface WorkspaceCommits {
-  readonly base: string;
-  /** At most the newest few; `total` counts all. */
-  readonly commits: readonly { readonly hash: string; readonly subject: string }[];
-  readonly total: number;
-}
-
 /** Relative to the checkout, without Git-ignored files. */
 export interface WorkspaceFiles {
   readonly paths: readonly string[];

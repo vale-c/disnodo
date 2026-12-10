@@ -1,9 +1,4 @@
-import type {
-  ChangedFile,
-  ChangeSummary,
-  WorkspaceChanges,
-  WorkspaceCommits,
-} from '@shared/workspace';
+import type { ChangedFile, ChangeSummary, WorkspaceChanges } from '@shared/workspace';
 import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { git } from './git';
@@ -58,26 +53,6 @@ export async function workspaceChanges(options: ChangeOptions): Promise<Workspac
   }
   if (untracked.length > untrackedLimit) truncated = true;
   return { base: options.base, ...summarize(files), files, patch, truncated };
-}
-
-/** Commits listed; past this the rest are counted. */
-const commitLimit = 30;
-
-export async function workspaceCommits(options: ChangeOptions): Promise<WorkspaceCommits> {
-  const { cwd, env } = options;
-  const range = `${await startOf(options)}..HEAD`;
-  const [log, count] = await Promise.all([
-    git(['log', '-z', `--max-count=${commitLimit}`, '--format=%h%x09%s', range], { cwd, env }),
-    git(['rev-list', '--count', range], { cwd, env }),
-  ]);
-  const commits = log
-    .split('\0')
-    .filter(Boolean)
-    .map((entry) => {
-      const tab = entry.indexOf('\t');
-      return { hash: entry.slice(0, tab), subject: entry.slice(tab + 1) };
-    });
-  return { base: options.base, commits, total: Number(count.trim()) || commits.length };
 }
 
 function summarize(files: readonly ChangedFile[]): ChangeSummary {

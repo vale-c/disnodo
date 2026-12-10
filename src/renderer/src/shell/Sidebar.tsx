@@ -48,9 +48,7 @@ interface SidebarProps {
 export interface RowActions {
   readonly project: (project: ProjectInfo) => readonly RowAction<'new-workspace' | 'forget'>[];
   readonly workspace: (workspace: WorkspaceInfo) => readonly RowAction<WorkspaceAction>[];
-  readonly session: (
-    session: TerminalSessionInfo,
-  ) => readonly RowAction<'rename' | 'handoff' | 'close'>[];
+  readonly session: (session: TerminalSessionInfo) => readonly RowAction<'rename' | 'close'>[];
 }
 
 export interface RowRename {
