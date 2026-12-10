@@ -29,6 +29,8 @@ import {
   protocolVersion,
   tlsOptions,
   type Call,
+  type CallRequest,
+  type ResultOf,
   type RuntimeIdentity,
   type RuntimeMessage,
   type ServiceInfo,
@@ -36,13 +38,10 @@ import {
 
 export class RuntimeAuthError extends Error {}
 
-export interface ConnectOptions {
+interface ConnectOptions {
   readonly socket: string;
   readonly key: Buffer;
-  /**
-   * Stores the key the runtime hands over for the next connection. The runtime keeps accepting
-   * the old one until this resolves, so a crash in between locks nobody out.
-   */
+  /** The runtime keeps accepting the old key until this resolves, so a crash locks nobody out. */
   readonly storeKey: (key: Buffer) => Promise<void>;
   readonly timeoutMs?: number;
 }
@@ -52,40 +51,29 @@ interface Pending {
   reject: (error: Error) => void;
 }
 
-/**
- * How long a call may go unanswered before the runtime is taken for lost. A runtime that is alive
- * but stuck must not hold a quit, or a new terminal, forever.
- */
+/** A runtime that is alive but stuck must not hold a quit, or a new terminal, forever. */
 const callTimeoutMs = 10_000;
 
-/**
- * The app's authenticated connection to the persistent runtime. Both sides prove the key before
- * anything else, so the app never feeds a terminal to, or reads one from, an impostor.
- */
+/** The app's connection to the persistent runtime; both sides prove the key before anything else. */
 export class RuntimeConnection {
   readonly #socket: TLSSocket;
   readonly #pending = new Map<number, Pending>();
   readonly #sessions = new Map<TerminalSessionId, RemoteSession>();
   readonly #sinks = new Map<number, TerminalSink>();
   readonly #services = new Map<string, RemoteService>();
-  /**
-   * Services the runtime ran when the app connected, until they are adopted. Registered at once,
-   * so output and an exit that arrive before adoption are kept.
-   */
+  /** Registered at once, so output and an exit that arrive before adoption are kept. */
   #unadopted: readonly AdoptedService[];
   readonly #lostListeners = new Set<(reason: string) => void>();
   #seq = 0;
-  /** Whether the host took in the sessions the runtime held when the app connected. */
   #sessionsAdopted = false;
   #attachment = 0;
-  /** Sessions being started, counted as held so an idle upgrade does not cut one off. */
+  /** Counted as held so an idle upgrade does not cut a starting session off. */
   #creating = 0;
   #lost: string | undefined;
   #lostNotified = false;
   readonly runtime: RuntimeIdentity;
-  /** What the runtime held when the app connected. */
   readonly initialSessions: readonly TerminalSessionInfo[];
-  /** Whether the runtime runs recipe services; one built before it could does not. */
+  /** False for a runtime built before it ran services. */
   readonly runsServices: boolean;
 
   private constructor(
@@ -104,7 +92,6 @@ export class RuntimeConnection {
     }));
   }
 
-  /** Connects and authenticates, or rejects: `RuntimeAuthError` when the key is not the runtime's. */
   static async connect(options: ConnectOptions): Promise<RuntimeConnection> {
     const socket = await new Promise<TLSSocket>((resolve, reject) => {
       let reached = false;
@@ -122,8 +109,7 @@ export class RuntimeConnection {
         connection.off('error', fail);
         resolve(connection);
       });
-      // Something listens and the handshake itself fails: it does not hold this key. A timeout
-      // or a reset says only that it did not answer.
+      // A failed handshake means the runtime does not hold this key; a timeout or reset says nothing.
       const fail = (error: NodeJS.ErrnoException) => {
         connection.destroy();
         reject(
@@ -147,8 +133,7 @@ export class RuntimeConnection {
     const messages: RuntimeMessage[] = [];
     let wake: (() => void) | undefined;
     let closed = false;
-    // One reader for the whole connection: a message split across chunks is never cut in two
-    // where the handshake ends.
+    // One reader for the whole connection, so a message split across chunks survives the handshake.
     let deliver = (message: RuntimeMessage) => {
       messages.push(message);
       wake?.();
@@ -221,7 +206,7 @@ export class RuntimeConnection {
     }
   }
 
-  /** Takes the messages that arrived with `ready`, and returns what takes each one after. */
+  /** Replays the messages that arrived with `ready`, and returns the handler for later ones. */
   #listen(early: RuntimeMessage[]): (message: RuntimeMessage) => void {
     const handle = (message: RuntimeMessage) => {
       this.#receive(message);
@@ -273,15 +258,14 @@ export class RuntimeConnection {
   }
 
   call<Op extends Call['op']>(
-    request: { op: Op } & Omit<Extract<Call, { op: Op }>, 't' | 'seq' | 'op'>,
+    request: CallRequest<Op>,
     timeoutMs = callTimeoutMs,
-  ): Promise<unknown> {
+  ): Promise<ResultOf<Op>> {
     if (this.#lost !== undefined) return Promise.reject(new Error(this.#lost));
     const seq = this.#seq++;
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
-        // After a stall of the app itself, timers run before the socket is read: the answer may
-        // already be waiting. Only once what arrived has been read does silence count.
+        // After an app stall timers run before the socket is read: the answer may be waiting.
         setImmediate(() => {
           if (!this.#pending.has(seq)) return;
           this.#socket.destroy();
@@ -291,7 +275,7 @@ export class RuntimeConnection {
       this.#pending.set(seq, {
         resolve: (value) => {
           clearTimeout(timer);
-          resolve(value);
+          resolve(value as ResultOf<Op>);
         },
         reject: (error) => {
           clearTimeout(timer);
@@ -303,24 +287,16 @@ export class RuntimeConnection {
   }
 
   /** Fire and forget: the outcome shows in the session's info or output. */
-  send<Op extends Call['op']>(
-    request: { op: Op } & Omit<Extract<Call, { op: Op }>, 't' | 'seq' | 'op'>,
-  ): void {
+  send<Op extends Call['op']>(request: CallRequest<Op>): void {
     this.call(request).catch((error: unknown) => {
       if (this.#lost === undefined) console.error('[runtime]', request.op, 'failed:', error);
     });
   }
 
-  /** Starts sessions in the runtime. */
   readonly spawner: SessionSpawner = async (id, spec, size, onChange) => {
     this.#creating += 1;
     try {
-      const info = (await this.call({
-        op: 'create',
-        id,
-        spec: specForWire(spec),
-        size,
-      })) as TerminalSessionInfo;
+      const info = await this.call({ op: 'create', id, spec: specForWire(spec), size });
       const session = new RemoteSession(this, info, onChange);
       this.#sessions.set(id, session);
       return session;
@@ -329,7 +305,6 @@ export class RuntimeConnection {
     }
   };
 
-  /** The sessions the runtime held when the app connected, for the host to adopt. */
   adopt(changed: (id: TerminalSessionId) => void): RemoteSession[] {
     this.#sessionsAdopted = true;
     return this.initialSessions.map((info) => {
@@ -341,22 +316,21 @@ export class RuntimeConnection {
     });
   }
 
-  /** Starts a recipe's service in the runtime, which keeps it running while the app is closed. */
   async startService(workspaceId: WorkspaceId, spec: OwnedProcessSpec): Promise<ServiceProcess> {
     this.#creating += 1;
     try {
-      const info = (await this.call({
+      const info = await this.call({
         op: 'serviceStart',
         id: randomUUID(),
         spec: { workspaceId, command: spec.command, cwd: spec.cwd, env: { ...spec.env } },
-      })) as ServiceInfo;
+      });
       return this.#service(info);
     } finally {
       this.#creating -= 1;
     }
   }
 
-  /** The services the runtime ran when the app connected, each handed out once. */
+  /** Each handed out once. */
   adoptServices(): readonly AdoptedService[] {
     const services = this.#unadopted;
     this.#unadopted = [];
@@ -384,16 +358,12 @@ export class RuntimeConnection {
     };
   }
 
-  /** Called with a reason once the runtime can no longer be reached. */
   onLost(listener: (reason: string) => void): () => void {
     this.#lostListeners.add(listener);
     return () => this.#lostListeners.delete(listener);
   }
 
-  /**
-   * Sessions and services the runtime holds for this app, running, exited and not yet closed, or
-   * starting. A runtime that holds none can be replaced.
-   */
+  /** Sessions and services the runtime holds for this app, or is starting. None: it can be replaced. */
   get held(): number {
     const unadopted = this.#sessionsAdopted ? 0 : this.initialSessions.length;
     return this.#sessions.size + unadopted + this.#services.size + this.#creating;
@@ -403,7 +373,6 @@ export class RuntimeConnection {
     return this.#lost !== undefined;
   }
 
-  /** Ends every session in the runtime and waits for it to exit. */
   async shutdown(): Promise<void> {
     if (this.#lost !== undefined) return;
     const closed = new Promise<void>((resolve) =>
@@ -412,13 +381,12 @@ export class RuntimeConnection {
       }),
     );
     await this.call({ op: 'shutdown' }).catch(() => undefined);
-    // It hangs up every session first, each given two seconds.
+    // It ends every session first, each given two seconds.
     const timer = setTimeout(() => this.#socket.destroy(), 10_000);
     await closed;
     clearTimeout(timer);
   }
 
-  /** Leaves the runtime and its sessions running. */
   close(): void {
     this.#lost ??= 'The app disconnected from the session runtime.';
     // Left running on purpose, so not shown as ended.
@@ -444,7 +412,7 @@ export class RuntimeConnection {
   }
 }
 
-/** A launch spec as the wire carries it: no undefined fields. */
+/** No undefined fields: the wire schema has none. */
 function specForWire(spec: LaunchSpec): Extract<Call, { op: 'create' }>['spec'] {
   return Object.fromEntries(
     Object.entries({ ...spec, args: [...spec.args], env: { ...spec.env } }).filter(
@@ -453,8 +421,7 @@ function specForWire(spec: LaunchSpec): Extract<Call, { op: 'create' }>['spec'] 
   ) as Extract<Call, { op: 'create' }>['spec'];
 }
 
-/** A session the runtime holds, as the app sees it. */
-/** A line from the runtime, or undefined when it is not a message: the stream is then dropped. */
+/** Undefined when the line is not a message: the stream is then dropped. */
 function parseMessage(line: string): RuntimeMessage | undefined {
   try {
     const message: unknown = JSON.parse(line);
@@ -466,7 +433,8 @@ function parseMessage(line: string): RuntimeMessage | undefined {
   }
 }
 
-export class RemoteSession implements HostedSession {
+/** A session the runtime holds, as the app sees it. */
+class RemoteSession implements HostedSession {
   readonly persistent = true;
   readonly #connection: RuntimeConnection;
   readonly #onChange: () => void;
@@ -494,15 +462,11 @@ export class RemoteSession implements HostedSession {
     this.#onChange();
   }
 
-  /** Disposed in the runtime, and its process has exited. */
   gone(): void {
     this.#resolveEnded();
   }
 
-  /**
-   * The runtime is gone, and with it the terminal: the kernel hangs up a terminal whose holder
-   * exits. Shown as ended, never dropped without a word.
-   */
+  /** The runtime is gone and the kernel hung up the terminal: shown as ended, never dropped. */
   lost(): void {
     if (this.#info.status.kind === 'running') {
       this.#info = { ...this.#info, status: { kind: 'exited', exitCode: -1, signal: 1 } };
@@ -554,26 +518,22 @@ export class RemoteSession implements HostedSession {
   async foregroundJob(): Promise<string | undefined> {
     if (this.#connection.lost) return undefined;
     const job = await this.#connection.call({ op: 'foregroundJob', id: this.#info.id });
-    return typeof job === 'string' ? job : undefined;
+    return job ?? undefined;
   }
 
   async screenText(count: number): Promise<string> {
     if (this.#connection.lost) return '';
-    return String(await this.#connection.call({ op: 'screenText', id: this.#info.id, count }));
+    return this.#connection.call({ op: 'screenText', id: this.#info.id, count });
   }
 
   async agentRunning(): Promise<boolean> {
     if (this.#connection.lost) return false;
-    return (await this.#connection.call({ op: 'agentRunning', id: this.#info.id })) === true;
+    return this.#connection.call({ op: 'agentRunning', id: this.#info.id });
   }
 
   async sendToAgent(text: string): Promise<AgentDelivery> {
     if (this.#connection.lost) return { sent: false, reason: 'ended' };
-    return (await this.#connection.call({
-      op: 'sendToAgent',
-      id: this.#info.id,
-      text,
-    })) as AgentDelivery;
+    return this.#connection.call({ op: 'sendToAgent', id: this.#info.id, text });
   }
 
   async end(graceMs: number): Promise<void> {
@@ -591,25 +551,18 @@ export class RemoteSession implements HostedSession {
   }
 }
 
-export interface AdoptedService {
+interface AdoptedService {
   readonly workspaceId: WorkspaceId;
   readonly service: ServiceProcess;
 }
 
-/** How long the runtime may take to stop a service past its grace period: SIGKILL, then a wait. */
+/** What the runtime may take past a service's grace period: SIGKILL, then a wait. */
 const killAllowanceMs = 2_000;
-/**
- * How long a service's group may outlive a runtime that died: its lifeline sends SIGTERM, then
- * SIGKILL five seconds later (`supervisorScript`).
- */
+/** How long a service's group may outlive a dead runtime: its lifeline sends SIGTERM, then SIGKILL 5 s later. */
 const lifelineMs = 7_000;
-/** Bytes of a service's output kept, as the runtime keeps them. */
 const serviceOutputLimit = 256 * 1024;
 
-/**
- * A recipe's service the runtime runs, as the app sees it. Its process group belongs to the
- * runtime: it ends with the runtime, and only the runtime signals it.
- */
+/** A service whose process group belongs to the runtime: only the runtime signals it. */
 class RemoteService implements ServiceProcess {
   readonly persistent = true;
   readonly group: number;
@@ -647,12 +600,7 @@ class RemoteService implements ServiceProcess {
     return () => this.#listeners.delete(listener);
   }
 
-  /**
-   * Stops the service's whole group in the runtime, which then forgets it. Without the runtime it
-   * counts as stopped only once its group is gone, which the lifeline of a runtime that died sees
-   * to within `lifelineMs`: the group is the runtime's to signal, and a stop that did not happen
-   * is never reported as done.
-   */
+  /** Without the runtime it counts as stopped only once its group is gone (the lifeline, within `lifelineMs`). */
   async stop({ graceMs = 5_000 }: { graceMs?: number } = {}): Promise<StopResult> {
     if (this.#connection.lost) {
       const deadline = Date.now() + lifelineMs;
@@ -666,31 +614,26 @@ class RemoteService implements ServiceProcess {
       }
       return { escalated: false };
     }
-    const result = (await this.#connection.call(
+    const result = await this.#connection.call(
       { op: 'serviceStop', id: this.#id, graceMs },
       graceMs + killAllowanceMs + callTimeoutMs,
-    )) as StopResult;
+    );
     this.#forget();
     return result;
   }
 
-  /** For the connection: output the service wrote. */
   received(text: string): void {
     this.#output = (this.#output + text).slice(-serviceOutputLimit);
     for (const listener of this.#listeners) listener(text);
   }
 
-  /** For the connection: the service's command exited. */
   ended(exit: ProcessExit): void {
     if (this.#exit) return;
     this.#exit = exit;
     this.#resolveExited(exit);
   }
 
-  /**
-   * The runtime is gone. Its lifeline then ends the service's group, as the kernel hangs up a
-   * terminal whose holder exits. Shown as ended, the way a lost session is.
-   */
+  /** The runtime is gone; its lifeline ends the group. Shown as ended. */
   lost(): void {
     this.ended({ code: null, signal: 'SIGHUP' });
   }

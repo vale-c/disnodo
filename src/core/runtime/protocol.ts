@@ -10,37 +10,23 @@ import type {
 import type { WorkspaceId } from '@shared/workspace';
 import type { ProcessExit } from '../process/owned-process';
 
-/**
- * The persistent runtime's wire protocol: one JSON message per line, over TLS on a Unix socket.
- *
- * Bump it only for a change an older runtime or app cannot read. Additions that both sides can
- * ignore keep it. It is part of the socket's name, so an app never talks to a runtime that speaks
- * another version; it finds one by its identity file instead (see `endpoint.ts`).
- */
+// One JSON message per line, over TLS on a Unix socket.
+
+/** Part of the socket's name: bump it only for a change an older runtime or app cannot read. */
 export const protocolVersion = 1;
 
-/** A line longer than this is not one the app sends: pasted input is capped well below it. */
 export const maxLineLength = 32 * 1024 * 1024;
-
-/** Before the app has said hello, nothing longer is expected. */
 export const maxHelloLength = 1024;
-
-/** Bytes of the shared key that authenticates the app to the runtime and the runtime to the app. */
 export const keyLength = 32;
 
-/**
- * TLS 1.2 with the key as a pre-shared key and an ephemeral ECDH exchange. Each side proves the
- * key in the handshake, everything after is encrypted and authenticated, so a process that sits
- * between them on the socket reads and changes nothing, and a recorded stream stays unreadable
- * even once the key is known. OpenSSL and Electron's BoringSSL both offer this suite.
- */
+/** Pre-shared key with an ephemeral ECDH exchange; OpenSSL and Electron's BoringSSL both offer it. */
 export const tlsOptions = {
   minVersion: 'TLSv1.2',
   maxVersion: 'TLSv1.2',
   ciphers: 'ECDHE-PSK-CHACHA20-POLY1305',
 } as const;
 
-/** Names a key in the handshake without revealing it, so the runtime knows which one to use. */
+/** Names a key in the handshake without revealing it. */
 export function keyId(key: Buffer): string {
   return createHash('sha256')
     .update('disnodo-runtime-key\n')
@@ -52,10 +38,9 @@ export function keyId(key: Buffer): string {
 const sessionId = z.uuid().transform((id) => id as TerminalSessionId);
 const size = z.object({ cols: z.number().int().positive(), rows: z.number().int().positive() });
 
-/** The app's first message once TLS is up. Anything else closes the connection. */
 export const hello = z.object({ t: z.literal('hello'), protocol: z.number().int() });
 
-export const launchSpec = z.object({
+const launchSpec = z.object({
   file: z.string().min(1),
   args: z.array(z.string()),
   cwd: z.string().min(1),
@@ -69,17 +54,14 @@ export const launchSpec = z.object({
 
 const attachment = z.number().int().nonnegative();
 
-/** A recipe's service, which the runtime runs as a process group it owns. */
-export const serviceSpec = z.object({
+const serviceSpec = z.object({
   workspaceId: z.uuid().transform((id) => id as WorkspaceId),
   command: z.string().min(1),
   cwd: z.string().min(1),
   env: z.record(z.string(), z.string()),
 });
-export type ServiceSpec = z.output<typeof serviceSpec>;
 const serviceId = z.uuid();
 
-/** A call from the authenticated app. The runtime answers each with a `result`. */
 export const call = z.intersection(
   z.object({ t: z.literal('call'), seq: z.number().int().nonnegative() }),
   z.discriminatedUnion('op', [
@@ -110,37 +92,36 @@ export const call = z.intersection(
   ]),
 );
 export type Call = z.output<typeof call>;
-export type CallOf<Op extends Call['op']> = Omit<Extract<Call, { op: Op }>, 't' | 'seq'>;
+export type CallRequest<Op extends Call['op']> = { op: Op } & Omit<
+  Extract<Call, { op: Op }>,
+  't' | 'seq' | 'op'
+>;
 
-/** What the runtime sends, over TLS the runtime could only complete holding the key. */
 export type RuntimeMessage =
   | { readonly t: 'refused'; readonly reason: string }
   | {
       readonly t: 'ready';
       readonly runtime: RuntimeIdentity;
       readonly sessions: readonly TerminalSessionInfo[];
-      /** The services it runs, running or exited. Absent from a runtime that runs none. */
+      /** Absent from a runtime built before it ran services. */
       readonly services?: readonly ServiceInfo[];
-      /** The key to keep from now on. The old one works until the app confirms it stored this. */
+      /** The old key works until the app confirms it stored this one (`rotated`). */
       readonly nextKey: string;
     }
   | { readonly t: 'result'; readonly seq: number; readonly ok: true; readonly value: unknown }
   | { readonly t: 'result'; readonly seq: number; readonly ok: false; readonly error: string }
   | { readonly t: 'info'; readonly info: TerminalSessionInfo }
-  /** The session was disposed and its process has exited. */
   | { readonly t: 'gone'; readonly id: TerminalSessionId }
   | { readonly t: 'reset'; readonly attachment: number; readonly snapshot: string }
   | { readonly t: 'data'; readonly attachment: number; readonly data: string }
   | { readonly t: 'exit'; readonly attachment: number; readonly exit: TerminalExit }
   | { readonly t: 'serviceOutput'; readonly id: string; readonly text: string }
   | { readonly t: 'serviceExit'; readonly id: string; readonly exit: ProcessExit }
-  /** Another app authenticated: this connection no longer controls the runtime. */
   | { readonly t: 'replaced' };
 
 export interface RuntimeIdentity {
   readonly pid: number;
   readonly protocol: number;
-  /** The app build that started it, e.g. `0.4.0+abc1234`. */
   readonly build: string;
   readonly startedAt: number;
 }
@@ -149,11 +130,11 @@ export interface ServiceInfo {
   readonly id: string;
   readonly workspaceId: WorkspaceId;
   readonly group: number;
-  /** The most recent output, bounded. */
   readonly output: string;
   readonly exit: ProcessExit | null;
 }
 
+/** What each call answers with; calls not listed answer null. */
 export interface CallResult {
   readonly foregroundJob: string | null;
   readonly screenText: string;
@@ -163,11 +144,9 @@ export interface CallResult {
   readonly serviceStart: ServiceInfo;
   readonly serviceStop: { readonly escalated: boolean };
 }
+export type ResultOf<Op extends Call['op']> = Op extends keyof CallResult ? CallResult[Op] : null;
 
-/**
- * Splits a byte stream into lines, refusing one longer than `limit()`, which may shrink or grow
- * as the connection moves on. Each chunk is searched once.
- */
+/** Splits a byte stream into lines; a pending line longer than `limit()` is dropped with `onOverflow`. */
 export function lineReader(
   onLine: (line: string) => void,
   onOverflow: () => void,
