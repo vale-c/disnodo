@@ -3,46 +3,29 @@ import type { TerminalSessionId } from '@shared/terminal';
 import type { WorkspaceId } from '@shared/workspace';
 import { inTransaction } from '../core/storage/database';
 
-/** Work one agent session handed to another, as it outlives the app. */
 export interface DelegationLink {
-  /** The record of the session that delegated: the only one that reaches the work. */
+  /** Only this session reaches the work. */
   readonly parentSession: TerminalSessionId;
   readonly parentWorkspaceId: WorkspaceId;
-  /** The delegate's own workspace, made for this work. */
   readonly workspaceId: WorkspaceId;
   readonly delegateSession: TerminalSessionId;
   /** When the delegate was last given something to do. */
   readonly askedAt: number;
 }
 
-/** A terminal given a delegation token, kept by the token's hash. */
-export interface KeptCaller {
-  /** SHA-256 of the token, in hex. The token itself is never stored. */
-  readonly hash: string;
+/** The terminal that holds a delegation token. */
+export interface Caller {
   readonly workspaceId: WorkspaceId;
   readonly sessionId: TerminalSessionId;
-  readonly succeeds?: TerminalSessionId | undefined;
+  /** The exact past session this one resumes; it inherits that session's delegated work. */
+  succeeds?: TerminalSessionId | undefined;
 }
 
-export interface DelegationStore {
-  /** Every link, oldest first. */
-  all(): DelegationLink[];
-  add(link: DelegationLink): void;
-  asked(workspaceId: WorkspaceId, at: number): void;
-  /** `next` takes `past`'s place, as the delegating session and as a delegate. */
-  succeed(past: TerminalSessionId, next: TerminalSessionId): void;
-  /** Drops the work `parentSession` delegated. */
-  forget(parentSession: TerminalSessionId): void;
-  /** Every terminal holding a token that has not been revoked. */
-  callers(): KeptCaller[];
-  issue(caller: KeptCaller): void;
-  /** The terminal took the place of the session it resumes. */
-  settle(hash: string): void;
-  revoke(hash: string): void;
-}
+/** Keyed by the token's SHA-256: the token itself is never stored. */
+type KeptCaller = Caller & { readonly hash: string };
 
-/** Links in the app's database. A workspace's deletion drops the links it is part of. */
-export class KeptDelegations implements DelegationStore {
+/** A workspace's deletion drops the links it is part of. */
+export class KeptDelegations {
   readonly #db: DatabaseSync;
 
   constructor(db: DatabaseSync) {
@@ -88,6 +71,7 @@ export class KeptDelegations implements DelegationStore {
       .run(at, workspaceId);
   }
 
+  /** `next` takes `past`'s place, as the delegating session and as a delegate. */
   succeed(past: TerminalSessionId, next: TerminalSessionId): void {
     inTransaction(this.#db, () => {
       this.#db
@@ -126,6 +110,7 @@ export class KeptDelegations implements DelegationStore {
       .run(caller.hash, caller.workspaceId, caller.sessionId, caller.succeeds ?? null, Date.now());
   }
 
+  /** The terminal took the place of the session it resumes. */
   settle(hash: string): void {
     this.#db.prepare('UPDATE delegation_tokens SET succeeds = NULL WHERE token_hash = ?').run(hash);
   }
