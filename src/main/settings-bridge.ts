@@ -2,7 +2,7 @@ import { nativeTheme } from 'electron';
 import { z } from 'zod';
 import type { PreferenceKey, Preferences } from '../core/storage/preferences';
 import { WorkspaceError } from '../core/workspace/errors';
-import { channels } from '@shared/ipc';
+import { ipc } from '@shared/ipc';
 import { parseAgentArgs, parseNotify, themes, type Settings, type Theme } from '@shared/settings';
 import {
   agentIds,
@@ -16,43 +16,47 @@ import {
 import { parseAppearance } from '@shared/themes';
 import { attempt, type IpcRouter } from './ipc';
 
-const change = z
-  .object({
-    theme: z.enum(themes),
-    agent: z.enum(agentIds),
-    agentArgs: z.object({ id: z.enum(agentIds), text: z.string().max(4_096) }),
-    // null returns to the agent's own default.
-    agentLaunch: z.object({
-      id: z.enum(agentIds),
-      model: z.string().regex(launchWord).nullable().optional(),
-      effort: z.string().regex(launchWord).nullable().optional(),
-      fast: z.boolean().optional(),
-      access: z.enum(['full', 'ask']).optional(),
-    }),
-    // Checked field by field as it is read, so a bad field falls back rather than refusing all.
-    appearance: z.record(z.string().max(40), z.unknown()),
-    notify: z.object({ waits: z.boolean(), finishes: z.boolean() }).partial(),
-    persistentSessions: z.boolean(),
-  })
-  .partial();
+const change = z.tuple([
+  z
+    .object({
+      theme: z.enum(themes),
+      agent: z.enum(agentIds),
+      agentArgs: z.object({ id: z.enum(agentIds), text: z.string().max(4_096) }),
+      agentLaunch: z.object({
+        id: z.enum(agentIds),
+        model: z.string().regex(launchWord).nullable().optional(),
+        effort: z.string().regex(launchWord).nullable().optional(),
+        fast: z.boolean().optional(),
+        access: z.enum(['full', 'ask']).optional(),
+      }),
+      // Checked field by field as it is read, so a bad field falls back rather than refusing all.
+      appearance: z.record(z.string().max(40), z.unknown()),
+      notify: z.object({
+        waits: z.boolean().exactOptional(),
+        finishes: z.boolean().exactOptional(),
+      }),
+      persistentSessions: z.boolean(),
+    })
+    .partial(),
+]);
 
-/** Whether sessions can outlive the app here: why not, or undefined when they can. */
-export interface Persistence {
-  /** null before anyone has asked. */
-  readonly known: () => string | undefined | null;
-  readonly check: () => Promise<string | undefined>;
+/** `unavailable` says why sessions cannot outlive the app here. */
+export function persistentSessionsOn(
+  preferences: Preferences,
+  unavailable: string | undefined,
+): boolean {
+  return unavailable === undefined && preferences.get('persistent-sessions') === 'on';
 }
 
-export function persistentSessionsOn(preferences: Preferences, persistence: Persistence): boolean {
-  return preferences.get('persistent-sessions') === 'on' && persistence.known() === undefined;
-}
-
-export function readSettings(preferences: Preferences, persistence?: Persistence): Settings {
-  const unavailable = persistence?.known() ?? undefined;
+function readTheme(preferences: Preferences): Theme {
   const theme = preferences.get('theme');
+  return themes.includes(theme as Theme) ? (theme as Theme) : 'system';
+}
+
+function readSettings(preferences: Preferences, unavailable: string | undefined): Settings {
   const agent = preferences.get('agent');
   return {
-    theme: themes.includes(theme as Theme) ? (theme as Theme) : 'system',
+    theme: readTheme(preferences),
     // One a newer version stored reads as none.
     agent: isAgentId(agent) ? agent : null,
     appearance: readJson(preferences, 'appearance', parseAppearance),
@@ -65,7 +69,7 @@ export function readSettings(preferences: Preferences, persistence?: Persistence
     ),
     agentLaunch: Object.fromEntries(agentIds.map((id) => [id, readLaunch(preferences, id)])),
     persistentSessions: {
-      on: persistence !== undefined && persistentSessionsOn(preferences, persistence),
+      on: persistentSessionsOn(preferences, unavailable),
       ...(unavailable !== undefined && { unavailable }),
     },
   };
@@ -128,18 +132,17 @@ export function agentArgs(preferences: Preferences, id: AgentId): string[] {
 
 /** Before any window opens. */
 export function applyTheme(preferences: Preferences): void {
-  nativeTheme.themeSource = readSettings(preferences).theme;
+  nativeTheme.themeSource = readTheme(preferences);
 }
 
 export function registerSettingsBridge(
   router: IpcRouter,
   preferences: Preferences,
-  persistence: Persistence,
+  unavailable: string | undefined,
 ): void {
-  router.handle(channels.settingsGet, z.undefined(), () => readSettings(preferences, persistence));
-  router.handle(channels.settingsSet, change, async (update) => {
-    const unavailable = update.persistentSessions ? await persistence.check() : undefined;
-    return attempt(() => {
+  router.handle(ipc.settings.get, z.tuple([]), () => readSettings(preferences, unavailable));
+  router.handle(ipc.settings.set, change, ([update]) =>
+    attempt(() => {
       if (update.agentArgs) {
         const parsed = parseAgentArgs(update.agentArgs.text);
         if ('error' in parsed) throw new WorkspaceError(parsed.error);
@@ -177,14 +180,15 @@ export function registerSettingsBridge(
         preferences.set('notify', JSON.stringify(next));
       }
       if (update.persistentSessions !== undefined) {
-        if (unavailable !== undefined) throw new WorkspaceError(unavailable);
+        if (update.persistentSessions && unavailable !== undefined)
+          throw new WorkspaceError(unavailable);
         preferences.set('persistent-sessions', update.persistentSessions ? 'on' : 'off');
       }
       if (update.theme) {
         preferences.set('theme', update.theme);
         nativeTheme.themeSource = update.theme;
       }
-      return readSettings(preferences, persistence);
-    });
-  });
+      return readSettings(preferences, unavailable);
+    }),
+  );
 }

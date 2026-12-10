@@ -7,7 +7,7 @@ import {
 } from '@shared/agents';
 import { Brain, Cpu, Zap } from 'lucide-react';
 import type { RefObject } from 'react';
-import type { SettingsChange } from '../../../preload/api';
+import type { SettingsChange } from '@shared/ipc';
 import { Select, type SelectOption } from '../ui/Select';
 import styles from './LaunchChoices.module.css';
 
