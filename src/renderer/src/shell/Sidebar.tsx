@@ -99,6 +99,14 @@ export function Sidebar(props: SidebarProps) {
   const { projects, workspaces, rows, selection, onAddProject, onOpenPalette } = props;
   const paletteShortcut = shortcutLabel('palette.toggle');
   const order = slotOrder(projects, workspaces);
+  const item = (workspace: WorkspaceInfo, slot: SlotNumber | undefined) => {
+    const row = rows.get(workspace.id);
+    return (
+      row && (
+        <WorkspaceItem key={workspace.id} workspace={workspace} row={row} slot={slot} {...props} />
+      )
+    );
+  };
 
   return (
     <aside className={`${styles.sidebar} panel-card`}>
@@ -111,9 +119,10 @@ export function Sidebar(props: SidebarProps) {
 
       <nav className={styles.tree} aria-label="Workspaces">
         {projects.map((project) => {
-          const own = workspaces.filter((workspace) => workspace.projectId === project.id);
           const active = order.filter((workspace) => workspace.projectId === project.id);
-          const archived = own.filter((workspace) => workspace.archived);
+          const archived = workspaces.filter(
+            (workspace) => workspace.projectId === project.id && workspace.archived,
+          );
           const drafting = selection?.kind === 'new' && selection.projectId === project.id;
           const actions = props.actions.project(project);
           const add = pick(actions, 'new-workspace');
@@ -140,20 +149,7 @@ export function Sidebar(props: SidebarProps) {
                 )}
               </RowMenu>
               <ul className={styles.list}>
-                {active.map((workspace) => {
-                  const row = rows.get(workspace.id);
-                  return (
-                    row && (
-                      <WorkspaceItem
-                        key={workspace.id}
-                        workspace={workspace}
-                        row={row}
-                        slot={slotOf(order, workspace.id)}
-                        {...props}
-                      />
-                    )
-                  );
-                })}
+                {active.map((workspace) => item(workspace, slotOf(order, workspace.id)))}
                 {drafting && (
                   <li className={styles.item} data-active>
                     <span className={styles.itemButton} data-draft data-rows="one">
@@ -171,20 +167,7 @@ export function Sidebar(props: SidebarProps) {
                     Archived <span className={styles.count}>{archived.length}</span>
                   </summary>
                   <ul className={styles.list}>
-                    {archived.map((workspace) => {
-                      const row = rows.get(workspace.id);
-                      return (
-                        row && (
-                          <WorkspaceItem
-                            key={workspace.id}
-                            workspace={workspace}
-                            row={row}
-                            slot={undefined}
-                            {...props}
-                          />
-                        )
-                      );
-                    })}
+                    {archived.map((workspace) => item(workspace, undefined))}
                   </ul>
                 </details>
               )}
