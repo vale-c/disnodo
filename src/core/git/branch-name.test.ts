@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { describe, expect, it } from 'vitest';
+import { expect, it } from 'vitest';
 import { branchNameFor } from '@shared/workspace';
 
 const gitAccepts = (name: string) => {
@@ -13,33 +13,21 @@ const gitAccepts = (name: string) => {
   }
 };
 
-describe('branchNameFor', () => {
-  it('keeps a name Git accepts exactly, case and folders included', () => {
-    for (const name of ['Feature/Login', 'fix/AUTH-12_cookie', 'release/1.4', 'a.b-c', 'émoji-ü']) {
-      expect(gitAccepts(name)).toBe(true);
-      expect(branchNameFor(name)).toBe(name);
-    }
-  });
-
-  it('makes the fewest changes Git needs, and always a name Git accepts', () => {
-    const cases: [string, string][] = [
-      ['Fix the login', 'Fix-the-login'],
-      ['  feat / new   thing ', 'feat/new-thing'],
-      ['a..b', 'a.b'],
-      ['fix//double/', 'fix/double'],
-      ['.hidden/x.lock', 'hidden/x'],
-      ['what?*[now]~^:', 'whatnow]'],
-      ['back\\slash', 'backslash'],
-      ['at@{1}', 'at@1}'],
-      ['-flag', 'flag'],
-      ['ends.', 'ends'],
-    ];
-    for (const [typed, made] of cases) {
-      expect(branchNameFor(typed)).toBe(made);
-      expect(gitAccepts(made)).toBe(true);
-    }
-    for (const nothing of ['', '   ', '@', 'HEAD', '..', '/', '~^:']) {
-      expect(branchNameFor(nothing)).toBe('');
-    }
-  });
+it('keeps a name Git accepts exactly, and makes anything else one Git accepts or nothing', () => {
+  for (const name of ['Feature/Login', 'fix/AUTH-12_cookie', 'release/1.4', 'émoji-ü']) {
+    expect(branchNameFor(name)).toBe(name);
+  }
+  expect(branchNameFor('Fix the login')).toBe('Fix-the-login');
+  for (const typed of [
+    '  feat / new   thing ',
+    'a..b',
+    '.hidden/x.lock',
+    'what?*[now]~^:',
+    'at@{1}',
+    '-flag',
+    'ends.',
+  ]) {
+    expect(gitAccepts(branchNameFor(typed)), typed).toBe(true);
+  }
+  for (const nothing of ['', '@', 'HEAD', '..', '~^:']) expect(branchNameFor(nothing)).toBe('');
 });

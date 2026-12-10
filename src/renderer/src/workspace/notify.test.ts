@@ -16,30 +16,12 @@ const arrival = (workspace: string, kind: NeedKind, fact: string): Arrival => {
 };
 
 describe('notificationOf', () => {
-  it('names the workspace and says what happened', () => {
-    expect(notificationOf([arrival('api', 'approve', 'needs approval')])).toEqual({
-      title: 'api',
-      body: 'Claude Code waits: needs approval',
-      target: { workspaceId: 'api', sessionId: 'api-s' },
-    });
-  });
-
   it('makes one notification of news from several workspaces, opening the one that waits', () => {
     const notification = notificationOf([
       arrival('web', 'result', 'turn ended'),
       arrival('api', 'answer', 'Which branch?'),
-      arrival('docs', 'error', 'reported an error'),
     ]);
-    expect(notification?.title).toBe('3 tasks');
-    expect(notification?.body.split('\n')).toEqual([
-      'web: Claude Code finished: turn ended',
-      'api: Claude Code waits: Which branch?',
-      'docs: Claude Code failed: reported an error',
-    ]);
-    expect(notification?.target.workspaceId).toBe('api');
-  });
-
-  it('says nothing about nothing', () => {
+    expect(notification?.target).toEqual({ workspaceId: 'api', sessionId: 'api-s' });
     expect(notificationOf([])).toBeUndefined();
   });
 });

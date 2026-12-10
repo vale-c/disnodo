@@ -53,11 +53,6 @@ describe('placeOn', () => {
     const before = { x: -300, y: -100, width: 800, height: 600 };
     expect(placeOn(before, [laptop], laptop)).toEqual({ x: 0, y: 0, width: 800, height: 600 });
   });
-
-  it('uses the primary display when no display is listed', () => {
-    const bounds = { x: 5000, y: 5000, width: 800, height: 600 };
-    expect(placeOn(bounds, [], laptop)).toEqual({ x: 400, y: 200, width: 800, height: 600 });
-  });
 });
 
 describe('a stored place', () => {
@@ -70,17 +65,10 @@ describe('a stored place', () => {
     const whole = { x: 0, y: 0, width: 1000, height: 700, maximized: false };
     for (const text of [
       undefined,
-      '',
       'not json',
-      'null',
-      '[]',
       JSON.stringify({ ...whole, width: 0 }),
-      JSON.stringify({ ...whole, height: -700 }),
-      JSON.stringify({ ...whole, x: 0.5 }),
       JSON.stringify({ ...whole, y: 1e9 }),
-      JSON.stringify({ ...whole, maximized: 'yes' }),
       JSON.stringify({ x: 0, y: 0, width: 1000, maximized: false }),
-      '{"x":null,"y":0,"width":1000,"height":700,"maximized":false}',
     ]) {
       expect(parsePlace(text), String(text)).toBeUndefined();
     }

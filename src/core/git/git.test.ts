@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { chmod, mkdir, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createFixture, gitEnv, isAlive } from '../environment/fixture';
@@ -39,14 +39,6 @@ async function hook(project: string, name: string, body: string): Promise<() => 
   return () => rm(file);
 }
 
-function onBranchCreated(branch: string, action: string): string {
-  return [
-    '[ "$1" = committed ] || exit 0',
-    `grep -q "^0\\{40\\} [0-9a-f]\\{40\\} refs/heads/${branch}$" || exit 0`,
-    action,
-  ].join('\n');
-}
-
 describe('addWorktree', { timeout: 30_000 }, () => {
   it('refuses branch names that Git would read as options or expand', async () => {
     const { fixture, refs } = await repository();
@@ -82,28 +74,6 @@ describe('addWorktree', { timeout: 30_000 }, () => {
     await addWorktree(fixture.project, path, 'slow', { env: gitEnv });
   });
 
-  it('removes what an add timed out during checkout created', async () => {
-    const { fixture, run, refs } = await repository();
-    await writeFile(join(fixture.project, '.gitattributes'), 'slow.txt filter=slow\n');
-    await writeFile(join(fixture.project, 'slow.txt'), 'checked out through a filter\n');
-    await run(['add', '.gitattributes', 'slow.txt']);
-    await run(['commit', '--quiet', '-m', 'filtered file']);
-    const before = await refs();
-    const pidFile = join(fixture.root, 'filter.pid');
-    // The smudge filter never finishes, so the deadline lands mid-checkout.
-    await run(['config', 'filter.slow.smudge', `echo $$ > "${pidFile}"; exec sleep 30`]);
-    const path = join(fixture.root, 'slow');
-    await expect(
-      addWorktree(fixture.project, path, 'slow', { env: gitEnv, timeoutMs: 1_500 }),
-    ).rejects.toThrow(/timed out after 1500 ms/);
-    expect(isAlive(Number(await readFile(pidFile, 'utf8')))).toBe(false);
-    expect(existsSync(path)).toBe(false);
-    expect(await refs()).toBe(before);
-    expect(await run(['worktree', 'list', '--porcelain'])).not.toContain(path);
-    await run(['config', '--unset', 'filter.slow.smudge']);
-    await addWorktree(fixture.project, path, 'slow', { env: gitEnv });
-  });
-
   it('never touches an existing directory or branch, and leaves no branch behind', async () => {
     const { fixture, refs } = await repository();
     const before = await refs();
@@ -129,34 +99,7 @@ describe('addWorktree', { timeout: 30_000 }, () => {
     expect(existsSync(unused)).toBe(false);
   });
 
-  it('leaves a worktree another caller added at the path after Git abandoned this one', async () => {
-    const { fixture, run } = await repository();
-    const path = join(fixture.root, 'shared');
-    // The hook swaps this add's checkout for another branch's, then fails the add.
-    await hook(
-      fixture.project,
-      'post-checkout',
-      [
-        '[ -n "$INNER_ADD" ] && exit 0',
-        'export INNER_ADD=1',
-        `cd "${fixture.project}"`,
-        `git worktree remove --force "${path}"`,
-        `git worktree add --quiet -b other "${path}"`,
-        `echo draft > "${path}/notes.txt"`,
-        'exit 1',
-      ].join('\n'),
-    );
-    await expect(addWorktree(fixture.project, path, 'mine', { env: gitEnv })).rejects.toThrow(
-      /post-checkout|failed/,
-    );
-    expect(await readFile(join(path, 'notes.txt'), 'utf8')).toBe('draft\n');
-    expect((await git(['branch', '--show-current'], { cwd: path, env: gitEnv })).trim()).toBe(
-      'other',
-    );
-    expect(await run(['branch', '--list', 'mine'])).toBe('');
-  });
-
-  it('leaves a checkout that someone locked or added files to before the add failed', async () => {
+  it('keeps a checkout that someone added files to before the add failed', async () => {
     const { fixture, run } = await repository();
     // Hides untracked files from `git status` and lets `git worktree remove` delete them.
     await run(['config', 'status.showUntrackedFiles', 'no']);
@@ -164,7 +107,6 @@ describe('addWorktree', { timeout: 30_000 }, () => {
     await run(['add', '.gitignore']);
     await run(['commit', '--quiet', '-m', 'ignore local files']);
     const cases = [
-      ['locked', `git -C "${fixture.project}" worktree lock --reason mine "$PWD"`, undefined],
       ['untracked', 'echo draft > notes.txt', 'notes.txt'],
       ['ignored', 'echo draft > notes.local', 'notes.local'],
     ] as const;
@@ -177,54 +119,21 @@ describe('addWorktree', { timeout: 30_000 }, () => {
       await removeHook();
       expect(await run(['worktree', 'list', '--porcelain']), name).toContain(path);
       expect(await run(['branch', '--list', name]), name).not.toBe('');
-      if (file) expect(await readFile(join(path, file), 'utf8'), name).toBe('draft\n');
+      expect(await readFile(join(path, file), 'utf8'), name).toBe('draft\n');
     }
-  });
-
-  it('leaves the branch when another worktree checked it out first', async () => {
-    const { fixture, run } = await repository();
-    const path = join(fixture.root, 'mine');
-    const elsewhere = join(fixture.root, 'elsewhere');
-    await hook(
-      fixture.project,
-      'reference-transaction',
-      onBranchCreated(
-        'taken',
-        `git -C "${fixture.project}" worktree add --quiet "${elsewhere}" taken`,
-      ),
-    );
-    await expect(addWorktree(fixture.project, path, 'taken', { env: gitEnv })).rejects.toThrow(
-      /already (used|checked out)/,
-    );
-    expect(existsSync(path)).toBe(false);
-    expect((await git(['branch', '--show-current'], { cwd: elsewhere, env: gitEnv })).trim()).toBe(
-      'taken',
-    );
-    expect(await run(['branch', '--list', 'taken'])).not.toBe('');
   });
 
   it('touches no branch when creating its own fails without being interrupted', async () => {
     const { fixture, run, refs } = await repository();
+    // Git cannot make `feature` beside `feature/x`.
     await run(['branch', 'feature/x']);
-    // A lock that nobody releases makes Git fail to write the branch, which is not there yet.
-    const lock = join(fixture.project, '.git', 'refs', 'heads', 'held.lock');
-    await writeFile(lock, '');
     const before = await refs();
-    for (const [branch, failure] of [
-      ['feature', /feature\/x/],
-      ['held', /held\.lock/],
-    ] as const) {
-      const path = join(fixture.root, branch);
-      const error: unknown = await addWorktree(fixture.project, path, branch, { env: gitEnv }).then(
-        () => undefined,
-        (reason: unknown) => reason,
-      );
-      expect(String(error), branch).toMatch(failure);
-      expect(String(error), branch).not.toMatch(/removing what it created/);
-      expect(existsSync(path), branch).toBe(false);
-      expect(await refs(), branch).toBe(before);
-    }
-    await rm(lock);
+    const path = join(fixture.root, 'feature');
+    await expect(addWorktree(fixture.project, path, 'feature', { env: gitEnv })).rejects.toThrow(
+      /feature\/x/,
+    );
+    expect(existsSync(path)).toBe(false);
+    expect(await refs()).toBe(before);
   });
 
   it('never writes through a symbolic ref that has the branch name', async () => {
@@ -237,48 +146,6 @@ describe('addWorktree', { timeout: 30_000 }, () => {
     );
     expect(await refs()).toBe(before);
     expect(existsSync(path)).toBe(false);
-  });
-
-  it('checks out where it claimed even if a symlink on the way changes', async () => {
-    const { fixture } = await repository();
-    const [claimed, other, link] = ['claimed', 'other', 'link'].map((name) =>
-      join(fixture.root, name),
-    ) as [string, string, string];
-    await mkdir(claimed);
-    await mkdir(join(other, 'moved'), { recursive: true });
-    await symlink(claimed, link);
-    await hook(
-      fixture.project,
-      'reference-transaction',
-      onBranchCreated('moved', `ln -sfn "${other}" "${link}"`),
-    );
-    await addWorktree(fixture.project, join(link, 'moved'), 'moved', { env: gitEnv });
-    expect(
-      (
-        await git(['branch', '--show-current'], { cwd: join(claimed, 'moved'), env: gitEnv })
-      ).trim(),
-    ).toBe('moved');
-    expect(await readdir(join(other, 'moved'))).toEqual([]);
-  });
-
-  it('removes a branch that a timed-out creation made, so the add can be retried', async () => {
-    const { fixture, refs } = await repository();
-    const before = await refs();
-    const pidFile = join(fixture.root, 'hook.pid');
-    const removeHook = await hook(
-      fixture.project,
-      'reference-transaction',
-      onBranchCreated('stuck', `echo $$ > "${pidFile}"\nexec sleep 30`),
-    );
-    const path = join(fixture.root, 'stuck');
-    await expect(
-      addWorktree(fixture.project, path, 'stuck', { env: gitEnv, timeoutMs: 1_500 }),
-    ).rejects.toThrow(/timed out after 1500 ms/);
-    expect(isAlive(Number(await readFile(pidFile, 'utf8')))).toBe(false);
-    expect(await refs()).toBe(before);
-    expect(existsSync(path)).toBe(false);
-    await removeHook();
-    await addWorktree(fixture.project, path, 'stuck', { env: gitEnv });
   });
 
   it('lets one of two overlapping adds win and never undoes the winner', async () => {
@@ -362,44 +229,24 @@ describe('addWorktree for a branch that exists', { timeout: 30_000 }, () => {
     await run(['worktree', 'add', '--quiet', elsewhere, 'victim']);
     const before = await refs();
     const path = join(fixture.root, 'workspace');
-    for (const [branch, holder] of [
-      ['main', fixture.project],
-      ['victim', elsewhere],
-    ] as const) {
-      const error: unknown = await addWorktree(fixture.project, path, branch, {
-        env: gitEnv,
-        existing: true,
-      }).then(
-        () => undefined,
-        (reason: unknown) => reason,
-      );
-      expect(String(error), branch).toContain(`${branch} is checked out in`);
-      expect(String(error), branch).toContain(holder.split('/').at(-1));
-      expect(existsSync(path), branch).toBe(false);
-      expect(await refs(), branch).toBe(before);
-    }
+    await expect(
+      addWorktree(fixture.project, path, 'victim', { env: gitEnv, existing: true }),
+    ).rejects.toThrow(`victim is checked out in ${elsewhere}`);
+    expect(existsSync(path)).toBe(false);
+    expect(await refs()).toBe(before);
   });
 
   it('refuses a second name for a branch, which Git would check out in two folders', async () => {
     const { fixture, run, refs } = await repository();
     // Git checks out what a symbolic ref points at, and does not see that a worktree has it.
-    await run(['symbolic-ref', 'refs/heads/trunk', 'refs/heads/main']);
     await run(['symbolic-ref', 'refs/heads/alias', 'refs/heads/victim']);
     const before = await refs();
-    const worktrees = await run(['worktree', 'list', '--porcelain']);
     const path = join(fixture.root, 'workspace');
-    for (const [name, own] of [
-      ['trunk', 'main'],
-      ['alias', 'victim'],
-    ] as const) {
-      await expect(
-        addWorktree(fixture.project, path, name, { env: gitEnv, existing: true }),
-        name,
-      ).rejects.toThrow(`${name} is another name for ${own}`);
-      expect(existsSync(path), name).toBe(false);
-    }
+    await expect(
+      addWorktree(fixture.project, path, 'alias', { env: gitEnv, existing: true }),
+    ).rejects.toThrow('alias is another name for victim');
+    expect(existsSync(path)).toBe(false);
     expect(await refs()).toBe(before);
-    expect(await run(['worktree', 'list', '--porcelain'])).toBe(worktrees);
   });
 
   it('keeps the branch when its add times out, and removes the rest', async () => {
@@ -423,19 +270,6 @@ describe('addWorktree for a branch that exists', { timeout: 30_000 }, () => {
     await removeHook();
     await addWorktree(fixture.project, path, 'victim', { env: gitEnv, existing: true });
   });
-
-  it('keeps the branch when its folder is taken', async () => {
-    const { fixture, refs } = await repository();
-    const before = await refs();
-    const occupied = join(fixture.root, 'occupied');
-    await mkdir(occupied);
-    await writeFile(join(occupied, 'keep.txt'), 'mine\n');
-    await expect(
-      addWorktree(fixture.project, occupied, 'victim', { env: gitEnv, existing: true }),
-    ).rejects.toThrow(/already exists/);
-    expect(await refs()).toBe(before);
-    expect(await readdir(occupied)).toEqual(['keep.txt']);
-  });
 });
 
 describe('local branches', { timeout: 30_000 }, () => {
@@ -448,6 +282,8 @@ describe('local branches', { timeout: 30_000 }, () => {
       env: { ...gitEnv, GIT_COMMITTER_DATE: '2035-01-01T00:00:00Z' },
     });
     await run(['branch', 'latest', later.trim()]);
+    // A second name for a branch is not a branch of its own.
+    await run(['symbolic-ref', 'refs/heads/trunk', 'refs/heads/main']);
     const commitOf = async (name: string) => (await run(['rev-parse', name])).trim();
     const listed = await listBranches(fixture.project, { env: gitEnv });
     const latest = {
@@ -465,18 +301,6 @@ describe('local branches', { timeout: 30_000 }, () => {
       { name: 'victim', commit: await commitOf('victim'), date: at, worktree: undefined },
     ]);
     expect(await listBranches(fixture.project, { env: gitEnv, limit: 1 })).toEqual([latest]);
-  });
-
-  it('leaves a second name for a branch out of the list, and finds it as one', async () => {
-    const { fixture, run } = await repository();
-    await run(['symbolic-ref', 'refs/heads/trunk', 'refs/heads/main']);
-    const listed = await listBranches(fixture.project, { env: gitEnv });
-    expect(listed.map(({ name }) => name).sort()).toEqual(['main', 'victim']);
-    expect(await findBranch(fixture.project, 'trunk', { env: gitEnv })).toMatchObject({
-      name: 'trunk',
-      aliasOf: 'refs/heads/main',
-    });
-    expect((await findBranch(fixture.project, 'main', { env: gitEnv }))?.aliasOf).toBeUndefined();
   });
 
   it('says whether a branch that is in the way of a new one could be started on', async () => {

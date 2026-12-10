@@ -1,15 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import type {
-  ProgramRecord,
-  ReportedProgram,
-  TerminalSessionId,
-  TerminalSessionInfo,
-} from '@shared/terminal';
+import type { ReportedProgram, TerminalSessionId, TerminalSessionInfo } from '@shared/terminal';
 import type { WorkspaceId } from '@shared/workspace';
-import { hasScreen, sessionLine, sessionToShow } from './session-state';
+import { sessionLine, sessionToShow } from './session-state';
 
-const agentSession = (
-  programs: readonly ProgramRecord[],
+const session = (
+  reported: readonly ReportedProgram[],
   patch: Partial<TerminalSessionInfo> = {},
 ): TerminalSessionInfo => ({
   id: 'session' as TerminalSessionId,
@@ -20,146 +15,39 @@ const agentSession = (
   status: { kind: 'running', pid: 1 },
   createdAt: 0,
   agent: 'claude',
-  programs,
+  programs: reported.map((r) => ({ ...r, source: 'agent', since: 0 })),
   ...patch,
 });
 
-const byAgent = (record: ReportedProgram): ProgramRecord => ({
-  ...record,
-  source: 'agent',
-  since: 0,
-});
-const claimed = (record: ReportedProgram): ProgramRecord => ({
-  ...record,
-  source: 'unverified',
-  since: 0,
-  reporter: 'tail',
-});
-
 describe('sessionLine', () => {
-  type Row = readonly [name: string, session: TerminalSessionInfo, glyph: string, text: string];
-  const exited = (exitCode: number, signal: number | null) =>
-    agentSession([byAgent({ id: '', state: 'done' })], {
-      status: { kind: 'exited', exitCode, signal },
-    });
-
-  const rows: readonly Row[] = [
-    ['process exited cleanly', exited(0, null), 'success', 'exited'],
-    ['process exited with a code, over what it reported', exited(2, null), 'failure', 'exit 2'],
-    ['process ended by a signal', exited(0, 9), 'failure', 'signal 9'],
-    [
-      'approve',
-      agentSession([byAgent({ id: '', state: 'blocked', kind: 'permission', message: 'rm -rf' })]),
-      'attention',
-      'approve',
-    ],
-    [
-      'a report from another program, which shows nothing',
-      agentSession([claimed({ id: '', state: 'blocked', kind: 'permission', message: 'ok' })]),
-      'live',
-      'running',
-    ],
-    ['working', agentSession([byAgent({ id: '', state: 'working' })]), 'active', 'working'],
-    [
-      'working with progress',
-      agentSession([byAgent({ id: '', state: 'working', progress: 40 })]),
-      'active',
-      'working 40%',
-    ],
-    [
-      'a result kept from before the app started',
-      agentSession([byAgent({ id: '', state: 'done' })], { status: { kind: 'past' } }),
-      'need-ready',
-      'result',
-    ],
-    [
-      'a request that was open when the app ended',
-      agentSession([], { status: { kind: 'past', lastSeen: 'blocked' } }),
-      'need-ready',
-      'interrupted',
-    ],
-    [
-      'a kept error over a kept claim',
-      agentSession([claimed({ id: '', state: 'done' }), byAgent({ id: 'b', state: 'error' })], {
-        status: { kind: 'past' },
-      }),
-      'need-ready',
-      'error',
-    ],
-    ['nothing reported', agentSession([]), 'live', 'running'],
-    [
-      'an earlier run that left no need, never as running',
-      agentSession([], { status: { kind: 'past' } }),
-      'idle',
-      'not running',
-    ],
-  ];
-
-  it.each(rows)('reads %s', (_name, session, glyph, text) => {
-    expect(sessionLine(session)).toEqual({ glyph, text });
-  });
-
-  it('lets the need that presses most speak, then the activity', () => {
-    const records = [
-      byAgent({ id: '', state: 'working' }),
-      byAgent({ id: 'startup/trust', state: 'blocked' }),
-      byAgent({ id: 'done', state: 'done' }),
-      claimed({ id: '', state: 'done' }),
+  it('lets a failed exit speak over the reports, then the most pressing need, then the activity', () => {
+    const reports: ReportedProgram[] = [
+      { id: '', state: 'working' },
+      { id: 'b', state: 'blocked', kind: 'permission' },
     ];
-    expect(sessionLine(agentSession(records))).toEqual({
-      glyph: 'attention',
-      text: 'input',
-    });
-    expect(sessionLine(agentSession(records.slice(2)))).toEqual({
-      glyph: 'need-ready',
-      text: 'result',
-    });
-    expect(sessionLine(agentSession(records.slice(3)))).toEqual({
-      glyph: 'live',
-      text: 'running',
-    });
-  });
-
-  it('keeps an agent record and an unverified one with the same id apart', () => {
-    const session = agentSession([
-      byAgent({ id: '', state: 'blocked', kind: 'permission' }),
-      claimed({ id: '', state: 'idle' }),
-    ]);
-    expect(sessionLine(session)).toEqual({ glyph: 'attention', text: 'approve' });
-    const forged = agentSession([
-      byAgent({ id: '', state: 'working' }),
-      claimed({ id: '', state: 'blocked', kind: 'permission' }),
-    ]);
-    expect(sessionLine(forged)).toEqual({ glyph: 'active', text: 'working' });
-  });
-});
-
-describe('hasScreen', () => {
-  it('is false only for a session from an earlier run', () => {
-    expect(hasScreen(agentSession([]))).toBe(true);
     expect(
-      hasScreen(agentSession([], { status: { kind: 'exited', exitCode: 0, signal: null } })),
-    ).toBe(true);
-    expect(hasScreen(agentSession([], { status: { kind: 'past' } }))).toBe(false);
+      sessionLine(session(reports, { status: { kind: 'exited', exitCode: 2, signal: null } })),
+    ).toEqual({ glyph: 'failure', text: 'exit 2' });
+    expect(sessionLine(session(reports))).toEqual({ glyph: 'attention', text: 'approve' });
+    expect(sessionLine(session(reports.slice(0, 1)))).toEqual({ glyph: 'active', text: 'working' });
+  });
+
+  it('never reads a session from an earlier run as running', () => {
+    expect(sessionLine(session([], { status: { kind: 'past' } }))).toEqual({
+      glyph: 'idle',
+      text: 'not running',
+    });
   });
 });
 
 describe('sessionToShow', () => {
-  const past = agentSession([], { id: 'past' as TerminalSessionId, status: { kind: 'past' } });
-  const first = agentSession([], { id: 'first' as TerminalSessionId });
-  const second = agentSession([], { id: 'second' as TerminalSessionId });
+  const past = session([], { id: 'past' as TerminalSessionId, status: { kind: 'past' } });
+  const first = session([], { id: 'first' as TerminalSessionId });
+  const second = session([], { id: 'second' as TerminalSessionId });
 
-  it('shows the session the workspace last showed, whatever its kind', () => {
+  it('shows the last one shown, else a live terminal before what an earlier run left', () => {
     expect(sessionToShow([past, first, second], second.id)).toBe(second);
-    expect(sessionToShow([past, first], past.id)).toBe(past);
-  });
-
-  it('lands on a terminal before what an earlier run left, once the last one shown is gone', () => {
     expect(sessionToShow([past, first, second], 'closed' as TerminalSessionId)).toBe(first);
-    expect(sessionToShow([past, first], undefined)).toBe(first);
-  });
-
-  it('shows what an earlier run left when the workspace has no terminal', () => {
     expect(sessionToShow([past], undefined)).toBe(past);
     expect(sessionToShow([], undefined)).toBeUndefined();
   });

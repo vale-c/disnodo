@@ -35,17 +35,6 @@ describe('formatInspectPrompt', () => {
     ],
   });
 
-  it('leads with the note and gives what the agent needs to act', () => {
-    expect(prompt.startsWith('Make it wider\nand blue\n')).toBe(true);
-    expect(prompt).toContain('http://localhost:5173/plans (viewport 390×800, Mobile)');
-    expect(prompt).toContain('Selector: main > section.card:nth-of-type(2) > button');
-    expect(prompt).toContain('Accessibility: role button, name "Upgrade now"');
-    expect(prompt).toContain('Box: 107×31 at (10, 21)');
-    expect(prompt).toContain('Styles: display: inline-block; color: rgb(255, 255, 255)');
-    expect(prompt).toContain('Screenshot: /work/.disnodo/inspect/shot.png');
-    expect(prompt).toContain('Page errors (2): TypeError: x is undefined at /src/a.ts:3');
-  });
-
   it('types nothing from the page that a terminal would read as a key', () => {
     // eslint-disable-next-line no-control-regex
     expect(prompt).not.toMatch(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/);

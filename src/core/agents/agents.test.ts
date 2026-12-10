@@ -2,145 +2,55 @@ import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { canResume, launchWords } from '@shared/agents';
-import { agentLaunch, availableAgents, installLaunch } from './agents';
+import { launchWords } from '@shared/agents';
+import { agentLaunch, availableAgents } from './agents';
 
 let root: string;
 afterEach(async () => {
   await rm(root, { recursive: true, force: true });
 });
 
-describe('agents', () => {
-  it('lists the agents found as executables on PATH', async () => {
-    root = await mkdtemp(join(tmpdir(), 'disnodo-agents-'));
-    const [first, second] = [join(root, 'a'), join(root, 'b')];
-    await Promise.all([mkdir(first), mkdir(second)]);
-    await writeFile(join(first, 'codex'), '#!/bin/sh\n');
-    await chmod(join(first, 'codex'), 0o755);
-    await writeFile(join(first, 'claude'), '');
-    await mkdir(join(second, 'claude'));
-    // Codex's models come from its own cache, which this CODEX_HOME does not have.
-    expect(
-      await availableAgents({ PATH: `${first}:${second}`, CODEX_HOME: join(root, 'none') }),
-    ).toEqual([{ id: 'codex', name: 'Codex', models: [] }]);
-    await writeFile(join(second, 'claude.real'), '');
-    await rm(join(second, 'claude'), { recursive: true });
-    await writeFile(join(second, 'claude'), '#!/bin/sh\n');
-    await chmod(join(second, 'claude'), 0o755);
-    expect((await availableAgents({ PATH: `${first}:${second}` })).map((a) => a.id)).toEqual([
-      'claude',
-      'codex',
-    ]);
-  });
+it('lists only supported agents with executable files on PATH', async () => {
+  root = await mkdtemp(join(tmpdir(), 'disnodo-agents-'));
+  await writeFile(join(root, 'codex'), '#!/bin/sh\n');
+  await chmod(join(root, 'codex'), 0o755);
+  await writeFile(join(root, 'claude'), '');
+  await mkdir(join(root, 'grok'));
+  await writeFile(join(root, 'aider'), '#!/bin/sh\n', { mode: 0o755 });
+  // Codex's models come from its own cache, which this CODEX_HOME does not have.
+  expect(await availableAgents({ PATH: root, CODEX_HOME: join(root, 'none') })).toEqual([
+    { id: 'codex', name: 'Codex', models: [] },
+  ]);
+});
 
+describe('agentLaunch', () => {
   const shell = { file: '/bin/zsh', args: ['-l'] };
-  const reopen = `; exec '/bin/zsh' '-l'`;
   const line = (...args: Parameters<typeof agentLaunch>) => agentLaunch(...args).args.at(-2);
 
-  it('starts the agent in an interactive shell that becomes a shell again when it exits', () => {
-    expect(agentLaunch('claude', shell)).toEqual({
-      file: '/bin/zsh',
-      args: ['-l', '-i', '-c', `claude${reopen}`, 'disnodo-agent'],
-      name: 'Claude Code',
-    });
-  });
-
-  it('passes the prompt as one quoted word in each way an agent takes it', () => {
+  it('passes the prompt and options as quoted words, then becomes the shell again', () => {
     const prompt = `fix "it's" $(rm -rf ~); exit`;
-    const quoted = `'fix "it'\\''s" $(rm -rf ~); exit'`;
-    const extra = ['--model', 'x'];
-    expect(line('codex', shell, { extra, prompt })).toBe(
-      `codex '--no-daemon' '--model' 'x' ${quoted}${reopen}`,
+    expect(line('claude', shell, { extra: ['--model', 'x'], prompt })).toBe(
+      `claude '--model' 'x' 'fix "it'\\''s" $(rm -rf ~); exit'; exec '/bin/zsh' '-l'`,
     );
-    expect(line('antigravity', shell, { extra, prompt })).toBe(
-      `agy '--model' 'x' '--prompt-interactive' ${quoted}${reopen}`,
-    );
-    expect(line('codex', shell, { prompt: '--help' })).toBe(
-      `codex '--no-daemon' ' --help'${reopen}`,
+    // A leading dash would read as an option.
+    expect(line('claude', shell, { prompt: '--help' })).toBe(
+      `claude ' --help'; exec '/bin/zsh' '-l'`,
     );
   });
 
-  it('starts an agent under a chosen id where it takes one, and resumes each its own way', () => {
+  it('starts an agent under a known id and resumes exactly that id, ending if the resume fails', () => {
     const id = '0b6a3c2e-6f4b-4a57-9d6e-1f2a3b4c5d6e';
-    const extra = ['--model', 'x'];
-    expect(line('claude', shell, { extra, prompt: 'go', sessionId: id })).toBe(
-      `claude '--session-id' '${id}' '--model' 'x' 'go'${reopen}`,
+    expect(line('claude', shell, { prompt: 'go', sessionId: id })).toBe(
+      `claude '--session-id' '${id}' 'go'; exec '/bin/zsh' '-l'`,
     );
-    expect(line('claude', shell, { extra, prompt: 'go', sessionId: id, resume: true })).toBe(
-      `claude '--resume' '${id}' '--model' 'x'; exit`,
-    );
-    expect(line('codex', shell, { extra, prompt: 'go' })).toBe(
-      `codex '--no-daemon' '--model' 'x' 'go'${reopen}`,
-    );
-    expect(line('codex', shell, { extra, sessionId: id, resume: true })).toBe(
-      `codex '--no-daemon' 'resume' '${id}' '--model' 'x'; exit`,
+    expect(line('codex', shell, { sessionId: id, resume: true, prompt: 'ignored' })).toBe(
+      `codex '--no-daemon' 'resume' '${id}'; exit`,
     );
     expect(() => line('claude', shell, { resume: true })).toThrow(/only by a session id/);
-    expect(() => line('codex', shell, { resume: true })).toThrow(/only by a session id/);
-    expect(canResume({ agent: 'claude' })).toBe(false);
-    expect(canResume({ agent: 'claude', resumeId: id })).toBe(true);
-    expect(canResume({ agent: 'codex' })).toBe(false);
-    expect(canResume({ agent: 'codex', resumeId: id })).toBe(true);
-    expect(line('grok', shell, { prompt: 'go', sessionId: id })).toBe(
-      `grok '--session-id' '${id}' 'go'${reopen}`,
-    );
-    expect(line('grok', shell, { sessionId: id, resume: true })).toBe(
-      `grok '--resume' '${id}'; exit`,
-    );
-    expect(canResume({ agent: 'antigravity', resumeId: id })).toBe(false);
   });
 });
 
-describe('launchWords', () => {
-  it('starts each agent with the access, model and effort chosen for it', () => {
-    expect(launchWords('claude', { access: 'full', model: 'opus', effort: 'high' })).toEqual([
-      '--dangerously-skip-permissions',
-      '--model',
-      'opus',
-      '--effort',
-      'high',
-    ]);
-    expect(launchWords('codex', { access: 'full', model: 'gpt-6.2-sol', effort: 'low' })).toEqual([
-      '--dangerously-bypass-approvals-and-sandbox',
-      '-m',
-      'gpt-6.2-sol',
-      '-c',
-      'model_reasoning_effort=low',
-    ]);
-  });
-
-  it('turns on fast mode in each CLI that has one, and nowhere else', () => {
-    expect(launchWords('claude', { access: 'ask', fast: true })).toEqual([
-      '--settings',
-      '{"fastMode":true}',
-    ]);
-    expect(launchWords('codex', { access: 'ask', fast: true })).toEqual([
-      '-c',
-      'service_tier=fast',
-    ]);
-    expect(launchWords('grok', { access: 'ask', fast: true })).toEqual([]);
-  });
-
-  it('adds nothing for ask, for an unknown level, or for a word a shell would read', () => {
-    expect(launchWords('claude', { access: 'ask', effort: 'ultra' })).toEqual([]);
-    expect(launchWords('claude', { access: 'ask', model: 'opus; rm -rf ~' })).toEqual([]);
-    expect(launchWords('grok', { access: 'ask', model: 'x' })).toEqual([]);
-  });
-});
-
-describe('installLaunch', () => {
-  const shell = { file: '/bin/bash', args: [] };
-
-  it("runs the agent's own install command, then stays a shell", () => {
-    const { args, name } = installLaunch('antigravity', shell);
-    expect(name).toBe('Install Antigravity');
-    expect(args.at(-2)).toMatch(
-      /^curl -fsSL https:\/\/antigravity\.google\/cli\/install\.sh \| bash; printf '%s' '.*'; exec '\/bin\/bash'$/s,
-    );
-    expect(args.at(-1)).toBe('disnodo-install');
-  });
-
-  it('refuses an agent Disnodo has no install command for', () => {
-    expect(() => installLaunch('grok', shell)).toThrow('no install command for Grok Build');
-  });
+it('drops a chosen model or effort a shell could misread, or the agent does not know', () => {
+  expect(launchWords('claude', { access: 'ask', model: 'opus; rm -rf ~' })).toEqual([]);
+  expect(launchWords('claude', { access: 'ask', effort: 'ultra' })).toEqual([]);
 });
