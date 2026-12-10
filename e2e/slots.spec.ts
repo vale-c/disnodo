@@ -18,7 +18,6 @@ const focusNow = (page: Page) =>
     };
   });
 
-// A fast typist's keys after a switch would otherwise run in the worktree that was left.
 test('keys typed straight after a jump never reach the terminal that was left', async () => {
   const launched = await launchWorkspace({}, { session: false });
   try {
@@ -53,13 +52,11 @@ test('keys typed straight after a jump never reach the terminal that was left', 
     expect(await focusNow(page)).toMatchObject({ element: 'textarea', terminalVisible: true });
     expect(await firstReceived('back-a')).not.toContain('qq');
 
-    // Empty has no session, so nothing takes focus from the terminal that is hidden.
     await burst(page, 3, 'qqb');
     await expect(rows(page).nth(2)).toHaveAttribute('aria-current', 'true');
     expect((await focusNow(page)).inTerminal).toBe(false);
     expect(await firstReceived('back-b')).not.toContain('qq');
 
-    // The palette's route to the same workspace, with the letters behind Enter.
     await page.keyboard.press(chords.palette);
     const palette = page.getByRole('dialog', { name: 'Command palette' });
     await expect(palette.getByRole('combobox')).toBeFocused();
@@ -70,7 +67,6 @@ test('keys typed straight after a jump never reach the terminal that was left', 
     expect((await focusNow(page)).inTerminal).toBe(false);
     expect(await firstReceived('back-p')).not.toContain('qq');
 
-    // A slot key over the open palette closes it for good: Enter behind the key runs nothing.
     await page.keyboard.press(chords.palette);
     await expect(palette.getByRole('combobox')).toBeFocused();
     await page.keyboard.type('Archive');

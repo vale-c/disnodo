@@ -1,7 +1,5 @@
 #!/usr/bin/env node
-// A stand-in for an agent CLI that takes pastes the way Claude Code and Codex do: it turns on
-// bracketed paste, records every byte it reads to the file named by its argument, and shows
-// what was pasted, so a test can check exactly what reached the program.
+// A stand-in agent CLI with bracketed paste on: it logs every byte it reads to the file it is given.
 import { appendFileSync } from 'node:fs';
 import process from 'node:process';
 

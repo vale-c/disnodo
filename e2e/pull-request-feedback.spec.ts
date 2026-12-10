@@ -2,7 +2,6 @@ import { expect, test } from '@playwright/test';
 import { terminalText, waitForTerminal } from './ui';
 import { launchWorkspace } from './workspace';
 
-/** The pull request as the fake `gh` reports it: a failed Actions job, and changes requested. */
 const pullRequest = {
   number: 7,
   url: 'https://github.com/acme/app/pull/7',
@@ -53,7 +52,6 @@ const threads = {
   },
 };
 
-// A failed job's log as `gh run view --log-failed` prints it, with a color code and a group.
 const log = [
   'unit tests\tRun tests\t2026-12-08T10:00:00.0000000Z ##[group]Run pnpm test',
   'unit tests\tRun tests\t2026-12-08T10:00:01.0000000Z \x1b[31mFAIL\x1b[0m login.test.ts expected 401',
@@ -83,12 +81,10 @@ test('a failed check and a review comment reach the agent from the pull requestâ
     const pr = page.getByRole('group', { name: 'Pull request #7' });
     await pr.getByRole('button', { name: 'checks fail' }).click();
     const failures = page.getByRole('dialog', { name: '1 check fails' });
-    // What will be sent shows first: the log's end, without its colors or columns.
     await expect(failures).toContainText('FAIL login.test.ts expected 401');
     await expect(failures).not.toContainText('lint');
     await failures.getByRole('button', { name: 'Send failures to agent' }).click();
     await expect(failures).toBeHidden();
-    // The paste arrives line by line; the last one says it all came.
     await waitForTerminal(page, /ok ##\[error\]Process completed with exit code 1\./);
     const sent = await terminalText(page);
     expect(sent).toContain('ok These checks fail on pull request #7');

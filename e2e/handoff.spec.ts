@@ -29,7 +29,6 @@ test('a session’s work goes to another agent as the note the developer edited,
     const note = composer.getByRole('textbox', { name: 'Handoff note' });
     const terminalFocused = window.locator('[data-testid="terminal"]:visible textarea');
 
-    // From the palette, and Esc leaves everything as it was.
     await window.keyboard.press(chords.palette);
     await window.keyboard.type('Hand off');
     await window.keyboard.press('Enter');
@@ -45,7 +44,6 @@ test('a session’s work goes to another agent as the note the developer edited,
       .getByRole('button', { name: `running ${original.title}`, exact: true })
       .click({ button: 'right' });
     await window.getByRole('menuitem', { name: 'Hand off to…' }).click();
-    // Another provider is offered first, and holds the keyboard.
     await expect(composer.getByRole('radio', { name: 'Codex' })).toBeChecked();
     await expect(composer.getByRole('radio', { name: 'Codex' })).toBeFocused();
     await expect(note).toHaveValue(/^Handoff from Claude Code/);
@@ -62,11 +60,9 @@ test('a session’s work goes to another agent as the note the developer edited,
     await note.press('Enter');
     await expect(composer).toBeHidden();
 
-    // The receiving agent got exactly the edited note as its first prompt.
     await expect
       .poll(async () => (await shim.codexRuns()).map((run) => run.at(-1)))
       .toEqual([edited]);
-    // The original session runs on, beside the new one, which has the keyboard.
     await expect
       .poll(async () => (await listSessions(window)).map((s) => [s.agent, s.status.kind]))
       .toEqual([

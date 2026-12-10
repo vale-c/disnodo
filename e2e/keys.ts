@@ -11,24 +11,11 @@ export const chords = {
   palette: mac ? 'Meta+k' : 'Control+Shift+p',
 };
 
-/** A chord of the application, pressed with its modifiers held. */
-export interface AppChord {
-  readonly code: string;
-  readonly key: string;
-  readonly virtualKey: number;
-}
-
 /**
- * Keys with no wait between them: a number is that slot's chord, an `AppChord`
- * is pressed with Ctrl+Shift (⇧⌘ on macOS), 'Enter' and 'Escape' are those
- * keys, and any other text is typed letter by letter. Playwright's keyboard
- * waits for each key, which gives the window a frame to move focus; a fast
- * typist, or a busy window, does not.
+ * Slot chords (numbers), Enter and letters with no wait between them. Playwright's keyboard waits
+ * for each key, which gives the window a frame to move focus; a fast typist does not.
  */
-export async function burst(
-  page: Page,
-  ...keys: readonly (number | string | AppChord)[]
-): Promise<void> {
+export async function burst(page: Page, ...keys: readonly (number | string)[]): Promise<void> {
   const session = await page.context().newCDPSession(page);
   const held = mac
     ? { code: 'MetaLeft', key: 'Meta', virtualKey: 91, bit: 4 }
@@ -62,16 +49,6 @@ export async function burst(
     key('keyDown', 'Enter', 'Enter', 13, 0, '\r'),
     key('keyUp', 'Enter', 'Enter', 13, 0),
   ];
-  const escape = () => [
-    key('rawKeyDown', 'Escape', 'Escape', 27, 0),
-    key('keyUp', 'Escape', 'Escape', 27, 0),
-  ];
-  // Shift is 8, with Meta (4) on macOS and Ctrl (2) elsewhere.
-  const appModifiers = mac ? 12 : 10;
-  const appChord = ({ code, key: name, virtualKey }: AppChord) => [
-    key('rawKeyDown', code, name, virtualKey, appModifiers),
-    key('keyUp', code, name, virtualKey, appModifiers),
-  ];
   const letters = (text: string) =>
     Array.from(text).flatMap((letter) => {
       const upper = letter.toUpperCase();
@@ -82,9 +59,7 @@ export async function burst(
     await Promise.all(
       keys.flatMap((next) => {
         if (typeof next === 'number') return chord(next);
-        if (typeof next !== 'string') return appChord(next);
-        if (next === 'Enter') return enter();
-        return next === 'Escape' ? escape() : letters(next);
+        return next === 'Enter' ? enter() : letters(next);
       }),
     );
   } finally {

@@ -12,7 +12,6 @@ import { processesMentioning } from './processes';
 import { typeInTerminal, waitForTerminal } from './ui';
 import { launchWorkspace, nodeCommand, viteCommand } from './workspace';
 
-/** A workspace whose approved recipe serves the preview fixture, through a command only the login shell finds. */
 const launchPreview = (mode = 'development') =>
   launchWorkspace(
     {},
@@ -56,7 +55,6 @@ test('the preview shows the running page with no privileges', async () => {
       geolocation: 'denied',
     });
 
-    // Navigation away from the service's origin is refused.
     await evaluateInPreview(app, `location.href = 'http://127.0.0.1:9/'; true`);
     await page.waitForTimeout(500);
     expect((await page.evaluate(() => window.disnodo.preview.state()))?.url).toBe(state.url);
@@ -66,7 +64,6 @@ test('the preview shows the running page with no privileges', async () => {
 });
 
 test('an empty error page says what answered instead of showing white', async () => {
-  // Answers on PORT as a storage emulator does: 403 and nothing else.
   const server = `require('http').createServer((q, s) => { s.statusCode = 403; s.end(); }).listen(process.env.PORT, '127.0.0.1')`;
   const launched = await launchWorkspace(
     {},
@@ -118,7 +115,6 @@ test('closing the window with the preview open quits cleanly and stops the serve
 });
 
 test('a server started in the workspace is offered, any local one loads from the address bar with history, and nothing else loads', async () => {
-  // Outside the workspace, as another program on the machine.
   const outside = createServer((request, response) => {
     response.setHeader('content-type', 'text/html');
     response.end(`<title>${request.url}</title><h1 id="path">${request.url}</h1>`);
@@ -172,7 +168,6 @@ test('a server started in the workspace is offered, any local one loads from the
     await page.getByRole('button', { name: 'Forward', exact: true }).click();
     await expect(address).toHaveValue(`localhost:${outsidePort}/second`);
 
-    // A repeated error counts once, until the page loads again.
     await evaluateInPreview(
       app,
       `console.error('boom'); console.error('boom'); setTimeout(() => { throw new Error('kaboom'); }); true`,
@@ -182,7 +177,6 @@ test('a server started in the workspace is offered, any local one loads from the
     await page.getByRole('button', { name: 'Reload', exact: true }).click();
     await expect(errors).toHaveCount(0);
 
-    // The field refuses what is not local, and so does the runtime whatever the window asks.
     await address.fill('example.com');
     await address.press('Enter');
     await expect(address).toHaveAttribute('aria-invalid', 'true');

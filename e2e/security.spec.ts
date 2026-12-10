@@ -85,9 +85,7 @@ test('new windows and foreign navigation are denied', async () => {
   }));
   expect(opened).toEqual({ windows: 1, foreign: [] });
 
-  // The refused navigation leaves the page, and its terminal streams, in place.
-  // Playwright's input actions would wait on the cancelled navigation, so this
-  // types through the bridge instead.
+  // Playwright's input actions would wait on the cancelled navigation.
   await page.evaluate(async () => {
     const [session] = await window.disnodo.terminal.list();
     if (session) window.disnodo.terminal.input(session.id, 'echo still-streaming-$((40 + 2))\r');
@@ -114,14 +112,12 @@ test('only web addresses leave for the browser, and the window names no command'
     });
   }
   expect(await openedInBrowser(app)).toEqual([]);
-  // What is handed over is the address as the runtime read it.
   expect(await page.evaluate(() => window.disnodo.openLink('https://example.com/a b'))).toEqual({
     ok: true,
     value: undefined,
   });
   expect(await openedInBrowser(app)).toEqual(['https://example.com/a%20b']);
 
-  // An editor is one of a fixed list. A file or a command line is not a payload any handler reads.
   for (const editor of ['/bin/sh', 'sh -c id', 'code --wait', '../../bin/sh']) {
     await expect(
       page.evaluate(([id, named]) => window.disnodo.workspaces.openInEditor(id, named as never), [
@@ -135,7 +131,6 @@ test('only web addresses leave for the browser, and the window names no command'
       editor,
     ).rejects.toThrow();
   }
-  // A workspace that serves no page has none to open, whatever the window holds.
   expect(await page.evaluate((id) => window.disnodo.workspaces.openPage(id), workspace.id)).toEqual(
     { ok: false, error: 'That workspace is not serving a page.' },
   );
