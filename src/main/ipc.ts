@@ -1,13 +1,16 @@
-import { ipcMain, type IpcMainEvent, type IpcMainInvokeEvent, type WebContents } from 'electron';
+import {
+  BrowserWindow,
+  ipcMain,
+  type IpcMainEvent,
+  type IpcMainInvokeEvent,
+  type WebContents,
+} from 'electron';
 import type { z } from 'zod';
 import { WorkspaceError } from '../core/workspace/errors';
-import type { CommandResult } from '@shared/ipc';
+import type { CommandResult, RendererEvents } from '@shared/ipc';
 import { originOf } from '@shared/origin';
 
-/**
- * Registers IPC handlers that only answer the application renderer's main
- * frame and parse every payload before it reaches a handler.
- */
+/** Answers only the application renderer's main frame, and parses every payload first. */
 export class IpcRouter {
   readonly #trustedOrigin: string;
 
@@ -15,7 +18,6 @@ export class IpcRouter {
     this.#trustedOrigin = trustedOrigin;
   }
 
-  /** Request/response channel. Untrusted senders and invalid payloads reject. */
   handle<Schema extends z.ZodType>(
     channel: string,
     schema: Schema,
@@ -27,7 +29,6 @@ export class IpcRouter {
     });
   }
 
-  /** Fire-and-forget channel. Untrusted senders and invalid payloads are dropped and logged. */
   on<Schema extends z.ZodType>(
     channel: string,
     schema: Schema,
@@ -57,7 +58,37 @@ export class IpcRouter {
   }
 }
 
-/** Runs a command, turning a failure into a message for the user. */
+type Payload<Channel extends keyof RendererEvents> = RendererEvents[Channel] extends undefined
+  ? []
+  : [RendererEvents[Channel]];
+
+export function send<Channel extends keyof RendererEvents>(
+  contents: WebContents,
+  channel: Channel,
+  ...payload: Payload<Channel>
+): void {
+  if (!contents.isDestroyed()) contents.send(channel, ...payload);
+}
+
+export function broadcast<Channel extends keyof RendererEvents>(
+  channel: Channel,
+  ...payload: Payload<Channel>
+): void {
+  for (const window of BrowserWindow.getAllWindows()) send(window.webContents, channel, ...payload);
+}
+
+/** Runs `run` once, `ms` after the first call of a burst. */
+export function coalesce(ms: number, run: () => void): () => void {
+  let timer: NodeJS.Timeout | undefined;
+  return () => {
+    timer ??= setTimeout(() => {
+      timer = undefined;
+      run();
+    }, ms);
+  };
+}
+
+/** Turns a failure into a message for the user. */
 export async function attempt<T>(action: () => T | Promise<T>): Promise<CommandResult<T>> {
   try {
     return { ok: true, value: await action() };

@@ -11,17 +11,22 @@ import type { SetupResult, StartResult } from '../core/environment/environment';
 import type { ProviderReport } from '@shared/agents';
 import { editorIds, editorNames, type EditorChoice } from '@shared/editor';
 import { channels, type StartOutcome } from '@shared/ipc';
-import { workspaceNameLimit, type ProjectId, type WorkspaceId } from '@shared/workspace';
+import {
+  workspaceNameLimit,
+  type ProjectId,
+  type ProjectInfo,
+  type WorkspaceId,
+} from '@shared/workspace';
 import { openInBrowser } from './browser';
 import { confirmEnding } from './confirmation';
-import { attempt, type IpcRouter } from './ipc';
+import { attempt, broadcast, coalesce, type IpcRouter } from './ipc';
 import type { TerminalBridge } from './terminal-bridge';
 
 const workspaceId = z.uuid().transform((id) => id as WorkspaceId);
 const projectId = z.uuid().transform((id) => id as ProjectId);
 const fingerprint = z.string().regex(/^[0-9a-f]{64}$/);
 const command = z.string().max(4_096);
-// The window names an editor from this list and nothing else: never a command or a file.
+// Never a command or a file.
 const editor = z.enum(editorIds);
 
 const schemas = {
@@ -32,29 +37,27 @@ const schemas = {
     .transform((request) => ({ again: request?.again ?? false })),
   workspace: z.object({ id: workspaceId }),
   ship: z.object({ id: workspaceId, message: z.string().max(20_000).nullable() }),
-  // A path inside the checkout; the manager refuses one that leaves it.
+  // The manager refuses a path that leaves the checkout.
   file: z.object({ id: workspaceId, path: z.string().min(1).max(4_096) }),
-  // The core refuses more than it saves; this only bounds the message.
   writeFile: z.object({
     id: workspaceId,
     path: z.string().min(1).max(4_096),
     text: z.string().max(4 * 1024 * 1024),
-    version: z.string().regex(/^[0-9a-f]{64}$/),
+    version: fingerprint,
   }),
   delete: z.object({
     id: workspaceId,
-    // The fingerprint of the changes the user saw and chose to lose; null for none.
+    // The fingerprint of the changes the user agreed to lose.
     discard: z.string().max(128).nullable(),
   }),
   project: z.object({ id: projectId }),
   clone: z.object({ source: z.string().min(1).max(2048) }),
-  newProject: z.object({ name: z.string().min(1).max(100) }),
+  create: z.object({ name: z.string().min(1).max(100) }),
   rename: z.object({ id: workspaceId, name: z.string().max(workspaceNameLimit) }),
   move: z.object({ id: workspaceId, towards: z.enum(['start', 'end']) }),
   editor: z.object({ editor }),
   openInEditor: z.object({ id: workspaceId, editor }),
-  // A branch's name is a path below the repository, so it is no longer than a path can be.
-  create: z.object({
+  newWorkspace: z.object({
     projectId,
     name: z.string().max(workspaceNameLimit),
     branch: z.string().min(1).max(4_096).optional(),
@@ -73,9 +76,6 @@ const schemas = {
   output: z.object({ id: workspaceId, since: z.number().int().nonnegative() }),
 };
 
-/** Coalesces bursts of state changes, and output per workspace, into one notification. */
-const invalidationDelayMs = 50;
-const outputDelayMs = 100;
 /** How long deleting waits for the workspace's terminals to exit after hanging them up. */
 const terminalExitGraceMs = 5_000;
 
@@ -83,18 +83,16 @@ interface WorkspaceBridgeOptions {
   readonly manager: WorkspaceManager;
   readonly terminals: TerminalHost;
   readonly terminalBridge: TerminalBridge;
-  /** The login shell's environment, where agents and editors are looked up. */
+  /** The login shell's, where agents and editors are looked up. */
   readonly environment: () => Promise<NodeJS.ProcessEnv>;
-  /** Reads the login shell's environment again, for a tool installed since. */
+  /** For a tool installed since. */
   readonly rereadEnvironment: () => Promise<NodeJS.ProcessEnv>;
   readonly preferences: Preferences;
 }
 
-/** Connects the renderer to projects, workspaces and their environments. */
 export function registerWorkspaceBridge(router: IpcRouter, options: WorkspaceBridgeOptions): void {
   const { manager, terminals, terminalBridge, preferences } = options;
 
-  /** Asks first when the action would end jobs running in the workspaces' terminals. */
   const mayEndJobsIn = async (
     ids: readonly WorkspaceId[],
     ending: { kind: 'archive' | 'forget'; name: string },
@@ -112,7 +110,7 @@ export function registerWorkspaceBridge(router: IpcRouter, options: WorkspaceBri
     return mayEndJobsIn([id], { kind, name }, contents);
   };
 
-  /** Closes the workspace's terminals. Resolves true once their processes have all exited. */
+  /** True once every process has exited. */
   const closeSessionsOf = (id: WorkspaceId): Promise<boolean> => {
     const exits = terminals
       .list()
@@ -131,25 +129,37 @@ export function registerWorkspaceBridge(router: IpcRouter, options: WorkspaceBri
   router.handle(channels.projectList, schemas.none, () => manager.projects());
   router.handle(channels.projectAdd, schemas.none, (_payload, contents) =>
     attempt(async () => {
-      const folder = await chooseFolder(contents);
+      const folder = await chooseFolder(contents, {
+        title: 'Add a project',
+        buttonLabel: 'Add project',
+        properties: ['openDirectory'],
+      });
       return folder === undefined ? null : manager.addProject(folder);
     }),
   );
+  /** Asks for the folder the project goes in, opening where the last one went. */
+  const inNewFolder = (
+    contents: WebContents,
+    buttonLabel: string,
+    make: (parent: string) => Promise<ProjectInfo>,
+  ) =>
+    attempt(async () => {
+      const last = preferences.get('clone-parent');
+      const parent = await chooseFolder(contents, {
+        title: 'Where should the project go?',
+        buttonLabel,
+        properties: ['openDirectory', 'createDirectory'],
+        ...(last && { defaultPath: last }),
+      });
+      if (parent === undefined) return null;
+      preferences.set('clone-parent', parent);
+      return make(parent);
+    });
   router.handle(channels.projectClone, schemas.clone, ({ source }, contents) =>
-    attempt(async () => {
-      const parent = await chooseParent(contents, 'Clone here', preferences.get('clone-parent'));
-      if (parent === undefined) return null;
-      preferences.set('clone-parent', parent);
-      return manager.cloneProject(source, parent);
-    }),
+    inNewFolder(contents, 'Clone here', (parent) => manager.cloneProject(source, parent)),
   );
-  router.handle(channels.projectCreate, schemas.newProject, ({ name }, contents) =>
-    attempt(async () => {
-      const parent = await chooseParent(contents, 'Create here', preferences.get('clone-parent'));
-      if (parent === undefined) return null;
-      preferences.set('clone-parent', parent);
-      return manager.createProject(name, parent);
-    }),
+  router.handle(channels.projectCreate, schemas.create, ({ name }, contents) =>
+    inNewFolder(contents, 'Create here', (parent) => manager.createProject(name, parent)),
   );
   router.handle(channels.projectForget, schemas.project, ({ id }, contents) =>
     attempt(async () => {
@@ -157,7 +167,6 @@ export function registerWorkspaceBridge(router: IpcRouter, options: WorkspaceBri
       const own = (await manager.workspaces()).filter((info) => info.projectId === id);
       const ids = own.map((info) => info.id);
       if (!(await mayEndJobsIn(ids, { kind: 'forget', name }, contents))) return null;
-      // As for one workspace: sessions end before the records go.
       return manager.forgetProject(id, (workspaces) => {
         for (const workspace of workspaces) void closeSessionsOf(workspace);
       });
@@ -171,8 +180,11 @@ export function registerWorkspaceBridge(router: IpcRouter, options: WorkspaceBri
   );
 
   router.handle(channels.workspaceList, schemas.none, () => manager.workspaces());
-  router.handle(channels.workspaceCreate, schemas.create, ({ projectId, name, branch, numbered }) =>
-    attempt(() => manager.createWorkspace(projectId, name, branch, undefined, numbered)),
+  router.handle(
+    channels.workspaceCreate,
+    schemas.newWorkspace,
+    ({ projectId, name, branch, numbered }) =>
+      attempt(() => manager.createWorkspace(projectId, name, branch, undefined, numbered)),
   );
   router.handle(channels.workspaceBranches, schemas.project, ({ id }) =>
     attempt(() => manager.branches(id)),
@@ -242,7 +254,6 @@ export function registerWorkspaceBridge(router: IpcRouter, options: WorkspaceBri
   router.handle(channels.workspaceShip, schemas.ship, ({ id, message }) =>
     attempt(() => manager.ship(id, message)),
   );
-  // The renderer names only the workspace; main finds its pull request and what to run.
   router.handle(channels.workspacePullRequestFailures, schemas.workspace, ({ id }) =>
     attempt(() => manager.pullRequestFailures(id)),
   );
@@ -290,7 +301,7 @@ export function registerWorkspaceBridge(router: IpcRouter, options: WorkspaceBri
   );
   router.handle(channels.workspaceOpenPage, schemas.workspace, ({ id }) =>
     attempt(async () => {
-      // The address is the one the runtime found the service on, not one the window holds.
+      // The address the runtime found the service on, never one from the window.
       const state = manager.environmentState(id);
       const page = state.phase === 'running' ? state.page : null;
       if (!page) throw new WorkspaceError('That workspace is not serving a page.');
@@ -333,7 +344,6 @@ export function registerWorkspaceBridge(router: IpcRouter, options: WorkspaceBri
   router.handle(channels.agentList, schemas.none, async () =>
     availableAgents(await options.environment()),
   );
-  // Probed on first request, then kept until the developer asks again, after installing one.
   let diagnosis: Promise<ProviderReport> | undefined;
   router.handle(channels.agentDiagnose, schemas.diagnose, ({ again }) => {
     if (again) diagnosis = undefined;
@@ -346,34 +356,24 @@ export function registerWorkspaceBridge(router: IpcRouter, options: WorkspaceBri
     return diagnosis;
   });
 
-  let invalidation: NodeJS.Timeout | undefined;
-  manager.onChange(() => {
-    invalidation ??= setTimeout(() => {
-      invalidation = undefined;
-      broadcast(channels.workspaceChanged, undefined);
-    }, invalidationDelayMs);
+  manager.onChange(
+    coalesce(50, () => {
+      broadcast(channels.workspaceChanged);
+    }),
+  );
+  const grown = new Set<WorkspaceId>();
+  const announceOutput = coalesce(100, () => {
+    for (const id of grown) broadcast(channels.workspaceOutputChanged, id);
+    grown.clear();
   });
-  const pendingOutput = new Map<WorkspaceId, NodeJS.Timeout>();
   manager.onOutput((id) => {
-    if (pendingOutput.has(id)) return;
-    pendingOutput.set(
-      id,
-      setTimeout(() => {
-        pendingOutput.delete(id);
-        broadcast(channels.workspaceOutputChanged, id);
-      }, outputDelayMs),
-    );
+    grown.add(id);
+    announceOutput();
   });
 }
 
 function notFound(editor: keyof typeof editorNames): string {
   return `${editorNames[editor]} is not on the login shell's PATH.`;
-}
-
-function broadcast(channel: string, payload: unknown): void {
-  for (const window of BrowserWindow.getAllWindows()) {
-    if (!window.webContents.isDestroyed()) window.webContents.send(channel, payload);
-  }
 }
 
 /** Reasons the workspace's state cannot show; everything else it shows itself. */
@@ -388,32 +388,11 @@ function outcome(result: StartResult | SetupResult | Refusal): StartOutcome {
   }
 }
 
-/** The folder a new or cloned project goes in; it opens where the last one went. */
-async function chooseParent(
+async function chooseFolder(
   contents: WebContents,
-  buttonLabel: string,
-  last: string | undefined,
+  options: Electron.OpenDialogOptions,
 ): Promise<string | undefined> {
   const window = BrowserWindow.fromWebContents(contents);
-  const options: Electron.OpenDialogOptions = {
-    title: 'Where should the project go?',
-    buttonLabel,
-    properties: ['openDirectory', 'createDirectory'],
-    ...(last ? { defaultPath: last } : {}),
-  };
-  const { canceled, filePaths } = await (window
-    ? dialog.showOpenDialog(window, options)
-    : dialog.showOpenDialog(options));
-  return canceled ? undefined : filePaths[0];
-}
-
-async function chooseFolder(contents: WebContents): Promise<string | undefined> {
-  const window = BrowserWindow.fromWebContents(contents);
-  const options: Electron.OpenDialogOptions = {
-    title: 'Add a project',
-    buttonLabel: 'Add project',
-    properties: ['openDirectory'],
-  };
   const { canceled, filePaths } = await (window
     ? dialog.showOpenDialog(window, options)
     : dialog.showOpenDialog(options));

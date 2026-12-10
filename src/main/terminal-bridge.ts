@@ -1,4 +1,4 @@
-import { BrowserWindow, type WebContents } from 'electron';
+import type { WebContents } from 'electron';
 import { z } from 'zod';
 import type { CreateTerminalOptions, TerminalHost } from '../core/terminal/terminal-host';
 import type { TerminalAttachment, TerminalSink } from '../core/terminal/terminal-session';
@@ -15,32 +15,28 @@ import { agentIds, canResume, type AgentId } from '@shared/agents';
 import { followUpGate } from '@shared/follow-up';
 import { sessionListeners } from '../core/environment/listeners';
 import { confirmEnding } from './confirmation';
-import { attempt, type IpcRouter } from './ipc';
+import { attempt, broadcast, coalesce, send, type IpcRouter } from './ipc';
 
 const sessionId = z.uuid().transform((id) => id as TerminalSessionId);
 const size = z.object({ cols: z.number().int().positive(), rows: z.number().int().positive() });
-/** Large pastes arrive as one message; anything beyond this is not keyboard input. */
-const maxInputLength = 8 * 1024 * 1024;
-
-const sessionRequest = z.object({ id: sessionId });
+const workspaceId = z.uuid().transform((id) => id as WorkspaceId);
 const schemas = {
   create: z.object({
-    workspaceId: z.uuid().transform((id) => id as WorkspaceId),
+    workspaceId,
     size,
     agent: z.enum(agentIds).optional(),
     prompt: z.string().min(1).max(32_000).optional(),
-    // A session from an earlier run whose agent picks up where it left off.
     resume: sessionId.optional(),
-    // An agent to install, by the command Disnodo keeps for it: never text from the window.
+    // Installs by the command Disnodo keeps for the agent: never text from the window.
     install: z.enum(agentIds).optional(),
   }),
-  session: sessionRequest,
-  servers: z.object({ workspaceId: z.uuid().transform((id) => id as WorkspaceId) }),
-  // A program's title can be long, and the user may keep most of it; the session cuts the name.
+  session: z.object({ id: sessionId }),
+  servers: z.object({ workspaceId }),
   rename: z.object({ id: sessionId, name: z.string().max(4_096) }),
   input: z.object({
     id: sessionId,
-    data: z.string().max(maxInputLength),
+    // A large paste arrives as one message.
+    data: z.string().max(8 * 1024 * 1024),
     /** One character per byte, e.g. legacy mouse reports, rather than text. */
     binary: z.boolean(),
   }),
@@ -55,37 +51,22 @@ const schemas = {
   none: z.undefined(),
 };
 
-/** Coalesces bursts of session-list changes into one invalidation. */
-const invalidationDelayMs = 50;
-
-/** Resolves where and how a requested terminal starts. */
 export type TerminalLauncher = (request: {
   readonly workspaceId: WorkspaceId;
   readonly size: TerminalSize;
   readonly agent?: AgentId | undefined;
   readonly prompt?: string | undefined;
-  /** Installs this agent with its own install command, in place of a shell or an agent. */
   readonly install?: AgentId | undefined;
-  /**
-   * Picks up the agent's earlier session by its own id. `session` is the exact past record
-   * being resumed, whose place the new session takes.
-   */
+  /** `session` is the past record whose place the new one takes; `id` is the agent's own. */
   readonly resume?: { readonly session: TerminalSessionId; readonly id: string } | undefined;
 }) => Promise<CreateTerminalOptions>;
 
 export interface TerminalBridge {
-  /**
-   * Ends the session and drops every window's attachment to it. Resolves once its process has
-   * exited, which a program that ignores the hangup may never do.
-   */
+  /** Resolves once the process has exited, which one that ignores the hangup may never do. */
   close(id: TerminalSessionId): Promise<void>;
 }
 
-/**
- * Connects renderer windows to the terminal host. Output streams on its own
- * channel, batched per event-loop turn; each web contents holds at most one
- * attachment per session and loses them all when its page reloads or closes.
- */
+/** Each web contents holds at most one attachment per session, dropped when its page goes. */
 export function registerTerminalBridge(
   router: IpcRouter,
   host: TerminalHost,
@@ -127,7 +108,7 @@ export function registerTerminalBridge(
     return host.close(id);
   };
 
-  /** Past sessions being resumed now: a second press must not start the agent twice. */
+  // A second press must not start the agent twice.
   const resuming = new Set<string>();
   router.handle(channels.terminalCreate, schemas.create, ({ resume, ...request }) =>
     attempt(async () => {
@@ -174,7 +155,7 @@ export function registerTerminalBridge(
       );
     const found = await Promise.all(
       running.map(async (session) => {
-        // A terminal's shell leads a session of its own, which every job it starts stays in.
+        // The shell leads its own session, which every job it starts stays in.
         const pid = session.status.kind === 'running' ? session.status.pid : 0;
         const listeners = await sessionListeners(pid).catch(() => []);
         return listeners.map((listener): TerminalServer => ({
@@ -205,8 +186,7 @@ export function registerTerminalBridge(
     ({ id, text }): Promise<AgentDelivery> =>
       host.get(id)?.sendToAgent(text) ?? Promise.resolve({ sent: false, reason: 'missing' }),
   );
-  // A follow-up goes in only on the agent's word that it waits for a prompt, and then through the
-  // same check as every other message: the renderer cannot see an agent that left its shell.
+  // Checked here, not in the window, which cannot see an agent that left its shell.
   router.handle(channels.terminalFollowUp, schemas.followUp, ({ id, text, after }) =>
     attempt(async () => {
       const session = host.get(id);
@@ -246,19 +226,15 @@ export function registerTerminalBridge(
     host.rename(id, name);
   });
 
-  let invalidation: NodeJS.Timeout | undefined;
-  host.onChange(() => {
-    invalidation ??= setTimeout(() => {
-      invalidation = undefined;
-      for (const window of BrowserWindow.getAllWindows()) {
-        if (!window.webContents.isDestroyed()) window.webContents.send(channels.terminalChanged);
-      }
-    }, invalidationDelayMs);
-  });
+  host.onChange(
+    coalesce(50, () => {
+      broadcast(channels.terminalChanged);
+    }),
+  );
   return { close };
 }
 
-/** Forwards one session's output to one web contents, coalescing data chunks. */
+/** Forwards one session's output to one web contents, batched per event-loop turn. */
 class StreamingAttachment {
   readonly #id: TerminalSessionId;
   readonly #contents: WebContents;
@@ -313,7 +289,6 @@ class StreamingAttachment {
   }
 
   #send(event: TerminalEvent): void {
-    if (this.#detached || this.#contents.isDestroyed()) return;
-    this.#contents.send(channels.terminalEvent, event);
+    if (!this.#detached) send(this.#contents, channels.terminalEvent, event);
   }
 }
