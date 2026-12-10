@@ -179,6 +179,9 @@ export const agentProviders = [
     id: 'opencode',
     name: 'OpenCode',
     commands: ['opencode'],
+    // Its own server, which ends with the session. The background one it starts by default
+    // outlives the session, and Disnodo's quit with it.
+    leadingArgs: ['--standalone'],
     prompt: flag('--prompt'),
     integration: 'basic',
     fullAccess: ['--auto'],
