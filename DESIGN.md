@@ -1,6 +1,6 @@
 # Design
 
-Disnodo should feel like a precision instrument: calm, compact and fast, made for long daily use rather than a launch screenshot. Tokens in `src/renderer/src/styles/tokens.css` are the visual system. Use restrained surfaces, hairline dividers, colour only for meaning and monospace for technical values. No nested cards, gradients, glass, oversized headings or decorative motion. Every state is told by text or shape as well as colour.
+Disnodo should feel like a precision instrument: calm, compact and fast, made for long daily use rather than a launch screenshot. Tokens in `src/renderer/src/styles/tokens.css` are the visual system. Use restrained surfaces, hairline dividers, colour only for meaning and monospace for technical values. No nested cards, gradients, glass or oversized headings. Every state is told by text or shape as well as colour.
 
 ## Attention
 
@@ -23,10 +23,10 @@ Disnodo should feel like a precision instrument: calm, compact and fast, made fo
 
 ## Layout
 
-One default layout: the sidebar of projects and tasks, the terminal, and the dock beside it with Changes, Files, Browser and Terminal. The dock starts closed and opens only on the developer's action: its button, a tab's command, or Run, which opens it on the Browser. It opens on the tab it last showed, else the Browser while a page runs, else Changes. While it is closed, its button in the terminal header shows the number of changed files and a dot while a page runs. The task's service has one control in the terminal header: Run, then where it runs with Stop. Restoring a task restores its terminals, tool and preview location, and never launches a process or implies an agent survived when it did not.
+One default layout: the sidebar of projects and tasks, the terminal, and the dock beside it with Changes, Files, Browser and Terminal. The dock starts closed and opens only on the developer's action: its button, a tab's command, or Run, which opens it on the Browser. It opens on the tab it last showed, else the Browser while a page runs, else Changes. While it is closed, its button in the terminal header shows the number of changed files and a dot while a page runs. The task's service has one control in the terminal header: Run, then where it runs with Stop. Restoring a task restores its terminals, tool and preview location, and never implies an agent survived when it did not.
 
 Keyboard-first, not keyboard-only. Motion only shows causality and never delays typing, switching or focus. Respect reduced motion, accessible names, contrast and tab order. Handle long names, narrow panes, empty, loading and error states.
 
 ## Validation
 
-Check UI changes in the running app through the end-to-end harness: both appearances, narrow panes, keyboard focus, overflow and native preview overlays. Browser-only screenshots cannot validate Electron-native behaviour. Pull requests with visual changes include light and dark screenshots.
+Check UI changes in both appearances, narrow panes, keyboard focus, overflow and native preview overlays. Browser-only screenshots cannot validate Electron-native behaviour. Pull requests with visual changes include light and dark screenshots.

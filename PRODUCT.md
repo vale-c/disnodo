@@ -25,7 +25,7 @@ Heavy agent users first, especially frontend and full-stack developers who run, 
 | Reopen or finish | Reopen stopped conversations in place; archive or delete safely. |
 | Compose | Open work in the developer's own editor and tools. |
 
-Before adding scope, ask whether it removes observed friction from that loop, strengthens existing capabilities and justifies its maintenance. Prefer a small improvement to a frequent interaction over a large disconnected feature. Customization is a pillar: one appearance colours the interface, terminal and code, and adding an agent provider is one table entry.
+Before adding scope, ask whether it removes observed friction from that loop, strengthens existing capabilities and justifies its maintenance. Prefer a small improvement to a frequent interaction over a large disconnected feature. Customization is a pillar: one appearance colours the interface, terminal and code.
 
 ## Out of scope
 
@@ -34,9 +34,9 @@ A proprietary agent, a general-purpose IDE (the file editor stays a one-file qui
 ## Now
 
 1. **Daily use.** The owner works a full week in Disnodo and keeps a friction log. The log, not this list, decides what comes next.
-2. **Integration reliability.** A consented smoke run against the real agent CLIs. macOS arm64 is validated by hand (issue #63) and not yet supported.
+2. **Integration reliability.** A smoke run against the real agent CLIs. macOS arm64 is validated by hand (issue #63) and not yet supported.
 3. **UX refinement** from the friction log, then speed budgets for cold start, task switch and terminal echo.
 4. **Provider coverage.** Native status for Antigravity, OpenCode and Grok Build, and resume for Antigravity and OpenCode.
-5. **Distribution.** Signed builds with in-app updates. Publishing a release needs the owner's go-ahead.
+5. **Distribution.** Signed builds with in-app updates.
 
 Next architectural direction, after that: remote tasks over the system `ssh` with strict host verification and no stored credentials. Windows waits for demand.
