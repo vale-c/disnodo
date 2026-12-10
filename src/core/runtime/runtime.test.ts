@@ -1,16 +1,22 @@
-import { randomBytes, randomUUID } from 'node:crypto';
-import { mkdtempSync, renameSync, rmSync, statSync } from 'node:fs';
-import { createConnection, createServer, type Server } from 'node:net';
+import { randomUUID } from 'node:crypto';
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  renameSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+} from 'node:fs';
+import { createConnection, createServer } from 'node:net';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { TerminalSessionId, TerminalSessionInfo } from '@shared/terminal';
 import type { WorkspaceId } from '@shared/workspace';
-import { claimEndpoint, probe, readIdentity, runtimePaths } from './endpoint';
-import { RuntimeAuthError, RuntimeConnection } from './runtime-client';
-import { keyId, tlsOptions } from './protocol';
+import { claimEndpoint, preparePrivateDir, probe, readIdentity, runtimePaths } from './endpoint';
+import { RuntimeConnection } from './runtime-client';
 import { RuntimeServer } from './runtime-server';
-import { createServer as createTlsServer } from 'node:tls';
 
 const cleanups: (() => unknown)[] = [];
 afterEach(async () => {
@@ -18,7 +24,6 @@ afterEach(async () => {
 });
 
 function folder(): string {
-  // Short, under the home folder rather than a tmpfs, like a real user data folder.
   const dir = mkdtempSync(join(tmpdir(), 'rt-'));
   cleanups.push(() => {
     rmSync(dir, { recursive: true, force: true });
@@ -26,30 +31,17 @@ function folder(): string {
   return dir;
 }
 
-async function startRuntime(key = randomBytes(32), dir = folder(), idleMs = 60_000) {
-  const paths = runtimePaths(dir);
+async function startRuntime(idleMs = 60_000) {
+  const paths = runtimePaths(folder());
   const exited = vi.fn();
-  const server = new RuntimeServer({ paths, key, build: 'test', idleMs, onExit: exited });
+  const server = new RuntimeServer({ paths, build: 'test', idleMs, onExit: exited });
   expect(await server.start()).toBe(true);
   cleanups.push(() => server.stop(200));
-  return { server, paths, key, exited };
+  return { server, paths, exited };
 }
 
-/** The key store an app keeps: here, a variable. */
-function keyring(key: Buffer) {
-  const store = { key, stored: [] as Buffer[] };
-  return {
-    store,
-    storeKey: (next: Buffer) => {
-      store.key = next;
-      store.stored.push(next);
-      return Promise.resolve();
-    },
-  };
-}
-
-async function connect(socket: string, key: Buffer, storeKey = (_: Buffer) => Promise.resolve()) {
-  const connection = await RuntimeConnection.connect({ socket, key, storeKey });
+async function connect(socket: string) {
+  const connection = await RuntimeConnection.connect(socket);
   cleanups.push(() => {
     connection.close();
   });
@@ -66,9 +58,8 @@ const shell = (script: string) => ({
 
 describe('the runtime connection', () => {
   it('keeps a session running after the app disconnects, and hands it to the next app', async () => {
-    const { paths, key } = await startRuntime();
-    const ring = keyring(key);
-    const first = await connect(paths.socket, ring.store.key, ring.storeKey);
+    const { paths } = await startRuntime();
+    const first = await connect(paths.socket);
     const id = randomUUID() as TerminalSessionId;
     const session = await first.spawner(
       id,
@@ -79,7 +70,7 @@ describe('the runtime connection', () => {
     const pid = (session.info.status as { pid: number }).pid;
     first.close();
 
-    const second = await connect(paths.socket, ring.store.key, ring.storeKey);
+    const second = await connect(paths.socket);
     expect(second.initialSessions.map((info) => [info.id, info.status])).toEqual([
       [id, { kind: 'running', pid }],
     ]);
@@ -95,77 +86,8 @@ describe('the runtime connection', () => {
     });
   });
 
-  it('refuses an app that does not hold the key, and tells it so', async () => {
-    const { paths } = await startRuntime();
-    await expect(connect(paths.socket, randomBytes(32))).rejects.toBeInstanceOf(RuntimeAuthError);
-  });
-
-  it('refuses to talk to an impostor in the runtime’s place, and reveals nothing to it', async () => {
-    const dir = folder();
-    const socket = join(dir, 'impostor.sock');
-    const key = randomBytes(32);
-    const received: Buffer[] = [];
-    const impostor: Server = createServer((connection) => {
-      connection.on('data', (chunk) => {
-        received.push(chunk);
-        connection.write('{"t":"ready"}\n');
-      });
-    });
-    await new Promise<void>((resolve) => impostor.listen(socket, resolve));
-    cleanups.push(() => new Promise((resolve) => impostor.close(resolve)));
-    await expect(connect(socket, key)).rejects.toBeInstanceOf(RuntimeAuthError);
-    const seen = Buffer.concat(received);
-    expect(seen.includes(key)).toBe(false);
-    expect(seen.includes(key.toString('hex'))).toBe(false);
-  });
-
-  it('shows a process relaying between app and runtime neither the next key nor any output', async () => {
-    const { paths, key } = await startRuntime();
-    // Same user, no key: moves the socket aside, listens in its place and passes bytes through.
-    const hidden = `${paths.socket}.hidden`;
-    renameSync(paths.socket, hidden);
-    const seen: Buffer[] = [];
-    const relay = createServer((app) => {
-      const upstream = createConnection(hidden);
-      upstream.on('data', (chunk) => {
-        seen.push(chunk);
-        app.write(chunk);
-      });
-      app.on('data', (chunk) => {
-        seen.push(chunk);
-        upstream.write(chunk);
-      });
-      app.on('close', () => upstream.destroy());
-      upstream.on('close', () => app.destroy());
-    });
-    await new Promise<void>((resolve) => relay.listen(paths.socket, resolve));
-    cleanups.push(() => new Promise((resolve) => relay.close(resolve)));
-    const ring = keyring(key);
-    const app = await connect(paths.socket, key, ring.storeKey);
-    const session = await app.spawner(
-      randomUUID() as TerminalSessionId,
-      shell('echo SECRET-OUTPUT; sleep 30'),
-      { cols: 80, rows: 24 },
-      () => undefined,
-    );
-    let screen = '';
-    session.attach({
-      reset: (text) => (screen += text),
-      data: (text) => (screen += text),
-      exit: () => undefined,
-    });
-    await vi.waitFor(() => {
-      expect(screen).toContain('SECRET-OUTPUT');
-    });
-    const wire = Buffer.concat(seen);
-    expect(wire.length).toBeGreaterThan(0);
-    expect(wire.includes('SECRET-OUTPUT')).toBe(false);
-    expect(wire.includes(ring.store.key)).toBe(false);
-    expect(wire.includes(ring.store.key.toString('hex'))).toBe(false);
-  });
-
   it('does not take a stall of the app itself for a runtime that stopped answering', async () => {
-    const { paths, key } = await startRuntime();
+    const { paths } = await startRuntime();
     const hidden = `${paths.socket}.real`;
     renameSync(paths.socket, hidden);
     // Holds what the runtime sends while `held` is set, to hand it over at a chosen moment.
@@ -183,7 +105,7 @@ describe('the runtime connection', () => {
     });
     await new Promise<void>((resolve) => relay.listen(paths.socket, resolve));
     cleanups.push(() => new Promise((resolve) => relay.close(resolve)));
-    const app = await connect(paths.socket, key);
+    const app = await connect(paths.socket);
     const id = randomUUID() as TerminalSessionId;
     await app.spawner(id, shell('sleep 30'), { cols: 80, rows: 24 }, () => undefined);
     held = [];
@@ -213,7 +135,7 @@ describe('the runtime connection', () => {
   });
 
   it('takes a runtime that stops answering for lost, rather than waiting on it forever', async () => {
-    const { paths, key } = await startRuntime();
+    const { paths } = await startRuntime();
     const hidden = `${paths.socket}.real`;
     renameSync(paths.socket, hidden);
     let frozen = false;
@@ -229,7 +151,7 @@ describe('the runtime connection', () => {
     });
     await new Promise<void>((resolve) => relay.listen(paths.socket, resolve));
     cleanups.push(() => new Promise((resolve) => relay.close(resolve)));
-    const app = await connect(paths.socket, key);
+    const app = await connect(paths.socket);
     const session = await app.spawner(
       randomUUID() as TerminalSessionId,
       shell('sleep 30'),
@@ -244,34 +166,12 @@ describe('the runtime connection', () => {
     await session.end(100);
   }, 15_000);
 
-  it('rotates the key on each connection, revoking the old one once the new one is stored', async () => {
-    const { paths, key } = await startRuntime();
-    const ring = keyring(key);
-    const first = await connect(paths.socket, key, ring.storeKey);
-    expect(ring.store.stored).toHaveLength(1);
-    // The runtime forgets the old key once the app confirms it stored the new one.
-    await vi.waitFor(async () => {
-      await expect(connect(paths.socket, key)).rejects.toBeInstanceOf(RuntimeAuthError);
-    });
-    first.close();
-    await expect(connect(paths.socket, ring.store.key)).resolves.toBeInstanceOf(RuntimeConnection);
-  });
-
-  it('keeps the old key valid when the app fails to store the new one', async () => {
-    const { paths, key } = await startRuntime();
-    const failing = () => Promise.reject(new Error('disk full'));
-    const first = await connect(paths.socket, key, failing);
-    first.close();
-    await expect(connect(paths.socket, key)).resolves.toBeInstanceOf(RuntimeConnection);
-  });
-
   it('gives control to the newest app and cuts the previous one off', async () => {
-    const { paths, key } = await startRuntime();
-    const ring = keyring(key);
-    const first = await connect(paths.socket, ring.store.key, ring.storeKey);
+    const { paths } = await startRuntime();
+    const first = await connect(paths.socket);
     const lost = vi.fn();
     first.onLost(lost);
-    await connect(paths.socket, ring.store.key, ring.storeKey);
+    await connect(paths.socket);
     await vi.waitFor(() => {
       expect(lost).toHaveBeenCalled();
     });
@@ -279,8 +179,8 @@ describe('the runtime connection', () => {
   });
 
   it('shows a session as ended when the runtime dies, instead of dropping it', async () => {
-    const { server, paths, key } = await startRuntime();
-    const connection = await connect(paths.socket, key);
+    const { server, paths } = await startRuntime();
+    const connection = await connect(paths.socket);
     const changes = vi.fn();
     const session = await connection.spawner(
       randomUUID() as TerminalSessionId,
@@ -296,8 +196,8 @@ describe('the runtime connection', () => {
   });
 
   it('exits once it has no sessions and no app, and removes its socket and identity', async () => {
-    const { paths, key, exited } = await startRuntime(undefined, undefined, 100);
-    const connection = await connect(paths.socket, key);
+    const { paths, exited } = await startRuntime(100);
+    const connection = await connect(paths.socket);
     expect(readIdentity(paths.identity)?.pid).toBe(process.pid);
     connection.close();
     await vi.waitFor(() => {
@@ -308,8 +208,8 @@ describe('the runtime connection', () => {
   });
 
   it('stops every session when asked to stop everything', async () => {
-    const { paths, key, exited } = await startRuntime();
-    const connection = await connect(paths.socket, key);
+    const { paths, exited } = await startRuntime();
+    const connection = await connect(paths.socket);
     const infos: TerminalSessionInfo[] = [];
     for (let i = 0; i < 3; i++) {
       const session = await connection.spawner(
@@ -345,9 +245,8 @@ describe('services the runtime runs', () => {
   };
 
   it('keep running without an app, and the next app gets their output, their exit and their stop', async () => {
-    const { paths, key } = await startRuntime();
-    const ring = keyring(key);
-    const first = await connect(paths.socket, ring.store.key, ring.storeKey);
+    const { paths } = await startRuntime();
+    const first = await connect(paths.socket);
     const workspaceId = randomUUID() as WorkspaceId;
     const started = await first.startService(
       workspaceId,
@@ -361,7 +260,7 @@ describe('services the runtime runs', () => {
     });
     first.close();
 
-    const second = await connect(paths.socket, ring.store.key, ring.storeKey);
+    const second = await connect(paths.socket);
     const [adopted] = second.adoptServices();
     expect(adopted?.workspaceId).toBe(workspaceId);
     expect(adopted?.service.group).toBe(started.group);
@@ -378,9 +277,8 @@ describe('services the runtime runs', () => {
   });
 
   it('keep how a service ended while no app was there, past the idle wait, until an app takes it in', async () => {
-    const { paths, key, exited } = await startRuntime(undefined, undefined, 100);
-    const ring = keyring(key);
-    const first = await connect(paths.socket, ring.store.key, ring.storeKey);
+    const { paths, exited } = await startRuntime(100);
+    const first = await connect(paths.socket);
     const started = await first.startService(
       randomUUID() as WorkspaceId,
       service('sleep 0.3; echo bye; exit 3'),
@@ -389,7 +287,7 @@ describe('services the runtime runs', () => {
     expect(started.exit).toBeUndefined();
     await new Promise((resolve) => setTimeout(resolve, 800));
     expect(exited).not.toHaveBeenCalled();
-    const second = await connect(paths.socket, ring.store.key, ring.storeKey);
+    const second = await connect(paths.socket);
     const [adopted] = second.adoptServices();
     expect(adopted?.service.output).toContain('bye');
     await expect(adopted!.service.exited).resolves.toEqual({ code: 3, signal: null });
@@ -402,15 +300,14 @@ describe('services the runtime runs', () => {
   });
 
   it('hand the next app what a service writes and how it ends before the app takes it in', async () => {
-    const { paths, key } = await startRuntime();
-    const ring = keyring(key);
-    const first = await connect(paths.socket, ring.store.key, ring.storeKey);
+    const { paths } = await startRuntime();
+    const first = await connect(paths.socket);
     await first.startService(
       randomUUID() as WorkspaceId,
       service('echo early; sleep 0.4; echo late; exit 4'),
     );
     first.close();
-    const second = await connect(paths.socket, ring.store.key, ring.storeKey);
+    const second = await connect(paths.socket);
     await new Promise((resolve) => setTimeout(resolve, 900));
     const [adopted] = second.adoptServices();
     expect(adopted?.service.output).toContain('late');
@@ -421,12 +318,11 @@ describe('services the runtime runs', () => {
     'are never reported stopped by an app that can no longer reach the runtime',
     { timeout: 20_000 },
     async () => {
-      const { paths, key } = await startRuntime();
-      const ring = keyring(key);
-      const first = await connect(paths.socket, ring.store.key, ring.storeKey);
+      const { paths } = await startRuntime();
+      const first = await connect(paths.socket);
       const started = await first.startService(randomUUID() as WorkspaceId, service('sleep 30'));
       // Another app takes over: this one's connection is cut, the service runs on.
-      const second = await connect(paths.socket, ring.store.key, ring.storeKey);
+      const second = await connect(paths.socket);
       await vi.waitFor(() => {
         expect(first.lost).toBe(true);
       });
@@ -441,22 +337,16 @@ describe('services the runtime runs', () => {
   it('lose no message that arrives in the same chunk as the handshake', async () => {
     const dir = folder();
     const socket = join(dir, 'split.sock');
-    const key = randomBytes(32);
     const id = randomUUID();
     const info = { id, workspaceId: randomUUID(), group: 999_999, output: '', exit: null };
     const ready = JSON.stringify({
       t: 'ready',
-      runtime: { pid: 1, protocol: 1, build: 'test', startedAt: 0 },
+      runtime: { pid: 1, protocol: 2, build: 'test', startedAt: 0 },
       sessions: [],
       services: [info],
-      nextKey: randomBytes(32).toString('hex'),
     });
     const output = JSON.stringify({ t: 'serviceOutput', id, text: 'split line' });
-    const server = createTlsServer({
-      ...tlsOptions,
-      pskCallback: (_socket, identity) => (identity === keyId(key) ? key : null),
-    });
-    server.on('secureConnection', (connection) => {
+    const server = createServer((connection) => {
       connection.once('data', () => {
         // `ready` and half of the next message together, the rest a moment later.
         connection.write(`${ready}\n${output.slice(0, 10)}`);
@@ -467,7 +357,7 @@ describe('services the runtime runs', () => {
     });
     await new Promise<void>((resolve) => server.listen(socket, resolve));
     cleanups.push(() => new Promise((resolve) => server.close(resolve)));
-    const connection = await connect(socket, key);
+    const connection = await connect(socket);
     const [adopted] = connection.adoptServices();
     await vi.waitFor(() => {
       expect(adopted?.service.output).toBe('split line');
@@ -476,8 +366,8 @@ describe('services the runtime runs', () => {
   });
 
   it('keep an idle runtime alive while they run', async () => {
-    const { paths, key, exited } = await startRuntime(undefined, undefined, 100);
-    const connection = await connect(paths.socket, key);
+    const { paths, exited } = await startRuntime(100);
+    const connection = await connect(paths.socket);
     await connection.startService(randomUUID() as WorkspaceId, service('sleep 30'));
     connection.close();
     await new Promise((resolve) => setTimeout(resolve, 500));
@@ -485,8 +375,8 @@ describe('services the runtime runs', () => {
   });
 
   it('end with everything else when the app stops it all', async () => {
-    const { paths, key, exited } = await startRuntime();
-    const connection = await connect(paths.socket, key);
+    const { paths, exited } = await startRuntime();
+    const connection = await connect(paths.socket);
     const started = await connection.startService(
       randomUUID() as WorkspaceId,
       service('trap "" TERM; echo ready; sleep 30 & sleep 30'),
@@ -502,10 +392,10 @@ describe('services the runtime runs', () => {
 
 describe('the runtime socket', () => {
   it('is not taken from a runtime that answers', async () => {
-    const { paths, key } = await startRuntime();
-    const second = new RuntimeServer({ paths, key, build: 'test' });
+    const { paths } = await startRuntime();
+    const second = new RuntimeServer({ paths, build: 'test' });
     expect(await second.start()).toBe(false);
-    await expect(connect(paths.socket, key)).resolves.toBeInstanceOf(RuntimeConnection);
+    await expect(connect(paths.socket)).resolves.toBeInstanceOf(RuntimeConnection);
   });
 
   it('replaces a socket nobody answers on, and is private to the user', async () => {
@@ -529,5 +419,39 @@ describe('the runtime socket', () => {
     // The stale runtime's release must not remove its successor's socket.
     stale.release();
     expect(await probe(socket)).toBe('live');
+  });
+
+  it('makes a shared folder private again', async () => {
+    const dir = join(folder(), 'runtime');
+    mkdirSync(dir, { mode: 0o755 });
+    chmodSync(dir, 0o755);
+    const claimed = await claimEndpoint(runtimePaths(dir).socket, () => undefined);
+    if (claimed === 'taken') throw new Error('expected a free socket');
+    cleanups.push(() => claimed.server.close());
+    expect(statSync(dir).mode & 0o777).toBe(0o700);
+  });
+
+  it('refuses a folder that is a symlink or belongs to another user', () => {
+    const target = folder();
+    const link = join(folder(), 'runtime');
+    symlinkSync(target, link);
+    expect(() => {
+      preparePrivateDir(link);
+    }).toThrow(/is not a folder/);
+    if (process.getuid?.() !== 0) {
+      expect(() => {
+        preparePrivateDir('/');
+      }).toThrow(/belongs to another user/);
+    }
+  });
+
+  it('gives control only to an app that says hello, not to a probe', async () => {
+    const { paths } = await startRuntime();
+    const app = await connect(paths.socket);
+    expect(await probe(paths.socket)).toBe('live');
+    await expect(
+      app.call({ op: 'agentRunning', id: randomUUID() as TerminalSessionId }),
+    ).rejects.toThrow(/Unknown session/);
+    expect(app.lost).toBe(false);
   });
 });

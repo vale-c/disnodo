@@ -52,7 +52,7 @@ export function runtimesFor(userDataDir: string): number[] {
 
 export const runtimePid = (userDataDir: string) =>
   (
-    JSON.parse(readFileSync(join(userDataDir, 'runtime', 'runtime-v1.json'), 'utf8')) as {
+    JSON.parse(readFileSync(join(userDataDir, 'runtime', 'runtime-v2.json'), 'utf8')) as {
       pid: number;
     }
   ).pid;
