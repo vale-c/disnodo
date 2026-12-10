@@ -51,7 +51,7 @@ function intro(project: ProjectInfo): { title: string; body: string } {
     case 'approved':
       return {
         title: `How ${project.name} runs`,
-        body: 'Changes apply the next time a workspace starts.',
+        body: 'Changes apply the next time a task starts.',
       };
   }
 }
@@ -106,14 +106,14 @@ export function RecipeForm({ project, workspace, onCancel, onApproved }: RecipeF
       <label className={styles.field} htmlFor={`${id}-setup`}>
         <span className={styles.label}>Setup</span>
         <CommandField id={`${id}-setup`} value={setup} onChange={setSetup} />
-        <span className={styles.hint}>Runs in each new workspace, and again when it changes.</span>
+        <span className={styles.hint}>Runs in each new task, and again when it changes.</span>
       </label>
 
       <label className={styles.field} htmlFor={`${id}-run`}>
         <span className={styles.label}>Run</span>
         <CommandField id={`${id}-run`} value={run} onChange={setRun} />
         <span className={styles.hint}>
-          Starts the service. <code>PORT</code> holds the workspace’s own port.
+          Starts the service. <code>PORT</code> holds the task’s own port.
         </span>
       </label>
 
@@ -131,7 +131,7 @@ export function RecipeForm({ project, workspace, onCancel, onApproved }: RecipeF
           }}
         />
         <span className={styles.hint}>
-          Untracked files copied from {project.displayRoot} into each workspace, one per line.
+          Untracked files copied from {project.displayRoot} into each task, one per line.
         </span>
       </label>
 

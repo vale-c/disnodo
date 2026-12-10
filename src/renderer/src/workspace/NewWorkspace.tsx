@@ -164,11 +164,11 @@ export function NewWorkspace({
         <textarea
           ref={nameField}
           className={styles.input}
-          aria-label={chosenAgent ? 'Task' : 'Workspace name'}
+          aria-label={chosenAgent ? 'Prompt' : 'Task name'}
           placeholder={
             chosenAgent
               ? `What should ${chosenAgent.name} do in ${project.name}?`
-              : `Name a workspace in ${project.name}`
+              : `Name a task in ${project.name}`
           }
           value={text}
           rows={agent ? 3 : 1}
@@ -219,7 +219,7 @@ export function NewWorkspace({
             title={background ? `Start (Enter) · ${backgroundShortcut} keeps you here` : undefined}
             disabled={!ready || pending}
           >
-            {agent ? 'Start task' : 'Create workspace'}
+            {agent ? 'Start task' : 'Create task'}
           </Button>
         </div>
       </div>

@@ -30,7 +30,7 @@ test('closing a terminal with a running job asks first', async () => {
   await answerConfirmations(app, 0);
   await page.keyboard.press(chords.closeTerminal);
   await expect.poll(() => sessionCount(page)).toBe(0);
-  await expect(page.getByRole('group', { name: 'Start a session' })).toBeVisible();
+  await expect(page.getByRole('group', { name: 'Start an agent or a terminal' })).toBeVisible();
 });
 
 test('forgetting a workspace whose folder is gone asks before it ends a running job', async () => {
@@ -44,7 +44,7 @@ test('forgetting a workspace whose folder is gone asks before it ends a running 
   await expect(rowOf(page, 'Fixture work')).toContainText('missing');
 
   await answerConfirmations(app, 1);
-  await runFromPalette(page, 'Forget workspace', /Forget workspace/);
+  await runFromPalette(page, 'Forget task', /Forget task/);
   await expect
     .poll(() => askedConfirmations(app))
     .toEqual(['Forget Fixture work with sleep running?']);
@@ -53,7 +53,7 @@ test('forgetting a workspace whose folder is gone asks before it ends a running 
   expect(processesMentioning('^sleep 41$')).toHaveLength(1);
 
   await answerConfirmations(app, 0);
-  await runFromPalette(page, 'Forget workspace', /Forget workspace/);
+  await runFromPalette(page, 'Forget task', /Forget task/);
   await expect(rowOf(page, 'Fixture work')).toHaveCount(0);
   await expect.poll(() => sessionCount(page)).toBe(0);
   await expect.poll(() => processesMentioning('^sleep 41$')).toEqual([]);

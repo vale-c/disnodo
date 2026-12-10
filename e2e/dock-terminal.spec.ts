@@ -5,10 +5,10 @@ import { launchWorkspace } from './workspace';
 test('the dock keeps a shell of its own beside the centre terminal, without taking the keyboard', async () => {
   const launched = await launchWorkspace();
   const { window: page } = launched;
-  const dock = page.getByRole('region', { name: 'Workspace panel' });
+  const dock = page.getByRole('region', { name: 'Dock' });
   const dockScreen = dock.locator('[data-testid="terminal"]');
   const centre = page.getByRole('region', { name: 'Terminal' });
-  const sessions = page.getByRole('list', { name: 'Fixture work sessions' }).getByRole('listitem');
+  const sessions = page.getByRole('list', { name: 'Fixture work terminals' }).getByRole('listitem');
   try {
     await typeInTerminal(page, 'echo centre-mark');
     await expect.poll(() => terminalText(page)).toContain('centre-mark');

@@ -130,7 +130,7 @@ test('only web addresses leave for the browser, and the window names no command'
     ).rejects.toThrow();
   }
   expect(await page.evaluate((id) => window.disnodo.workspaces.openPage(id), workspace.id)).toEqual(
-    { ok: false, error: 'That workspace is not serving a page.' },
+    { ok: false, error: 'That task is not serving a page.' },
   );
   expect(await openedInBrowser(app)).toEqual(['https://example.com/a%20b']);
 });

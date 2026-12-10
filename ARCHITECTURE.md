@@ -10,7 +10,7 @@ Electron, React, strict TypeScript, Vite and pnpm. xterm.js and node-pty run rea
 - `src/main` owns windows, preview views and platform facilities, and keeps IPC handlers thin.
 - `src/core` owns projects, workspaces, ports, processes, sessions and durable state. It never imports Electron or React.
 
-Identity is a stable ID, never a path or a name. A workspace is today a Git worktree and branch, but the worktree is not its identity.
+Identity is a stable ID, never a path or a name. A workspace (a task in the interface) is today a Git worktree and branch, but the worktree is not its identity.
 
 ## Invariants
 

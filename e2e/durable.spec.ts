@@ -106,7 +106,7 @@ async function noKeyClosesANote(page: Page): Promise<void> {
   await page.keyboard.press(chords.palette);
   const palette = page.getByRole('dialog', { name: 'Command palette' });
   await expect(palette.getByRole('combobox')).toBeFocused();
-  await page.keyboard.type('Workspace: Approval');
+  await page.keyboard.type('Task: Approval');
   await expect(palette.getByRole('option')).toHaveCount(1);
   await burst(page, 'Enter', 'Enter');
   await expect(rowOf(page, 'Approval')).toHaveAttribute('aria-current', 'true');

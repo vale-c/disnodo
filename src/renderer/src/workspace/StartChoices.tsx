@@ -30,7 +30,7 @@ export function StartChoices({ agents, onStart, label }: StartChoicesProps) {
       <div
         className={styles.choices}
         role="group"
-        aria-label={label ? undefined : 'Start a session'}
+        aria-label={label ? undefined : 'Start an agent or a terminal'}
         aria-labelledby={label ? labelId : undefined}
       >
         <Button

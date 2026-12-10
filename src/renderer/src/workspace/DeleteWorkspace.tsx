@@ -81,7 +81,7 @@ export function DeleteWorkspace({ target, onDelete, onClose }: DeleteWorkspacePr
                   Cancel
                 </AlertDialog.Close>
                 <Button variant="danger" disabled={busy || locked} onClick={() => void confirm()}>
-                  {changes.length > 0 ? `Delete and discard ${files}` : 'Delete workspace'}
+                  {changes.length > 0 ? `Delete and discard ${files}` : 'Delete task'}
                 </Button>
               </div>
             </>
