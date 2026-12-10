@@ -6,11 +6,9 @@ import { git } from './git';
 interface ShipOptions {
   readonly cwd: string;
   readonly env: NodeJS.ProcessEnv;
-  /** The branch a pull request targets, such as main. */
   readonly base: string;
 }
 
-/** Runs GitHub's CLI without prompts; rejects with its own message when it fails. */
 export function gh(
   args: readonly string[],
   { cwd, env }: Pick<ShipOptions, 'cwd' | 'env'>,
@@ -42,7 +40,6 @@ interface RawCheck {
   readonly state?: string;
 }
 
-/** One word for a pull request's checks, from `statusCheckRollup`. */
 function checksOf(rollup: readonly RawCheck[]): PullRequestInfo['checks'] {
   if (rollup.length === 0) return 'none';
   const failed = [
@@ -84,10 +81,7 @@ interface RawPullRequest {
   readonly headRefName?: string;
 }
 
-/**
- * The review in one word. A repository that requires no review has no decision, so the
- * latest review of each reviewer says it instead.
- */
+/** Without a required review there is no decision, so reviewers' latest reviews say it. */
 function reviewOf(pr: RawPullRequest): PullRequestInfo['review'] {
   const decided = reviews[pr.reviewDecision ?? ''];
   if (decided) return decided;
@@ -122,10 +116,7 @@ async function pullRequest(options: ShipOptions): Promise<PullRequestInfo | null
   return pullRequestInfo(JSON.parse(raw) as RawPullRequest);
 }
 
-/**
- * The newest pull request of each branch in a repository, open or not, in one call.
- * Rejects when `gh` cannot reach GitHub.
- */
+/** The newest pull request of each branch, open or not. */
 export async function pullRequestsByBranch(
   options: Pick<ShipOptions, 'cwd' | 'env'>,
 ): Promise<Map<string, PullRequestInfo>> {
@@ -143,7 +134,6 @@ export async function pullRequestsByBranch(
   return byBranch;
 }
 
-/** Where the workspace's branch stands on its way to a merged pull request. */
 export async function shipState(options: ShipOptions): Promise<ShipState> {
   const { cwd, env } = options;
   const [branch, status] = await Promise.all([
@@ -168,11 +158,7 @@ export async function shipState(options: ShipOptions): Promise<ShipState> {
   return { branch, uncommitted, ahead, pr, github };
 }
 
-/**
- * Commits everything the workspace changed (when `message` is given and anything is
- * uncommitted), pushes the branch, and, where `gh` reaches GitHub, opens a pull request
- * against the base when there is none. Each step runs only if the one before it succeeded.
- */
+/** Commits uncommitted work (needs `message`), pushes, and opens a pull request when `gh` can and none is open. */
 export async function ship(options: ShipOptions, message: string | null): Promise<ShipState> {
   const { cwd, env, base } = options;
   const before = await shipState(options);

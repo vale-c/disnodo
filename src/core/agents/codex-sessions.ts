@@ -10,16 +10,13 @@ import {
 import { join } from 'node:path';
 
 /**
- * Codex chooses its own session ids and takes none from us, so the id of a session Disnodo
- * started is read back from Codex's session files: `$CODEX_HOME/sessions/YYYY/MM/DD/rollout-*.jsonl`,
- * whose first line describes the session. Only that line is read, and only its id is kept.
+ * Codex picks its own session ids, so the id is read back from the first line of
+ * `$CODEX_HOME/sessions/YYYY/MM/DD/rollout-*.jsonl`.
  */
 export interface CodexSessionQuery {
-  /** `CODEX_HOME`, by default `~/.codex`. */
   readonly home: string;
-  /** The folder Codex was started in. */
   readonly cwd: string;
-  /** When Disnodo started it, in milliseconds. A session that began earlier is someone else's. */
+  /** Start time in milliseconds; an earlier session is someone else's. */
   readonly since: number;
   /** Ids other sessions already hold. */
   readonly claimed: ReadonlySet<string>;
@@ -50,14 +47,11 @@ interface SessionMeta {
 }
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-/** The first line carries Codex's instructions too, tens of kilobytes; a line longer than this is refused. */
+/** The first line carries Codex's instructions too (tens of KB). */
 const maxMetaBytes = 1024 * 1024;
 const day = 24 * 60 * 60 * 1000;
 
-/**
- * Rollout files written since `since`, from the day folders that can hold them. Folders are
- * named by local date, so one day before `since` is looked at too.
- */
+/** Folders are named by local date, so one day before `since` is searched too. */
 function recentRollouts(root: string, since: number): string[] {
   const files: string[] = [];
   for (let time = since - day; time <= Date.now() + day; time += day) {
@@ -78,7 +72,7 @@ function recentRollouts(root: string, since: number): string[] {
       if (!name.startsWith('rollout-') || !name.endsWith('.jsonl')) continue;
       const file = join(folder, name);
       try {
-        // A plain file only: a symlink or a FIFO there could stall the main process on open.
+        // Plain files only: a symlink or FIFO could stall the main process on open.
         const stat = lstatSync(file);
         if (stat.isFile() && stat.mtimeMs >= since) files.push(file);
       } catch {
@@ -89,7 +83,6 @@ function recentRollouts(root: string, since: number): string[] {
   return files;
 }
 
-/** An interactive session's metadata, or undefined for anything else or anything unreadable. */
 function sessionMeta(file: string): SessionMeta | undefined {
   const line = firstLine(file);
   if (line === undefined) return undefined;
@@ -105,7 +98,7 @@ function sessionMeta(file: string): SessionMeta | undefined {
   const { id, cwd, timestamp, originator, source } = payload;
   if (typeof id !== 'string' || !uuid.test(id)) return undefined;
   if (typeof cwd !== 'string' || typeof timestamp !== 'string') return undefined;
-  // The terminal interface Disnodo runs, not `codex exec` or another client, nor a subagent it spawned.
+  // Only the TUI Disnodo runs, not `codex exec`, other clients or subagents.
   if (originator !== 'codex-tui') return undefined;
   if (payload['thread_source'] === 'subagent' || (isObject(source) && 'subagent' in source)) {
     return undefined;
