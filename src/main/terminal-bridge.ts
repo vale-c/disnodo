@@ -110,7 +110,7 @@ export function registerTerminalBridge(
     attempt(async () => {
       if (request.install !== undefined && (request.agent !== undefined || resume !== undefined))
         throw new Error('An install runs on its own.');
-      if (resume === undefined) return await host.create(await launch(request));
+      if (resume === undefined) return host.create(await launch(request));
       const past = host.list().find(({ id }) => id === resume);
       if (
         resuming.has(resume) ||
@@ -124,7 +124,7 @@ export function registerTerminalBridge(
       resuming.add(resume);
       let info;
       try {
-        info = await host.create(
+        info = host.create(
           await launch({
             ...request,
             agent: past.agent,

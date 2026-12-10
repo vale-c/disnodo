@@ -10,7 +10,6 @@ const initial: Settings = {
   agentLaunch: {},
   appearance: currentAppearance(),
   notify: defaultNotify,
-  keepRunning: false,
 };
 
 export function useSettings(): {

@@ -43,7 +43,10 @@ test('a Codex session resumes by the id Codex gave it, not the folder’s latest
     await waitForTerminal(second.window, /status protocol supported/);
 
     const bypass = '--dangerously-bypass-approvals-and-sandbox';
-    expect(await shim.codexRuns()).toEqual([[bypass], ['resume', id, bypass]]);
+    expect(await shim.codexRuns()).toEqual([
+      ['--no-daemon', bypass],
+      ['--no-daemon', 'resume', id, bypass],
+    ]);
     const resumed = (await listSessions(second.window)).filter((s) => s.agent === 'codex');
     expect(resumed.map((s) => [s.status.kind, s.resumeId])).toEqual([['running', id]]);
   } finally {

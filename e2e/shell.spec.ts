@@ -59,12 +59,12 @@ test('forgetting a workspace whose folder is gone asks before it ends a running 
   await expect.poll(() => processesMentioning('^sleep 41$')).toEqual([]);
 });
 
-test('quitting with a running job asks first, then ends the shell and the job before exiting @smoke', async () => {
+test('quitting with a running job asks first, then ends the shell and all it started before exiting @smoke', async () => {
   const { app, window: page } = launched;
-  await typeInTerminal(page, 'echo shell-pid-$$; sleep 37');
+  await typeInTerminal(page, 'nohup sleep 38 >/dev/null 2>&1 & echo shell-pid-$$; sleep 37');
   const shell = Number((await waitForTerminal(page, /shell-pid-(\d+)/))[1]);
-  await expect.poll(() => processesMentioning('^sleep 37$').length).toBe(1);
-  const [sleeper] = processesMentioning('^sleep 37$');
+  await expect.poll(() => processesMentioning('^sleep 3[78]$').length).toBe(2);
+  const sleepers = processesMentioning('^sleep 3[78]$');
 
   await answerConfirmations(app, 1);
   await app.evaluate(({ app: electronApp }) => {
@@ -75,5 +75,6 @@ test('quitting with a running job asks first, then ends the shell and the job be
 
   await quitApp(launched);
   await expect.poll(() => isProcessAlive(shell)).toBe(false);
-  expect(processesMentioning('^sleep 37$')).not.toContain(sleeper);
+  // nohup ignores the hangup, so only an explicit end stops it.
+  for (const sleeper of sleepers) expect(isProcessAlive(sleeper)).toBe(false);
 });

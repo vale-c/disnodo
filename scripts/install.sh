@@ -64,7 +64,7 @@ EOF
 
   for version in "$versions"/*; do
     [ "$version" = "$versions/$commit" ] && continue
-    # Kept while a process runs from it: a session runtime outlives the app that started it.
+    # Kept while a process runs from it, such as the Disnodo still open during an update.
     # /proc shows resolved paths, so the folder's is compared, in case a parent is a symlink.
     real=$(cd "$version" && pwd -P)
     if ! ls -l /proc/[0-9]*/exe 2>/dev/null | grep -qF -- "$real/"; then

@@ -35,15 +35,9 @@ const change = z.tuple([
         waits: z.boolean().exactOptional(),
         finishes: z.boolean().exactOptional(),
       }),
-      keepRunning: z.boolean(),
     })
     .partial(),
 ]);
-
-/** Stored under its first name. */
-export function keepRunning(preferences: Preferences): boolean {
-  return preferences.get('persistent-sessions') === 'on';
-}
 
 function readTheme(preferences: Preferences): Theme {
   const theme = preferences.get('theme');
@@ -65,7 +59,6 @@ function readSettings(preferences: Preferences): Settings {
       }),
     ),
     agentLaunch: Object.fromEntries(agentIds.map((id) => [id, readLaunch(preferences, id)])),
-    keepRunning: keepRunning(preferences),
   };
 }
 
@@ -129,11 +122,7 @@ export function applyTheme(preferences: Preferences): void {
   nativeTheme.themeSource = readTheme(preferences);
 }
 
-export function registerSettingsBridge(
-  router: IpcRouter,
-  preferences: Preferences,
-  onKeepRunning: (on: boolean) => void,
-): void {
+export function registerSettingsBridge(router: IpcRouter, preferences: Preferences): void {
   router.handle(ipc.settings.get, z.tuple([]), () => readSettings(preferences));
   router.handle(ipc.settings.set, change, ([update]) =>
     attempt(() => {
@@ -172,10 +161,6 @@ export function registerSettingsBridge(
           ...update.notify,
         });
         preferences.set('notify', JSON.stringify(next));
-      }
-      if (update.keepRunning !== undefined) {
-        preferences.set('persistent-sessions', update.keepRunning ? 'on' : 'off');
-        onKeepRunning(update.keepRunning);
       }
       if (update.theme) {
         preferences.set('theme', update.theme);

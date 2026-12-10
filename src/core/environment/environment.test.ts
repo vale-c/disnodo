@@ -6,7 +6,6 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { git } from '../git/git';
-import { OwnedProcess } from '../process/owned-process';
 import { openDatabase } from '../storage/database';
 import { WorkspaceEnvironment, type EnvironmentSpec } from './environment';
 import {
@@ -57,7 +56,6 @@ async function environmentFor(
     workspaceRoot,
     lease: await leases.allocate(name),
     baseEnv: { PATH: process.env['PATH'] ?? '/usr/bin:/bin' },
-    startService: (spec) => OwnedProcess.start(spec),
     ...callbacks,
   });
   cleanups.push(() => environment.stop());
@@ -108,31 +106,6 @@ describe('workspace environments', { timeout: 30_000 }, () => {
       expect(await environment.stop()).toEqual({ kind: 'stopped', escalated: false });
       expect(await isPortFree(lease.ports[0]!)).toBe(true);
     }
-  });
-
-  it('takes no kept service in while a stop is under way, even once its service has exited', async () => {
-    const context = await setUp();
-    let adopted: boolean | undefined;
-    let watching = false;
-    const kept = await OwnedProcess.start({
-      command: 'sleep 30',
-      cwd: context.fixture.project,
-      env: { PATH: process.env['PATH'] ?? '/usr/bin:/bin' },
-    });
-    cleanups.push(() => kept.stop({ graceMs: 200 }));
-    const { environment } = await environmentFor(context, 'stopping', {
-      onChange: () => {
-        if (watching || environment.state.phase !== 'stopping') return;
-        watching = true;
-        const running = environment.service!;
-        void running.exited.then(() => (adopted = environment.adopt(kept)));
-      },
-    });
-    const recipe = await approved(context);
-    await environment.setup(recipe);
-    expect(await environment.start(recipe)).toEqual({ kind: 'started' });
-    expect(await environment.stop()).toMatchObject({ kind: 'stopped' });
-    expect(adopted).toBe(false);
   });
 
   it('reports a port conflict and leaves the other listener alone', async () => {

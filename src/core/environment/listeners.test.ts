@@ -36,7 +36,7 @@ describe('listening sockets', () => {
   });
 
   it.runIf(process.platform === 'linux')(
-    'finds the ports a process group opened, but not one it inherited from the runtime',
+    'finds the ports a process group opened, but not one it inherited from Disnodo',
     async () => {
       const listener = spawn(
         process.execPath,
@@ -46,7 +46,7 @@ describe('listening sockets', () => {
         ],
         { detached: true, stdio: ['ignore', 'pipe', 'inherit'] },
       );
-      // An fd without CLOEXEC leaks the runtime's own socket to a child.
+      // An fd without CLOEXEC leaks Disnodo's own socket to a child.
       const server = createServer();
       await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
       const inherited = spawn('sleep', ['30'], {

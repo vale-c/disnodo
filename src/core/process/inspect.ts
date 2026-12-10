@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 
 /** Arguments (procfs), one joined line (`ps`), or why there are none; `unreadable` means the process may still be there. */
 export type LaunchRead = 'exited' | 'unreadable' | readonly string[] | { readonly command: string };
@@ -101,6 +101,86 @@ export function liveGroupMembers(pgid: number): number | undefined {
       ).length;
   } catch {
     return undefined;
+  }
+}
+
+interface TableRow {
+  readonly pid: number;
+  readonly ppid: number;
+  readonly group: number;
+  /** procfs only. */
+  readonly session?: number;
+}
+
+/**
+ * The live processes a terminal's shell `leader` started: its session, and the descendants that
+ * left it, as agents' commands do. A program that daemonized out of both is not found. macOS `ps`
+ * shows no session ids, so there the tree and its process groups stand in (untested).
+ */
+export function startedBy(leader: number): number[] {
+  const table = procfs ? procfsTable() : psTable();
+  const children = new Map<number, number[]>();
+  for (const row of table) children.set(row.ppid, [...(children.get(row.ppid) ?? []), row.pid]);
+  const found = new Set(
+    table.filter((row) => row.pid === leader || row.session === leader).map(({ pid }) => pid),
+  );
+  const queue = [...found];
+  for (let pid = queue.pop(); pid !== undefined; pid = queue.pop()) {
+    for (const child of children.get(pid) ?? []) {
+      if (found.has(child)) continue;
+      found.add(child);
+      queue.push(child);
+    }
+  }
+  if (!procfs) {
+    const groups = new Set(table.filter((row) => found.has(row.pid)).map(({ group }) => group));
+    for (const row of table) if (groups.has(row.group)) found.add(row.pid);
+  }
+  return [...found];
+}
+
+/** Zombies excluded where procfs tells them apart. */
+export function stillLive(pids: readonly number[]): number[] {
+  if (!procfs) return pids.filter(exists);
+  return pids.filter((pid) => {
+    try {
+      return statFields(readFileSync(`/proc/${pid}/stat`, 'utf8'))[0] !== 'Z';
+    } catch {
+      return false;
+    }
+  });
+}
+
+function procfsTable(): TableRow[] {
+  return readdirSync('/proc').flatMap((entry) => {
+    if (!/^\d+$/.test(entry)) return [];
+    try {
+      const [state, ppid, group, session] = statFields(readFileSync(`/proc/${entry}/stat`, 'utf8'));
+      if (state === 'Z') return [];
+      return [
+        { pid: Number(entry), ppid: Number(ppid), group: Number(group), session: Number(session) },
+      ];
+    } catch {
+      // Exited since the listing.
+      return [];
+    }
+  });
+}
+
+function psTable(): TableRow[] {
+  try {
+    const out = execFileSync('/bin/ps', ['-A', '-o', 'pid=,ppid=,pgid=,stat='], {
+      encoding: 'utf8',
+      timeout: psTimeoutMs,
+      stdio: ['ignore', 'pipe', 'ignore'],
+    });
+    return out.split('\n').flatMap((line) => {
+      const [pid, ppid, group, stat] = line.trim().split(/\s+/);
+      if (stat === undefined || stat.startsWith('Z')) return [];
+      return [{ pid: Number(pid), ppid: Number(ppid), group: Number(group) }];
+    });
+  } catch {
+    return [];
   }
 }
 
