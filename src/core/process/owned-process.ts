@@ -89,7 +89,6 @@ export class OwnedProcess implements ServiceProcess {
   }
 
   static async start(spec: OwnedProcessSpec): Promise<OwnedProcess> {
-    if (process.platform === 'win32') throw new Error('Owned processes require a POSIX platform');
     const child = spawn('/bin/sh', ['-c', supervisorScript, 'disnodo-supervisor', spec.command], {
       cwd: spec.cwd,
       env: { ...spec.env },

@@ -3,8 +3,7 @@ appId: dev.disnodo.app
 productName: Disnodo
 directories:
   output: release
-# The desktop icon. electron-builder converts the SVG for macOS and Linux. Windows gets an .ico
-# whose 16 to 32px sizes are drawn on the pixel grid; see assets/brand/README.md.
+# The desktop icon; electron-builder converts the SVG.
 icon: assets/brand/app-icon.svg
 files:
   - out/**
@@ -28,9 +27,5 @@ mac:
   target: dmg
   files: ['!node_modules/node-pty/prebuilds/{linux,win32}-*/**']
   category: public.app-category.developer-tools
-win:
-  target: nsis
-  icon: build/icon.ico
-  files: ['!node_modules/node-pty/prebuilds/{darwin,linux}-*/**']
 # Nothing is published from a build; releases are a separate, deliberate step.
 publish: null
