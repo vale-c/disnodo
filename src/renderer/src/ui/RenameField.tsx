@@ -5,7 +5,7 @@ interface RenameFieldProps {
   readonly label: string;
   readonly name: string;
   readonly placeholder?: string | undefined;
-  readonly className: string;
+  readonly className?: string | undefined;
   /** False when the text is refused; the field then stays. */
   readonly onCommit: (text: string) => boolean;
   readonly onEnd: (ending: 'done' | 'focus-left') => void;
@@ -39,7 +39,7 @@ export function RenameField(props: RenameFieldProps) {
   return (
     <input
       ref={input}
-      className={`${styles.field} ${className}`}
+      className={className ? `${styles.field} ${className}` : styles.field}
       type="text"
       aria-label={label}
       aria-invalid={refused || undefined}
