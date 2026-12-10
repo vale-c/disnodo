@@ -11,10 +11,7 @@ export const chords = {
   palette: mac ? 'Meta+k' : 'Control+Shift+p',
 };
 
-/**
- * Slot chords (numbers), Enter and letters with no wait between them. Playwright's keyboard waits
- * for each key, which gives the window a frame to move focus; a fast typist does not.
- */
+/** No wait between keys: Playwright's keyboard gives the window a frame to move focus, a fast typist does not. */
 export async function burst(page: Page, ...keys: readonly (number | string)[]): Promise<void> {
   const session = await page.context().newCDPSession(page);
   const held = mac

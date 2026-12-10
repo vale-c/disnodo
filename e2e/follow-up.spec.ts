@@ -49,8 +49,7 @@ test('a follow-up never reaches the shell an agent leaves when it quits', async 
   const log = join(launched.shim.dir, 'leaked.log');
   try {
     const { window: page } = launched;
-    // Its last word is that it is ready, then it quits and its terminal is a shell. Only the
-    // terminal's side can tell: the window still reads the agent's last report.
+    // It quits after reporting ready; only the terminal side can tell, as the window still reads its last report.
     await typeInTerminal(page, 'state=done');
     await typeInTerminal(page, 'quit');
     await waitForTerminal(page, /bye/);
