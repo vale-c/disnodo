@@ -62,6 +62,9 @@
 
 .list,
 .sessions {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -112,17 +115,39 @@
   color: var(--text-tertiary);
 }
 
+/*
+ * Line one: state, name, what changed, the slot's key. Line two, only when
+ * there is something to say: what the workspace needs or is doing.
+ * The last column is always kept, so the archive button takes the key's place
+ * on hover and never lands on the change counts.
+ */
 .itemButton[data-rows] {
   display: grid;
-  grid-template-columns: 12px minmax(0, 1fr) auto auto;
-  grid-template-rows: var(--leading-normal) auto;
-  grid-template-areas:
-    'lead name marks slot'
-    '. detail detail detail';
-  gap: 0 var(--space-2);
+  grid-template-columns: 12px minmax(0, 1fr) auto 20px;
+  grid-template-rows: 20px;
+  grid-template-areas: 'lead name meta slot';
+  gap: 2px var(--space-2);
   align-items: center;
   height: auto;
-  padding: var(--space-1) var(--space-2);
+  min-height: 30px;
+  padding: 5px var(--space-2);
+}
+
+.itemButton[data-rows='two'] {
+  grid-template-rows: 20px auto;
+  grid-template-areas:
+    'lead name meta slot'
+    '. detail detail detail';
+}
+
+.meta {
+  grid-area: meta;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--text-tertiary);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
 }
 
 .changes {
@@ -177,13 +202,13 @@
 }
 
 .marks {
-  grid-area: marks;
   display: flex;
   gap: 2px;
 }
 
 .detail {
   grid-area: detail;
+  margin-top: -1px;
   display: flex;
   align-items: center;
   min-width: 0;
@@ -269,19 +294,23 @@
   padding-right: var(--space-2);
 }
 
-/* Overlays the row's second line while shown. */
+/* Takes the slot key's place on the name line, so it covers nothing else. */
 .hoverAction {
   position: absolute;
-  right: 3px;
-  background: inherit;
+  right: var(--space-1);
   opacity: 0;
 }
 
 .itemButton[data-rows] + .hoverAction {
-  top: auto;
-  bottom: 2px;
+  top: 5px;
+  right: var(--space-2);
   width: 20px;
   height: 20px;
+}
+
+.itemButton:has(+ .hoverAction:focus-visible)::before,
+.itemButton:focus-visible:has(+ .hoverAction)::before {
+  visibility: hidden;
 }
 
 .hoverAction:focus-visible,
@@ -330,6 +359,10 @@
     background: var(--surface-hover);
   }
 
+  .item:hover .itemButton:has(+ .hoverAction)::before {
+    visibility: hidden;
+  }
+
   .item:hover .itemAction,
   .item:hover .hoverAction,
   .projectRow:hover .projectAction {
@@ -349,35 +382,6 @@
   gap: var(--space-1);
   padding: var(--space-2);
   border-top: 1px solid var(--border-subtle);
-}
-
-.paletteHint {
-  display: flex;
-  flex: 1;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-  overflow: hidden;
-  min-width: 0;
-  height: 28px;
-  padding: 0 var(--space-2);
-  border: 0;
-  border-radius: var(--radius-md);
-  background: transparent;
-  color: var(--text-secondary);
-  font: inherit;
-  transition: transform var(--duration-fast) var(--ease-out);
-}
-
-.paletteHint:active {
-  transform: scale(0.97);
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .paletteHint:hover {
-    background: var(--surface-hover);
-    color: var(--text-primary);
-  }
 }
 
 .pullRequest {
