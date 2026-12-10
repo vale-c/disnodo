@@ -1,16 +1,11 @@
-import { useEffect, useState } from 'react';
-import type { ShipState, WorkspaceInfo } from '@shared/workspace';
+import { useState } from 'react';
+import type { WorkspaceInfo } from '@shared/workspace';
 import { Button } from '../ui/Button';
 import { PullRequestFeedback } from './PullRequestFeedback';
+import { usePolled } from './usePolled';
 import styles from './ChangesView.module.css';
 
-/** How often the branch and its pull request are read while the changes are on screen. */
-const shipPollMs = 15_000;
-
-/**
- * The way from reviewed work to a pull request: commit everything, push, open the pull
- * request, then follow its checks and review.
- */
+/** From reviewed work to a pull request: commit everything, push, open it, follow its checks and review. */
 export function ShipBar({
   workspace,
   onFinish,
@@ -22,30 +17,19 @@ export function ShipBar({
   onSendToAgent: (text: string, subject: string) => Promise<boolean>;
 }) {
   const api = window.disnodo.workspaces;
-  const [state, setState] = useState<ShipState>();
-  /** The developer's own message; until they write one, the commit says what the workspace is called. */
+  const { value: state, refresh } = usePolled(
+    workspace.id,
+    async () => {
+      const result = await api.shipState(workspace.id);
+      return result.ok ? result.value : undefined;
+    },
+    15_000,
+  );
+  /** Until the developer writes one, the commit says what the workspace is called. */
   const [written, setMessage] = useState<string>();
   const message = written ?? workspace.name;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
-
-  useEffect(() => {
-    let current = true;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const read = async () => {
-      if (document.visibilityState === 'visible') {
-        const result = await api.shipState(workspace.id);
-        if (!current) return;
-        if (result.ok) setState(result.value);
-      }
-      if (current) timer = setTimeout(() => void read(), shipPollMs);
-    };
-    void read();
-    return () => {
-      current = false;
-      clearTimeout(timer);
-    };
-  }, [api, workspace.id]);
 
   if (!state?.branch) return null;
   const { uncommitted, ahead, pr, github } = state;
@@ -72,14 +56,12 @@ export function ShipBar({
     setError(undefined);
     const result = await api.ship(workspace.id, uncommitted > 0 ? message : null);
     setBusy(false);
-    if (result.ok) {
-      setState(result.value);
-      return;
+    if (result.ok) refresh(result.value);
+    else {
+      setError(result.error);
+      // A step may have gone through before the one that failed.
+      refresh();
     }
-    setError(result.error);
-    // A step may have gone through before the one that failed.
-    const now = await api.shipState(workspace.id);
-    if (now.ok) setState(now.value);
   };
 
   return (

@@ -165,13 +165,6 @@
   color: var(--text-tertiary);
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .chevron {
-    transition: none;
-  }
-}
-
-/* The review waits at the top of the changes until it is sent. */
 .reviewBar {
   position: sticky;
   top: 0;
@@ -315,7 +308,6 @@
   margin-top: var(--space-2);
 }
 
-/* Commit, push and the pull request, above the changes they ship. */
 .ship {
   display: flex;
   flex-wrap: wrap;
@@ -372,7 +364,6 @@
   font-family: var(--font-mono);
 }
 
-/* A state word that opens what the agent would get. */
 .prState {
   text-decoration: underline dotted;
   text-decoration-color: var(--text-tertiary);
