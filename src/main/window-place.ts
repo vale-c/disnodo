@@ -5,7 +5,6 @@ import { parsePlace, placeOn, writePlace, type WindowPlace } from '../core/windo
 /** A drag writes once. */
 const settleMs = 500;
 
-/** Where the window was, on a display that is there now. */
 export function savedPlace(preferences: Preferences): WindowPlace | undefined {
   try {
     const place = parsePlace(preferences.get('window'));

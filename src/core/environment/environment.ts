@@ -34,7 +34,6 @@ export type SetupResult =
 
 export type StartResult =
   | { readonly kind: 'started' | 'already-running' | 'no-run-command' }
-  /** Something else listens on the workspace's ports and is left alone. */
   | { readonly kind: 'port-conflict'; readonly ports: readonly number[] }
   | { readonly kind: 'not-prepared'; readonly setup: SetupResult };
 
