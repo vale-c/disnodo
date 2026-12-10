@@ -68,10 +68,6 @@ jobs:
       - name: Build
         run: pnpm electron-vite build
 
-      - name: Keyring for the end-to-end tests
-        if: env.RELEASE == 'true' && matrix.arch == 'x64'
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends gnome-keyring dbus
-
       - name: Check and run every end-to-end test
         if: env.RELEASE == 'true' && matrix.arch == 'x64'
         run: pnpm check && pnpm playwright test

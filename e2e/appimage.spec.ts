@@ -5,7 +5,6 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { expect, test } from '@playwright/test';
-import { isolatedBus } from './keyring';
 import { quitApp, sameState, type LaunchedApp } from './launch';
 import {
   isProcessAlive,
@@ -102,12 +101,8 @@ test('the AppImage keeps sessions through a crash and a replaced AppImage', asyn
   const installed = join(work, 'Disnodo.AppImage');
   copyFileSync(first!, installed);
   const userDataDir = join(work, 'state');
-  const bus = await isolatedBus();
   const repo = await createRepo();
-  const runs = sameState(
-    { DBUS_SESSION_BUS_ADDRESS: bus.address },
-    { executable: installed, userDataDir },
-  );
+  const runs = sameState({}, { executable: installed, userDataDir });
   const crash = async (run: LaunchedApp) => {
     const appMain = appMainPid(run.app.process().pid!);
     const mount = dirname(readlinkSync(`/proc/${appMain}/exe`));
@@ -119,7 +114,6 @@ test('the AppImage keeps sessions through a crash and a replaced AppImage', asyn
     await expect.poll(() => running(installed)).toEqual([]);
   };
   try {
-    await bus.startKeyring();
     const a = await runs.launch();
     expect(await a.app.evaluate(({ app }) => app.isPackaged)).toBe(true);
     const set = await a.window.evaluate(() =>
@@ -219,7 +213,6 @@ test('the AppImage keeps sessions through a crash and a replaced AppImage', asyn
     await expect.poll(() => mounted(ownMount)).toBe(false);
   } finally {
     await runs.dispose();
-    await bus.close();
     await repo.remove();
     await rm(work, { recursive: true, force: true });
   }
