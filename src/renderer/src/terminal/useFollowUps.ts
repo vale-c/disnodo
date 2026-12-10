@@ -6,13 +6,9 @@ import type { FollowUp } from './FollowUpBar';
 
 type PerSession<T> = Readonly<Partial<Record<TerminalSessionId, T>>>;
 
-/** How many messages each workspace's history keeps. */
 const historyLimit = 50;
 
-/**
- * What Disnodo itself sent to each workspace's agents, oldest first, for Up to recall. Kept for
- * the window's life; what the developer types into an agent's own prompt is the agent's.
- */
+/** What Disnodo sent to each workspace's agents, oldest first, for Up to recall. */
 export function useSentHistory() {
   const [sent, setSent] = useState<Readonly<Partial<Record<WorkspaceId, readonly string[]>>>>({});
   const remember = (workspaceId: WorkspaceId, text: string) => {
@@ -26,11 +22,7 @@ export function useSentHistory() {
   return { history, remember };
 }
 
-/**
- * Messages queued for each agent session, and their delivery: the first goes in once the agent
- * says it waits for a prompt, one per turn. The main process checks again before typing, so an
- * agent that ended or waits on the developer gets nothing; what it refuses stays queued with why.
- */
+/** Queued messages go in one per turn once the agent waits for a prompt; what main refuses stays queued with why. */
 export function useFollowUps(
   sessions: readonly TerminalSessionInfo[],
   sent: (session: TerminalSessionInfo, text: string) => void,
@@ -40,11 +32,9 @@ export function useFollowUps(
   const [drafts, setDrafts] = useState<PerSession<string>>({});
   const [composing, setComposing] = useState<PerSession<true>>({});
   const [editing, setEditing] = useState<string>();
-  /** The turn each session's last follow-up went at; the next waits for a later report. */
   const [turns, setTurns] = useState<PerSession<number>>({});
-  /** Why the main process held one back, while no turn has passed since. */
   const [refusals, setRefusals] = useState<PerSession<{ turn: number; reason: string }>>({});
-  /** Sessions with a follow-up on its way, so a re-render cannot send it twice. */
+  // A re-render must not send one twice.
   const sending = useRef(new Set<TerminalSessionId>());
   const latestSent = useRef(sent);
   useEffect(() => {
@@ -103,7 +93,6 @@ export function useFollowUps(
     compose: (id: TerminalSessionId, open: boolean) => {
       setComposing((now) => ({ ...now, [id]: open || undefined }));
     },
-    /** Queues the session's draft and empties the field. */
     add: (id: TerminalSessionId, text: string) => {
       change(id, (queue) => [...queue, { id: crypto.randomUUID(), text }]);
       setDrafts((now) => ({ ...now, [id]: '' }));
