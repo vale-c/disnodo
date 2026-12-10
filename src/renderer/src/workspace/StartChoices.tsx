@@ -3,8 +3,6 @@ import { ChevronDown } from 'lucide-react';
 import { useId } from 'react';
 import type { AgentId, AgentInfo } from '@shared/agents';
 
-/** Agents offered as buttons; the rest wait in a list, so the choice stays one glance. */
-const shownAgents = 3;
 import { shortcutLabel } from '../platform';
 import { Button } from '../ui/Button';
 import buttonStyles from '../ui/Button.module.css';
@@ -12,14 +10,14 @@ import menuStyles from '../ui/RowMenu.module.css';
 import { AgentLogo } from '../ui/AgentLogo';
 import styles from './Placeholder.module.css';
 
+const shownAgents = 3;
+
 interface StartChoicesProps {
   readonly agents: readonly AgentInfo[];
   readonly onStart: (agent?: AgentId) => void;
-  /** Said above the choices, and their name, when given. */
   readonly label: string | undefined;
 }
 
-/** The ways to start a session in a workspace that can run one. */
 export function StartChoices({ agents, onStart, label }: StartChoicesProps) {
   const labelId = useId();
   return (

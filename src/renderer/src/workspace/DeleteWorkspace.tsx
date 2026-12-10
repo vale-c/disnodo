@@ -5,14 +5,12 @@ import { Button } from '../ui/Button';
 import styles from './DeleteWorkspace.module.css';
 
 interface DeleteWorkspaceProps {
-  /** The workspace to delete and what deleting it would remove; null when nothing is asked. */
   readonly target: { readonly workspace: WorkspaceInfo; readonly removal: Removal } | null;
-  /** `discard` fingerprints the changes the user agreed to lose, null when there are none. */
+  /** `discard` fingerprints the changes the user agreed to lose. */
   readonly onDelete: (workspace: WorkspaceInfo, discard: string | null) => Promise<void>;
   readonly onClose: () => void;
 }
 
-/** Asks before a workspace's folder is deleted, naming everything that goes and what stays. */
 export function DeleteWorkspace({ target, onDelete, onClose }: DeleteWorkspaceProps) {
   const [busy, setBusy] = useState(false);
   const workspace = target?.workspace;

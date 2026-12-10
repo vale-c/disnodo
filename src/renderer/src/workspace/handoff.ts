@@ -5,10 +5,8 @@ import type {
   WorkspaceCommits,
 } from '@shared/workspace';
 
-/** Files listed by name in the note; past this, the rest are counted. */
 const fileLimit = 40;
 
-/** What Disnodo saw of the workspace when the handoff was asked for. Unread parts are null. */
 export interface ObservedWorkspace {
   readonly branch: string;
   readonly changes: WorkspaceChanges | null;
@@ -17,13 +15,9 @@ export interface ObservedWorkspace {
   readonly at: Date;
 }
 
-/** The sections the developer fills in. They start empty: nothing is taken from the session. */
 const noteSections = ['Objective', 'Done', 'Left', 'Open questions'];
 
-/**
- * The note a handoff starts with: one line saying where it comes from, the workspace facts
- * Disnodo observed, and empty sections for the developer's own words.
- */
+/** Where the handoff comes from, the observed workspace facts, and empty sections for the developer. */
 export function handoffNote(from: string, observed: ObservedWorkspace): string {
   const header =
     `Handoff from ${from}, in this same workspace. Disnodo observed the workspace facts at ` +
@@ -79,7 +73,6 @@ function pullRequestLine({ number, url, state, draft, checks, review }: PullRequ
   return `#${number}, ${facts.join(', ')} (${url})`;
 }
 
-/** Local time to the minute, which is as close as the facts need to be placed. */
 function stamp(at: Date): string {
   const two = (n: number) => String(n).padStart(2, '0');
   return (

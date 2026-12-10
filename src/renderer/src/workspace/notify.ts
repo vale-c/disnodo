@@ -7,18 +7,16 @@ import type { TerminalSessionInfo } from '@shared/terminal';
 import type { WorkspaceId } from '@shared/workspace';
 import type { WorkspaceRow } from './workspace-row';
 
-/** News that lands together, such as several agents finishing at once, makes one notification. */
 export const coalesceMs = 1_000;
 
 export interface Arrival {
   readonly workspaceId: WorkspaceId;
   readonly workspace: string;
-  /** The agent that raised it, by name. */
   readonly who: string;
   readonly need: Need;
 }
 
-/** What an agent's session needs, from the needs the sidebar draws. Services stay quiet. */
+/** Session needs only: services stay quiet. */
 export function sessionArrivals(
   rows: ReadonlyMap<WorkspaceId, WorkspaceRow>,
   names: ReadonlyMap<WorkspaceId, string>,
@@ -73,11 +71,7 @@ export function notificationOf(arrivals: readonly Arrival[]): DesktopNotificatio
   };
 }
 
-/**
- * Tells a developer who is elsewhere when an agent starts to wait or finishes. Only news that
- * arrives while the window runs counts: what was already there when it opened stays quiet. The
- * runtime drops the notification while the window has focus.
- */
+/** Only news arriving while the window runs counts; the runtime drops it while the window has focus. */
 export function useDesktopNotifications(
   arrivals: readonly Arrival[] | undefined,
   settings: NotifySettings,

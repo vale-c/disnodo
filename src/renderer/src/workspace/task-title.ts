@@ -4,11 +4,7 @@ import { workspaceNameLimit } from '@shared/workspace';
 const agentNames = new Set<string>(agentProviders.map((provider) => provider.name));
 const squash = (text: string) => text.replace(/\s+/g, ' ').trim().toLowerCase();
 
-/**
- * The name a task's workspace takes from its agent's title, or undefined while the title is not
- * yet one the agent chose. Before that, agents show their own name, the folder, or the start of
- * the prompt cut with "...", and none of those names the work better than the task already does.
- */
+/** The agent's title as a name, or undefined while it is still its own name, the folder or the cut prompt. */
 export function titleForTask(
   title: string,
   { prompt, folder }: { readonly prompt: string; readonly folder: string },

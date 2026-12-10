@@ -6,31 +6,23 @@ import { Button } from '../ui/Button';
 import { handoffNote } from './handoff';
 import styles from './HandOff.module.css';
 
-/** The words every surface offers a handoff in. */
 export const handOffTitle = 'Hand off to…';
 
 interface HandOffProps {
-  /** The workspace the session works in, and the name of the agent the work comes from. */
   readonly workspace: WorkspaceInfo;
   readonly from: { readonly id: AgentId | undefined; readonly name: string };
-  /** The agents found, which can take the work: another provider or the same one. */
   readonly agents: readonly AgentInfo[];
   readonly pr: PullRequestInfo | undefined;
   readonly onSend: (agent: AgentId, note: string) => void;
   readonly onClose: () => void;
 }
 
-/**
- * Starts another agent in the same workspace on a note the developer reads and edits first. The
- * note holds what Disnodo observed of the workspace and empty sections for the developer; nothing
- * is read from the session, and the session itself is left as it is.
- */
+/** Starts another agent in the same workspace on a note the developer edits first; nothing is read from the session. */
 export function HandOff({ workspace, from, agents, pr, onSend, onClose }: HandOffProps) {
-  /** Another provider first: a handoff most often moves the work to one. */
+  // Another provider first: a handoff most often moves the work to one.
   const [agent, setAgent] = useState<AgentId | undefined>(
     () => (agents.find((option) => option.id !== from.id) ?? agents[0])?.id,
   );
-  /** Undefined while the workspace is read; the field opens once there is a note to edit. */
   const [note, setNote] = useState<string>();
   const chosen = useRef<HTMLInputElement>(null);
   const receiving = agents.find((option) => option.id === agent);
@@ -44,7 +36,7 @@ export function HandOff({ workspace, from, agents, pr, onSend, onClose }: HandOf
       window.disnodo.workspaces.commits(id),
     ]).then(([changes, commits]) => {
       if (!current) return;
-      // A part Git could not read is left out; the developer can say it in the note.
+      // A part Git could not read is left out.
       setNote(
         handoffNote(from.name, {
           branch: currentBranch(workspace),
@@ -58,7 +50,7 @@ export function HandOff({ workspace, from, agents, pr, onSend, onClose }: HandOf
     return () => {
       current = false;
     };
-    // Read once, when the composer opens: the note is the developer's from then on.
+    // Read once: the note is the developer's from then on.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -84,7 +76,6 @@ export function HandOff({ workspace, from, agents, pr, onSend, onClose }: HandOf
               send();
             }}
             onKeyDown={(event) => {
-              // Enter sends from the agents and the note alike; Shift+Enter writes a new line.
               if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;
               if (event.target instanceof HTMLButtonElement) return;
               event.preventDefault();
