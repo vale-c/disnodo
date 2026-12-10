@@ -63,7 +63,6 @@ export class SessionRuntime {
     this.#paths = runtimePaths(join(options.userData, 'runtime'));
   }
 
-  /** Connects to the runtime an earlier run left, if one runs. */
   async reconnect(): Promise<{
     readonly connection?: RuntimeConnection;
     readonly unreachable: readonly UnreachableRuntime[];
