@@ -71,14 +71,6 @@
   font-size: var(--text-sm);
 }
 
-.where .chip {
-  color: var(--text-tertiary);
-}
-
-.where .chip[data-push] {
-  margin-left: auto;
-}
-
 .path {
   display: inline-flex;
   align-items: center;
@@ -104,61 +96,6 @@
   height: 12px;
 }
 
-.chip {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 28px;
-  padding: 0 var(--space-2);
-  border: 0;
-  border-radius: var(--radius-md);
-  background: transparent;
-  color: var(--text-secondary);
-  font: inherit;
-  font-size: var(--text-sm);
-  white-space: nowrap;
-  transition:
-    background-color var(--duration-fast) ease,
-    color var(--duration-fast) ease;
-}
-
-.chip:hover,
-.chip:has(select:focus-visible),
-.chip:focus-visible {
-  background: var(--surface-hover);
-  color: var(--text-primary);
-}
-
-.chip:focus-visible,
-.chip:has(select:focus-visible) {
-  outline: 1px solid var(--focus-ring);
-}
-
-.chip svg {
-  flex: none;
-  width: 14px;
-  height: 14px;
-  color: var(--text-tertiary);
-}
-
-/* The native list does the choosing; the chip draws it. */
-.chip select {
-  appearance: none;
-  field-sizing: content;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  outline: none;
-}
-
-.chip select option {
-  background: var(--surface-raised);
-  color: var(--text-primary);
-}
-
 .chipMono {
   font-family: var(--font-mono);
   font-size: var(--text-xs);
@@ -177,37 +114,4 @@
   margin: 0 var(--space-1);
   color: var(--state-danger);
   overflow-wrap: anywhere;
-}
-
-.also {
-  display: inline-flex;
-  align-items: center;
-}
-
-.remove {
-  display: inline-grid;
-  place-items: center;
-  width: 20px;
-  height: 28px;
-  margin-left: -4px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-md);
-  background: transparent;
-  color: var(--text-tertiary);
-  transition: color var(--duration-fast) ease;
-}
-
-.remove:hover,
-.remove:focus-visible {
-  color: var(--text-primary);
-}
-
-.remove:focus-visible {
-  outline: 1px solid var(--focus-ring);
-}
-
-.remove svg {
-  width: 12px;
-  height: 12px;
 }

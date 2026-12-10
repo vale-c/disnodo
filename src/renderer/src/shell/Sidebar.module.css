@@ -399,19 +399,3 @@
   color: var(--text-faint);
   text-decoration: line-through;
 }
-
-/* The task truncates first so " · Codex" always shows. */
-.attempt {
-  display: flex;
-}
-
-.attempt > :first-child {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.attempt > :last-child {
-  flex: none;
-  white-space: pre;
-}

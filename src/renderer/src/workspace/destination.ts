@@ -67,16 +67,6 @@ function withFirst<T>(items: readonly T[], first: T | undefined): T[] {
 export const localName = (branch: BranchInfo) =>
   branch.remote === null ? branch.name : branch.name.slice(branch.remote.length + 1);
 
-/** One branch per attempt: `fix`, `fix-2`…, past every name already taken. */
-export function attemptBranches(branch: string, count: number, taken: ReadonlySet<string>) {
-  const names: string[] = [];
-  for (let number = 1; names.length < count; number++) {
-    const name = number === 1 ? branch : `${branch}-${String(number)}`;
-    if (!taken.has(name)) names.push(name);
-  }
-  return names;
-}
-
 const units: [Intl.RelativeTimeFormatUnit, number][] = [
   ['year', 365 * 24 * 3600_000],
   ['month', 30 * 24 * 3600_000],

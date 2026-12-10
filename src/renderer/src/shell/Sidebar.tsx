@@ -20,7 +20,6 @@ import type { WorkspaceAction } from '../workspace/actions';
 import type { Selection } from '../workspace/selection';
 import { slotOf, slotOrder } from '../workspace/slots';
 import { needMarks, topNeed, type WorkspaceRow } from '../workspace/workspace-row';
-import { splitAttempt } from '../workspace/attempts';
 import styles from './Sidebar.module.css';
 import type { RenameEnding, RenameTarget } from './useRename';
 import type { MenuEnding, RowMenus } from './useRowMenu';
@@ -210,7 +209,7 @@ function WorkspaceItem(
   const field = renameField(props, { kind: 'workspace', id: workspace.id }, workspace.name);
   const content = (
     <WorkspaceRowContent
-      title={field ?? <WorkspaceName name={workspace.name} />}
+      title={field ?? <span className={styles.itemTitle}>{workspace.name}</span>}
       row={row}
       needs={needs}
       change={props.changes[workspace.id]}
@@ -488,17 +487,6 @@ function PullRequestMark({ pr }: { readonly pr: PullRequestInfo }) {
     >
       #{pr.number}
       {stageMarks[stage]}
-    </span>
-  );
-}
-
-function WorkspaceName({ name }: { readonly name: string }) {
-  const attempt = splitAttempt(name);
-  if (!attempt) return <span className={styles.itemTitle}>{name}</span>;
-  return (
-    <span className={`${styles.itemTitle} ${styles.attempt}`}>
-      <span>{attempt.task}</span>
-      <span>{attempt.agent}</span>
     </span>
   );
 }
