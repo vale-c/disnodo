@@ -2,7 +2,7 @@ import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useSta
 import { Group, Panel, Separator, useDefaultLayout, usePanelRef } from 'react-resizable-panels';
 import type { PanelImperativeHandle } from 'react-resizable-panels';
 import { editorNames, type EditorId } from '@shared/editor';
-import type { CommandResult, NotificationTarget } from '@shared/ipc';
+import type { CommandResult, CreateTerminalRequest, NotificationTarget } from '@shared/ipc';
 import {
   commandForKey,
   isSlotCommand,
@@ -24,8 +24,8 @@ import {
 } from '@shared/workspace';
 import { agentName, canResume, type AgentId } from '@shared/agents';
 import styles from './App.module.css';
+import { useLive } from './live';
 import { platform, shortcutLabel } from './platform';
-import { usePreviewState } from './preview/usePreviewState';
 import type { DiffStyle } from './changes/ChangesView';
 import { useChangeSummaries, usePullRequests } from './changes/useChanges';
 import { panelTabs, type PanelTab } from './run/dock';
@@ -42,7 +42,6 @@ import { AddProject } from './shell/AddProject';
 import { SettingsDialog } from './settings/SettingsDialog';
 import { useSettings } from './settings/useSettings';
 import { hasScreen, sessionToShow } from './terminal/session-state';
-import { useTerminalSessions } from './terminal/useTerminalSessions';
 import { FollowUpBar } from './terminal/FollowUpBar';
 import { useFollowUps, useSentHistory } from './terminal/useFollowUps';
 import { Button } from './ui/Button';
@@ -76,32 +75,22 @@ import { useTaskTitles } from './workspace/useTaskTitles';
 import { useAgents, useEditors, useWorkspaces } from './workspace/useWorkspaces';
 import { workspaceRow } from './workspace/workspace-row';
 import { WorkspaceNext, WorkspaceStart } from './workspace/WorkspaceStart';
+import { useStored } from './useStored';
 
-const selectedKey = 'disnodo:workspace';
-/** Per workspace, the session last shown; sessionStorage survives renderer reloads. */
-const activeSessionsKey = 'disnodo:active-sessions';
-/** The session each workspace's dock shows in its Terminal tab, kept out of the centre. */
-const dockedSessionsKey = 'disnodo:docked-sessions';
 const initialSize = { cols: 80, rows: 24 };
-/** Whether diffs show unified or side by side, across launches. */
-const diffStyleKey = 'disnodo:diff-style';
-/** Per workspace, the dock's view; a workspace without one opens on the dock's list of tools. */
-const dockTabsKey = 'disnodo:dock-tabs';
-/** Whether the developer keeps the dock open. It shows only beside a workspace that can use it. */
-const dockOpenKey = 'disnodo:dock-open';
-/** How long a notice stays on screen. */
 const noticeMs = 8_000;
 /** A notice that only confirms covers the terminal's last lines, so it goes sooner. */
 const confirmationMs = 2_500;
 
-/** What the window says about the last action: why it failed, or that it is done and the way back. */
 interface Notice {
   readonly tone: 'failure' | 'done';
   readonly text: string;
   readonly action?: RowAction;
-  /** Says where something is now, so it stays as long as a failure does. */
+  /** Stays as long as a failure: it says where something is now. */
   readonly lasting?: true;
 }
+
+type SessionMap = Partial<Record<WorkspaceId, TerminalSessionId>>;
 
 const commandTitles: Record<Exclude<AppCommandId, 'palette.toggle'>, string> = {
   'workspace.new': 'New task',
@@ -124,30 +113,21 @@ const commandTitles: Record<Exclude<AppCommandId, 'palette.toggle'>, string> = {
   'app.quitAndStop': 'Quit and stop all sessions',
 };
 
-/** Panes manage their own scrolling; a scrollbar on a panel would steal space from the terminal. */
+/** Panes scroll themselves; a panel scrollbar would steal space from the terminal. */
 const panelStyle = { overflow: 'hidden', position: 'relative' } as const;
 
 type PaletteCommandId = keyof typeof commandTitles;
 
-/** A move of the sidebar. The dock follows the developer's wish and the workspace instead. */
-interface PanelRequest {
-  readonly action: 'toggle' | 'expand' | 'collapse';
-}
-
-function apply(panel: PanelImperativeHandle | null, action: PanelRequest['action']): void {
+function movePanel(
+  panel: PanelImperativeHandle | null,
+  action: 'toggle' | 'expand' | 'collapse',
+): void {
   if (!panel) return;
   if (action === 'expand' || (action === 'toggle' && panel.isCollapsed())) panel.expand();
   else panel.collapse();
 }
 
-function readStored<T>(storage: Storage, key: string, fallback: T): T {
-  try {
-    const value = storage.getItem(key);
-    return value === null ? fallback : (JSON.parse(value) as T);
-  } catch {
-    return fallback;
-  }
-}
+const when = <const T,>(condition: unknown, item: T): T[] => (condition ? [item] : []);
 
 export function App() {
   const api = window.disnodo;
@@ -155,51 +135,50 @@ export function App() {
   const { agents, refresh: refreshAgents } = useAgents();
   const { settings, change: changeSettings } = useSettings();
   const [settingsOpen, setSettingsOpen] = useState(false);
-  /** The agent New agent session starts: the chosen one while it is found, else the first. */
   const defaultAgent = agents.find((agent) => agent.id === settings.agent) ?? agents[0];
   const { editors, refresh: refreshEditors } = useEditors();
-  const sessions = useTerminalSessions();
-  const preview = usePreviewState();
-  const [chosen, setChosen] = useState(() =>
-    readStored<Selection | undefined>(localStorage, selectedKey, undefined),
+  const sessions = useLive(
+    () => api.terminal.list(),
+    (changed) => api.terminal.onChanged(changed),
   );
-  const [activeSessions, setActiveSessions] = useState(() =>
-    readStored<Partial<Record<WorkspaceId, TerminalSessionId>>>(
-      sessionStorage,
-      activeSessionsKey,
-      {},
-    ),
+  const preview = useLive(
+    () => api.preview.state(),
+    (changed) => api.preview.onChanged(changed),
   );
-  const [dockedSessions, setDockedSessions] = useState(() =>
-    readStored<Partial<Record<WorkspaceId, TerminalSessionId>>>(
-      sessionStorage,
-      dockedSessionsKey,
-      {},
-    ),
+  const [chosen, setChosen] = useStored<Selection | undefined>(
+    localStorage,
+    'disnodo:workspace',
+    undefined,
+  );
+  // sessionStorage: the session last shown survives a renderer reload, not a relaunch.
+  const [activeSessions, setActiveSessions] = useStored<SessionMap>(
+    sessionStorage,
+    'disnodo:active-sessions',
+    {},
+  );
+  const [dockedSessions, setDockedSessions] = useStored<SessionMap>(
+    sessionStorage,
+    'disnodo:docked-sessions',
+    {},
   );
   const [dockFocus, setDockFocus] = useState(0);
-  /** The dock's shell takes the keyboard on showing only when the developer asked for it. */
   const [dockFocusOnShow, setDockFocusOnShow] = useState(false);
   const [trail, setTrail] = useState(noTrail);
   const [runView, setRunView] = useState<RunView>('page');
-  const [dockTabs, setDockTabs] = useState<Readonly<Record<string, PanelTab>>>(() =>
-    readStored(localStorage, dockTabsKey, {}),
+  const [dockTabs, setDockTabs] = useStored<Readonly<Record<string, PanelTab>>>(
+    localStorage,
+    'disnodo:dock-tabs',
+    {},
   );
-  const [dockWanted, setDockWanted] = useState(
-    () => readStored<unknown>(localStorage, dockOpenKey, true) !== false,
-  );
-  const wantDock = (open: boolean) => {
-    localStorage.setItem(dockOpenKey, JSON.stringify(open));
-    setDockWanted(open);
-  };
+  const [dockWanted, wantDock] = useStored(localStorage, 'disnodo:dock-open', true);
   const changeSummaries = useChangeSummaries();
-  const [diffStyle, setDiffStyle] = useState<DiffStyle>(() =>
-    localStorage.getItem(diffStyleKey) === 'split' ? 'split' : 'unified',
+  const [diffStyle, setDiffStyle] = useStored<DiffStyle>(
+    localStorage,
+    'disnodo:diff-style',
+    'unified',
   );
-  /** How the project runs, open beside the header's Run for review or a change. */
   const [runSetupOpen, setRunSetupOpen] = useState(false);
   const [focusAddress, setFocusAddress] = useState(false);
-  /** Counts requests to start inspecting the preview; the panel acts once it shows the page. */
   const [inspectRequest, setInspectRequest] = useState(0);
   const clearFocusAddress = useCallback(() => {
     setFocusAddress(false);
@@ -210,16 +189,13 @@ export function App() {
   const [deleting, setDeleting] = useState<{ workspace: WorkspaceInfo; removal: Removal } | null>(
     null,
   );
-  /** The agent session whose work is being handed to another agent. */
   const [handingOff, setHandingOff] = useState<TerminalSessionInfo | null>(null);
   const sentHistory = useSentHistory();
   const followUps = useFollowUps(sessions ?? [], (session, text) => {
     sentHistory.remember(session.workspaceId, text);
   });
-  /** The session whose follow-up field asked for the keyboard and has not had it yet. */
   const [followUpFocus, setFollowUpFocus] = useState<TerminalSessionId>();
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
-  const [panelRequest, setPanelRequest] = useState<PanelRequest>();
   const sidebarRef = usePanelRef();
   const previewRef = usePanelRef();
   const layout = useDefaultLayout({ id: 'disnodo:layout', storage: localStorage });
@@ -254,46 +230,29 @@ export function App() {
   const remembered = workspace && activeSessions[workspace.id];
   const activeSession = sessionToShow(centreSessions, remembered ?? undefined);
   const activeId = activeSession?.id;
-  const shownWorkspace = workspace?.id ?? null;
-  /** The workspace on screen now, for an answer that arrives after the developer moved on. */
-  const shownRef = useRef(shownWorkspace);
-  useLayoutEffect(() => {
-    shownRef.current = shownWorkspace;
-  });
-  /** Where Previous workspace goes. Nowhere, once that workspace is forgotten. */
   const previousId = previousOf(trail, workspace?.id);
   const previous = workspaces.find((candidate) => candidate.id === previousId);
   const page = workspace?.environment.phase === 'running' ? workspace.environment.page : null;
-  /** The dock beside the terminal shows only while a workspace can use it, and stays as left. */
   const dockShown = Boolean(usable) && dockWanted;
   const stored = workspace && dockTabs[workspace.id];
   const dockTab = panelTabs.find((tab) => tab === stored);
-  /** Shows `tab` in the dock of `id`, the workspace on screen unless named. */
   const showDockTab = (tab: PanelTab, id = workspace?.id) => {
     if (!id) return;
-    setDockTabs((now) => {
-      const next = { ...now, [id]: tab };
-      localStorage.setItem(dockTabsKey, JSON.stringify(next));
-      return next;
-    });
+    setDockTabs((now) => ({ ...now, [id]: tab }));
     wantDock(true);
   };
-  /** Shows `tab` in the dock; when it already shows, the dock goes. */
   const toggleDockTab = (tab: PanelTab) => {
     if (dockTab === tab && dockShown) wantDock(false);
     else showDockTab(tab);
   };
 
+  const shownWorkspace = workspace?.id ?? null;
   useEffect(() => {
     api.preview.show(shownWorkspace);
   }, [api, shownWorkspace]);
 
-  // Panels move from an effect, so commands built during render never touch their handles.
   useEffect(() => {
-    if (panelRequest) apply(sidebarRef.current, panelRequest.action);
-  }, [panelRequest, sidebarRef]);
-  useEffect(() => {
-    apply(previewRef.current, dockShown ? 'expand' : 'collapse');
+    movePanel(previewRef.current, dockShown ? 'expand' : 'collapse');
   }, [dockShown, previewRef]);
 
   useEffect(() => {
@@ -310,8 +269,14 @@ export function App() {
     };
   }, [notice]);
 
-  const requestPanel = (action: PanelRequest['action']) => {
-    setPanelRequest({ action });
+  // Through state and an effect: the palette's actions are built during render, where
+  // react-hooks/refs forbids reaching a panel handle.
+  const [sidebarMove, setSidebarMove] = useState<{ action: 'toggle' | 'expand' }>();
+  useEffect(() => {
+    if (sidebarMove) movePanel(sidebarRef.current, sidebarMove.action);
+  }, [sidebarMove, sidebarRef]);
+  const moveSidebar = (action: 'toggle' | 'expand') => {
+    setSidebarMove({ action });
   };
 
   const focusTerminal = () => {
@@ -323,7 +288,6 @@ export function App() {
   const choose = (next: Selection) => {
     // Every way out of a workspace passes here, so this is where Previous workspace learns of it.
     setTrail((current) => trailTo(current, workspace?.id, next));
-    localStorage.setItem(selectedKey, JSON.stringify(next));
     setChosen(next);
     setRunView('page');
     setRunSetupOpen(false);
@@ -348,9 +312,7 @@ export function App() {
       setDockFocus((request) => request + 1);
       return;
     }
-    const next = { ...activeSessions, [owner]: id };
-    sessionStorage.setItem(activeSessionsKey, JSON.stringify(next));
-    setActiveSessions(next);
+    setActiveSessions((now) => ({ ...now, [owner]: id }));
     if (owner !== workspace?.id) choose({ kind: 'workspace', id: owner });
     focusTerminal();
   };
@@ -402,7 +364,6 @@ export function App() {
     land,
   });
 
-  /** Runs a command, showing its failure if it has one. */
   const attempt = async <T,>(command: Promise<CommandResult<T>>): Promise<T | undefined> => {
     setNotice(undefined);
     const result = await command;
@@ -411,45 +372,23 @@ export function App() {
     return undefined;
   };
 
-  /** Starts a session in a workspace, which becomes the one it shows. */
+  /** Starts a session, which becomes the one its workspace shows. */
   const startSession = async (
     workspaceId: WorkspaceId,
-    agent?: AgentId,
-    prompt?: string,
-    resume?: TerminalSessionId,
+    request: Omit<CreateTerminalRequest, 'workspaceId' | 'size'> = {},
   ) => {
-    const info = await attempt(
-      api.terminal.create({ workspaceId, size: initialSize, agent, prompt, resume }),
-    );
-    if (!info) return undefined;
-    setActiveSessions((now) => {
-      const next = { ...now, [workspaceId]: info.id };
-      sessionStorage.setItem(activeSessionsKey, JSON.stringify(next));
-      return next;
-    });
-    return info.id;
+    const info = await attempt(api.terminal.create({ workspaceId, size: initialSize, ...request }));
+    if (info) setActiveSessions((now) => ({ ...now, [workspaceId]: info.id }));
+    return info?.id;
   };
 
-  /** Installs an agent in a terminal of the workspace on screen, where the developer watches. */
   const installAgent = async (agent: AgentId) => {
-    if (!usable) return;
-    const info = await attempt(
-      api.terminal.create({ workspaceId: workspace.id, size: initialSize, install: agent }),
-    );
-    if (!info) return;
-    setActiveSessions((now) => {
-      const next = { ...now, [workspace.id]: info.id };
-      sessionStorage.setItem(activeSessionsKey, JSON.stringify(next));
-      return next;
-    });
+    if (!usable || !(await startSession(workspace.id, { install: agent }))) return;
     setSettingsOpen(false);
     focusTerminal();
   };
 
-  /**
-   * Shows the dock's shell, opening one in the workspace on screen when it has none. The keyboard
-   * moves to it only when `focus`, as a tab or an arrow key leaves it where it is.
-   */
+  /** Shows the dock's shell, opening one when it has none. Only `focus` moves the keyboard. */
   const openDockTerminal = async (focus: boolean) => {
     if (!usable) return;
     showDockTab('terminal');
@@ -459,28 +398,23 @@ export function App() {
         api.terminal.create({ workspaceId: workspace.id, size: initialSize }),
       );
       if (!info) return;
-      setDockedSessions((now) => {
-        const next = { ...now, [info.workspaceId]: info.id };
-        sessionStorage.setItem(dockedSessionsKey, JSON.stringify(next));
-        return next;
-      });
+      setDockedSessions((now) => ({ ...now, [info.workspaceId]: info.id }));
     }
     if (focus) setDockFocus((request) => request + 1);
   };
 
   const newSession = async (agent?: AgentId) => {
     if (!usable) return;
-    if (await startSession(workspace.id, agent)) focusTerminal();
+    if (await startSession(workspace.id, { agent })) focusTerminal();
   };
 
-  /**
-   * Types review comments into the workspace's agent and submits them: into the session on
-   * screen when it is a running agent, else into the latest running agent. Main delivers only
-   * while that agent still runs and waits on nobody.
-   */
+  const runningAgents = workspaceSessions.filter(
+    (session) => session.agent !== undefined && session.status.kind === 'running',
+  );
+  /** Into the agent on screen, else the latest running one; main delivers only to one not blocked. */
   const sending = useRef(false);
   const sendToAgent = async (text: string, subject = 'the review'): Promise<boolean> => {
-    // A second click while one send is checked in main would send twice.
+    // A second click while main checks the first send would send twice.
     if (sending.current) return false;
     sending.current = true;
     try {
@@ -490,10 +424,7 @@ export function App() {
     }
   };
   const deliverToAgent = async (text: string, subject: string): Promise<boolean> => {
-    const running = workspaceSessions.filter(
-      (session) => session.agent !== undefined && session.status.kind === 'running',
-    );
-    const target = running.find((session) => session.id === activeId) ?? running.at(-1);
+    const target = runningAgents.find((session) => session.id === activeId) ?? runningAgents.at(-1);
     if (!target) {
       setNotice({
         tone: 'failure',
@@ -540,13 +471,11 @@ export function App() {
     if (next) selectSession(next.id);
   };
 
-  // Where the add dialog opens: its list of sources, or straight at clone or new.
   const [addingProject, setAddingProject] = useState<false | 'any' | 'clone' | 'new'>(false);
   const addProject = () => {
     setAddingProject('any');
   };
-  const added = async (project: ProjectInfo) => {
-    const added = project;
+  const added = async (added: ProjectInfo) => {
     const { workspaces: current } = await refresh();
     const existing = current.find(
       (candidate) => candidate.projectId === added.id && !candidate.archived,
@@ -555,13 +484,15 @@ export function App() {
     else newWorkspace(added.id);
   };
 
-  /** What is on screen now, for work that finishes later than the render that started it. */
+  /** What is on screen now, for work that finishes after the render that started it. */
   const onScreen = useRef(selection);
   const latestSelectWorkspace = useRef(selectWorkspace);
   useLayoutEffect(() => {
     onScreen.current = selection;
     latestSelectWorkspace.current = selectWorkspace;
   });
+  const isOnScreen = (id: WorkspaceId | undefined) =>
+    onScreen.current?.kind === 'workspace' && onScreen.current.id === id;
 
   const created = async (
     made: WorkspaceInfo,
@@ -575,7 +506,7 @@ export function App() {
     if (shown) selectWorkspace(made.id);
     // The task was asked for, so its agent starts even if the form was left meanwhile.
     if (!task) return;
-    const started = await startSession(made.id, task.agent, task.prompt);
+    const started = await startSession(made.id, { agent: task.agent, prompt: task.prompt });
     if (!started) return;
     // Attempts keep the task's name, which is what groups them.
     if (!attempt) nameFromAgent(made, started, task.prompt);
@@ -591,8 +522,7 @@ export function App() {
             candidate.projectId === made.projectId && candidate.name === attempt.names[0],
         )
       : made;
-    const showing = onScreen.current;
-    const firstShown = showing?.kind === 'workspace' && showing.id === first?.id;
+    const firstShown = isOnScreen(first?.id);
     setNotice({
       tone: 'done',
       text: attempt
@@ -613,7 +543,6 @@ export function App() {
   };
 
   const [backgroundRequest, setBackgroundRequest] = useState(0);
-  /** Back to the work the new task form was opened from, with the keyboard in its terminal. */
   const leaveForm = () => {
     const back = previous && !previous.archived ? previous : undefined;
     if (back) {
@@ -641,13 +570,12 @@ export function App() {
 
   /** Edits a name where it is read, which needs its row on screen. */
   const beginRename = (target: RenameTarget) => {
-    if (sidebarCollapsed) requestPanel('expand');
+    if (sidebarCollapsed) moveSidebar('expand');
     // The menu that offered it ends first, so the keyboard is back where the edit returns it.
     rowMenus.dismiss();
     renaming.begin(target);
   };
 
-  /** Takes what the field holds as the name. False when it is refused, with the reason shown. */
   const commitRename = (text: string): boolean => {
     const target = renaming.target;
     const name = text.trim();
@@ -688,14 +616,11 @@ export function App() {
     focusTerminal();
   };
 
-  /**
-   * Asks the runtime to open a link from a terminal. A program can mark megabytes as one
-   * address. One character past what the runtime opens is enough for it to refuse in its words.
-   */
+  // A program can mark megabytes as one link; one character past the limit still gets refused.
   const openLink = (address: string) =>
     attempt(api.openLink(address.slice(0, maxAddressLength + 1)));
 
-  /** Opens the workspace's folder in the editor, which makes that editor the choice. */
+  /** Opening in an editor makes it the choice. */
   const openInEditor = async (target: WorkspaceInfo, editor: EditorId) => {
     const result = await api.workspaces.openInEditor(target.id, editor);
     if (!result.ok) {
@@ -721,10 +646,8 @@ export function App() {
   };
 
   /**
-   * Runs the workspace's service. The runtime decides whether there is an approved way to run.
-   * When there is none, or the one on disk changed, it refuses before anything runs, and how it
-   * runs opens beside the header's Run, if that workspace is still the one on screen. A recipe
-   * without a run command answers only after its setup, so that answer is a notice, never a view.
+   * The runtime refuses a recipe that is missing or changed on disk; the recipe editor then opens
+   * if the workspace is still on screen. No run command is known only after setup, so a notice.
    */
   const runService = async (target: WorkspaceInfo): Promise<void> => {
     const outcome = await attempt(api.workspaces.start(target.id));
@@ -734,7 +657,7 @@ export function App() {
         tone: 'failure',
         text: `How ${target.name} runs has no run command, so nothing serves a page.`,
       });
-    } else if (target.id === shownRef.current) setRunSetupOpen(true);
+    } else if (isOnScreen(target.id)) setRunSetupOpen(true);
     else
       setNotice({
         tone: 'failure',
@@ -742,7 +665,6 @@ export function App() {
       });
   };
 
-  /** Asks the workspace's agent to write how the project runs; the developer approves it after. */
   const askAgentToSetUpRun = (target: ProjectInfo) => {
     void sendToAgent(
       [
@@ -758,7 +680,6 @@ export function App() {
     );
   };
 
-  /** Does one thing to a workspace. Every surface that offers the action runs it here. */
   const actOn = async (target: WorkspaceInfo, action: WorkspaceAction): Promise<void> => {
     const { id, name } = target;
     if (isEditorAction(action)) {
@@ -825,10 +746,7 @@ export function App() {
           archived.push(other);
         }
         if (archived.length === 0) break;
-        const now = onScreen.current;
-        if (now?.kind === 'workspace' && archived.some((other) => other.id === now.id)) {
-          latestSelectWorkspace.current(id);
-        }
+        if (archived.some((other) => isOnScreen(other.id))) latestSelectWorkspace.current(id);
         const many = archived.length > 1;
         setNotice({
           tone: 'done',
@@ -865,10 +783,6 @@ export function App() {
     }
   };
 
-  /**
-   * Whether an agent session's work can go to another agent: the session is an agent's, live or
-   * past, its workspace can start one, and an agent is found to take it.
-   */
   const canHandOff = (target: TerminalSessionInfo): boolean => {
     const owner = workspaces.find((candidate) => candidate.id === target.workspaceId);
     return (
@@ -880,11 +794,9 @@ export function App() {
     );
   };
 
-  /** An agent whose terminal is live can take follow-ups, whatever it is doing now. */
   const canFollowUp = (target: TerminalSessionInfo): boolean =>
     target.agent !== undefined && target.status.kind === 'running';
 
-  /** Opens the follow-up field under the session's terminal, with the keyboard in it. */
   const composeFollowUp = (target: TerminalSessionInfo) => {
     if (target.workspaceId !== workspace?.id) choose({ kind: 'workspace', id: target.workspaceId });
     selectSession(target.id);
@@ -892,10 +804,9 @@ export function App() {
     setFollowUpFocus(target.id);
   };
 
-  /** Starts the receiving agent on the note, beside the session it came from, which stays. */
   const handOff = async (from: TerminalSessionInfo, agent: AgentId, note: string) => {
     setHandingOff(null);
-    const started = await startSession(from.workspaceId, agent, note);
+    const started = await startSession(from.workspaceId, { agent, prompt: note });
     if (started) sentHistory.remember(from.workspaceId, note);
     // The developer asked for the new agent, so it is what the keyboard goes to.
     if (started && from.workspaceId !== workspace?.id) {
@@ -904,7 +815,7 @@ export function App() {
     focusTerminal();
   };
 
-  /** What can be done to each object. The rows, their menus and the palette all read this. */
+  /** The rows, their menus and the palette all read this. */
   const rowActions: RowActions = {
     project: (target) => [
       {
@@ -914,15 +825,11 @@ export function App() {
           newWorkspace(target.id);
         },
       },
-      ...(isProjectForgettable(target, workspaces)
-        ? [
-            {
-              id: 'forget' as const,
-              title: projectActionTitles.forget,
-              run: () => void forgetProject(target),
-            },
-          ]
-        : []),
+      ...when(isProjectForgettable(target, workspaces), {
+        id: 'forget',
+        title: projectActionTitles.forget,
+        run: () => void forgetProject(target),
+      }),
     ],
     workspace: (target) =>
       workspaceActions(
@@ -936,42 +843,30 @@ export function App() {
         run: () => void actOn(target, action),
       })),
     session: (target) => [
-      // What an earlier run left has no program, and its name is the one it ended with.
-      ...(hasScreen(target)
-        ? [
-            {
-              id: 'rename' as const,
-              title: sessionActionTitles.rename,
-              run: () => {
-                beginRename({ kind: 'session', id: target.id });
-              },
-            },
-          ]
-        : []),
-      ...(canFollowUp(target)
-        ? [
-            {
-              id: 'followUp' as const,
-              title: commandTitles['agent.followUp'],
-              run: () => {
-                rowMenus.dismiss();
-                composeFollowUp(target);
-              },
-            },
-          ]
-        : []),
-      ...(canHandOff(target)
-        ? [
-            {
-              id: 'handoff' as const,
-              title: handOffTitle,
-              run: () => {
-                rowMenus.dismiss();
-                setHandingOff(target);
-              },
-            },
-          ]
-        : []),
+      // An earlier run's session has no program, and keeps the name it ended with.
+      ...when(hasScreen(target), {
+        id: 'rename',
+        title: sessionActionTitles.rename,
+        run: () => {
+          beginRename({ kind: 'session', id: target.id });
+        },
+      }),
+      ...when(canFollowUp(target), {
+        id: 'followUp',
+        title: commandTitles['agent.followUp'],
+        run: () => {
+          rowMenus.dismiss();
+          composeFollowUp(target);
+        },
+      }),
+      ...when(canHandOff(target), {
+        id: 'handoff',
+        title: handOffTitle,
+        run: () => {
+          rowMenus.dismiss();
+          setHandingOff(target);
+        },
+      }),
       {
         id: 'close',
         title: commandTitles['terminal.close'],
@@ -1023,7 +918,7 @@ export function App() {
         attending.next();
         break;
       case 'sidebar.toggle':
-        requestPanel('toggle');
+        moveSidebar('toggle');
         focusTerminal();
         break;
       case 'preview.toggle':
@@ -1121,7 +1016,6 @@ export function App() {
     };
   }, [api]);
 
-  /** Commands that would do something right now; the rest stay out of the palette. */
   const available = (command: PaletteCommandId): boolean => {
     switch (command) {
       case 'workspace.new':
@@ -1154,17 +1048,13 @@ export function App() {
     }
   };
 
-  const contextual = (title: string, enabled: unknown, action: () => void) =>
-    enabled ? [{ id: title, title, run: action }] : [];
-
-  const commandTitle = (command: PaletteCommandId): string => {
-    return commandTitles[command];
-  };
+  const contextual = (title: string, enabled: unknown, run: () => void) =>
+    when(enabled, { id: title, title, run });
 
   const paletteCommands: PaletteCommand[] = [
     ...(Object.keys(commandTitles) as PaletteCommandId[]).filter(available).map((command) => ({
       id: command,
-      title: commandTitle(command),
+      title: commandTitles[command],
       shortcut: shortcutLabel(command),
       run: () => {
         run(command);
@@ -1176,7 +1066,6 @@ export function App() {
     ...agents.flatMap((agent) =>
       contextual(`New ${agent.name} session`, usable, () => void newSession(agent.id)),
     ),
-    // What is on screen offers here what its row's menu offers.
     ...(workspace ? rowActions.workspace(workspace) : []).map(({ id, title, run: act }) => ({
       id: `workspace.${id}`,
       title,
@@ -1414,9 +1303,7 @@ export function App() {
                     showDockTab('preview');
                   }}
                   onAskAgent={
-                    workspaceSessions.some(
-                      (session) => session.agent !== undefined && session.status.kind === 'running',
-                    )
+                    runningAgents.length > 0
                       ? () => {
                           askAgentToSetUpRun(project);
                         }
@@ -1426,7 +1313,7 @@ export function App() {
               )
             }
             onShowSidebar={() => {
-              requestPanel('expand');
+              moveSidebar('expand');
             }}
             onShowPreview={() => {
               wantDock(true);
@@ -1442,14 +1329,11 @@ export function App() {
                 onResume={
                   usable && canResume(activeSession)
                     ? () =>
-                        void startSession(
-                          workspace.id,
-                          undefined,
-                          undefined,
-                          activeSession.id,
-                        ).then((started) => {
-                          if (started) focusTerminal();
-                        })
+                        void startSession(workspace.id, { resume: activeSession.id }).then(
+                          (started) => {
+                            if (started) focusTerminal();
+                          },
+                        )
                     : undefined
                 }
               >
@@ -1489,7 +1373,6 @@ export function App() {
               workspace && (
                 <WorkspaceStart
                   workspace={workspace}
-                  // The default agent leads, so the first agent button is the usual choice.
                   agents={
                     defaultAgent
                       ? [defaultAgent, ...agents.filter((agent) => agent !== defaultAgent)]
@@ -1585,10 +1468,7 @@ export function App() {
               onAddressFocused={clearFocusAddress}
               inspectRequest={inspectRequest}
               diffStyle={diffStyle}
-              onDiffStyleChange={(style) => {
-                localStorage.setItem(diffStyleKey, style);
-                setDiffStyle(style);
-              }}
+              onDiffStyleChange={setDiffStyle}
               onRun={() => void runService(workspace)}
               onEditRun={() => {
                 setRunSetupOpen(true);

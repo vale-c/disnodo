@@ -1,4 +1,4 @@
-import { useState, type Dispatch, type SetStateAction } from 'react';
+import { useCallback, useState, type Dispatch, type SetStateAction } from 'react';
 
 /** State kept as JSON in Web Storage, written when it changes. */
 export function useStored<T>(
@@ -14,16 +14,19 @@ export function useStored<T>(
       return fallback;
     }
   });
-  const set: Dispatch<SetStateAction<T>> = (next) => {
-    setValue((now) => {
-      const value = next instanceof Function ? next(now) : next;
-      try {
-        storage.setItem(key, JSON.stringify(value));
-      } catch {
-        // Full or disabled storage: the value still holds until the window reloads.
-      }
-      return value;
-    });
-  };
+  const set = useCallback<Dispatch<SetStateAction<T>>>(
+    (next) => {
+      setValue((now) => {
+        const value = next instanceof Function ? next(now) : next;
+        try {
+          storage.setItem(key, JSON.stringify(value));
+        } catch {
+          // Full or disabled storage: the value still holds until the window reloads.
+        }
+        return value;
+      });
+    },
+    [storage, key],
+  );
   return [value, set];
 }
