@@ -110,8 +110,10 @@ test('a folder becomes a running workspace through the window, and stops, archiv
   const [project] = await projects(page);
   // macOS's temporary folder is a symlink; the app shows the real path.
   expect(project?.displayRoot).toBe(realpathSync(repo.root));
-  await expect(form).toContainText('fix-login from main');
-  await expect(form).toContainText(`${launched.userDataDir}/workspaces/${project!.name}/fix-login`);
+  await expect(form).toContainText('New branch from main');
+  await expect(
+    form.getByTitle(`${launched.userDataDir}/workspaces/${project!.name}/fix-login`),
+  ).toHaveText('fix-login');
   await expect(form).not.toContainText('Starts the service.');
   // Nothing beside the form asks about running the project before there is work.
   await expect(run(page)).toHaveCount(0);
