@@ -18,7 +18,7 @@ Shipped in this stage, for orientation: visual element inspection with screensho
 	- Speed budgets for cold start, workspace switch and terminal echo.
 	- The agent list in the handoff composer wraps when many agents are installed.
 	- VS Code and Ghostty themes imported through the same contrast checks.
-4. **Provider coverage.** Native status through hooks for Gemini CLI, OpenCode and Cursor Agent, and their own resume where they have one. After reliability, not before.
+4. **Provider coverage.** Native status through hooks for Antigravity, OpenCode and Grok Build, and their own resume where they have one. After reliability, not before.
 5. **Distribution.** Signed and notarized builds for Linux, macOS and Windows on GitHub Releases, with in-app updates. Tags already build a draft release; publishing needs the owner's go-ahead.
 
 Not planned for this stage:

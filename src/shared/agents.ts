@@ -2,7 +2,7 @@
 export type InitialPrompt =
   /** As the last word: `claude "…"`. */
   | { readonly kind: 'positional' }
-  /** After a flag: `gemini -i "…"`. */
+  /** After a flag: `qwen -i "…"`. */
   | { readonly kind: 'flag'; readonly flag: string }
   /** Not at all: Disnodo pastes it once the program is ready for input. */
   | { readonly kind: 'none' };
@@ -149,7 +149,7 @@ export const agentProviders = [
     fast: ['-c', 'service_tier=fast'],
     install: 'curl -fsSL https://chatgpt.com/codex/install.sh | sh',
   },
-  // Google's terminal agent; Gemini CLI is being folded into it.
+  // Google's terminal agent, which replaced Gemini CLI.
   {
     id: 'antigravity',
     name: 'Antigravity',
@@ -172,7 +172,7 @@ export const agentProviders = [
     prompt: flag('-i'),
     integration: 'basic',
     fullAccess: ['--yolo'],
-    install: 'npm install -g @google/gemini-cli',
+    retired: 'Gemini CLI is now Antigravity, Google’s terminal agent.',
   },
   {
     id: 'grok',

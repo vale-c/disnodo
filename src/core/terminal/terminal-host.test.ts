@@ -867,7 +867,7 @@ describe('kept sessions', () => {
     // The marker, as agentLaunch adds it, is what macOS's ps comparison recognises.
     return {
       command: { file: '/bin/sh', args: [file, 'disnodo-agent'] },
-      agent: 'gemini' as const,
+      agent: 'qwen' as const,
     };
   };
 
@@ -897,7 +897,7 @@ describe('kept sessions', () => {
     size,
     status: { kind: 'past', lastSeen: 'blocked' },
     createdAt: 1,
-    agent: 'gemini',
+    agent: 'qwen',
     programs: [{ id: '', state: 'done', message: 'Rebased', source: 'agent', since: 1 }],
   };
 
