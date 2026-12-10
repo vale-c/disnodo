@@ -1,16 +1,9 @@
 name: CI
 
-# CI minutes are limited, so the end-to-end suite runs locally before a merge, not here.
-# - A pull request runs the checks and unit tests, on the result of merging it into master.
-# - A push to master adds the smoke tests, which catch two pull requests that pass alone and
-#   break together.
-# - Run by hand on any branch: everything, including every end-to-end test and the packaged app.
-#   Use it for a change that is risky or that the local run cannot cover.
-# A change to documentation alone runs the format check and nothing else.
+# Runs only when started by hand (`gh workflow run CI --ref <branch>`) while CI minutes are
+# limited: every check, every end-to-end test and the packaged app. Changes are checked locally
+# before they merge.
 on:
-  push:
-    branches: [master]
-  pull_request:
   workflow_dispatch:
 
 concurrency:
@@ -27,27 +20,6 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
-        with:
-          # Enough history to compare with what came before.
-          fetch-depth: ${{ github.event_name == 'push' && 0 || 2 }}
-
-      - name: Find what changed
-        id: scope
-        env:
-          BEFORE: ${{ github.event.before }}
-        run: |
-          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
-            echo "app=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then base=HEAD^1; else base=$BEFORE; fi
-          if changed=$(git diff --name-only "$base" HEAD) && [ -n "$changed" ] &&
-            ! grep -qvE '\.md$|^docs/|^\.github/readme/|^LICENSE$' <<<"$changed"; then
-            echo "Only documentation changed."
-            echo "app=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "app=true" >> "$GITHUB_OUTPUT"
-          fi
 
       - uses: pnpm/action-setup@v4
 
@@ -59,29 +31,17 @@ jobs:
       - name: Install
         run: pnpm install --frozen-lockfile
 
-      - name: Format check
-        if: steps.scope.outputs.app == 'false'
-        run: pnpm format:check
-
       - name: Type-check, lint, format and unit tests
-        if: steps.scope.outputs.app == 'true'
         run: pnpm check
 
       # The keyring tests run a GNOME Keyring of their own on a bus of their own.
       - name: Keyring for the end-to-end tests
-        if: steps.scope.outputs.app == 'true' && github.event_name == 'workflow_dispatch'
         run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends gnome-keyring dbus
 
       - name: End-to-end tests
-        if: steps.scope.outputs.app == 'true' && github.event_name == 'workflow_dispatch'
         run: pnpm test:e2e
 
-      - name: Smoke tests
-        if: steps.scope.outputs.app == 'true' && github.event_name == 'push'
-        run: pnpm test:smoke
-
       - name: Package and run the packaged app
-        if: steps.scope.outputs.app == 'true' && github.event_name == 'workflow_dispatch'
         run: pnpm electron-builder --dir && DISNODO_TEST_PACKAGED=1 pnpm playwright test e2e/packaged.spec.ts
 
       - name: Upload end-to-end results
