@@ -22,7 +22,7 @@ import {
   type WorkspaceId,
   type WorkspaceInfo,
 } from '@shared/workspace';
-import { agentName, canResume, type AgentId } from '@shared/agents';
+import { canResume, type AgentId } from '@shared/agents';
 import styles from './App.module.css';
 import { useLive } from './live';
 import { platform, shortcutLabel } from './platform';
@@ -64,7 +64,6 @@ import { noTrail, previousOf, trailTo } from './workspace/previous';
 import { resolveSelection, type Selection } from './workspace/selection';
 import { slotOf, slotOrder } from './workspace/slots';
 import { DeleteWorkspace } from './workspace/DeleteWorkspace';
-import { HandOff, handOffTitle } from './workspace/HandOff';
 import { useAttending } from './workspace/useAttending';
 import { sessionArrivals, useDesktopNotifications } from './workspace/notify';
 import { useSeen, withoutSeen } from './workspace/seen';
@@ -168,7 +167,6 @@ export function App() {
   const [deleting, setDeleting] = useState<{ workspace: WorkspaceInfo; removal: Removal } | null>(
     null,
   );
-  const [handingOff, setHandingOff] = useState<TerminalSessionInfo | null>(null);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const sidebarRef = usePanelRef();
   const previewRef = usePanelRef();
@@ -711,26 +709,6 @@ export function App() {
     }
   };
 
-  const canHandOff = (target: TerminalSessionInfo): boolean => {
-    const owner = workspaces.find((candidate) => candidate.id === target.workspaceId);
-    return (
-      target.agent !== undefined &&
-      owner !== undefined &&
-      !owner.archived &&
-      owner.checkout.kind === 'ready' &&
-      agents.length > 0
-    );
-  };
-
-  const handOff = async (from: TerminalSessionInfo, agent: AgentId, note: string) => {
-    setHandingOff(null);
-    const started = await startSession(from.workspaceId, { agent, prompt: note });
-    if (started && from.workspaceId !== workspace?.id) {
-      choose({ kind: 'workspace', id: from.workspaceId });
-    }
-    focusTerminal();
-  };
-
   const commands: Record<AppCommandId, { title: string; offered: unknown; run: () => void }> = {
     'palette.toggle': {
       title: 'Command palette',
@@ -883,14 +861,6 @@ export function App() {
           beginRename({ kind: 'session', id: target.id });
         },
       }),
-      ...when(canHandOff(target), {
-        id: 'handoff',
-        title: handOffTitle,
-        run: () => {
-          rowMenus.dismiss();
-          setHandingOff(target);
-        },
-      }),
       {
         id: 'close',
         title: commands['terminal.close'].title,
@@ -998,7 +968,7 @@ export function App() {
       run: act,
     })),
     ...(activeSession ? rowActions.session(activeSession) : [])
-      .filter(({ id }) => id === 'rename' || id === 'handoff')
+      .filter(({ id }) => id === 'rename')
       .map(({ id, title, run: act }) => ({ id: `terminal.${id}`, title, run: act })),
     ...(project ? rowActions.project(project) : [])
       .filter(({ id }) => id === 'forget')
@@ -1080,8 +1050,6 @@ export function App() {
       }}
     />
   );
-
-  const handingOffWorkspace = workspaces.find(({ id }) => id === handingOff?.workspaceId);
 
   if (!catalog) return null;
   if (projects.length === 0) {
@@ -1361,8 +1329,7 @@ export function App() {
                 rowMenus.row ||
                 deleting ||
                 settingsOpen ||
-                addingProject ||
-                handingOff
+                addingProject
                   ? 'partial'
                   : 'none'
               }
@@ -1393,23 +1360,6 @@ export function App() {
         editors={editors}
         onChooseEditor={(editor) => void chooseEditor(editor)}
       />
-      {handingOff && handingOffWorkspace && (
-        <HandOff
-          key={handingOff.id}
-          workspace={handingOffWorkspace}
-          from={{
-            id: handingOff.agent,
-            name: handingOff.agent ? agentName(handingOff.agent) : handingOff.title,
-          }}
-          agents={agents}
-          pr={pullRequests[handingOffWorkspace.id]}
-          onSend={(agent, note) => void handOff(handingOff, agent, note)}
-          onClose={() => {
-            setHandingOff(null);
-            focusTerminal();
-          }}
-        />
-      )}
       <DeleteWorkspace
         target={deleting}
         onClose={() => {
