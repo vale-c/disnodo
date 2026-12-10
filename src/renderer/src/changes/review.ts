@@ -29,8 +29,7 @@ export interface Review {
   setReviewed: (path: string, signature: string, reviewed: boolean) => void;
 }
 
-/** The comments and reviewed marks on a workspace's changes, kept across relaunches. */
-// The pane is keyed by workspace: `id` is fixed for the hook's life.
+/** A workspace's review, kept across relaunches. Its pane is keyed by workspace, so `id` never changes. */
 export function useReview(id: WorkspaceId): Review {
   const [review, update] = useStored<StoredReview>(localStorage, `disnodo.review.${id}`, empty);
 
