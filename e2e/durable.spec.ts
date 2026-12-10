@@ -16,7 +16,7 @@ interface Seed {
   readonly kept: string;
 }
 
-const waiting = 'interrupted was waiting when Disnodo ended';
+const waiting = 'interrupted was waiting when Disnodo ended it';
 const seeds = {
   'Result one': {
     say: [said('done', 'Rebased onto main')],
@@ -90,7 +90,7 @@ const ended = {
 } as const;
 
 /** A note's Close deletes its record for good, so an Enter behind a slot key or the palette must not reach it. */
-async function onlyAnArchiveRemovesRecords(page: Page): Promise<void> {
+async function noKeyClosesANote(page: Page): Promise<void> {
   const allKept = async (where: string) => {
     await expect(
       page.getByRole('region', { name: 'Terminal' }).getByRole('button', { name: 'Close' }),
@@ -112,8 +112,10 @@ async function onlyAnArchiveRemovesRecords(page: Page): Promise<void> {
   await expect(rowOf(page, 'Approval')).toHaveAttribute('aria-current', 'true');
   await allKept('palette, then Enter');
 
+  // Archive keeps it too, to reopen once the workspace is restored.
   await tree(page).getByRole('button', { name: 'Archive Result two', exact: true }).click();
-  await expect.poll(async () => (await listSessions(page)).length).toBe(seedNames.length - 1);
+  await expect(rowOf(page, 'Result two')).toBeHidden();
+  expect(await listSessions(page)).toHaveLength(seedNames.length);
 }
 
 for (const how of ['quit', 'kill'] as const) {
@@ -132,7 +134,7 @@ for (const how of ['quit', 'kill'] as const) {
       const run = await runs.launch();
       await expectKept(run.window, seedNames, 'after the relaunch');
       await expect(rowOf(run.window, 'Approval')).not.toContainText('stripe');
-      if (how === 'quit') await onlyAnArchiveRemovesRecords(run.window);
+      if (how === 'quit') await noKeyClosesANote(run.window);
       await run.close();
     } finally {
       await runs.dispose();

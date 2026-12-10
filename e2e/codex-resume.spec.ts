@@ -2,11 +2,11 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { createAgentShim } from './agent-shim';
-import { quitApp, sameState } from './launch';
-import { listSessions, openTerminal, rowOf, typeInTerminal, waitForTerminal } from './ui';
+import { answerConfirmations, quitApp, sameState } from './launch';
+import { listSessions, openTerminal, rowOf, tree, typeInTerminal, waitForTerminal } from './ui';
 import { addProject, createRepo, createWorkspace } from './workspace';
 
-test('a Codex session reopens in place by the id Codex gave it, not the folderâ€™s latest', async () => {
+test('a Codex session reopens in place by the id Codex gave it, not the folderâ€™s latest, after a quit or an archive', async () => {
   const shim = await createAgentShim();
   const repo = await createRepo();
   const runs = sameState(shim.env);
@@ -40,7 +40,7 @@ test('a Codex session reopens in place by the id Codex gave it, not the folderâ€
     const second = await runs.launch();
     await rowOf(second.window, 'Codex work').click();
     // It was mid-turn when Disnodo quit, and says so.
-    await expect(second.window.getByText('was mid-turn when Disnodo ended')).toBeVisible();
+    await expect(second.window.getByText('was mid-turn when Disnodo ended it')).toBeVisible();
     await second.window.getByRole('button', { name: 'Reopen Codex' }).click();
     await waitForTerminal(second.window, /status protocol supported/);
 
@@ -52,6 +52,22 @@ test('a Codex session reopens in place by the id Codex gave it, not the folderâ€
     const resumed = (await listSessions(second.window)).filter((s) => s.agent === 'codex');
     expect(resumed.map((s) => [s.id, s.status.kind, s.resumeId])).toEqual([
       [sessionId, 'running', id],
+    ]);
+
+    // Archive ends it and keeps the conversation; once restored, it reopens in place again.
+    await answerConfirmations(second.app, 0);
+    await tree(second.window)
+      .getByRole('button', { name: 'Archive Codex work', exact: true })
+      .click();
+    await expect
+      .poll(async () => (await listSessions(second.window)).map((s) => [s.id, s.status.kind]))
+      .toEqual([[sessionId, 'past']]);
+    await second.window.getByRole('button', { name: 'Restore workspace' }).click();
+    await second.window.getByRole('button', { name: 'Reopen Codex' }).click();
+    await waitForTerminal(second.window, /status protocol supported/);
+    expect((await shim.codexRuns()).at(-1)).toEqual(['--no-daemon', 'resume', id, bypass]);
+    expect((await listSessions(second.window)).map((s) => [s.id, s.status.kind])).toEqual([
+      [sessionId, 'running'],
     ]);
   } finally {
     await runs.dispose();

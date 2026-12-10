@@ -746,6 +746,35 @@ describe('kept sessions', () => {
     expect(left()).toEqual([]);
   });
 
+  it('ends a session as quitting does, keeping a conversation to reopen and dropping a bare shell', async () => {
+    const store = openStore();
+    host = createHost({ keptSessions: store });
+    const tag = String(Math.random()).slice(2, 8);
+    const left = () => processesMatching(`^sleep 67\\.${tag}$`);
+    const agent = launch(sh(`nohup sleep 67.${tag} >/dev/null 2>&1 & sleep 30`), {
+      agent: 'claude',
+      resumeId: 'conversation-1',
+      givenName: 'Login fix',
+    }).info;
+    const shell = launch(sh('sleep 30')).info;
+    await until(() => left().length === 1);
+
+    expect(await Promise.all([host.endKeeping(agent.id), host.endKeeping(shell.id)])).toEqual([
+      true,
+      true,
+    ]);
+    expect(left()).toEqual([]);
+    const kept = {
+      id: agent.id,
+      name: 'Login fix',
+      createdAt: agent.createdAt,
+      resumeId: 'conversation-1',
+      status: { kind: 'past' },
+    };
+    expect(host.list()).toMatchObject([kept]);
+    expect(store.all()).toMatchObject([kept]);
+  });
+
   it('takes a reopened agent for itself from its first moment, not for what it was forked from', async () => {
     const store = openStore();
     // Several at once: a check between fork and exec is a matter of timing.

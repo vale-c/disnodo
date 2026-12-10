@@ -317,7 +317,7 @@ export class Delegation {
         const session = host.get(delegate.sessionId);
         if (!session && host.list().some(({ id }) => id === delegate.sessionId)) {
           throw new Error(
-            'That agent’s session ended with an earlier run of Disnodo, so nothing can be sent to it until the developer reopens it in Disnodo.',
+            'Disnodo ended that agent, so nothing can be sent to it until the developer reopens it in Disnodo.',
           );
         }
         if (!session) throw new Error('That agent has ended, so nothing can be sent to it.');
@@ -387,7 +387,7 @@ export class Delegation {
         state: 'past',
         finished: false,
         detail:
-          'Its agent ended with an earlier run of Disnodo. The developer can reopen it in Disnodo.',
+          'Disnodo ended its agent, with a quit or an archive. The developer can reopen it in Disnodo.',
       };
     }
     if (!session && delegate.fromEarlierRun) {

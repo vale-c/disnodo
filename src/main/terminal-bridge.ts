@@ -61,6 +61,8 @@ export type TerminalLauncher = (request: {
 export interface TerminalBridge {
   /** True once everything the session started has ended. */
   close(id: TerminalSessionId): Promise<boolean>;
+  /** The same, keeping what it leaves, to reopen. */
+  endKeeping(id: TerminalSessionId): Promise<boolean>;
 }
 
 /** Each web contents holds at most one attachment per session, dropped when its page goes. */
@@ -235,7 +237,13 @@ export function registerTerminalBridge(
       broadcast(ipc.terminal.onChanged);
     }),
   );
-  return { close };
+  return {
+    close,
+    endKeeping: (id) => {
+      detach(id);
+      return host.endKeeping(id);
+    },
+  };
 }
 
 /** Forwards one session's output to one web contents, batched per event-loop turn. */

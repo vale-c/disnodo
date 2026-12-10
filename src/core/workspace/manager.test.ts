@@ -590,12 +590,9 @@ describe('workspaces', { timeout: 40_000 }, () => {
     };
     cleanups.push(killEscaped);
 
-    const closedSessions: string[] = [];
-    const closeSessions = () => closedSessions.push(created.id);
-    await expect(manager.archive(created.id, closeSessions)).rejects.toThrow(
+    await expect(manager.archive(created.id)).rejects.toThrow(
       `Processes the service left behind still hold port ${port}. End them, then archive the workspace again.`,
     );
-    expect(closedSessions).toEqual([]);
     expect(await workspace(manager, created.id)).toMatchObject({
       archived: false,
       environment: { phase: 'ports-still-bound', ports: [port] },
@@ -603,9 +600,8 @@ describe('workspaces', { timeout: 40_000 }, () => {
 
     killEscaped();
     await expect
-      .poll(async () => manager.archive(created.id, closeSessions).then(() => 'archived', String))
+      .poll(async () => manager.archive(created.id).then(() => 'archived', String))
       .toBe('archived');
-    expect(closedSessions).toEqual([created.id]);
   });
 
   it('never leaves a service running when a start overlaps an archive', async () => {

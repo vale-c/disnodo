@@ -66,12 +66,12 @@ export function sessionNeeds(session: TerminalSessionInfo): Need[] {
       key: `${session.id}/ended/${since}`,
     });
   }
-  // Its last report said it was mid-turn or waiting, and Disnodo ended it there.
+  // Its last report said it was mid-turn or waiting, and Disnodo ended it there: a quit, an archive or a crash.
   if (session.status.kind === 'past' && session.status.lastSeen !== undefined) {
     const fact =
       session.status.lastSeen === 'working'
-        ? 'was mid-turn when Disnodo ended'
-        : 'was waiting when Disnodo ended';
+        ? 'was mid-turn when Disnodo ended it'
+        : 'was waiting when Disnodo ended it';
     // A session reopens under its id, so each run it was cut short in raises its own need.
     const since = session.startedAt ?? session.createdAt;
     needs.push({
