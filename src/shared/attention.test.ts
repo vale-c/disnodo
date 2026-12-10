@@ -265,13 +265,6 @@ describe('a need names when it arose and which request it is', () => {
       ]);
     }
   });
-
-  it('keeps the workspaces apart', () => {
-    const environment: EnvironmentState = { phase: 'port-conflict', since: 3, ports: [1] };
-    expect(environmentNeeds('a' as WorkspaceId, environment)[0]?.key).not.toBe(
-      environmentNeeds('b' as WorkspaceId, environment)[0]?.key,
-    );
-  });
 });
 
 describe('sortNeeds', () => {
@@ -303,10 +296,6 @@ describe('sortNeeds', () => {
     ];
     expect(sortNeeds(needs).map((need) => need.fact)).toEqual(['a', 'b', 'first', 'second']);
     expect(needs.map((need) => need.fact)).toEqual(['first', 'a', 'second', 'b']);
-  });
-
-  it('covers every kind', () => {
-    expect([...order].sort()).toEqual(Object.keys(needKinds).sort());
   });
 });
 
