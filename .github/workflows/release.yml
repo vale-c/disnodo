@@ -6,15 +6,9 @@ name: Release
 # - Run by hand: a development build of the chosen ref, kept as a run artifact for two days.
 # - Tag vX.Y.Z or vX.Y.Z-alpha.N / -beta.N / -rc.N on a master commit: every package, the full
 #   test suite once, SHA256 checksums, and a draft release the owner publishes by hand.
-# - A pull request that touches packaging: the same build and smoke test, nothing kept.
 on:
   push:
     tags: ['v*']
-  pull_request:
-    paths:
-      - .github/workflows/release.yml
-      - electron-builder.yml
-      - e2e/packaged.spec.ts
   workflow_dispatch:
     inputs:
       arch:
@@ -25,7 +19,7 @@ on:
 
 concurrency:
   group: release-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -79,8 +73,7 @@ jobs:
       - name: Build
         run: pnpm electron-vite build
 
-      # The tagged commit passed CI as a pull request; a release runs everything once more on
-      # exactly what it ships.
+      # A release runs everything on exactly what it ships.
       - name: Check and run every end-to-end test
         if: env.RELEASE == 'true' && matrix.arch == 'x64'
         run: pnpm check && pnpm playwright test

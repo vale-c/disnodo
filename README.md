@@ -12,7 +12,7 @@
 Disnodo is a desktop app for software work with coding agents. In one window you start a task, let an agent work in a real terminal, check the running app and send feedback. You choose the agent. Your files, Git history and tools stay on your machine.
 
 > [!NOTE]
-> Disnodo is early and has no published release, so you run it from source. CI tests it on Linux, the only supported platform. A workflow run by hand builds and tests it on macOS arm64, but that does not make macOS supported. Windows is untested.
+> Disnodo is early and has no published release, so you run it from source. It is tested on Linux, the only supported platform. A workflow run by hand builds and tests it on macOS arm64, but that does not make macOS supported. Windows is untested.
 
 <p align="center">
   <picture>
@@ -94,7 +94,13 @@ To add a project, use the first screen or the **Add project** button in the side
 
 The **Release** workflow builds the Linux AppImage on GitHub Actions and starts it through a real shell before it keeps the file. Settings › About shows the version and commit of the build you run.
 
-**A development build.** Build any branch for `arm64`, `x64` or `both`, then replace your copy. Quit Disnodo first. Your state in `~/.config/Disnodo` and your workspaces stay where they are, because every build of Disnodo uses them.
+**A local build.** On Linux, build an AppImage for this machine's architecture from your checkout. It costs no CI minutes, and Settings › About shows its commit:
+
+```sh
+pnpm electron-vite build && pnpm electron-builder --linux AppImage --publish never   # writes release/*.AppImage
+```
+
+**A development build.** Build any branch for `arm64`, `x64` or `both` on GitHub Actions, then replace your copy. Quit Disnodo first. Your state in `~/.config/Disnodo` and your workspaces stay where they are, because every build of Disnodo uses them.
 
 ```sh
 gh workflow run release.yml --ref master -f arch=arm64   # prints the run's URL; its last number is the run ID
@@ -114,7 +120,7 @@ git tag v0.1.0 origin/master && git push origin v0.1.0
 
 The workflow runs every check and end-to-end test, builds the AppImage and `tar.gz` for x64 and arm64, runs each AppImage, writes `SHA256SUMS.txt`, and creates a draft GitHub release with generated notes. A tag with `-alpha`, `-beta` or `-rc` makes a prerelease. Read the draft, then publish it on GitHub. Nothing is published without that step. A published version is final: never move, delete or reuse its tag, and fix a problem in a new version. Only a tag whose release was never published may be redone: delete the draft and the tag, fix master, and tag again.
 
-**CI.** CI minutes are limited. A pull request runs the type-check, lint, format and unit tests. A push to master adds the smoke tests. The end-to-end suites run locally before a merge: `pnpm test:e2e`, or the spec files a change touches. To run everything in CI, including every end-to-end test and the packaged app, start the CI workflow by hand: `gh workflow run CI --ref <branch>`. Merge a pull request as soon as its checks pass, even when master has moved since: master runs the same checks after each merge, and a clash is fixed forward. A change to Markdown or `docs/` alone runs only the format check. The macOS workflow runs only by hand.
+**CI.** While the repository is private, CI minutes are limited, so no workflow runs on pull requests or pushes. Check a change locally before you merge it: `pnpm check`, plus the end-to-end spec files it touches (`pnpm test:e2e e2e/<spec>.ts`). Every workflow can be started by hand: `gh workflow run CI --ref <branch>` runs every check, end-to-end test and the packaged app; the Release workflow builds AppImages; the macOS workflow validates macOS.
 
 Read [`AGENTS.md`](AGENTS.md) before you contribute. It covers how work is planned, tested and reviewed in this repository.
 
