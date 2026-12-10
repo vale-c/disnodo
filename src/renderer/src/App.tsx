@@ -90,6 +90,7 @@ type SessionMap = Partial<Record<WorkspaceId, TerminalSessionId>>;
 
 /** Panes scroll themselves; a panel scrollbar would steal space from the terminal. */
 const panelStyle = { overflow: 'hidden', position: 'relative' } as const;
+const dockSize = '42%';
 
 function movePanel(
   panel: PanelImperativeHandle | null,
@@ -146,7 +147,8 @@ export function App() {
     'disnodo:dock-tabs',
     {},
   );
-  const [dockWanted, wantDock] = useStored(localStorage, 'disnodo:dock-open', true);
+  // Its own key: a dock left open by earlier builds, which opened it by default, starts closed once.
+  const [dockWanted, wantDock] = useStored(localStorage, 'disnodo:dock', false);
   const changeSummaries = useChangeSummaries();
   const [diffStyle, setDiffStyleState] = useState<DiffStyle>(() =>
     localStorage.getItem(diffStyleKey) === 'split' ? 'split' : 'unified',
@@ -207,7 +209,8 @@ export function App() {
   const page = workspace?.environment.phase === 'running' ? workspace.environment.page : null;
   const dockShown = Boolean(usable) && dockWanted;
   const stored = workspace && dockTabs[workspace.id];
-  const dockTab = panelTabs.find((tab) => tab === stored);
+  // Opening the dock stores the tab it shows, so a page that starts or stops later never swaps it.
+  const dockTab = panelTabs.find((tab) => tab === stored) ?? (page ? 'preview' : 'changes');
   const showDockTab = (tab: PanelTab, id = workspace?.id) => {
     if (!id) return;
     setDockTabs((now) => ({ ...now, [id]: tab }));
@@ -225,8 +228,12 @@ export function App() {
 
   // The panels mount only once there is a project; the dock is put in place then too.
   const laidOut = projects.length > 0;
+  // The panels remember an open width only since launch; a dock closed before it opens at its default.
+  const dockSized = useRef(false);
   useEffect(() => {
-    movePanel(previewRef.current, dockShown ? 'expand' : 'collapse');
+    const dock = previewRef.current;
+    if (dockShown && dock?.isCollapsed() && !dockSized.current) dock.resize(dockSize);
+    else movePanel(dock, dockShown ? 'expand' : 'collapse');
   }, [dockShown, laidOut, previewRef]);
 
   useEffect(() => {
@@ -610,6 +617,7 @@ export function App() {
   // A missing or changed recipe is refused before anything runs; a missing run command only after setup.
   const runService = async (target: WorkspaceInfo): Promise<void> => {
     const outcome = await attempt(api.workspaces.start(target.id));
+    if (outcome === 'started' && isOnScreen(target.id)) showDockTab('preview', target.id);
     if (outcome === undefined || outcome === 'started') return;
     if (outcome === 'no-run-command') {
       setNotice({
@@ -778,7 +786,9 @@ export function App() {
       title: 'Toggle dock',
       offered: true,
       run: () => {
-        if (usable) wantDock(!dockShown);
+        if (!usable) return;
+        if (dockShown) wantDock(false);
+        else showDockTab(dockTab);
       },
     },
     'preview.reload': {
@@ -1143,6 +1153,10 @@ export function App() {
             onOpenLink={(address) => void openLink(address)}
             sidebarCollapsed={sidebarCollapsed}
             previewCollapsed={Boolean(usable) && !dockShown}
+            dockHint={{
+              changes: (workspace && changeSummaries[workspace.id]?.fileCount) ?? 0,
+              page: Boolean(page),
+            }}
             onNewTerminal={usable ? () => void newSession() : undefined}
             onReopen={reopenOf}
             service={
@@ -1177,7 +1191,7 @@ export function App() {
               moveSidebar('expand');
             }}
             onShowPreview={() => {
-              wantDock(true);
+              showDockTab(dockTab);
             }}
           >
             {workspace && activeSession && !hasScreen(activeSession) ? (
@@ -1267,13 +1281,16 @@ export function App() {
           id="preview-panel"
           style={panelStyle}
           panelRef={previewRef}
-          defaultSize="42%"
+          defaultSize={dockSize}
           minSize={280}
           collapsible
           onResize={(size) => {
             // Only a workspace's dock carries the developer's wish; elsewhere it is put away.
             const open = size.inPixels > 0;
-            if (usable && open !== dockWanted) wantDock(open);
+            if (open) dockSized.current = true;
+            if (!usable || open === dockWanted) return;
+            if (open) showDockTab(dockTab);
+            else wantDock(false);
           }}
         >
           {usable && (
@@ -1289,9 +1306,6 @@ export function App() {
                 if (tab === 'terminal') void openDockTerminal(false);
                 else showDockTab(tab);
               }}
-              terminalLine={
-                dockedSession && hasScreen(dockedSession) ? dockedSession.title : undefined
-              }
               terminal={
                 dockedSession && hasScreen(dockedSession) ? (
                   <TerminalView

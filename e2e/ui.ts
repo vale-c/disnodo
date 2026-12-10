@@ -45,6 +45,21 @@ export async function reading(row: Locator, name: string): Promise<string> {
   return text.slice(name.length);
 }
 
+/** The dock starts closed: this opens it, then shows the tab. */
+export async function openDockTab(
+  page: Page,
+  name: 'Changes' | 'Files' | 'Browser' | 'Terminal',
+): Promise<Locator> {
+  const tab = page.getByRole('tab', { name: new RegExp(`^${name}`) });
+  // A closed dock's tabs stay in the page; the header's button tells whether it is closed.
+  await tab.waitFor({ state: 'attached' });
+  const show = page.getByRole('button', { name: /^Show dock/ });
+  if (await show.isVisible()) await show.click();
+  await tab.click();
+  await expect(tab).toHaveAttribute('aria-selected', 'true');
+  return tab;
+}
+
 export const listSessions = (page: Page): Promise<TerminalSessionInfo[]> =>
   page.evaluate(() => window.disnodo.terminal.list());
 
