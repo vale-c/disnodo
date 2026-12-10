@@ -2,6 +2,14 @@ import type { Page } from '@playwright/test';
 
 const mac = process.platform === 'darwin';
 export const slotChord = (slot: number) => `${mac ? 'Meta' : 'Alt'}+${slot}`;
+const app = mac ? 'Meta' : 'Control+Shift';
+export const chords = {
+  newTerminal: `${app}+T`,
+  newTask: `${app}+N`,
+  closeTerminal: `${app}+w`,
+  followUp: `${app}+Enter`,
+  palette: mac ? 'Meta+k' : 'Control+Shift+p',
+};
 
 /** A chord of the application, pressed with its modifiers held. */
 export interface AppChord {

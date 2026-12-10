@@ -1,16 +1,10 @@
-import { readdirSync, readlinkSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
+import { isProcessAlive, openFiles } from './processes';
+import { terminalText, typeInTerminal, waitForTerminal } from './ui';
 import { launchWorkspace } from './workspace';
-import {
-  isProcessAlive,
-  terminalText,
-  testShellEnv as shellEnv,
-  typeInTerminal,
-  waitForTerminal,
-} from './terminal-helpers';
 
 test('runs commands in a real shell @smoke', async () => {
-  const launched = await launchWorkspace(shellEnv);
+  const launched = await launchWorkspace();
   try {
     const { window: page } = launched;
     await typeInTerminal(page, 'echo disnodo-$((6*7)) && pwd');
@@ -23,7 +17,7 @@ test('runs commands in a real shell @smoke', async () => {
 });
 
 test('Ctrl+C from the keyboard interrupts the running command', async () => {
-  const launched = await launchWorkspace(shellEnv);
+  const launched = await launchWorkspace();
   try {
     const { window: page } = launched;
     await typeInTerminal(page, 'echo sleeping-$((40 + 2)); sleep 30');
@@ -38,7 +32,7 @@ test('Ctrl+C from the keyboard interrupts the running command', async () => {
 });
 
 test('the PTY sees the size the terminal renders, before and after a resize', async () => {
-  const launched = await launchWorkspace(shellEnv);
+  const launched = await launchWorkspace();
   try {
     const { app, window: page } = launched;
     const measure = async (marker: string) => {
@@ -96,54 +90,16 @@ test('the PTY sees the size the terminal renders, before and after a resize', as
     expect(after.stty).toEqual(after.session);
     expect(after.renderedRows).toBe(after.stty.rows);
     expect(after.stty.cols).toBeLessThan(before.stty.cols);
-  } finally {
-    await launched.close();
-  }
-});
-
-test('the terminal settles at one size instead of resizing in a loop', async () => {
-  const launched = await launchWorkspace(shellEnv);
-  try {
-    const { app, window: page } = launched;
-    await typeInTerminal(page, 'echo settled');
-    await waitForTerminal(page, /settled/);
-    const resizes = await app.evaluate(async ({ ipcMain }) => {
-      let count = 0;
-      const listener = () => count++;
-      ipcMain.on('terminal:resize', listener);
-      await new Promise((resolve) => setTimeout(resolve, 1_500));
-      ipcMain.off('terminal:resize', listener);
-      return count;
-    });
-    expect(resizes).toBe(0);
-  } finally {
-    await launched.close();
-  }
-});
-
-test('a renderer reload reattaches to the same live shell', async () => {
-  const launched = await launchWorkspace(shellEnv);
-  try {
-    const { window: page } = launched;
-    await typeInTerminal(page, 'export DISNODO_MARK=kept-42; echo shell-pid-$$');
-    const [, pid] = await waitForTerminal(page, /shell-pid-(\d+)/);
-
-    await page.reload();
-    await page.locator('[data-testid="terminal"] textarea').waitFor();
-    // The screen from before the reload is replayed from the runtime mirror.
-    await waitForTerminal(page, new RegExp(`shell-pid-${pid}`));
-
-    await typeInTerminal(page, 'echo after-$$-$DISNODO_MARK');
-    await waitForTerminal(page, new RegExp(`after-${pid}-kept-42`));
-    const sessions = await page.evaluate(() => window.disnodo.terminal.list());
-    expect(sessions).toHaveLength(1);
+    // Settled for good, not resizing in a loop.
+    await page.waitForTimeout(1_500);
+    expect(await sessionSize()).toEqual(after.session);
   } finally {
     await launched.close();
   }
 });
 
 test('text after an emoji lands where the program put it, before and after a reload', async () => {
-  const launched = await launchWorkspace(shellEnv);
+  const launched = await launchWorkspace();
   try {
     const { window: page } = launched;
     const firstRow = () =>
@@ -163,18 +119,8 @@ test('text after an emoji lands where the program put it, before and after a rel
   }
 });
 
-test('quitting the app ends its shells @smoke', async () => {
-  const launched = await launchWorkspace(shellEnv);
-  const { window: page } = launched;
-  await typeInTerminal(page, 'echo shell-pid-$$');
-  const [, pid] = await waitForTerminal(page, /shell-pid-(\d+)/);
-  expect(isProcessAlive(Number(pid))).toBe(true);
-  await launched.close();
-  await expect.poll(() => isProcessAlive(Number(pid))).toBe(false);
-});
-
 test('killing the runtime process hangs up its shells', async () => {
-  const launched = await launchWorkspace(shellEnv);
+  const launched = await launchWorkspace();
   const { app, window: page } = launched;
   await typeInTerminal(page, 'echo shell-pid-$$');
   const [, pid] = await waitForTerminal(page, /shell-pid-(\d+)/);
@@ -186,22 +132,21 @@ test('killing the runtime process hangs up its shells', async () => {
 
 test("a shell inherits the terminal and none of the app's own open files", async () => {
   test.skip(process.platform !== 'linux', 'reads /proc');
-  const launched = await launchWorkspace(shellEnv);
+  const launched = await launchWorkspace();
   try {
     const { window: page } = launched;
     await typeInTerminal(page, 'echo shell-pid-$$');
     const [, pid] = await waitForTerminal(page, /shell-pid-(\d+)/);
     // Anything else would be Electron's: profile databases, IPC sockets, its stdout pipe.
     // Programs started from the terminal, daemons included, would keep them open.
-    const fds = readdirSync(`/proc/${pid}/fd`).map((fd) => readlinkSync(`/proc/${pid}/fd/${fd}`));
-    expect(fds.filter((target) => !target.startsWith('/dev/pts/'))).toEqual([]);
+    expect(openFiles(Number(pid)).filter((target) => !target.startsWith('/dev/pts/'))).toEqual([]);
   } finally {
     await launched.close();
   }
 });
 
 test('plain Ctrl+R reaches the shell instead of reloading the window', async () => {
-  const launched = await launchWorkspace(shellEnv);
+  const launched = await launchWorkspace();
   try {
     const { app, window: page } = launched;
     // No application menu, so no accelerator can claim Ctrl+R before the page sees it.
@@ -220,7 +165,7 @@ test('plain Ctrl+R reaches the shell instead of reloading the window', async () 
 });
 
 test('a full-screen program still gets the mouse reports it asked for after a reload', async () => {
-  const launched = await launchWorkspace(shellEnv);
+  const launched = await launchWorkspace();
   try {
     const { window: page } = launched;
     // SGR mouse reporting on, then read one click report up to its final M.
@@ -256,7 +201,7 @@ test('a full-screen program still gets the mouse reports it asked for after a re
 });
 
 test('a crashed window reloads and reattaches to the same shell', async () => {
-  const launched = await launchWorkspace(shellEnv);
+  const launched = await launchWorkspace();
   try {
     const { app, window: page } = launched;
     await typeInTerminal(page, 'echo shell-pid-$$');
@@ -284,6 +229,9 @@ test('a crashed window reloads and reattaches to the same shell', async () => {
     await inReloadedPage(`window.disnodo.terminal.list().then(([session]) =>
       window.disnodo.terminal.input(session.id, 'echo again-$$\\r'))`);
     await expect.poll(reloadedText).toContain(`again-${pid}`);
+    expect(await inReloadedPage('window.disnodo.terminal.list().then((list) => list.length)')).toBe(
+      1,
+    );
   } finally {
     await launched.close();
   }

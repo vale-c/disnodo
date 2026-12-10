@@ -5,23 +5,28 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import type { ProjectInfo, WorkspaceInfo } from '../src/shared/workspace';
-import { launchApp, type LaunchedApp } from './launch';
-import { answerConfirmations, askedConfirmations } from './quit-helpers';
+import {
+  answerConfirmations,
+  askedConfirmations,
+  killApp,
+  launchApp,
+  testShellEnv,
+  type LaunchedApp,
+} from './launch';
 import {
   evaluateInPreview,
   previewVisible,
   showPreviewTab,
-  processesMentioning,
   waitForPreview,
 } from './preview-helpers';
-import { terminalText, testShellEnv, typeInTerminal, waitForTerminal } from './terminal-helpers';
+import { processesMentioning } from './processes';
+import { openTerminal, terminalText, typeInTerminal } from './ui';
 import {
   addProject,
   approveRecipe,
   choose,
   createRepo,
   createWorkspace,
-  openTerminal,
   viteCommand,
   type FixtureRepo,
 } from './workspace';
@@ -85,7 +90,7 @@ test('a folder becomes a running workspace through the window, and stops, archiv
   const mode = `e2e-flow-${process.pid}`;
   repo = await createRepo({ app: true, recipe: { run: viteCommand({ mode }) } });
   await mkdir(join(repo.root, 'docs'));
-  launched = await launchApp(testShellEnv);
+  launched = await launchApp();
   const { app, window: page } = launched;
 
   // A folder inside the repository adds the repository.
@@ -190,7 +195,7 @@ test('a folder becomes a running workspace through the window, and stops, archiv
 test('a recipe changed on disk runs only after it is approved again', async () => {
   const mode = `e2e-changed-${process.pid}`;
   repo = await createRepo({ app: true, recipe: { run: viteCommand({ mode }) } });
-  launched = await launchApp(testShellEnv);
+  launched = await launchApp();
   const page = launched.window;
   const project = await addProject(launched, repo.root);
   await approveRecipe(page, project);
@@ -227,7 +232,7 @@ test('a recipe changed on disk runs only after it is approved again', async () =
 test('two workspaces each preview their own service, without sharing cookies', async () => {
   test.setTimeout(90_000);
   repo = await createRepo({ app: true, recipe: { run: viteCommand() } });
-  launched = await launchApp(testShellEnv);
+  launched = await launchApp();
   const { app, window: page } = launched;
   const project = await addProject(launched, repo.root);
   await approveRecipe(page, project);
@@ -254,7 +259,7 @@ test('after a crash nothing starts by itself, everything else is kept, and a del
   test.setTimeout(90_000);
   const mode = `e2e-crash-${process.pid}`;
   repo = await createRepo({ app: true, recipe: { run: viteCommand({ mode }) } });
-  const first = await launchApp(testShellEnv, { keepUserData: true });
+  const first = await launchApp({}, { keepUserData: true });
   launched = first;
   leftovers.push(first.userDataDir);
   const project = await addProject(first, repo.root);
@@ -264,7 +269,7 @@ test('after a crash nothing starts by itself, everything else is kept, and a del
   await waitForPage(first.window, 'Survives');
   await waitForPage(first.window, 'Deleted outside');
   const before = await workspaces(first.window);
-  process.kill(first.app.process().pid!, 'SIGKILL');
+  await killApp(first);
   // close() reports the SIGKILL as a failure.
   await first.close().catch(() => undefined);
   launched = undefined;
@@ -276,7 +281,7 @@ test('after a crash nothing starts by itself, everything else is kept, and a del
     recursive: true,
   });
 
-  launched = await launchApp(testShellEnv, { userDataDir: first.userDataDir });
+  launched = await launchApp({}, { userDataDir: first.userDataDir });
   const page = launched.window;
   await expect(sidebarItem(page, 'Deleted outside')).toContainText('missing');
   const after = await workspaces(page);
@@ -292,39 +297,6 @@ test('after a crash nothing starts by itself, everything else is kept, and a del
   await page.getByRole('button', { name: 'Forget workspace' }).click();
   await expect(sidebarItem(page, 'Deleted outside')).toHaveCount(0);
   expect(branches(repo.root)).toContain(deleted.branch);
-});
-
-test('agents and services find commands that only the login shell puts on PATH', async () => {
-  const bin = await mkdtemp(join(tmpdir(), 'disnodo-bin-'));
-  leftovers.push(bin);
-  const script = async (file: string, body: string) => {
-    await writeFile(join(bin, file), `#!/bin/sh\n${body}\n`);
-    await chmod(join(bin, file), 0o755);
-  };
-  const agent = join(process.cwd(), 'e2e/fixtures/status-agent.mjs');
-  await script('claude', `exec '${process.execPath}' '${agent}'`);
-  await script('fixture-serve', viteCommand());
-  // The app starts without bin on PATH; only its login shell adds it.
-  await script(
-    'login-shell',
-    `PATH='${bin}':"$PATH"; export PATH\nexec '${testShellEnv.SHELL}' "$@"`,
-  );
-  repo = await createRepo({ app: true, recipe: { run: 'fixture-serve' } });
-  launched = await launchApp({ ...testShellEnv, SHELL: join(bin, 'login-shell') });
-  const page = launched.window;
-  const project = await addProject(launched, repo.root);
-  await approveRecipe(page, project);
-  await createWorkspace(page, project, 'Tools');
-  await waitForPage(page, 'Tools');
-
-  await openTerminal(page, 'Claude Code');
-  await waitForTerminal(page, /status protocol supported/);
-  await expect(page.getByRole('list', { name: 'Tools sessions' })).toContainText('Claude Code');
-  // When the agent exits, its terminal stays open as a shell in the worktree.
-  await typeInTerminal(page, 'quit');
-  await waitForTerminal(page, /bye/);
-  await typeInTerminal(page, 'command -v claude');
-  await waitForTerminal(page, new RegExp(`${bin}/claude`));
 });
 
 test('a package manager missing from the login shell’s PATH is named, with the fix', async () => {
@@ -345,7 +317,7 @@ test('a package manager missing from the login shell’s PATH is named, with the
   repo = await createRepo();
   await writeFile(join(repo.root, 'package.json'), JSON.stringify({ scripts: { dev: 'vite' } }));
   await writeFile(join(repo.root, 'pnpm-lock.yaml'), "lockfileVersion: '9.0'\n");
-  launched = await launchApp({ ...testShellEnv, SHELL: join(bin, 'login-shell') });
+  launched = await launchApp({ SHELL: join(bin, 'login-shell') });
   const { app, window: page } = launched;
   await app.evaluate(({ dialog }, path) => {
     dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [path] });

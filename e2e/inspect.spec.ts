@@ -1,27 +1,76 @@
+import { once } from 'node:events';
 import { existsSync } from 'node:fs';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
-import { expect, test } from '@playwright/test';
-import { createAgentShim } from './agent-shim';
-import { openPage, pointAt, serve } from './inspect-helpers';
-import { killSessions } from './terminal-helpers';
-import { launchWorkspace, openTerminal } from './workspace';
+import { expect, test, type ElectronApplication } from '@playwright/test';
+import { waitForPreview } from './preview-helpers';
+import { openTerminal } from './ui';
+import { launchWorkspace } from './workspace';
+
+const page = `<!doctype html>
+<title>Plans</title>
+<main>
+  <section>
+    <h2>Free</h2><p>$0</p><button class="cta">Current plan</button>
+  </section>
+  <section data-inspector-relative-path="src/Plans.tsx" data-inspector-line="18">
+    <h2>Pro</h2><p>$12</p><button id="upgrade" class="cta primary">Upgrade now</button>
+  </section>
+  <p id="hostile"></p>
+</main>
+<script>
+  document.getElementById('hostile').textContent =
+    'before\\x1b[201~\\x03echo escaped\\r\\n\\x1b]0;title\\x07\\u009b31m after';
+</script>`;
+
+/** Moves the pointer over `selector` in the preview, and clicks there when asked. */
+async function pointAt(app: ElectronApplication, selector: string, click: boolean): Promise<void> {
+  await app.evaluate(
+    async ({ webContents }, { selector, click }) => {
+      const preview = webContents
+        .getAllWebContents()
+        .find((contents) => contents.getURL().startsWith('http://localhost:'));
+      if (!preview) throw new Error('No preview page');
+      const rect = (await preview.executeJavaScript(
+        `JSON.parse(JSON.stringify(document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect()))`,
+      )) as { x: number; y: number; width: number; height: number };
+      // A wide viewport is scaled to fit the view.
+      const zoom = preview.getZoomFactor();
+      const x = Math.round((rect.x + rect.width / 2) * zoom);
+      const y = Math.round((rect.y + rect.height / 2) * zoom);
+      preview.sendInputEvent({ type: 'mouseMove', x, y });
+      if (!click) return;
+      preview.sendInputEvent({ type: 'mouseDown', x, y, button: 'left', clickCount: 1 });
+      preview.sendInputEvent({ type: 'mouseUp', x, y, button: 'left', clickCount: 1 });
+    },
+    { selector, click },
+  );
+}
 
 test('an element picked in the preview reaches the agent with its context and a screenshot', async () => {
-  const scratch = await mkdtemp(join(tmpdir(), 'disnodo-inspect-'));
-  const log = join(scratch, 'received');
-  const shim = await createAgentShim(
-    `'${process.execPath}' '${join(process.cwd(), 'e2e/fixtures/paste-agent.mjs')}' '${log}'`,
+  const pasteAgent = `'${process.execPath}' '${join(process.cwd(), 'e2e/fixtures/paste-agent.mjs')}'`;
+  const server = createServer((_request, response) => {
+    response.setHeader('content-type', 'text/html');
+    response.end(page);
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const launched = await launchWorkspace(
+    {},
+    { agents: { claude: `${pasteAgent} "$(dirname "$0")/received"` }, session: false },
   );
-  const { server, port } = await serve();
-  const launched = await launchWorkspace(shim.env, { terminal: false });
+  const log = join(launched.shim.dir, 'received');
   try {
-    const { app } = launched;
-    await openTerminal(launched.window, 'Claude Code');
-    const ui = await openPage(launched, port);
+    const { app, window: ui } = launched;
+    await openTerminal(ui, 'Claude Code');
+    await ui.getByRole('tab', { name: /^Browser/ }).click();
+    const address = ui.getByRole('textbox', { name: 'Address' });
+    await address.fill(String((server.address() as AddressInfo).port));
+    await address.press('Enter');
+    await waitForPreview(ui);
 
-    // The pointer highlights; a click picks, and the composer takes the keyboard.
     const inspect = ui.getByRole('button', { name: 'Inspect an element' });
     await inspect.click();
     await expect(ui.getByRole('status').filter({ hasText: 'Click an element' })).toBeVisible();
@@ -57,18 +106,18 @@ test('an element picked in the preview reaches the agent with its context and a 
     const shot = /Screenshot: (.+\.png)/.exec(prompt)?.[1];
     expect(shot?.startsWith(join(launched.worktree, '.disnodo', 'inspect'))).toBe(true);
     expect(existsSync(shot!)).toBe(true);
-    // The worktree stays clean: the screenshots' folder ignores itself.
-    const status = await launched.window.evaluate(
+    // The screenshots' folder ignores itself.
+    const status = await ui.evaluate(
       (id) => window.disnodo.workspaces.changes(id),
       launched.workspace.id,
     );
     expect(status.ok && status.value.files).toEqual([]);
 
     // Page text full of terminal escapes is typed as plain text.
-    await ui.getByRole('button', { name: 'Inspect an element' }).click();
+    await inspect.click();
     await pointAt(app, '#hostile', true);
-    await ui.getByRole('textbox', { name: 'What should change?' }).fill('Hide this');
-    await ui.getByRole('textbox', { name: 'What should change?' }).press('Enter');
+    await note.fill('Hide this');
+    await note.press('Enter');
     await expect
       .poll(async () => (await readFile(log, 'utf8')).split('\x1b[200~').length, {
         timeout: 10_000,
@@ -77,14 +126,11 @@ test('an element picked in the preview reaches the agent with its context and a 
     await expect.poll(async () => (await readFile(log, 'utf8')).endsWith('\r')).toBe(true);
     const second = (await readFile(log, 'utf8')).slice(received.length);
     const body = second.slice('\x1b[200~'.length, -'\x1b[201~\r'.length);
-    // eslint-disable-next-line no-control-regex
+    // eslint-disable-next-line no-control-regex -- the assertion is that none reach the agent
     expect(body).not.toMatch(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/);
     expect(body).toContain('Text: "before [201~ echo escaped ]0;title 31m after"');
   } finally {
-    await killSessions(launched.window);
     await launched.close();
     server.close();
-    await shim.remove();
-    await rm(scratch, { recursive: true, force: true });
   }
 });

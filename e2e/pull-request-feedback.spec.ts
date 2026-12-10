@@ -1,9 +1,6 @@
-import { writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
-import { createAgentShim } from './agent-shim';
-import { killSessions, terminalText, waitForTerminal } from './terminal-helpers';
-import { launchWorkspace, openTerminal } from './workspace';
+import { terminalText, waitForTerminal } from './ui';
+import { launchWorkspace } from './workspace';
 
 /** The pull request as the fake `gh` reports it: a failed Actions job, and changes requested. */
 const pullRequest = {
@@ -63,27 +60,24 @@ const log = [
   'unit tests\tRun tests\t2026-12-08T10:00:02.0000000Z ##[error]Process completed with exit code 1.',
 ].join('\n');
 
-// `gh` answers only what the workspace's own pull request asks; anything else fails loudly.
-const gh = `dir=$(dirname "$0")
-case "$1 $2" in
-  "pr view") cat "$dir/pr.json" ;;
+const heredoc = (text: string) => `cat <<'END'\n${text}\nEND\n`;
+// Answers only what the workspace's own pull request asks.
+const gh = `case "$1 $2" in
+  "pr view") ${heredoc(JSON.stringify(pullRequest))};;
   "pr list") echo '[]' ;;
-  "run view") [ "$4 $6 $7" = "github.com/acme/app 22 --log-failed" ] && cat "$dir/log.txt" ;;
-  "api graphql") cat "$dir/threads.json" ;;
+  "run view") [ "$4 $6 $7" = "github.com/acme/app 22 --log-failed" ] && ${heredoc(log)};;
+  "api graphql") ${heredoc(JSON.stringify(threads))};;
   *) echo "unexpected gh $*" >&2; exit 1 ;;
 esac`;
 
 test('a failed check and a review comment reach the agent from the pull requestâ€™s state words', async () => {
   test.setTimeout(60_000);
-  const shim = await createAgentShim(undefined, { gh });
-  await writeFile(join(shim.bin, 'pr.json'), JSON.stringify(pullRequest));
-  await writeFile(join(shim.bin, 'threads.json'), JSON.stringify(threads));
-  await writeFile(join(shim.bin, 'log.txt'), log);
-  const launched = await launchWorkspace(shim.env, { terminal: false });
+  const launched = await launchWorkspace(
+    {},
+    { agents: { commands: { gh } }, session: 'Claude Code' },
+  );
   try {
     const { window: page } = launched;
-    await openTerminal(page, 'Claude Code');
-    await waitForTerminal(page, /status protocol supported/);
 
     await page.getByRole('tab', { name: /^Changes/ }).click();
     const pr = page.getByRole('group', { name: 'Pull request #7' });
@@ -115,8 +109,6 @@ test('a failed check and a review comment reach the agent from the pull requestâ
     expect(reviewed).toContain('ana: Handle the empty password.');
     expect(reviewed).toContain('ok - Changes requested by ana');
   } finally {
-    await killSessions(launched.window);
     await launched.close();
-    await shim.remove();
   }
 });

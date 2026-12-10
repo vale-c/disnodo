@@ -10,8 +10,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import type { ProgramRecord } from '../src/shared/terminal';
-import { terminalText, testShellEnv, typeInTerminal } from './terminal-helpers';
-import { launchWorkspace } from './workspace';
+import { launchApp } from './launch';
+import { openTerminal, terminalText, typeInTerminal } from './ui';
+import { addProject, createRepo, createWorkspace } from './workspace';
 
 test.skip(!process.env['DISNODO_LIVE_AGENTS'], 'runs real signed-in agents; needs consent');
 
@@ -85,8 +86,12 @@ for (const agent of agents) {
     test.setTimeout(240_000);
     const testInfo = test.info();
     const dir = await mkdtemp(join(tmpdir(), 'disnodo-live-'));
-    const launched = await launchWorkspace(testShellEnv);
+    // Not launchWorkspace, whose stand-ins would shadow the real agents.
+    const repo = await createRepo();
+    const launched = await launchApp();
     const { window: page } = launched;
+    await createWorkspace(page, await addProject(launched, repo.root), 'Live');
+    await openTerminal(page);
     const states = recordStates(page);
     try {
       await typeInTerminal(page, agent.command(dir));
@@ -132,6 +137,7 @@ for (const agent of agents) {
       await testInfo.attach('states', { body: states.log.join('\n') });
       await testInfo.attach('screen-at-end', { body: await terminalText(page).catch(() => '') });
       await launched.close();
+      await repo.remove();
       const created = await readdir(dir);
       await rm(dir, { recursive: true, force: true });
       expect(created, 'the declined command must not have run').toEqual([]);

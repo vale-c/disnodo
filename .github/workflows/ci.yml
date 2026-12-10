@@ -1,13 +1,17 @@
 name: CI
 
-# Runs only when started by hand (`gh workflow run CI --ref <branch>`) while CI minutes are
-# limited: every check, every end-to-end test and the packaged app. Changes are checked locally
-# before they merge.
+# By hand only while the repository is private: `gh workflow run CI --ref <branch> [-f os=macos-15]`.
 on:
   workflow_dispatch:
+    inputs:
+      os:
+        description: Runner
+        type: choice
+        options: [ubuntu-24.04, macos-15]
+        default: ubuntu-24.04
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ inputs.os }}-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -15,9 +19,12 @@ permissions:
 
 jobs:
   check:
-    name: Check and test
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    name: Check and test (${{ inputs.os }})
+    runs-on: ${{ inputs.os }}
+    timeout-minutes: 40
+    env:
+      # An unsigned macOS build runs on the runner.
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
     steps:
       - uses: actions/checkout@v5
 
@@ -36,6 +43,7 @@ jobs:
 
       # The keyring tests run a GNOME Keyring of their own on a bus of their own.
       - name: Keyring for the end-to-end tests
+        if: runner.os == 'Linux'
         run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends gnome-keyring dbus
 
       - name: End-to-end tests
@@ -48,6 +56,6 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: e2e-results
+          name: e2e-results-${{ inputs.os }}
           path: test-results/
           retention-days: 3
