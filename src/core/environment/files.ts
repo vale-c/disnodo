@@ -4,16 +4,10 @@ import { dirname, isAbsolute, join, normalize, relative, sep } from 'node:path';
 
 export interface CopyReport {
   readonly copied: readonly string[];
-  /** Targets that already existed, never overwritten. */
   readonly skipped: readonly string[];
 }
 
-/**
- * Copies approved files, relative to `sourceRoot`, to the same place under
- * `targetRoot`. Every path must name a regular file inside the source tree,
- * checked before anything is written. An existing target file is never
- * overwritten and a symlinked target directory is refused.
- */
+/** Every path is checked to be a regular file inside the source tree before anything is written. */
 export async function copyApprovedFiles(
   sourceRoot: string,
   targetRoot: string,
