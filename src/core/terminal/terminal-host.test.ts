@@ -253,6 +253,24 @@ describe('TerminalHost', () => {
     expect(sleepers()).toEqual([]);
   });
 
+  it('ends at close the job a shell left when it exited', async () => {
+    const tag = String(Math.random()).slice(2, 8);
+    const { info } = launch(sh(`nohup sleep 64.${tag} >/dev/null 2>&1 & sleep 0.3; exit 0`));
+    await until(() => host.list()[0]?.status.kind === 'exited');
+    expect(processesMatching(`^sleep 64\\.${tag}$`)).toHaveLength(1);
+    expect(await host.close(info.id)).toBe(true);
+    expect(processesMatching(`^sleep 64\\.${tag}$`)).toEqual([]);
+  });
+
+  it('quits only once a close under way has ended what it started', async () => {
+    const tag = String(Math.random()).slice(2, 8);
+    const { info } = launch(sh(`trap '' HUP TERM; exec sleep 65.${tag}`));
+    await until(() => processesMatching(`^sleep 65\\.${tag}$`).length === 1);
+    void host.close(info.id);
+    await host.shutdown({ graceMs: 300 });
+    expect(processesMatching(`^sleep 65\\.${tag}$`)).toEqual([]);
+  });
+
   it('names the foreground job only while one runs in the shell', async () => {
     const session = launch(shell);
     await until(async () => (await session.foregroundJob()) === undefined);

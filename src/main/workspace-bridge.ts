@@ -79,9 +79,6 @@ const schemas = {
   output: z.tuple([workspaceId, z.number().int().nonnegative()]),
 };
 
-/** How long deleting waits for the workspace's terminals to exit after hanging them up. */
-const terminalExitGraceMs = 5_000;
-
 interface WorkspaceBridgeOptions {
   readonly manager: WorkspaceManager;
   readonly terminals: TerminalHost;
@@ -113,20 +110,15 @@ export function registerWorkspaceBridge(router: IpcRouter, options: WorkspaceBri
     return mayEndJobsIn([id], { kind, name }, contents);
   };
 
-  /** True once every process has exited. */
-  const closeSessionsOf = (id: WorkspaceId): Promise<boolean> => {
-    const exits = terminals
-      .list()
-      .filter((session) => session.workspaceId === id)
-      .map((session) => terminalBridge.close(session.id));
-    return Promise.race([
-      Promise.all(exits).then(() => true),
-      new Promise<false>((resolve) =>
-        setTimeout(() => {
-          resolve(false);
-        }, terminalExitGraceMs).unref(),
-      ),
-    ]);
+  /** True once everything the workspace's terminals started has ended. */
+  const closeSessionsOf = async (id: WorkspaceId): Promise<boolean> => {
+    const ended = await Promise.all(
+      terminals
+        .list()
+        .filter((session) => session.workspaceId === id)
+        .map((session) => terminalBridge.close(session.id)),
+    );
+    return ended.every(Boolean);
   };
 
   router.handle(ipc.workspaces.projects, schemas.none, () => manager.projects());
