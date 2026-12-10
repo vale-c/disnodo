@@ -1,16 +1,9 @@
 import { basename } from 'node:path';
 
-/**
- * Glyphs agents put before their title to animate it: Codex cycles braille spinner frames while
- * it works, Claude Code marks its title with a star. Each frame would otherwise be a new title.
- */
+/** Codex cycles braille spinner frames before its title, Claude Code marks it with a star; each frame would be a new title. */
 const leadingMarks = /^[⠀-⣿✳✢✶✻✽✺✱*·●○◐◑◒◓◴◵◶◷|/\\-]+\s+/u;
 
-/**
- * The title a program set, without the spinner frame before it and the folder after it. Codex
- * ends its title with " | " and the working folder's name, cut to fit with "...", which the
- * workspace already says.
- */
+/** Codex ends its title with " | " and the working folder's name, cut to fit with "...". */
 export function programTitle(title: string, cwd: string): string {
   let text = title.trim().replace(leadingMarks, '');
   const bar = text.lastIndexOf(' | ');

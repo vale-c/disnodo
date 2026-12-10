@@ -1,28 +1,20 @@
+import type { Terminal as HeadlessTerminal } from '@xterm/headless';
 import type { BlockedKind, ProgramRecord, ReportedProgram, ReportSource } from '@shared/terminal';
 import type { LaunchRead } from '../process/inspect';
 
-/**
- * The Program Status Protocol (OSC 7501, revision 0.4): programs report
- * whether they are idle, working, blocked on the user, done or failed, and the
- * terminal keeps the last report per record. Spec:
- * https://www.superlogical.com/rex/docs/build/program-status
- */
+// Program Status Protocol, OSC 7501 revision 0.4: https://www.superlogical.com/rex/docs/build/program-status
 
-/** A parsed report body, the text between `OSC 7501;` and the terminator. */
-export type ProgramReport =
-  | { readonly kind: 'query' }
+type ProgramReport =
   | { readonly kind: 'set'; readonly record: ReportedProgram }
   /** Removes the record `id` and everything beneath it; every record when `id` is undefined. */
   | { readonly kind: 'clear'; readonly id: string | undefined };
 
-/** The reply to a support query. It lists exactly the spec's defaults, so it repeats them. */
-export const programStatusReply =
+const programStatusReply =
   '\x1b]7501;?:states=idle,working,done,blocked,error:kinds=permission,question,auth\x1b\\';
 
-/** Per terminal and source. The spec allows 64 to 256. */
 export const programRecordLimit = 64;
 
-// Hard caps from the spec. A report that breaks one is discarded whole.
+// Spec caps: a report that breaks one is discarded whole.
 const maxBodyLength = 4096 - '\x1b]7501;'.length - '\x1b\\'.length;
 const maxKeyLength = 16;
 const textLimits = {
@@ -35,10 +27,8 @@ const maxIdDepth = 8;
 
 const keyPattern = /^[a-z]+$/;
 const valuePattern = /^[A-Za-z0-9_.,+/=-]*$/;
-const segmentPattern = /^[A-Za-z0-9_.+-]{1,32}$/;
-const appPattern = /^[A-Za-z0-9_.+-]{1,32}$/;
+const namePattern = /^[A-Za-z0-9_.+-]{1,32}$/;
 const base64Pattern = /^[A-Za-z0-9+/]*={0,2}$/;
-// C0, DEL and C1 controls, newline and tab included.
 // eslint-disable-next-line no-control-regex
 const controlCharacter = /[\u0000-\u001f\u007f-\u009f]/;
 const blockedKinds: readonly string[] = ['permission', 'question', 'auth'] satisfies BlockedKind[];
@@ -46,9 +36,7 @@ const reportedStates = ['idle', 'working', 'done', 'blocked', 'error', 'clear'] 
 type ReportedState = (typeof reportedStates)[number];
 const utf8 = new TextDecoder('utf-8', { fatal: true });
 
-/** Parses a report body, or returns undefined when the spec says to ignore it. */
 export function parseProgramReport(body: string): ProgramReport | undefined {
-  if (body === '?') return { kind: 'query' };
   if (body.length > maxBodyLength) return undefined;
 
   const pairs = new Map<string, string>();
@@ -62,7 +50,6 @@ export function parseProgramReport(body: string): ProgramReport | undefined {
     if (!valuePattern.test(value)) {
       // Skipping a malformed id would send the report to the root record instead.
       if (key === 'id') return undefined;
-      // Any other malformed pair is skipped; the rest of the report still counts.
       continue;
     }
     pairs.set(key, value);
@@ -82,7 +69,7 @@ export function parseProgramReport(body: string): ProgramReport | undefined {
 
   const common = {
     id: rawId ?? '',
-    ...(app !== undefined && appPattern.test(app) && { app }),
+    ...(app !== undefined && namePattern.test(app) && { app }),
     ...(title !== undefined && { title }),
     ...(message !== undefined && { message }),
   };
@@ -105,23 +92,17 @@ export function parseProgramReport(body: string): ProgramReport | undefined {
 
 export interface ReportWriter {
   readonly source: ReportSource;
-  /** Absent when the terminal's own program had it. */
   readonly reporter?: string;
-  /** When the report arrived, in epoch ms. */
   readonly at: number;
 }
 
-export const reporterLimit = 32;
-
-/** The job chooses its own name, so only plain characters stay. */
-export function reporterName(job: string): string {
-  return job.slice(0, reporterLimit).replace(/[^A-Za-z0-9_.+-]/g, '?');
+function reporterName(job: string): string {
+  return job.slice(0, 32).replace(/[^A-Za-z0-9_.+-]/g, '?');
 }
 
-/** Returns the same array when nothing changed. */
 export function applyProgramReport(
   records: readonly ProgramRecord[],
-  report: Exclude<ProgramReport, { kind: 'query' }>,
+  report: ProgramReport,
   writer: ReportWriter,
 ): readonly ProgramRecord[] {
   if (report.kind === 'clear') {
@@ -153,7 +134,7 @@ export function applyProgramReport(
   return next.filter((candidate) => !dropped.has(candidate));
 }
 
-export function withoutSource(
+function withoutSource(
   records: readonly ProgramRecord[],
   source: ReportSource,
 ): readonly ProgramRecord[] {
@@ -161,24 +142,10 @@ export function withoutSource(
   return remaining.length === records.length ? records : remaining;
 }
 
-/**
- * Credits a report to the agent while the spawned process still ends with its
- * launch arguments. A wrapper script runs as `interpreter script <arguments>`,
- * so only the end is compared. Where only `ps` can read the arguments, it
- * prints them joined and escaped, so only the launch's last word, a plain
- * marker, is compared. A read that cannot decide credits no one.
- */
-export function decideSource(session: {
-  readonly agent: boolean;
-  readonly launchArgs: readonly string[];
-  readonly read: LaunchRead;
-  readonly ended: boolean;
-}): ReportSource {
-  if (!session.agent || session.ended) return 'unverified';
-  const { read, launchArgs } = session;
+/** A wrapper script runs as `interpreter script <arguments>`, so only the end is compared; `ps` prints them joined and escaped, so there only the plain last word is. */
+export function decideSource(launchArgs: readonly string[], read: LaunchRead): ReportSource {
   if (read === 'exited' || read === 'unreadable' || launchArgs.length === 0) return 'unverified';
   if ('command' in read) {
-    // ps prints arguments joined and escaped, so only a plain last word can be compared.
     const last = launchArgs.at(-1) ?? '';
     if (!/^[\w.-]+$/.test(last)) return 'unverified';
     return read.command.endsWith(` ${last}`) ? 'agent' : 'unverified';
@@ -188,16 +155,11 @@ export function decideSource(session: {
   return tail.every((arg, i) => arg === launchArgs[i]) ? 'agent' : 'unverified';
 }
 
-/**
- * What survives the program that made the reports going away (its process
- * exiting or a new shell prompt): finished work, done or error, only.
- */
 export function finishedRecords(records: readonly ProgramRecord[]): readonly ProgramRecord[] {
   const finished = records.filter((record) => record.state === 'done' || record.state === 'error');
   return finished.length === records.length ? records : finished;
 }
 
-/** The state the agent's last unfinished record is in, if it has one. */
 export function unfinishedAgentState(
   records: readonly ProgramRecord[],
 ): 'working' | 'blocked' | undefined {
@@ -211,18 +173,10 @@ export function unfinishedAgentState(
 
 const probes = ['\x1b]7501;?\x1b\\', '\x1b]7501;?\x07'];
 
-/**
- * Finds support queries in raw output as it arrives, before any consumer sees
- * it. Answering here, ahead of forwarding the output, guarantees the reply
- * reaches the program before the renderer's answer to the device-attributes
- * query a program sends right after; Claude Code treats the protocol as
- * unsupported otherwise.
- */
+/** Scanned in raw output so the reply beats the renderer's answer to the device-attributes query that follows; otherwise Claude Code treats the protocol as unsupported. */
 export class ProgramStatusProbes {
-  /** The end of the previous chunk when it could be the start of a query. */
   #carry = '';
 
-  /** Counts the complete queries this chunk finishes. */
   scan(chunk: string): number {
     const text = this.#carry + chunk;
     let count = 0;
@@ -236,7 +190,6 @@ export class ProgramStatusProbes {
   }
 }
 
-/** The longest suffix of `text` that is a proper prefix of a query. */
 function pendingProbe(text: string): string {
   const longest = Math.max(...probes.map((probe) => probe.length)) - 1;
   for (let length = Math.min(longest, text.length); length > 0; length -= 1) {
@@ -249,10 +202,10 @@ function pendingProbe(text: string): string {
 function isValidId(id: string): boolean {
   if (id.length > maxIdLength) return false;
   const segments = id.split('/');
-  return segments.length <= maxIdDepth && segments.every((segment) => segmentPattern.test(segment));
+  return segments.length <= maxIdDepth && segments.every((segment) => namePattern.test(segment));
 }
 
-/** Decoded text, undefined when absent, or null when the report must be discarded. */
+/** Null when the report must be discarded. */
 function decodeText(
   encoded: string | undefined,
   limits: { readonly encoded: number; readonly decoded: number },
@@ -292,16 +245,11 @@ function isBlockedKind(value: string | undefined): value is BlockedKind {
   return value !== undefined && blockedKinds.includes(value);
 }
 
-/** Never compares `since`: it says when a record changed, not what it holds. */
 function sameRecord(a: ProgramRecord, b: ProgramRecord): boolean {
   return sameWords(a, b) && a.reporter === b.reporter && progressOf(a) === progressOf(b);
 }
 
-/**
- * What a request reads as. Progress is left out, because a program may report it often with
- * nothing new to say. So is the job behind the agent's report: it is not printed, and a child
- * of the agent, or no job at all once the agent has exited, can deliver the same words.
- */
+/** Progress is left out: a program may report it often with nothing new to say. So is the job behind the agent's report, which is not printed. */
 function sameWords(a: ProgramRecord, b: ProgramRecord): boolean {
   return (
     a.id === b.id &&
@@ -321,4 +269,131 @@ function kindOf(record: ProgramRecord): BlockedKind | undefined {
 
 function progressOf(record: ProgramRecord): number | undefined {
   return record.state === 'working' || record.state === 'blocked' ? record.progress : undefined;
+}
+
+const foregroundCheckMs = 1_000;
+const probeReplyIntervalMs = 100;
+
+export interface ForegroundJob {
+  readonly name: string;
+  readonly group?: number;
+  /** Nearest first; missing without procfs, or once the leader has exited. */
+  readonly ancestorGroups?: readonly number[];
+}
+
+interface ProgramStatusHost {
+  readonly changed: (programs: readonly ProgramRecord[]) => void;
+  readonly foregroundJob: () => ForegroundJob | undefined;
+  readonly source: () => ReportSource;
+  readonly agentEnded: (during: 'working' | 'blocked') => void;
+  readonly reply: (text: string) => void;
+}
+
+/**
+ * Unfinished records end with the program that made them: when the terminal's process exits, a
+ * new shell prompt starts (OSC 133;A), or the reporting job loses the terminal to one it did not
+ * start. A child the reporter hands the terminal to does not end them. When the dropped records
+ * are the agent's, the host decides from the launch process whether the agent ended.
+ */
+export class ProgramStatus {
+  readonly #host: ProgramStatusHost;
+  readonly #probes = new ProgramStatusProbes();
+  #records: readonly ProgramRecord[] = [];
+  #reporter: ForegroundJob | undefined;
+  #lastReply = -Infinity;
+  #foregroundCheck: NodeJS.Timeout | undefined;
+  #terminalExited = false;
+
+  constructor(terminal: HeadlessTerminal, host: ProgramStatusHost) {
+    this.#host = host;
+    terminal.parser.registerOscHandler(7501, (body) => {
+      const report = parseProgramReport(body);
+      if (report) {
+        // Without a job, the reporter has just exited and the shell has the terminal again.
+        const job = host.foregroundJob();
+        let records = this.#records;
+        if (job !== undefined && this.#belongsToReporter(job) === false) {
+          records = this.#finished(records);
+          this.#reporter = job;
+        }
+        const next = applyProgramReport(records, report, {
+          source: host.source(),
+          at: Date.now(),
+          ...(job !== undefined && { reporter: job.name }),
+        });
+        // xterm parses a write later, so a report can arrive after the process that wrote it exited.
+        this.#set(this.#terminalExited ? finishedRecords(next) : next);
+      }
+      return true;
+    });
+    terminal.parser.registerOscHandler(133, (body) => {
+      if (body === 'A' || body.startsWith('A;')) this.programExited();
+      return false;
+    });
+    terminal.parser.registerEscHandler({ final: 'c' }, () => {
+      this.#set(withoutSource(this.#records, host.source()));
+      return false;
+    });
+  }
+
+  scan(chunk: string): void {
+    if (this.#probes.scan(chunk) === 0) return;
+    const now = performance.now();
+    if (now - this.#lastReply < probeReplyIntervalMs) return;
+    this.#lastReply = now;
+    this.#host.reply(programStatusReply);
+  }
+
+  programExited(): void {
+    this.#set(this.#finished(this.#records));
+  }
+
+  terminalExited(): void {
+    this.#terminalExited = true;
+    this.programExited();
+  }
+
+  dispose(): void {
+    clearInterval(this.#foregroundCheck);
+  }
+
+  #finished(records: readonly ProgramRecord[]): readonly ProgramRecord[] {
+    const kept = finishedRecords(records);
+    if (kept === records) return records;
+    const during = unfinishedAgentState(records);
+    if (during !== undefined) this.#host.agentEnded(during);
+    return kept;
+  }
+
+  #set(records: readonly ProgramRecord[]): void {
+    if (records === this.#records) return;
+    this.#records = records;
+    this.#host.changed(records);
+    const unfinished = finishedRecords(records) !== records;
+    const working = records.some((record) => record.state === 'working');
+    if (unfinished && (this.#reporter !== undefined || working)) {
+      this.#foregroundCheck ??= setInterval(() => {
+        this.#check();
+      }, foregroundCheckMs);
+    } else if (!unfinished) {
+      clearInterval(this.#foregroundCheck);
+      this.#foregroundCheck = undefined;
+      this.#reporter = undefined;
+    }
+  }
+
+  #check(): void {
+    if (this.#reporter === undefined) return;
+    const job = this.#host.foregroundJob();
+    if (job === undefined || this.#belongsToReporter(job) === false) this.programExited();
+  }
+
+  /** Whether `job` is the reporter or runs under it; undefined when procfs cannot tell. */
+  #belongsToReporter(job: ForegroundJob): boolean | undefined {
+    const reporter = this.#reporter;
+    if (reporter === undefined) return false;
+    if (job.group === undefined || reporter.group === undefined) return job.name === reporter.name;
+    if (job.group === reporter.group) return true;
+    return job.ancestorGroups?.includes(reporter.group);
+  }
 }
