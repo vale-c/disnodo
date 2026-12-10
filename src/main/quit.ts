@@ -5,18 +5,13 @@ interface QuitFlowOptions {
   /** With `everything`, every terminal's; otherwise those that do not outlive the app. */
   readonly runningJobs: (everything: boolean) => Promise<readonly string[]>;
   readonly unsavedFiles: () => readonly string[];
-  /** The window that held the unsaved edits is gone. */
   readonly forgetUnsaved: () => void;
   /** With `everything`, also the sessions that would keep running. The app exits once it settles. */
   readonly shutdown: (everything: boolean) => Promise<unknown>;
   readonly window: () => BrowserWindow | undefined;
 }
 
-/**
- * A quit asks first when it would end running jobs or lose unsaved edits, then waits for what the
- * app owns to stop. Outside macOS closing the window quits; on macOS it asks only before losing
- * unsaved edits.
- */
+/** Asks before ending running jobs or losing unsaved edits. On macOS closing the window asks only about unsaved edits. */
 export function installQuitFlow(options: QuitFlowOptions): {
   readonly guardWindow: (window: BrowserWindow) => void;
   readonly quitAndStopAll: () => void;

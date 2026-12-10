@@ -5,7 +5,6 @@ export type Ending =
   | { readonly kind: 'close-terminal'; readonly job: string }
   | {
       readonly kind: 'archive' | 'forget';
-      /** The workspace or project. */
       readonly name: string;
       readonly jobs: readonly string[];
     }
@@ -13,13 +12,11 @@ export type Ending =
   /** On macOS the app outlives the window, but the window's edits go with it. */
   | { readonly kind: 'close-window'; readonly unsaved: readonly string[] };
 
-/** Modal to the window showing `contents`, if any. */
 export function messageBox(contents: WebContents | undefined, options: MessageBoxOptions) {
   const window = contents && BrowserWindow.fromWebContents(contents);
   return window ? dialog.showMessageBox(window, options) : dialog.showMessageBox(options);
 }
 
-/** True when the user consents to losing the work. */
 export async function confirmEnding(
   contents: WebContents | undefined,
   ending: Ending,

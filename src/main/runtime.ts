@@ -12,10 +12,7 @@ const log = (...args: unknown[]) => {
   console.log(new Date().toISOString(), `[runtime ${process.pid}]`, ...args);
 };
 
-/**
- * Chromium's caches and pipes, handed down by accident: held open, they kept the next run of the
- * app from starting.
- */
+/** Chromium's caches and pipes leak here; held open, they kept the next app run from starting. */
 function closeWhatTheAppLeft(): void {
   const listed = process.env['DISNODO_RUNTIME_INHERITED'];
   delete process.env['DISNODO_RUNTIME_INHERITED'];
@@ -29,11 +26,7 @@ function closeWhatTheAppLeft(): void {
   log('closed', closeInherited(descriptors), 'descriptors left open by the app');
 }
 
-/**
- * Under an AppImage this starts from the app's own mount, which must end with the app. Having
- * closed every descriptor an exec would pass on, it becomes the private copy's runtime. Its pid,
- * scope and log stay.
- */
+/** Under an AppImage, closes every descriptor an exec would pass on, then becomes the private copy's runtime. */
 function handOff(): void {
   const copy = process.env['DISNODO_RUNTIME_EXEC'];
   if (!copy) return;
@@ -57,8 +50,7 @@ function handOff(): void {
   // A failed exec aborts Electron with a core dump; refuse a missing or noexec copy here instead.
   accessSync(copy, constants.X_OK);
   log('becomes', copy);
-  // Including what this process opened itself, such as the asar and V8 snapshot. Only the log
-  // goes along.
+  // Including the asar and V8 snapshot this process opened itself; only the log goes along.
   closeInherited(inheritableDescriptors([]));
   process.execve(
     copy,

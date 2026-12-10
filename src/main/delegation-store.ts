@@ -9,15 +9,13 @@ export interface DelegationLink {
   readonly parentWorkspaceId: WorkspaceId;
   readonly workspaceId: WorkspaceId;
   readonly delegateSession: TerminalSessionId;
-  /** When the delegate was last given something to do. */
   readonly askedAt: number;
 }
 
-/** The terminal that holds a delegation token. */
 export interface Caller {
   readonly workspaceId: WorkspaceId;
   readonly sessionId: TerminalSessionId;
-  /** The exact past session this one resumes; it inherits that session's delegated work. */
+  /** The exact past session this one resumes, whose delegated work it inherits. */
   succeeds?: TerminalSessionId | undefined;
 }
 
@@ -110,7 +108,6 @@ export class KeptDelegations {
       .run(caller.hash, caller.workspaceId, caller.sessionId, caller.succeeds ?? null, Date.now());
   }
 
-  /** The terminal took the place of the session it resumes. */
   settle(hash: string): void {
     this.#db.prepare('UPDATE delegation_tokens SET succeeds = NULL WHERE token_hash = ?').run(hash);
   }
