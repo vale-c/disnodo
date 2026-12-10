@@ -71,7 +71,8 @@ export async function createFixture(): Promise<Fixture> {
       await addWorktree(project, path, name, { env: gitEnv });
       return path;
     },
-    remove: () => rm(root, { recursive: true, force: true }),
+    // A workspace's background start can still be writing when a test ends.
+    remove: () => rm(root, { recursive: true, force: true, maxRetries: 5 }),
   };
 }
 
