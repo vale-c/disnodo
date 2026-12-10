@@ -1,18 +1,11 @@
-/**
- * Themes. One palette colours the whole window: the chrome, the terminal's sixteen colours and
- * the diff's syntax, so a theme never looks pasted together. Each family has a light and a dark
- * palette; the appearance setting picks between them.
- */
-
 export interface Palette {
-  /** The canvas: the terminal's background, which the panels float over. */
+  /** The terminal's background, which the panels float over. */
   readonly bg: string;
-  /** Panels, menus and fields. */
   readonly surface: string;
   readonly fg: string;
-  /** Secondary text. At least 4.5:1 on `surface` and on `bg`. */
+  /** At least 4.5:1 on `surface` and on `bg`. */
   readonly dim: string;
-  /** Tertiary text and glyphs: at least 3:1 on `surface`. */
+  /** At least 3:1 on `surface`. */
   readonly faint: string;
   readonly line: string;
   readonly accent: string;
@@ -23,7 +16,7 @@ export interface Palette {
   readonly magenta: string;
   readonly cyan: string;
   readonly orange: string;
-  /** A bundled Shiki theme that colours code in diffs. */
+  /** A bundled Shiki theme. */
   readonly syntax: string;
 }
 
@@ -244,11 +237,7 @@ export type AccentName = (typeof accentNames)[number];
 export const densities = ['compact', 'cozy'] as const;
 export type Density = (typeof densities)[number];
 
-/**
- * Fonts offered by name, each shipped with the app so it looks the same on every machine. The
- * name is what is stored; `family` is the face it loads as. `system-ui` is the platform's own.
- * Any other installed family can still be named.
- */
+/** `name` is stored; `family` is the face it loads as. */
 export const uiFonts = [
   { name: 'Inter Variable', label: 'Inter', family: "'Inter Variable'" },
   { name: 'Geist', label: 'Geist', family: "'Geist Variable'" },
@@ -262,21 +251,19 @@ export const monoFonts = [
   { name: 'Fira Code', label: 'Fira Code', family: "'Fira Code Variable'" },
 ] as const;
 
-/** The CSS family a stored font name loads as: the shipped face, or an installed one by name. */
 export function fontFamilyFor(name: string): string {
   return [...uiFonts, ...monoFonts].find((font) => font.name === name)?.family ?? `'${name}'`;
 }
 
-/** How the window looks, beyond light or dark. */
 export interface Appearance {
   readonly family: ThemeFamilyId;
   readonly accent: AccentName;
   readonly density: Density;
   readonly uiFont: string;
-  /** The interface's body text size, in pixels; every other size and line follows it. */
+  /** In pixels; every other size follows it. */
   readonly uiSize: number;
   readonly monoFont: string;
-  /** The terminal's and the diff's font size, in pixels. */
+  /** In pixels. */
   readonly monoSize: number;
 }
 
@@ -297,7 +284,6 @@ export function themeFamily(id: string): ThemeFamily {
   return themeFamilies.find((family) => family.id === id) ?? themeFamilies[0];
 }
 
-/** The palette in use, with the chosen accent laid over the theme's own. */
 export function paletteFor(appearance: Appearance, scheme: 'light' | 'dark'): Palette {
   const palette = themeFamily(appearance.family)[scheme];
   return appearance.accent === 'theme'
@@ -305,7 +291,6 @@ export function paletteFor(appearance: Appearance, scheme: 'light' | 'dark'): Pa
     : { ...palette, accent: palette[appearance.accent] };
 }
 
-/** Reads a stored appearance, keeping each value only while it is still a valid choice. */
 export function parseAppearance(value: unknown): Appearance {
   const stored = (typeof value === 'object' && value !== null ? value : {}) as Record<
     string,
@@ -313,7 +298,7 @@ export function parseAppearance(value: unknown): Appearance {
   >;
   const pick = <T>(key: string, valid: (candidate: unknown) => candidate is T, fallback: T): T =>
     valid(stored[key]) ? stored[key] : fallback;
-  // A family name goes into CSS inside quotes, so it keeps to the characters family names use.
+  // Interpolated into quoted CSS, so only characters family names use.
   const isFontName = (candidate: unknown): candidate is string =>
     typeof candidate === 'string' && /^[\p{L}\p{N} ._-]{1,80}$/u.test(candidate);
   return {

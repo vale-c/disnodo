@@ -1,12 +1,4 @@
-/**
- * Application commands and their keyboard chords, shared by the renderer and
- * the native preview view so a shortcut works wherever focus is. Chords match
- * physical keys (`KeyboardEvent.code`) so they survive keyboard layouts.
- * Outside macOS, application chords use Ctrl+Shift, like terminal emulators,
- * leaving plain Ctrl combinations to the shell. Slots use Alt with a digit, as
- * terminal emulators do for tabs, and the digit no slot has returns to the
- * workspace shown before.
- */
+/** Physical keys survive keyboard layouts; Ctrl+Shift leaves plain Ctrl to the shell. */
 
 export type AppCommandId =
   | 'palette.toggle'
@@ -44,7 +36,6 @@ export interface Chord {
   readonly alt?: boolean;
 }
 
-/** The modifier state and physical key of a key press, from the DOM or Electron. */
 export interface KeyPress {
   readonly code: string;
   readonly ctrl: boolean;
@@ -61,7 +52,6 @@ interface Binding {
 const appBindings: Readonly<Record<AppCommandId, Binding>> = {
   'palette.toggle': { mac: { code: 'KeyK', meta: true }, other: ctrlShift('KeyP') },
   'workspace.new': { mac: { code: 'KeyN', meta: true }, other: ctrlShift('KeyN') },
-  // Beside the slot keys, with their modifier.
   'workspace.previous': {
     mac: { code: 'Digit0', meta: true },
     other: { code: 'Digit0', alt: true },
@@ -81,7 +71,6 @@ const appBindings: Readonly<Record<AppCommandId, Binding>> = {
   'settings.open': { mac: { code: 'Comma', meta: true }, other: { code: 'Comma', ctrl: true } },
   'agent.new': { mac: { code: 'KeyA', meta: true, shift: true }, other: ctrlShift('KeyA') },
   'changes.toggle': { mac: { code: 'KeyG', meta: true, shift: true }, other: ctrlShift('KeyG') },
-  // Enter with the app's modifier: the message goes in where Enter would send it.
   'agent.followUp': { mac: { code: 'Enter', meta: true }, other: ctrlShift('Enter') },
   'app.quitAndStop': {},
 };
@@ -98,7 +87,7 @@ export function isSlotCommand(command: CommandId): command is SlotCommandId {
   return slotOfCommand(command) !== undefined;
 }
 
-/** Alt+n, or ⌘n on macOS, where Alt+n types a character. */
+/** ⌘n on macOS, where Alt+n types a character. */
 const slotBindings: ReadonlyMap<SlotCommandId, Binding> = new Map(
   slotNumbers.map((slot): [SlotCommandId, Binding] => {
     const code = `Digit${slot}`;
@@ -150,7 +139,6 @@ function keyName(chord: Chord): string {
   return keyLabels[chord.code] ?? chord.code.replace(/^(Key|Digit)/, '');
 }
 
-/** A chord as `aria-keyshortcuts` writes it, e.g. "Alt+3" or "Meta+3". */
 export function ariaChord(chord: Chord): string {
   const parts = [
     chord.ctrl && 'Control',
@@ -162,7 +150,6 @@ export function ariaChord(chord: Chord): string {
   return parts.filter(Boolean).join('+');
 }
 
-/** Human-readable chord, e.g. "⌘K" or "Ctrl+Shift+P". */
 export function formatChord(chord: Chord, platform: Platform): string {
   const key = keyName(chord);
   if (platform === 'darwin') {

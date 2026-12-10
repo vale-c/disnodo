@@ -14,7 +14,7 @@ function contrast(one: string, other: string): number {
   return (high + 0.05) / (low + 0.05);
 }
 
-/** What each colour must reach against the surfaces it is drawn on. */
+/** Minimum contrast ratios. */
 const needs: readonly [keyof Palette, number][] = [
   ['fg', 7],
   ['dim', 4.5],
