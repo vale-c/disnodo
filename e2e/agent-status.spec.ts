@@ -18,24 +18,23 @@ test('an agent sees status support, and what it reports reaches the sidebar and 
   const launched = await launchWorkspace({}, { session: 'Claude Code' });
   try {
     const { window: page } = launched;
-    const row = sessionRow(page);
+    // One conversation is the task's own row, marked with its agent.
+    await expect(workspaceRow(page).getByRole('img', { name: 'Claude Code' })).toBeVisible();
+    await expect(sessions(page)).toHaveCount(0);
     await expect(workspaceRow(page)).toHaveAttribute('data-needs', 'none');
 
     await typeInTerminal(page, 'state=blocked:kind=permission:app=fixture');
-    await expect(row).toContainText('approve');
     await expect(workspaceRow(page)).toContainText('approve');
     await expect(workspaceRow(page)).toContainText('needs approval');
     await expect(workspaceRow(page)).toHaveAttribute('data-needs', 'blocked');
     await expect(needMarks(page)).toHaveAccessibleName('approve');
 
     await typeInTerminal(page, 'state=working:progress=40');
-    await expect(row).toContainText('working 40%');
     await expect(workspaceRow(page)).toContainText('working 40%');
     await expect(workspaceRow(page)).toHaveAttribute('data-needs', 'none');
 
     await page.reload();
     await page.locator('[data-testid="terminal"] textarea').waitFor();
-    await expect(row).toContainText('working 40%');
     await expect(workspaceRow(page)).toContainText('working 40%');
   } finally {
     await launched.close();
