@@ -34,14 +34,12 @@ test('settings lists the agents as the login shell finds them, picks the default
     await expect(item('Claude Code')).toContainText(/disnodo-bin-\w+\/claude/);
     await expect(item('Codex')).toContainText('0.98.0');
     await expect(item('Droid')).toContainText('Unknown version');
-    await item('Droid')
-      .getByRole('button', { name: /Droid/ })
-      .click();
-    await expect(item('Qwen Code')).toContainText(
-      'qwen --version exited with 1: Error: Node.js 20 or newer is required',
+    await item('Droid').getByRole('button', { name: /Droid/ }).click();
+    await expect(item('Droid')).toContainText(
+      'droid --version exited with 1: Error: Node.js 20 or newer is required',
     );
-    await item('Qwen Code').getByRole('button', { name: 'Make default' }).click();
-    await expect(badge('Qwen Code')).toBeVisible();
+    await item('Droid').getByRole('button', { name: 'Make default' }).click();
+    await expect(badge('Droid')).toBeVisible();
     await expect(badge('Claude Code')).toHaveCount(0);
 
     await expect(item('Qwen Code')).toHaveCount(0);
