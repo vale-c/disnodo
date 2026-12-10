@@ -1,8 +1,4 @@
-/**
- * Scores `text` against a typed query as an in-order subsequence, the way
- * command palettes match "ntt" to "New Terminal". Lower is better; undefined
- * means no match. Matches at word starts and in unbroken runs rank first.
- */
+/** Scores an in-order subsequence match ("ntt" finds "New Terminal"). Lower is better; undefined is no match. */
 export function matchScore(text: string, query: string): number | undefined {
   const needle = query.trim().toLowerCase();
   if (needle === '') return 0;
@@ -22,7 +18,6 @@ export function matchScore(text: string, query: string): number | undefined {
   return score;
 }
 
-/** The items matching `query`, best first; ties keep their original order. */
 export function filterByQuery<T>(
   items: readonly T[],
   query: string,

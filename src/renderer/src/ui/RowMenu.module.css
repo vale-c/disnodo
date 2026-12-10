@@ -30,7 +30,6 @@
   user-select: none;
 }
 
-/* The highlight marks the item, for the pointer and for the keys alike. */
 .item:focus-visible {
   outline: none;
 }

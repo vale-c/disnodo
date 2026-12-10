@@ -7,12 +7,10 @@ export interface PaletteCommand {
   readonly id: string;
   readonly title: string;
   readonly shortcut?: string | undefined;
-  /** A fact about it, said beside the title. */
   readonly note?: string | undefined;
   readonly run: () => void;
 }
 
-/** What the palette says of itself, for a list of something other than commands. */
 export interface PaletteWords {
   readonly label: string;
   readonly placeholder: string;
@@ -34,11 +32,7 @@ interface CommandPaletteProps {
   readonly words?: PaletteWords;
 }
 
-/**
- * Every command, one keystroke away. A modal dialog, so focus is trapped and
- * Escape closes it natively; it opens without animation because it is used
- * dozens of times a day.
- */
+/** Every command, one keystroke away. Opens without animation: it is used dozens of times a day. */
 export function CommandPalette({
   open,
   commands,
@@ -64,9 +58,8 @@ export function CommandPalette({
       dialog.showModal();
     } else if (!open && dialog.open) {
       dialog.close();
-      // Closing hands focus back to where it was. If that element was hidden in this
-      // same commit, focus would stay in the closed dialog until the next frame, and
-      // Enter would still run a command.
+      // If the element focus returns to was hidden in this commit, focus stays in the closed
+      // dialog until the next frame and Enter would still run a command.
       const focused = document.activeElement;
       if (focused instanceof HTMLElement && dialog.contains(focused)) focused.blur();
     }
@@ -78,7 +71,7 @@ export function CommandPalette({
   }, [active, listId]);
 
   const run = (command: PaletteCommand) => {
-    // Closing first restores focus, so the command can then move it.
+    // Close first so the command can move the restored focus.
     dialogRef.current?.close();
     command.run();
   };

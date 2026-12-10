@@ -28,9 +28,8 @@ interface SettingsDialogProps {
   readonly settings: Settings;
   readonly onChange: (change: SettingsChange) => Promise<string | undefined>;
   readonly agents: readonly AgentInfo[];
-  /** Installs a missing agent in a terminal; absent while no workspace can hold one. */
+  /** Absent while no workspace can hold a terminal. */
   readonly onInstall?: ((agent: AgentId) => void) | undefined;
-  /** The installed agents may have changed: read them again. */
   readonly onAgentsChanged: () => void;
   readonly editors: EditorChoice;
   readonly onChooseEditor: (editor: EditorId) => void;
@@ -38,12 +37,10 @@ interface SettingsDialogProps {
 
 const themeNames: Record<Theme, string> = { system: 'System', light: 'Light', dark: 'Dark' };
 
-/** A development build's version already ends with its commit. */
 const buildName = __DISNODO_BUILD__.version.endsWith(__DISNODO_BUILD__.commit)
   ? __DISNODO_BUILD__.version
   : `${__DISNODO_BUILD__.version} (${__DISNODO_BUILD__.commit})`;
 
-/** The choices the user makes once: appearance, agents, notifications and the editor. */
 export function SettingsDialog(props: SettingsDialogProps) {
   const { settings, agents, editors } = props;
   const defaultAgent = settings.agent ?? agents[0]?.id ?? null;
@@ -169,7 +166,6 @@ export function SettingsDialog(props: SettingsDialogProps) {
   );
 }
 
-/** Theme family, accent, density and fonts: each change paints the window at once. */
 function AppearanceRows({
   appearance,
   onChange,
@@ -241,50 +237,69 @@ function AppearanceRows({
         />
       </Row>
       <Row label="Interface font">
-        <div className={styles.fontPair}>
-          <FontField
-            label="Interface font"
-            value={appearance.uiFont}
-            fonts={uiFonts}
-            onChange={(uiFont) => {
-              onChange({ uiFont });
-            }}
-          />
-          <SizeStepper
-            label="Interface text size"
-            value={appearance.uiSize}
-            range={uiSizeRange}
-            onChange={(uiSize) => {
-              onChange({ uiSize });
-            }}
-          />
-        </div>
+        <FontPair
+          label="Interface font"
+          sizeLabel="Interface text size"
+          font={appearance.uiFont}
+          fonts={uiFonts}
+          size={appearance.uiSize}
+          range={uiSizeRange}
+          onFont={(uiFont) => {
+            onChange({ uiFont });
+          }}
+          onSize={(uiSize) => {
+            onChange({ uiSize });
+          }}
+        />
       </Row>
       <Row label="Code font" hint="The terminal and diffs.">
-        <div className={styles.fontPair}>
-          <FontField
-            label="Code font"
-            value={appearance.monoFont}
-            fonts={monoFonts}
-            onChange={(monoFont) => {
-              onChange({ monoFont });
-            }}
-          />
-          <SizeStepper
-            label="Code font size"
-            value={appearance.monoSize}
-            range={monoSizeRange}
-            onChange={(monoSize) => {
-              onChange({ monoSize });
-            }}
-          />
-        </div>
+        <FontPair
+          label="Code font"
+          sizeLabel="Code font size"
+          font={appearance.monoFont}
+          fonts={monoFonts}
+          size={appearance.monoSize}
+          range={monoSizeRange}
+          onFont={(monoFont) => {
+            onChange({ monoFont });
+          }}
+          onSize={(monoSize) => {
+            onChange({ monoSize });
+          }}
+        />
       </Row>
     </>
   );
 }
 
-/** A size in pixels, a step at a time; arrow keys step it too. */
+function FontPair(props: {
+  label: string;
+  sizeLabel: string;
+  font: string;
+  fonts: FontChoices;
+  size: number;
+  range: { readonly min: number; readonly max: number };
+  onFont: (font: string) => void;
+  onSize: (size: number) => void;
+}) {
+  return (
+    <div className={styles.fontPair}>
+      <FontField
+        label={props.label}
+        value={props.font}
+        fonts={props.fonts}
+        onChange={props.onFont}
+      />
+      <SizeStepper
+        label={props.sizeLabel}
+        value={props.size}
+        range={props.range}
+        onChange={props.onSize}
+      />
+    </div>
+  );
+}
+
 function SizeStepper(props: {
   label: string;
   value: number;
@@ -342,20 +357,23 @@ function SizeStepper(props: {
 
 const otherFont = ':other';
 
-/**
- * A font family: one shipped with the app, each shown in its own face, or any installed family
- * named by hand after choosing Other.
- */
+type FontChoices = readonly {
+  readonly name: string;
+  readonly label: string;
+  readonly family: string;
+}[];
+
+/** A shipped font family, or any installed family typed by hand after choosing Other. */
 function FontField(props: {
   label: string;
   value: string;
-  fonts: readonly { readonly name: string; readonly label: string; readonly family: string }[];
+  fonts: FontChoices;
   onChange: (font: string) => void;
 }) {
   const [typing, setTyping] = useState(false);
   const [draft, setDraft] = useState('');
   const field = useRef<HTMLInputElement>(null);
-  // Focus after the closing list has handed focus back, or it takes the focus straight away.
+  // Wait for the closing list to hand focus back, or it takes the focus away again.
   useEffect(() => {
     if (!typing) return;
     const timer = setTimeout(() => field.current?.focus(), 30);

@@ -107,8 +107,7 @@
   }
 }
 
-.input,
-.select {
+.input {
   width: 220px;
   height: 28px;
   padding: 0 var(--space-2);
@@ -135,8 +134,7 @@
   border-color: var(--state-danger);
 }
 
-.input:focus-visible,
-.select:focus-visible {
+.input:focus-visible {
   outline: 2px solid var(--focus-ring);
   outline-offset: -1px;
 }
@@ -155,14 +153,6 @@
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .popup,
-  .backdrop {
-    transition: none;
-  }
-}
-
-/* Each theme shows itself: its canvas, its text and five of its colours. */
 .themes {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
@@ -281,7 +271,6 @@
   width: 220px;
 }
 
-/* Model and effort side by side, as wide together as one field. */
 .launchPair {
   display: flex;
   gap: var(--space-2);

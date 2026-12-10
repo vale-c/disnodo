@@ -74,7 +74,6 @@
   white-space: nowrap;
 }
 
-/* Cut before the title is: the title is the name the note is about. */
 .note {
   flex: none;
   max-width: 45%;

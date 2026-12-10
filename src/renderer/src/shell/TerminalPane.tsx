@@ -11,30 +11,24 @@ import { DocketButton } from './RequestButtons';
 import styles from './TerminalPane.module.css';
 
 interface TerminalPaneProps {
-  /** Every session, so each keeps its screen while another workspace is shown. */
+  /** Every session, so each keeps its screen while another workspace shows. */
   readonly sessions: readonly TerminalSessionInfo[];
   readonly activeId: TerminalSessionId | undefined;
-  /** The keys of the needs the developer has seen; the header's line leaves them out. */
   readonly seen: ReadonlySet<string>;
-  /** The workspace the pane works in, named in its header. */
   readonly context: string | undefined;
   readonly focusRequest: number;
   readonly docket: Pick<Docket, 'blocked' | 'ready'>;
   readonly onNext: () => void;
   readonly onFocusTerminal: () => void;
-  /** The user followed a link in a terminal's output. */
   readonly onOpenLink: (address: string) => void;
   readonly sidebarCollapsed: boolean;
   readonly previewCollapsed: boolean;
-  /** Absent when no terminal can open here. */
   readonly onNewTerminal: (() => void) | undefined;
-  /** The workspace's service: Run, or where it runs and how to stop it. */
   readonly service?: ReactNode;
   readonly onShowSidebar: () => void;
   readonly onShowPreview: () => void;
-  /** Shown when no session is active, or the active one has no screen. */
+  /** Shown when no session is active or the active one has no screen. */
   readonly children: ReactNode;
-  /** Under the terminal, such as the follow-ups for its agent. */
   readonly footer?: ReactNode;
 }
 

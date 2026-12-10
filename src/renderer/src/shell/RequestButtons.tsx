@@ -7,11 +7,10 @@ import styles from './RequestButtons.module.css';
 interface RequestButtonProps {
   readonly shortcut: string | undefined;
   readonly onPress: () => void;
-  /** Called when the button goes away while it holds focus, so focus is not left to the page. */
   readonly onHandOffFocus: () => void;
 }
 
-/** Removing the focused element sends focus to the page. Hand it on while the element is still there. */
+/** Removing the focused element drops focus to the page; hand it on while the element is still there. */
 function useHandOffFocus(onHandOff: () => void) {
   const ref = useRef<HTMLButtonElement>(null);
   const handOff = useEffectEvent(onHandOff);

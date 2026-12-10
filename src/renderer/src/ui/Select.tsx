@@ -6,35 +6,27 @@ import styles from './Select.module.css';
 export interface SelectOption<Value extends string> {
   readonly value: Value;
   readonly label: string;
-  /** A quieter word after the label, such as "default" or a shortcut. */
   readonly detail?: string;
-  /** What the closed control shows when this option is chosen, where the label is too long. */
+  /** Shown on the closed control instead of the label. */
   readonly short?: string;
-  /** A CSS font family to show the label in, for a list of fonts. */
+  /** A CSS font family for the label. */
   readonly font?: string;
-  /** A small picture before the label, such as an agent's logo, shown in the list and when chosen. */
   readonly mark?: ReactNode;
 }
 
 interface SelectProps<Value extends string> {
-  /** Names the control for assistive technology, such as "Model". */
   readonly label: string;
   readonly value: Value;
   readonly options: readonly SelectOption<Value>[];
   readonly onChange: (value: Value) => void;
-  /** `chip` sits in a toolbar and shows only its value; `field` is a bordered form control. */
   readonly variant?: 'chip' | 'field';
   readonly icon?: ReactNode | undefined;
   readonly disabled?: boolean | undefined;
-  /** Where the keyboard goes when the list closes, such as the field the choice serves. */
+  /** Where the keyboard goes when the list closes. */
   readonly returnFocus?: RefObject<HTMLElement | null> | undefined;
 }
 
-/**
- * A choice from a short list, drawn in the app's own surfaces in both appearances, where a native
- * list would draw the operating system's. Opens by pointer and by keys: Space, Enter or the arrows
- * open it, typing jumps to a match, and Esc closes it without a change.
- */
+/** A choice from a short list, drawn in the app's own surfaces rather than the operating system's. */
 export function Select<Value extends string>(props: SelectProps<Value>) {
   const { label, value, options, onChange, variant = 'field', icon, disabled, returnFocus } = props;
   const trigger = useRef<HTMLButtonElement>(null);
@@ -57,8 +49,7 @@ export function Select<Value extends string>(props: SelectProps<Value>) {
         aria-label={label}
         title={variant === 'chip' ? label : undefined}
         onKeyDown={(event) => {
-          // A closed list would take a letter as a choice and change it unseen. Where the
-          // keyboard has somewhere to go back to, the letter goes there instead, as typed.
+          // A closed list would take a letter as a choice and change it unseen; send it to returnFocus instead.
           const letter =
             event.key.length === 1 &&
             event.key !== ' ' &&
@@ -87,8 +78,7 @@ export function Select<Value extends string>(props: SelectProps<Value>) {
           <Base.Popup
             ref={popup}
             className={styles.popup}
-            // Straight back where the keyboard belongs, unless it has already moved on, such as to
-            // another list opened meanwhile.
+            // Unless focus has already moved on, such as to another list opened meanwhile.
             finalFocus={() => {
               const still = document.activeElement;
               const here =

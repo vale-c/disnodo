@@ -13,10 +13,8 @@ interface Source {
   readonly title: string;
   readonly detail: string;
   readonly icon: ReactNode;
-  /** For a source that needs text: what to type, and what Enter does with it. */
   readonly ask?: {
     readonly placeholder: string;
-    /** Said under the field while typing: what Enter will do with `text`. */
     readonly hint: (text: string) => string;
     readonly busy: string;
     readonly valid: (text: string) => boolean;
@@ -27,7 +25,7 @@ interface Source {
 const api = () => window.disnodo.workspaces;
 const projectName = /^[\w][\w.-]*$/;
 
-/** The repository a clone source names, as host/path, e.g. github.com/vale-c/disnodo. */
+/** The repository as host/path, e.g. github.com/vale-c/disnodo. */
 function cloneLabel(text: string): string | undefined {
   const target = cloneTarget(text);
   if (!target) return undefined;
@@ -87,16 +85,12 @@ const sources: readonly Source[] = [
 interface AddProjectProps {
   readonly open: boolean;
   readonly onClose: () => void;
-  /** Called with the project once it is added; not called when a choice was cancelled. */
+  /** Not called when the choice was cancelled. */
   readonly onAdded: (project: ProjectInfo) => void;
-  /** Opens straight at this source's step, chosen elsewhere. */
   readonly start?: 'clone' | 'new' | undefined;
 }
 
-/**
- * Where a project comes from: a folder, a clone or nothing yet. Keyboard first, like
- * the palette: arrows choose, Enter takes, Backspace on an empty field goes back.
- */
+/** Where a project comes from. Keyboard first: arrows choose, Enter takes, Backspace on an empty field goes back. */
 export function AddProject({ open, onClose, onAdded, start }: AddProjectProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -148,7 +142,7 @@ export function AddProject({ open, onClose, onAdded, start }: AddProjectProps) {
       void finish(() => api().addProject());
       return;
     }
-    // Text typed in the search comes along when it already fits the step.
+    // Text typed in the search comes along when it fits the step.
     const pasted = text.trim();
     setStep(source);
     setText(source.ask.valid(pasted) ? pasted : '');
@@ -223,7 +217,7 @@ export function AddProject({ open, onClose, onAdded, start }: AddProjectProps) {
             setText(value);
             setSelected(0);
             setError(undefined);
-            // A repository pasted or typed into the search is a clone; no source names one.
+            // A repository typed into the search is a clone.
             if (!step && value.includes('/') && cloneTarget(value)) setStep(clone);
           }}
           onKeyDown={onKeyDown}
