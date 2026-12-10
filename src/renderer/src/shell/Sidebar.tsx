@@ -1,4 +1,4 @@
-import { Archive, FolderPlus, Plus, Settings, X } from 'lucide-react';
+import { Archive, FolderPlus, Plus, Search, Settings, X } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { needKinds, type Need } from '@shared/attention';
 import type { SlotNumber } from '@shared/keymap';
@@ -14,7 +14,6 @@ import { shortcutLabel, slotAriaShortcut } from '../platform';
 import { sessionLine } from '../terminal/session-state';
 import { Glyph } from '../ui/Glyph';
 import { IconButton } from '../ui/IconButton';
-import { Kbd } from '../ui/Kbd';
 import { RenameField } from '../ui/RenameField';
 import { RowMenu, type RowAction } from '../ui/RowMenu';
 import type { WorkspaceAction } from '../workspace/actions';
@@ -168,7 +167,7 @@ export function Sidebar(props: SidebarProps) {
                 })}
                 {drafting && (
                   <li className={styles.item} data-active>
-                    <span className={styles.itemButton} data-draft data-rows="two">
+                    <span className={styles.itemButton} data-draft data-rows="one">
                       <span className={styles.lead}>
                         <Glyph state="unknown" />
                       </span>
@@ -206,10 +205,9 @@ export function Sidebar(props: SidebarProps) {
       </nav>
 
       <footer className={styles.footer}>
-        <button type="button" className={styles.paletteHint} onClick={onOpenPalette}>
-          <span>Commands</span>
-          {paletteShortcut && <Kbd>{paletteShortcut}</Kbd>}
-        </button>
+        <IconButton label="Commands" shortcut={paletteShortcut} onClick={onOpenPalette}>
+          <Search />
+        </IconButton>
         <IconButton
           label="Settings"
           shortcut={shortcutLabel('settings.open')}
@@ -252,7 +250,7 @@ function WorkspaceItem(
   const rowState = {
     'data-archived': workspace.archived || undefined,
     'data-needs': row.kind === 'usable' ? (top ? topNeed(top).level : 'none') : undefined,
-    'data-rows': 'two',
+    'data-rows': hasDetail(row, needs) ? 'two' : 'one',
     'data-slot': slot,
   };
 
@@ -408,40 +406,58 @@ function WorkspaceRowContent({
             <Glyph state={row.lead.glyph} label={row.lead.label} />
           </span>
           {title}
-          {top && <NeedMarks needs={needs} />}
-          <span className={styles.detail}>
-            {top ? (
-              <TopNeed need={top} />
-            ) : (
-              <span className={styles.fact} data-source={row.activity.source}>
-                {row.activity.text}
+          <span className={styles.meta}>
+            {top && <NeedMarks needs={needs} />}
+            {change && change.fileCount > 0 && (
+              <span
+                className={styles.changes}
+                title={`${change.fileCount} ${change.fileCount === 1 ? 'file' : 'files'} changed`}
+              >
+                {change.additions > 0 && <span data-kind="added">+{change.additions}</span>}
+                {change.deletions > 0 && <span data-kind="deleted">−{change.deletions}</span>}
+                {change.additions === 0 && change.deletions === 0 && `${change.fileCount}f`}
               </span>
             )}
-            <span className={styles.tail}>
-              {others.length > 0 && (
-                <span className={styles.others}>
-                  {others[0] && others.length === 1
-                    ? `+${needKinds[others[0].kind].word}`
-                    : `+${others.length}`}
-                </span>
-              )}
-              {change && change.fileCount > 0 && (
-                <span
-                  className={styles.changes}
-                  title={`${change.fileCount} ${change.fileCount === 1 ? 'file' : 'files'} changed`}
-                >
-                  {change.additions > 0 && <span data-kind="added">+{change.additions}</span>}
-                  {change.deletions > 0 && <span data-kind="deleted">−{change.deletions}</span>}
-                  {change.additions === 0 && change.deletions === 0 && `${change.fileCount}f`}
-                </span>
-              )}
-              {pullRequest && <PullRequestMark pr={pullRequest} />}
-              {row.serviceText && <span className={styles.service}>{row.serviceText}</span>}
-            </span>
+            {pullRequest && <PullRequestMark pr={pullRequest} />}
           </span>
+          {hasDetail(row, needs) && (
+            <span className={styles.detail}>
+              {top ? (
+                <TopNeed need={top} />
+              ) : (
+                <span className={styles.fact} data-source={row.activity.source}>
+                  {row.activity.text}
+                </span>
+              )}
+              {(others.length > 0 || row.serviceText) && (
+                <span className={styles.tail}>
+                  {others.length > 0 && (
+                    <span className={styles.others}>
+                      {others[0] && others.length === 1
+                        ? `+${needKinds[others[0].kind].word}`
+                        : `+${others.length}`}
+                    </span>
+                  )}
+                  {row.serviceText && <span className={styles.service}>{row.serviceText}</span>}
+                </span>
+              )}
+            </span>
+          )}
         </>
       );
     }
+  }
+}
+
+/** Whether the row has a second line to show: what it needs, what it is doing, its service. */
+function hasDetail(row: WorkspaceRow, needs: readonly Need[]): boolean {
+  switch (row.kind) {
+    case 'archived':
+      return false;
+    case 'unavailable':
+      return row.text !== '';
+    case 'usable':
+      return needs.length > 0 || row.activity.text !== '' || row.serviceText !== '';
   }
 }
 

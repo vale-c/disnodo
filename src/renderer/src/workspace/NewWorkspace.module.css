@@ -2,23 +2,10 @@
 .view {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
+  gap: var(--space-2);
   width: min(680px, 100%);
   margin: 0 auto;
   padding: 20vh var(--space-5) var(--space-5);
-}
-
-.title {
-  margin: 0 0 var(--space-2) var(--space-1);
-  color: var(--text-primary);
-  font-size: var(--text-xl);
-  font-weight: 600;
-  letter-spacing: -0.01em;
-}
-
-.in {
-  color: var(--text-tertiary);
-  font-weight: 400;
 }
 
 .composer {
@@ -68,15 +55,56 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-1);
+  gap: 2px;
   padding: var(--space-2);
 }
 
-.actions {
-  display: flex;
-  gap: var(--space-1);
-  align-items: center;
+.submit {
   margin-left: auto;
+}
+
+/* The branch and folder the work lands in, a line under the card. */
+.where {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  padding: 0 var(--space-1) 0 0;
+  color: var(--text-tertiary);
+  font-size: var(--text-sm);
+}
+
+.where .chip {
+  color: var(--text-tertiary);
+}
+
+.where .chip[data-push] {
+  margin-left: auto;
+}
+
+.path {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-faint);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  user-select: text;
+}
+
+.path > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.path svg {
+  flex: none;
+  width: 12px;
+  height: 12px;
 }
 
 /* A choice that reads as its current value: the agent, the branch. */
@@ -140,33 +168,13 @@
   font-size: var(--text-xs);
 }
 
-.where {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .facts {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  margin: 0 var(--space-1);
+  margin: 0 var(--space-2);
   color: var(--text-tertiary);
   font-size: var(--text-sm);
   line-height: var(--leading-normal);
   text-wrap: pretty;
   overflow-wrap: anywhere;
-}
-
-.mono {
-  color: var(--text-secondary);
-  font-family: var(--font-mono);
-  font-size: var(--text-xs);
-  user-select: text;
-}
-
-.dot {
-  color: var(--text-faint);
 }
 
 .error {

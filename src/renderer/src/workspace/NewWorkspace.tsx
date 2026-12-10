@@ -10,7 +10,7 @@ import {
   type WorkspaceInfo,
 } from '@shared/workspace';
 import { isAgentId, type AgentId, type AgentInfo, type LaunchChoices } from '@shared/agents';
-import { Bot, ChevronDown, GitBranch, Plus, X } from 'lucide-react';
+import { ArrowRight, Bot, ChevronDown, GitBranch, Plus, X } from 'lucide-react';
 import { CommandPalette, type PaletteWords } from '../shell/CommandPalette';
 import { platform } from '../platform';
 import { Button } from '../ui/Button';
@@ -225,15 +225,16 @@ export function NewWorkspace({
         }
       }}
     >
-      <h1 className={styles.title}>
-        New task <span className={styles.in}>in {project.name}</span>
-      </h1>
       <div className={styles.composer}>
         <textarea
           ref={nameField}
           className={styles.input}
           aria-label={chosenAgent ? 'Task' : 'Workspace name'}
-          placeholder={chosenAgent ? `What should ${chosenAgent.name} do?` : 'Name the workspace'}
+          placeholder={
+            chosenAgent
+              ? `What should ${chosenAgent.name} do in ${project.name}?`
+              : `Name a workspace in ${project.name}`
+          }
           value={text}
           rows={agent ? 3 : 1}
           maxLength={agent ? 32_000 : workspaceNameLimit}
@@ -255,6 +256,7 @@ export function NewWorkspace({
             else event.currentTarget.form?.requestSubmit();
           }}
         />
+        {/* Who does the task on the left, the one action on the right. */}
         <div className={styles.bar}>
           {agents.length > 0 && (
             <Select<AgentId | 'none'>
@@ -309,115 +311,98 @@ export function NewWorkspace({
                 </button>
               </span>
             ))}
-          {canAdd && (
-            <button
-              type="button"
-              className={styles.chip}
-              aria-label="Add an agent"
-              title="Also send the task to another agent, in a workspace of its own"
-              disabled={pending}
-              onClick={() => {
-                setMore((now) => [...now, team.at(-1) ?? agent]);
-                nameField.current?.focus();
-              }}
-            >
-              <Plus aria-hidden />
-            </button>
-          )}
-          {existing ? (
-            <button
-              type="button"
-              className={styles.chip}
-              disabled={pending}
-              title="Start a new branch instead"
-              onClick={() => {
-                setExisting(undefined);
-                setError(undefined);
-                if (namedForBranch) setText('');
-              }}
-            >
-              <GitBranch aria-hidden />
-              <span className={styles.chipMono}>{existing.name}</span>
-              <X aria-hidden />
-            </button>
-          ) : (
-            <button
-              type="button"
-              className={styles.chip}
-              // A branch can be checked out in one folder, so each attempt makes its own.
-              disabled={pending || more.length > 0}
-              title={more.length > 0 ? 'Each agent starts a new branch' : 'Use an existing branch'}
-              onClick={() => void chooseBranch()}
-            >
-              <GitBranch aria-hidden />
-              New branch from {project.base || 'HEAD'}
-              <ChevronDown aria-hidden />
-            </button>
-          )}
-          {/* Together, so a bar too narrow for one line keeps the actions at its end. */}
-          <div className={styles.actions}>
-            {onCancel && (
-              <Button variant="quiet" shortcut="Esc" onClick={onCancel}>
-                Cancel
-              </Button>
-            )}
-            <Button
-              type="submit"
-              variant="primary"
-              shortcut="Enter"
-              title={
-                background ? `Start (Enter) · ${backgroundShortcut} keeps you here` : undefined
-              }
-              disabled={!slug || pending || refusal !== undefined}
-            >
-              {!agent
-                ? 'Create workspace'
-                : team.length > 1
-                  ? `Start ${team.length} attempts`
-                  : 'Start task'}
-            </Button>
-          </div>
+          <Button
+            type="submit"
+            variant="primary"
+            className={styles.submit}
+            shortcut="Enter"
+            title={background ? `Start (Enter) · ${backgroundShortcut} keeps you here` : undefined}
+            disabled={!slug || pending || refusal !== undefined}
+          >
+            {!agent
+              ? 'Create workspace'
+              : team.length > 1
+                ? `Start ${team.length} attempts`
+                : 'Start task'}
+          </Button>
         </div>
       </div>
-      <div className={styles.facts}>
+      {/* Where the work happens: quieter than the task, under it. */}
+      <div className={styles.where}>
+        {existing ? (
+          <button
+            type="button"
+            className={styles.chip}
+            disabled={pending}
+            title="Start a new branch instead"
+            onClick={() => {
+              setExisting(undefined);
+              setError(undefined);
+              if (namedForBranch) setText('');
+            }}
+          >
+            <GitBranch aria-hidden />
+            <span className={styles.chipMono}>{existing.name}</span>
+            <X aria-hidden />
+          </button>
+        ) : (
+          <button
+            type="button"
+            className={styles.chip}
+            // A branch can be checked out in one folder, so each attempt makes its own.
+            disabled={pending || more.length > 0}
+            title={more.length > 0 ? 'Each agent starts a new branch' : 'Use an existing branch'}
+            onClick={() => void chooseBranch()}
+          >
+            <GitBranch aria-hidden />
+            New branch from {project.base || 'HEAD'}
+            <ChevronDown aria-hidden />
+          </button>
+        )}
         {slug && (
-          <span className={styles.where}>
+          <span
+            className={styles.path}
+            // The folder in full is long and rarely needed, so it waits behind the pointer.
+            title={`${project.workspacesDisplayRoot}/${names.length > 1 ? '' : slug}`}
+          >
             {existing ? (
-              <>
-                <span className={styles.mono}>{existing.name}</span> as it is, at {existing.commit}
-              </>
-            ) : names.length > 1 ? (
-              <>
-                {names.map((each, index) => (
-                  <span key={index}>
-                    {index > 0 && ', '}
-                    <span className={styles.mono}>{workspaceSlug(each)}</span>
-                  </span>
-                ))}{' '}
-                from {project.base || 'HEAD'}
-              </>
+              <>as it is, at {existing.commit}</>
             ) : (
               <>
-                <span className={styles.mono}>{slug}</span> from {project.base || 'HEAD'}
+                <ArrowRight aria-hidden />
+                <span>{names.map((each) => workspaceSlug(each)).join(', ')}</span>
               </>
             )}
-            <span className={styles.dot}> in </span>
-            <span className={styles.mono}>
-              {project.workspacesDisplayRoot}/{names.length > 1 ? '' : slug}
-            </span>
           </span>
         )}
-        <span>
+        {canAdd && (
+          <button
+            type="button"
+            className={styles.chip}
+            data-push
+            aria-label="Add an agent"
+            title="Also send the task to another agent, each in a workspace of its own"
+            disabled={pending}
+            onClick={() => {
+              setMore((now) => [...now, team.at(-1) ?? agent]);
+              nameField.current?.focus();
+            }}
+          >
+            <Plus aria-hidden />
+            Compare agents
+          </button>
+        )}
+      </div>
+      {(plan(project.recipe) || team.length > 1) && (
+        <p className={styles.facts}>
           {[
             plan(project.recipe),
-            team.length > 1
-              ? 'Each agent starts on the task in a workspace of its own.'
-              : chosenAgent && `${chosenAgent.name} starts on the task.`,
+            team.length > 1 && 'Each agent starts on the task in a workspace of its own.',
           ]
             .filter(Boolean)
             .join(' ')}
-        </span>
-      </div>
+        </p>
+      )}
       {(refusal ?? error) && (
         <p className={styles.error} role="alert">
           {refusal ?? error}
