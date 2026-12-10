@@ -8,6 +8,7 @@ import { isAlive } from '../environment/fixture';
 import { OwnedProcess, supervisorScript } from './owned-process';
 
 const started: OwnedProcess[] = [];
+const cleanups: (() => Promise<void>)[] = [];
 const env = { PATH: process.env['PATH'] ?? '/usr/bin:/bin' };
 
 async function start(command: string): Promise<OwnedProcess> {
@@ -18,6 +19,7 @@ async function start(command: string): Promise<OwnedProcess> {
 
 afterEach(async () => {
   await Promise.all(started.splice(0).map((owned) => owned.stop({ graceMs: 200 })));
+  for (const cleanup of cleanups.splice(0)) await cleanup();
 });
 
 async function until(
@@ -69,8 +71,12 @@ describe('OwnedProcess', () => {
     expect(owned.isGroupAlive()).toBe(false);
   });
 
-  it('terminates the group when the owning process dies without cleaning up', async () => {
-    // An intermediate owner holds the lifeline, prints the group, then gets SIGKILLed.
+  /**
+   * Starts `command` under the supervisor in an intermediate owner that holds the lifeline, then
+   * SIGKILLs that owner, after it sent the group SIGTERM when `stopFirst`. Resolves with the
+   * group and the PIDs the command wrote to its PID file, once the owner is dead.
+   */
+  async function orphan(command: (pidFile: string) => string, { stopFirst = false } = {}) {
     const pidFile = join(await mkdtemp(join(tmpdir(), 'disnodo-owner-')), 'pids');
     const ownerSource = `
       const { spawn } = require('node:child_process');
@@ -78,15 +84,20 @@ describe('OwnedProcess', () => {
         detached: true, stdio: ['ignore', 'ignore', 'ignore', 'pipe'],
       });
       console.log(child.pid);
+      process.stdin.once('data', () => {
+        if (process.env.STOP_FIRST) process.kill(-child.pid, 'SIGTERM');
+        process.kill(process.pid, 'SIGKILL');
+      });
       setInterval(() => {}, 1000);
     `;
     const owner = spawn(process.execPath, ['-e', ownerSource], {
       env: {
         ...env,
         SCRIPT: supervisorScript,
-        COMMAND: `sleep 30 & echo $! > ${pidFile}; sleep 30 & echo $! >> ${pidFile}; wait`,
+        COMMAND: command(pidFile),
+        ...(stopFirst ? { STOP_FIRST: '1' } : {}),
       },
-      stdio: ['ignore', 'pipe', 'inherit'],
+      stdio: ['pipe', 'pipe', 'inherit'],
     });
     const group = await new Promise<number>((resolve) => {
       owner.stdout.once('data', (chunk: Buffer) => {
@@ -94,14 +105,48 @@ describe('OwnedProcess', () => {
       });
     });
     const commandPids = async () =>
-      (await readFile(pidFile, 'utf8')).split('\n').filter(Boolean).map(Number);
-    await until(async () => (await commandPids().catch(() => [])).length === 2);
+      (await readFile(pidFile, 'utf8').catch(() => '')).split('\n').filter(Boolean).map(Number);
+    await until(async () => (await commandPids()).length > 0);
     const pids = await commandPids();
-    owner.kill('SIGKILL');
+    owner.stdin.write('die\n');
+    await new Promise((resolve) => owner.once('exit', resolve));
+    cleanups.push(async () => {
+      for (const pid of pids) if (isAlive(pid)) process.kill(pid, 'SIGKILL');
+      await rm(dirname(pidFile), { recursive: true });
+    });
+    return { group, pids };
+  }
+
+  it('terminates the group when the owning process dies without cleaning up', async () => {
+    const { group, pids } = await orphan(
+      (pidFile) => `sleep 30 & echo $! > ${pidFile}; sleep 30 & echo $! >> ${pidFile}; wait`,
+    );
     // The command's processes end on SIGTERM as soon as the lifeline breaks;
     // the watcher lingers for its grace period, then takes the group down with it.
     await until(() => pids.every((pid) => !isAlive(pid)), 2_000);
     await until(() => !isAlive(-group), 10_000);
-    await rm(dirname(pidFile), { recursive: true });
+  });
+
+  it('ends what an exited command left behind when the owner dies later', async () => {
+    const { pids } = await orphan((pidFile) => `sleep 30 & echo $! > ${pidFile}`);
+    await until(() => pids.every((pid) => !isAlive(pid)), 2_000);
+  });
+
+  it('ends a process that ignores SIGTERM when the owner dies while stopping it', async () => {
+    const { pids } = await orphan(
+      (pidFile) => `trap '' TERM; echo $$ > ${pidFile}; while :; do sleep 0.1; done`,
+      { stopFirst: true },
+    );
+    await until(() => pids.every((pid) => !isAlive(pid)), 8_000);
+  });
+
+  it('leaves nothing running once a command is done, and stops without escalating', async () => {
+    const owned = await start('sleep 30 & echo left');
+    await owned.exited;
+    expect(owned.isGroupAlive()).toBe(true);
+    expect(await owned.stop()).toEqual({ escalated: false });
+    const quick = await start('echo done');
+    await quick.exited;
+    await until(() => !quick.isGroupAlive(), 1_000);
   });
 });
