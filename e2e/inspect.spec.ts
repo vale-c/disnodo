@@ -6,7 +6,7 @@ import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { expect, test, type ElectronApplication } from '@playwright/test';
 import { waitForPreview } from './preview-helpers';
-import { openTerminal } from './ui';
+import { openDockTab, openTerminal } from './ui';
 import { launchWorkspace } from './workspace';
 
 const page = `<!doctype html>
@@ -64,7 +64,7 @@ test('an element picked in the preview reaches the agent with its context and a 
   try {
     const { app, window: ui } = launched;
     await openTerminal(ui, 'Claude Code');
-    await ui.getByRole('tab', { name: /^Browser/ }).click();
+    await openDockTab(ui, 'Browser');
     const address = ui.getByRole('textbox', { name: 'Address' });
     await address.fill(String((server.address() as AddressInfo).port));
     await address.press('Enter');

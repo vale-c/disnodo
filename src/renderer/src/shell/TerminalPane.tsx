@@ -23,6 +23,8 @@ interface TerminalPaneProps {
   readonly onOpenLink: (address: string) => void;
   readonly sidebarCollapsed: boolean;
   readonly previewCollapsed: boolean;
+  /** What waits in the closed dock: changed files, and whether a page is running. */
+  readonly dockHint: { readonly changes: number; readonly page: boolean };
   readonly onNewTerminal: (() => void) | undefined;
   /** Offered once a session's agent has ended. */
   readonly onReopen: (session: TerminalSessionInfo) => (() => void) | undefined;
@@ -44,6 +46,7 @@ export function TerminalPane({
   onOpenLink,
   sidebarCollapsed,
   previewCollapsed,
+  dockHint,
   onNewTerminal,
   onReopen,
   service,
@@ -99,10 +102,20 @@ export function TerminalPane({
         )}
         {previewCollapsed && (
           <IconButton
-            label="Show dock"
+            className={styles.showDock}
+            label={[
+              'Show dock',
+              dockHint.changes > 0 &&
+                `${dockHint.changes} changed ${dockHint.changes === 1 ? 'file' : 'files'}`,
+              dockHint.page && 'page running',
+            ]
+              .filter(Boolean)
+              .join(', ')}
             shortcut={shortcutLabel('preview.toggle')}
             onClick={onShowPreview}
           >
+            {dockHint.page && <Glyph state="live" />}
+            {dockHint.changes > 0 && <span className={styles.hint}>{dockHint.changes}</span>}
             <PanelRightOpen />
           </IconButton>
         )}

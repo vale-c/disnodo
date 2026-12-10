@@ -2,6 +2,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import { answerConfirmations, askedConfirmations, quitApp } from './launch';
+import { openDockTab } from './ui';
 import { launchWorkspace, type LaunchedWorkspace } from './workspace';
 
 const save = (page: Page) => page.keyboard.press('ControlOrMeta+s');
@@ -10,7 +11,7 @@ const unsavedMark = (page: Page) =>
 
 async function openReadme(launched: LaunchedWorkspace) {
   const page = launched.window;
-  await page.getByRole('tab', { name: /^Files/ }).click();
+  await openDockTab(page, 'Files');
   await page
     .getByRole('list', { name: 'Files' })
     .getByRole('button', { name: 'README.md' })

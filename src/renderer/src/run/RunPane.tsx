@@ -39,7 +39,6 @@ import { MissingToolNote, missingFor } from './MissingToolNote';
 import { OutputView } from './OutputView';
 import { PageErrors } from './PageErrors';
 import { PreviewSurface, type Overlay } from './PreviewSurface';
-import { DockLauncher } from './DockLauncher';
 import { isRunning, recipeNeedsReview, toolbarStatus, useElapsed } from './service-status';
 import { TerminalServers, useTerminalServers } from './TerminalServers';
 import { panelTabs, tabTitles, type PanelTab } from './dock';
@@ -53,8 +52,7 @@ interface RunPaneProps {
   readonly preview: PreviewState | null | undefined;
   readonly view: RunView;
   readonly onViewChange: (view: RunView) => void;
-  /** Undefined until a view is chosen: the dock then lists its tools. */
-  readonly tab: PanelTab | undefined;
+  readonly tab: PanelTab;
   readonly onTabChange: (tab: PanelTab) => void;
   readonly changeSummary: ChangeSummary | undefined;
   readonly diffStyle: DiffStyle;
@@ -70,7 +68,6 @@ interface RunPaneProps {
   /** Resolves false when no agent can take the text; `subject` names it in the notice. */
   readonly onSendToAgent: (text: string, subject?: string) => Promise<boolean>;
   readonly terminal: ReactNode;
-  readonly terminalLine: string | undefined;
   readonly onFinish: (action: 'archive' | 'delete') => void;
 }
 
@@ -190,7 +187,7 @@ export function RunPane(props: RunPaneProps) {
             const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
             if (step === 0) return;
             event.preventDefault();
-            const at = tab ? panelTabs.indexOf(tab) : step > 0 ? -1 : 0;
+            const at = panelTabs.indexOf(tab);
             const next = panelTabs[(at + step + panelTabs.length) % panelTabs.length];
             if (!next) return;
             props.onTabChange(next);
@@ -205,7 +202,7 @@ export function RunPane(props: RunPaneProps) {
               data-tab={each}
               className={styles.tab}
               aria-selected={tab === each}
-              tabIndex={tab === each || (!tab && each === panelTabs[0]) ? 0 : -1}
+              tabIndex={tab === each ? 0 : -1}
               title={
                 each === 'changes'
                   ? `Changes (${shortcutLabel('changes.toggle')})`
@@ -250,16 +247,6 @@ export function RunPane(props: RunPaneProps) {
           <PanelRightClose />
         </IconButton>
       </header>
-
-      {tab === undefined && (
-        <DockLauncher
-          workspace={workspace}
-          changes={summary}
-          browser={status}
-          terminal={props.terminalLine}
-          onOpen={props.onTabChange}
-        />
-      )}
 
       {tab === 'preview' && (
         <div className={styles.addressBar}>

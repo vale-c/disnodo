@@ -50,3 +50,23 @@
   flex: 1;
   min-height: 0;
 }
+
+/* The closed dock's button also shows what waits in it. */
+.header .showDock {
+  grid-auto-flow: column;
+  gap: 3px;
+  width: auto;
+  min-width: 24px;
+  padding: 0 4px;
+}
+
+.header .showDock svg[data-state] {
+  width: 12px;
+  height: 12px;
+}
+
+.hint {
+  color: var(--text-tertiary);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+}

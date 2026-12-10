@@ -23,7 +23,7 @@ Disnodo should feel like a precision instrument: calm, compact and fast, made fo
 
 ## Layout
 
-One default layout: the sidebar of projects and workspaces, the terminal, and the dock beside it with Changes, Files, Browser and Terminal. The workspace's service has one control in the terminal header: Run, then where it runs with Stop. Restoring a workspace restores its sessions, tool and preview location, and never launches a process or implies a session survived when it did not.
+One default layout: the sidebar of projects and workspaces, the terminal, and the dock beside it with Changes, Files, Browser and Terminal. The dock starts closed and opens only on the developer's action: its button, a tab's command, or Run, which opens it on the Browser. It opens on the tab it last showed, else the Browser while a page runs, else Changes. While it is closed, its button in the terminal header shows the number of changed files and a dot while a page runs. The workspace's service has one control in the terminal header: Run, then where it runs with Stop. Restoring a workspace restores its sessions, tool and preview location, and never launches a process or implies a session survived when it did not.
 
 Keyboard-first, not keyboard-only. Motion only shows causality and never delays typing, switching or focus. Respect reduced motion, accessible names, contrast and tab order. Handle long names, narrow panes, empty, loading and error states.
 

@@ -14,6 +14,7 @@ test('the dock keeps a shell of its own beside the centre terminal, without taki
     await expect.poll(() => terminalText(page)).toContain('centre-mark');
 
     const tab = dock.getByRole('tab', { name: 'Terminal' });
+    await page.getByRole('button', { name: /^Show dock/ }).click();
     await tab.click();
     await expect(dockScreen).toBeVisible();
     await expect(sessions).toHaveCount(2);
