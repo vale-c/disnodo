@@ -11,7 +11,6 @@ export interface PreviewState {
   readonly error: string | null;
   readonly canGoBack: boolean;
   readonly canGoForward: boolean;
-  /** Oldest first. */
   readonly errors: readonly PreviewError[];
   readonly inspect: InspectState;
 }
@@ -87,7 +86,6 @@ export const minimumZoom = 0.25;
 
 export interface ViewportFrame {
   readonly bounds: PreviewBounds;
-  /** The page's layout size. */
   readonly width: number;
   readonly height: number;
 }

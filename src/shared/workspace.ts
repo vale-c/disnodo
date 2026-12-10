@@ -18,7 +18,6 @@ export type RecipeStatus =
       readonly kind: 'unapproved';
       readonly recipe: RecipeDraft;
       readonly fingerprint: string;
-      /** A different version was approved before. */
       readonly changed: boolean;
     }
   | { readonly kind: 'approved'; readonly recipe: RecipeDraft; readonly fingerprint: string };
@@ -27,7 +26,6 @@ export interface ProjectInfo {
   readonly id: ProjectId;
   readonly name: string;
   readonly gone: boolean;
-  /** The main checkout. */
   readonly displayRoot: string;
   /** Or a short commit when detached. */
   readonly base: string;
@@ -74,16 +72,13 @@ export type EnvironmentState =
   /** `page` stays null until a listener the service owns answers HTTP. */
   | { readonly phase: 'running'; readonly since: number; readonly page: ServicePage | null }
   | { readonly phase: 'stopping' }
-  /** Ended without being asked to. */
   | {
       readonly phase: 'exited';
       readonly since: number;
       readonly exit: ProcessExit;
       readonly missing?: MissingTool;
     }
-  /** Something else holds its ports, so nothing started. */
   | { readonly phase: 'port-conflict'; readonly since: number; readonly ports: readonly number[] }
-  /** Processes that escaped the service still hold its ports. */
   | {
       readonly phase: 'ports-still-bound';
       readonly since: number;
@@ -130,7 +125,6 @@ export interface WorkspaceInfo {
   readonly checkout: CheckoutState;
   /** The first is its PORT. */
   readonly ports: readonly number[];
-  /** Setup succeeded for the current recipe. */
   readonly prepared: boolean;
   readonly environment: EnvironmentState;
 }
@@ -198,7 +192,6 @@ export interface ChangeSummary {
   readonly deletions: number;
 }
 
-/** Commits and uncommitted changes together. */
 export interface WorkspaceChanges extends ChangeSummary {
   readonly base: string;
   readonly files: readonly ChangedFile[];
@@ -257,7 +250,6 @@ export interface ReviewThreadComment {
   readonly body: string;
 }
 
-/** Unresolved. */
 export interface ReviewThread {
   readonly path: string;
   /** Null for a comment on the whole file. */
