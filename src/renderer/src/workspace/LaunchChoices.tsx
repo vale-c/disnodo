@@ -5,10 +5,11 @@ import {
   type AgentInfo,
   type LaunchChoices,
 } from '@shared/agents';
-import { Brain, Cpu } from 'lucide-react';
+import { Brain, Cpu, Zap } from 'lucide-react';
 import type { RefObject } from 'react';
 import type { SettingsChange } from '../../../preload/api';
 import { Select, type SelectOption } from '../ui/Select';
+import styles from './LaunchChoices.module.css';
 
 /** The value that leaves the choice to the agent's own configuration. */
 const own = 'default';
@@ -45,12 +46,23 @@ export function launchOptions(
   return { models, efforts };
 }
 
+/** Whether `agent` can run fast on `model`, or on its own default model when none is chosen. */
+export function offersFast(agent: AgentInfo, model: string | undefined): boolean {
+  if (!agentProvider(agent.id).fast) return false;
+  const chosen = agent.models.find((each) => each.id === model);
+  if (chosen) return chosen.fast !== false;
+  return agent.models.length === 0 || agent.models.some((each) => each.fast !== false);
+}
+
+/** What fast mode costs, said wherever it can be turned on. */
+export const fastHint = 'Faster replies, billed at a premium.';
+
 const effortNames: Record<string, string> = { xhigh: 'Extra high' };
 const effortName = (level: string) =>
   effortNames[level] ?? `${level[0]?.toUpperCase() ?? ''}${level.slice(1)}`;
 
 /**
- * The model and effort an agent starts with, as chips or fields. A choice is the agent's from then
+ * The model, effort and, as a chip, speed an agent starts with. A choice is the agent's from then
  * on, wherever it starts: a task, a new session or a resumed one.
  */
 export function LaunchSelects({
@@ -87,7 +99,14 @@ export function LaunchSelects({
               choices.effort === undefined ||
               next?.efforts === undefined ||
               next.efforts.includes(choices.effort);
-            onChange({ id, model, ...(!keepsEffort && { effort: null }) });
+            // So does fast mode, on a model without it.
+            const keepsFast = !choices.fast || offersFast(agent, model ?? undefined);
+            onChange({
+              id,
+              model,
+              ...(!keepsEffort && { effort: null }),
+              ...(!keepsFast && { fast: false }),
+            });
           }}
         />
       )}
@@ -103,6 +122,21 @@ export function LaunchSelects({
             onChange({ id, effort: value === own ? null : value });
           }}
         />
+      )}
+      {chip && offersFast(agent, choices.model) && (
+        <button
+          type="button"
+          className={styles.fast}
+          aria-pressed={choices.fast === true}
+          title={`Fast mode. ${fastHint}`}
+          onClick={() => {
+            onChange({ id, fast: !choices.fast });
+            returnFocus?.current?.focus();
+          }}
+        >
+          <Zap aria-hidden />
+          Fast
+        </button>
       )}
     </>
   );

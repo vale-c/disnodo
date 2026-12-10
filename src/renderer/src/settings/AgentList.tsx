@@ -12,7 +12,7 @@ import {
   type ProviderReport,
 } from '@shared/agents';
 import { AgentLogo } from '../ui/AgentLogo';
-import { LaunchSelects } from '../workspace/LaunchChoices';
+import { fastHint, LaunchSelects, offersFast } from '../workspace/LaunchChoices';
 import { Row, Segmented } from './controls';
 import styles from './AgentList.module.css';
 import dialogStyles from './SettingsDialog.module.css';
@@ -188,6 +188,21 @@ function AgentItem(
                   onChange={props.onLaunch}
                 />
               </div>
+            </Row>
+          )}
+          {offersFast(agent, choices.model) && (
+            <Row label="Speed" hint={choices.fast ? fastHint : 'Standard serving.'}>
+              <Segmented
+                label={`${agent.name} speed`}
+                options={[
+                  { value: 'standard', label: 'Standard' },
+                  { value: 'fast', label: 'Fast' },
+                ]}
+                value={choices.fast ? 'fast' : 'standard'}
+                onChange={(speed) => {
+                  props.onLaunch({ id: agent.id, fast: speed === 'fast' });
+                }}
+              />
             </Row>
           )}
           <Row

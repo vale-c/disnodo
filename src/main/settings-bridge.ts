@@ -26,6 +26,7 @@ const change = z
       id: z.enum(agentIds),
       model: z.string().regex(launchWord).nullable().optional(),
       effort: z.string().regex(launchWord).nullable().optional(),
+      fast: z.boolean().optional(),
       access: z.enum(['full', 'ask']).optional(),
     }),
     // Checked value by value as it is read, so a bad field falls back rather than refusing all.
@@ -79,6 +80,7 @@ export function readSettings(preferences: Preferences, persistence?: Persistence
 const storedLaunch = z.object({
   model: z.string().regex(launchWord).optional().catch(undefined),
   effort: z.string().regex(launchWord).optional().catch(undefined),
+  fast: z.boolean().optional().catch(undefined),
   // A stored record whose access can't be read asks first; only no record at all means full.
   access: z.enum(['full', 'ask']).catch('ask'),
 });
@@ -96,6 +98,7 @@ function readLaunch(preferences: Preferences, id: AgentId): LaunchChoices {
       access: parsed.access,
       ...(parsed.model !== undefined && { model: parsed.model }),
       ...(parsed.effort !== undefined && { effort: parsed.effort }),
+      ...(parsed.fast && { fast: true }),
     };
   } catch {
     return { access: 'ask' };
@@ -153,7 +156,7 @@ export function registerSettingsBridge(
         preferences.set(`agent-args:${update.agentArgs.id}`, update.agentArgs.text.trim());
       }
       if (update.agentLaunch) {
-        const { id, model, effort, access } = update.agentLaunch;
+        const { id, model, effort, fast, access } = update.agentLaunch;
         const now = readLaunch(preferences, id);
         // Absent keeps the stored choice; null clears it.
         const keep = (given: string | null | undefined, kept: string | undefined) =>
@@ -164,6 +167,7 @@ export function registerSettingsBridge(
           access: access ?? now.access,
           ...(nextModel !== undefined && { model: nextModel }),
           ...(nextEffort !== undefined && { effort: nextEffort }),
+          ...((fast ?? now.fast) && { fast: true }),
         };
         preferences.set(`agent-launch:${id}`, JSON.stringify(next));
       }
