@@ -175,7 +175,7 @@ export class SessionRuntime {
     // Its socket is gone but it runs: another would overwrite the identity file that stops it.
     if (readIdentity(this.#paths.identity)) {
       throw new Error(
-        'A session runtime from an earlier run is still running but cannot be reached. Quit and stop all sessions to end it.',
+        'A session runtime from an earlier run is still running but cannot be reached. Restart Disnodo to stop it.',
       );
     }
     preparePrivateDir(this.#paths.dir);
@@ -184,7 +184,8 @@ export class SessionRuntime {
   }
 
   async #open(): Promise<RuntimeConnection> {
-    const connection = await RuntimeConnection.connect(this.#paths.socket, this.#keep);
+    const keep = this.#keep;
+    const connection = await RuntimeConnection.connect(this.#paths.socket, keep);
     connection.onLost((reason) => {
       if (this.#connection !== connection) return;
       this.#connection = undefined;
@@ -194,6 +195,8 @@ export class SessionRuntime {
       for (const listener of this.#lostListeners) listener(reason);
     });
     this.#connection = connection;
+    // The setting may have changed while it connected.
+    if (this.#keep !== keep) connection.send({ op: 'keep', on: this.#keep });
     if (connection.runtime.build !== this.#options.build && connection.held === 0) {
       // Nothing to keep: start this build's runtime instead.
       this.#connection = undefined;
@@ -206,7 +209,8 @@ export class SessionRuntime {
 
   /** Own session, process group and (on Linux) systemd scope, so the app's quit, crash or OOM kill leaves it running. */
   async #launch(): Promise<void> {
-    if (process.env['APPIMAGE']) {
+    const appDir = process.env['APPDIR'];
+    if (appDir && process.execPath.startsWith(`${appDir}/`)) {
       // Its files go when the app quits, and would take every session with them.
       throw new Error(
         'Disnodo runs from an AppImage, whose files end with the app. Install it with scripts/install.sh, which keeps each version in a folder of its own.',

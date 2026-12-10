@@ -75,7 +75,7 @@ it('refuses new sessions while an unreachable runtime runs, says how to end it, 
 
   const found = await runtime.reconnect();
   expect(found.unreachable.map(({ why }) => why)).toEqual(['unresponsive']);
-  await expect(start(runtime)).rejects.toThrow(/Quit and stop all sessions to end it/);
+  await expect(start(runtime)).rejects.toThrow(/Restart Disnodo to stop it/);
   await expect(start(runtime)).rejects.toThrow(/could not start/);
   expect(readIdentity(paths.identity)?.pid).toBe(process.pid);
 });
