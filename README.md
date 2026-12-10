@@ -94,7 +94,7 @@ To add a project, use the first screen or the **Add project** button in the side
 
 The **Release** workflow builds the Linux AppImage on GitHub Actions and starts it through a real shell before it keeps the file. Settings › About shows the version and commit of the build you run.
 
-**A local build.** On Linux, build an AppImage for this machine's architecture from your checkout. It costs no CI minutes, and Settings › About shows its commit:
+**A local build.** On Linux, `scripts/install-appimage.sh` builds the latest master for this machine's architecture and installs it as `~/Applications/Disnodo.AppImage`. It does nothing when that commit is already installed. It builds in a clone of its own (`~/.local/share/disnodo/build`), costs no CI minutes, and a Disnodo already running keeps its build until you relaunch it. Settings › About shows the commit. To build your own checkout instead:
 
 ```sh
 pnpm electron-vite build && pnpm electron-builder --linux AppImage --publish never   # writes release/*.AppImage
