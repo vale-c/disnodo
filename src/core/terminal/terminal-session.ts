@@ -19,7 +19,7 @@ import {
 import { enableUnicode11 } from '@shared/unicode-widths';
 import type { WorkspaceId } from '@shared/workspace';
 import type { AgentId } from '@shared/agents';
-import { launchArguments, processStat } from '../process/inspect';
+import { launchArguments, processStat, startedBy, stillLive } from '../process/inspect';
 import { decideSource, type ForegroundJob, ProgramStatus } from './program-status';
 import { programTitle } from './program-title';
 
@@ -55,25 +55,6 @@ export interface TerminalAttachment {
   readonly detach: () => void;
 }
 
-export interface HostedSession {
-  readonly info: TerminalSessionInfo;
-  /** Settles once the process has exited, even after dispose. */
-  readonly ended: Promise<void>;
-  attach(sink: TerminalSink): TerminalAttachment;
-  write(data: string | Buffer): void;
-  paste(text: string, submit: boolean): void;
-  resize(size: TerminalSize): void;
-  kill(signal?: string): void;
-  rename(name: string): void;
-  setResumeId(resumeId: string): void;
-  foregroundJob(): Promise<string | undefined>;
-  screenText(count: number): Promise<string>;
-  agentRunning(): Promise<boolean>;
-  sendToAgent(text: string): Promise<AgentDelivery>;
-  end(graceMs: number): Promise<void>;
-  dispose(): void;
-}
-
 const characters = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
 
 function clipped(text: string, limit: number): string {
@@ -102,7 +83,7 @@ function clampSize(size: TerminalSize): TerminalSize {
 }
 
 /** One pty process plus a headless mirror of its screen, which survives consumers detaching. */
-export class TerminalSession implements HostedSession {
+export class TerminalSession {
   readonly #pty: IPty;
   readonly #mirror: HeadlessTerminal;
   readonly #serializer = new SerializeAddon();
@@ -214,6 +195,7 @@ export class TerminalSession implements HostedSession {
     return this.#info;
   }
 
+  /** Settles once the process has exited, even after dispose. */
   get ended(): Promise<void> {
     return this.#ended;
   }
@@ -372,15 +354,30 @@ export class TerminalSession implements HostedSession {
     };
   }
 
+  /** Hangs up the shell and ends everything it started, by force after `graceMs`. */
   async end(graceMs: number): Promise<void> {
-    if (this.#info.status.kind === 'running') {
+    if (this.#running()) {
+      const shell = this.#pty.pid;
+      // Found first: an agent that dies orphans the commands it ran in sessions of their own.
+      const started = startedBy(shell).filter((pid) => pid !== shell);
       this.#pty.kill('SIGHUP');
-      if (!(await settlesWithin(this.#ended, graceMs))) {
-        this.#pty.kill('SIGKILL');
-        await settlesWithin(this.#ended, 1_000);
+      signal(started, 'SIGTERM');
+      const deadline = Date.now() + graceMs;
+      while (this.#running() || stillLive(started).length > 0) {
+        if (Date.now() > deadline) {
+          if (this.#running()) this.#pty.kill('SIGKILL');
+          signal([...started, ...startedBy(shell)], 'SIGKILL');
+          await settlesWithin(this.#ended, 1_000);
+          break;
+        }
+        await delay(50);
       }
     }
     this.dispose();
+  }
+
+  #running(): boolean {
+    return this.#info.status.kind === 'running';
   }
 
   dispose(): void {
@@ -538,6 +535,16 @@ function processGroupsAbove(leader: number, top: number): number[] | undefined {
 function pasteText(text: string): string {
   // eslint-disable-next-line no-control-regex
   return text.replace(/\r\n?/g, '\n').replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, '');
+}
+
+function signal(pids: readonly number[], name: NodeJS.Signals): void {
+  for (const pid of pids) {
+    try {
+      process.kill(pid, name);
+    } catch {
+      // Gone already.
+    }
+  }
 }
 
 async function settlesWithin(promise: Promise<void>, timeoutMs: number): Promise<boolean> {

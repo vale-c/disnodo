@@ -2,10 +2,9 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
 import type { Readable } from 'node:stream';
 import { setTimeout as delay } from 'node:timers/promises';
-import type { WorkspaceId } from '@shared/workspace';
 import { liveGroupMembers } from './inspect';
 
-/** Leads a new process group; if the runtime dies, even by SIGKILL, EOF on the fd-3 lifeline makes the watcher end the group. */
+/** Leads a new process group; if Disnodo dies, even by SIGKILL, EOF on the fd-3 lifeline makes the watcher end the group. */
 export const supervisorScript = `
 sh -c "$1" 3<&- </dev/null &
 child=$!
@@ -35,20 +34,6 @@ export interface StopResult {
   readonly escalated: boolean;
 }
 
-export interface ServiceProcess {
-  readonly group: number;
-  readonly exit: ProcessExit | undefined;
-  readonly exited: Promise<ProcessExit>;
-  readonly output: string;
-  onOutput(listener: (chunk: string) => void): () => void;
-  stop(options?: { graceMs?: number }): Promise<StopResult>;
-}
-
-export type ServiceStarter = (
-  workspaceId: WorkspaceId,
-  spec: OwnedProcessSpec,
-) => Promise<ServiceProcess>;
-
 const outputLimit = 256 * 1024;
 const groupWatchMs = 250;
 const groupCountMs = 2_000;
@@ -57,7 +42,7 @@ const stopCountMs = 100;
 const drainLimitMs = 250;
 
 /** A command identified by its process group, so stopping it stops everything it started. POSIX only. */
-export class OwnedProcess implements ServiceProcess {
+export class OwnedProcess {
   readonly #group: number;
   readonly #listeners = new Set<(chunk: string) => void>();
   #output = '';

@@ -4,7 +4,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { _electron, expect, test, type ElectronApplication, type Page } from '@playwright/test';
 import electronPath from 'electron';
-import { killRuntimes } from './processes';
 
 export const testShellEnv = {
   SHELL: join(process.cwd(), 'e2e/fixtures/test-shell.sh'),
@@ -132,7 +131,6 @@ export function sameState(env: Record<string, string> = {}, options: LaunchOptio
     async dispose(): Promise<void> {
       for (const run of runs) await run.close().catch(() => undefined);
       if (userDataDir === undefined) return;
-      await killRuntimes(userDataDir);
       await rm(userDataDir, { recursive: true, force: true });
     },
   };
@@ -152,21 +150,17 @@ export const askedConfirmations = (app: ElectronApplication) =>
 
 /** A confirmation gets button `answer`: 1 (Cancel) proves that none was asked. */
 export async function quitApp(
-  { app, window: page }: Pick<LaunchedApp, 'app' | 'window'>,
-  { stopAll = false, answer = 0 } = {},
+  { app }: Pick<LaunchedApp, 'app'>,
+  { answer = 0 } = {},
 ): Promise<void> {
   await answerConfirmations(app, answer);
   const exited = once(app.process(), 'exit');
-  if (stopAll) {
-    await page.evaluate(() => window.disnodo.quitAndStopAll());
-  } else {
-    // Deferred, so the evaluation returns before the app starts exiting.
-    await app.evaluate(({ app: electronApp }) => {
-      setImmediate(() => {
-        electronApp.quit();
-      });
+  // Deferred, so the evaluation returns before the app starts exiting.
+  await app.evaluate(({ app: electronApp }) => {
+    setImmediate(() => {
+      electronApp.quit();
     });
-  }
+  });
   expect(await exited).toEqual([0, null]);
 }
 

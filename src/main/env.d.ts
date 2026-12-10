@@ -3,5 +3,3 @@ declare module '*?asset' {
   const path: string;
   export default path;
 }
-
-declare const __DISNODO_BUILD__: { readonly version: string; readonly commit: string };

@@ -302,7 +302,7 @@ export function registerWorkspaceBridge(router: IpcRouter, options: WorkspaceBri
   );
   router.handle(ipc.workspaces.openPage, schemas.workspace, ([id]) =>
     attempt(async () => {
-      // The address the runtime found the service on, never one from the window.
+      // The address Disnodo found the service on, never one from the window.
       const state = manager.environmentState(id);
       const page = state.phase === 'running' ? state.page : null;
       if (!page) throw new WorkspaceError('That workspace is not serving a page.');

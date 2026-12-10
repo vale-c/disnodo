@@ -111,18 +111,6 @@ export function SettingsDialog(props: SettingsDialogProps) {
                 />
               </Row>
             </Section>
-            <Section title="Sessions">
-              <Row
-                label="Keep running after quit"
-                hint="Terminals, agents and dev servers keep running when Disnodo quits or crashes, and come back when it opens."
-              >
-                <OnOff
-                  label="Keep sessions running after quit"
-                  value={settings.keepRunning}
-                  onChange={(keepRunning) => void props.onChange({ keepRunning })}
-                />
-              </Row>
-            </Section>
             <Section title="Editor">
               <Row
                 label="Open workspaces in"

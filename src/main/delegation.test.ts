@@ -10,7 +10,6 @@ import type { ProjectId, WorkspaceId, WorkspaceInfo } from '@shared/workspace';
 import { agentLaunch } from '../core/agents/agents';
 import { openDatabase } from '../core/storage/database';
 import { TerminalHost } from '../core/terminal/terminal-host';
-import { spawnHere } from '../core/terminal/test-spawner';
 import type { WorkspaceManager } from '../core/workspace/manager';
 import { Delegation } from './delegation';
 import { KeptDelegations } from './delegation-store';
@@ -36,7 +35,6 @@ async function delegation(command: string) {
   const host = new TerminalHost({
     baseEnv: { ...process.env, PS1: '$ ' },
     platform: 'linux',
-    spawner: spawnHere,
   });
   cleanups.push(() => host.shutdown({ graceMs: 200 }));
   const db = openDatabase(':memory:');
@@ -71,7 +69,7 @@ async function delegation(command: string) {
     changeSummary: () => Promise.resolve(null),
   } as unknown as WorkspaceManager;
   const shell = { file: '/bin/sh', args: [] };
-  // Keeps every session through a restart, as the persistent runtime does.
+  // Restarts only the service: the host and its sessions stay.
   const run = async () => {
     const service = new Delegation({
       dir,
@@ -101,10 +99,10 @@ async function delegation(command: string) {
     service.dispose();
     service = await run();
   };
-  const terminal = async () => {
+  const terminal = () => {
     const id = crypto.randomUUID() as TerminalSessionId;
     const env = service.envFor({ workspaceId: 'caller' as WorkspaceId, sessionId: id }, undefined);
-    await host.create({
+    host.create({
       id,
       workspaceId: 'caller' as WorkspaceId,
       cwd: dir,
@@ -148,8 +146,8 @@ const size = { cols: 80, rows: 24 };
 describe('delegation', { timeout: 30_000 }, () => {
   it('keeps a token through a restart only while its terminal runs, and only for its own work', async () => {
     const { db, host, askAs, terminal, restart } = await delegation(fixtureAgent);
-    const first = await terminal();
-    const second = await terminal();
+    const first = terminal();
+    const second = terminal();
     expect(await askAs(first.token, { op: 'new', name: 'firsts', task: 't' })).toMatchObject({
       ok: true,
     });
@@ -184,7 +182,7 @@ describe('delegation', { timeout: 30_000 }, () => {
 
   it('forgets at a restart the token of a terminal whose session did not run through it', async () => {
     const { ask, restart } = await delegation(fixtureAgent);
-    // The test's own caller has no session in the host, as after a crash without the runtime.
+    // The test's own caller has no session in the host, as after a crash.
     expect((await ask({ op: 'list' })).ok).toBe(true);
     await restart();
     expect(await ask({ op: 'list' })).toMatchObject({ ok: false });

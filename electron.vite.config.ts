@@ -25,16 +25,12 @@ const build = buildInfo();
 export default defineConfig({
   main: {
     resolve: { alias: { '@shared': shared } },
-    // A session runtime started by another build is replaced once it holds no sessions.
-    define: { __DISNODO_BUILD__: JSON.stringify(build) },
     // The `disnodo` command agents run in their terminals is built beside the app.
     build: {
       rolldownOptions: {
         input: {
           index: resolve(import.meta.dirname, 'src/main/index.ts'),
           cli: resolve(import.meta.dirname, 'src/main/cli.ts'),
-          // The detached process that keeps sessions running after the app quits.
-          runtime: resolve(import.meta.dirname, 'src/main/runtime.ts'),
         },
       },
     },

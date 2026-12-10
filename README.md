@@ -49,7 +49,7 @@ pnpm install
 pnpm start
 ```
 
-To install the latest master instead, run `scripts/install.sh`. It keeps each version in a folder of its own under `~/.local/share/disnodo`, so sessions kept running carry on through an update, and adds a desktop launcher.
+To install the latest master instead, run `scripts/install.sh`. It keeps each version in a folder of its own under `~/.local/share/disnodo`, so an update never pulls files from under the copy that is open, and adds a desktop launcher.
 
 `pnpm start` keeps its state in `~/.config/Disnodo` and its workspaces in `~/.disnodo/workspaces`. `pnpm dev` uses separate state, so you can work on Disnodo while using it. Builds rewrite `out/`, so run your daily copy from a different checkout.
 

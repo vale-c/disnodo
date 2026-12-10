@@ -1,12 +1,7 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { explainMissingTool, type MissingTool } from '@shared/missing-tool';
 import { outputLimit, type EnvironmentState, type OutputSlice } from '@shared/workspace';
-import {
-  OwnedProcess,
-  type OwnedProcessSpec,
-  type ProcessExit,
-  type ServiceProcess,
-} from '../process/owned-process';
+import { OwnedProcess, type ProcessExit } from '../process/owned-process';
 import { copyApprovedFiles, type CopyReport } from './files';
 import type { PortLease } from './leases';
 import { commandNotFound, missingTool, notFoundCommand } from './missing';
@@ -19,7 +14,6 @@ export interface EnvironmentSpec {
   readonly workspaceRoot: string;
   readonly lease: PortLease;
   readonly baseEnv: Readonly<Record<string, string>>;
-  readonly startService: (spec: OwnedProcessSpec) => Promise<ServiceProcess>;
   readonly onSetupReady?: (recipe: ApprovedRecipe) => void;
   readonly onChange?: () => void;
   readonly onOutput?: () => void;
@@ -51,8 +45,8 @@ const portWaitMs = 60_000;
 export class WorkspaceEnvironment {
   readonly #spec: EnvironmentSpec;
   #state: EnvironmentState = { phase: 'idle' };
-  #service: ServiceProcess | undefined;
-  readonly #stopped = new WeakSet<ServiceProcess>();
+  #service: OwnedProcess | undefined;
+  readonly #stopped = new WeakSet<OwnedProcess>();
   readonly #seenPorts = new Set<number>();
   #lifecycle: Promise<unknown> = Promise.resolve();
   #operation: AbortController | undefined;
@@ -67,7 +61,7 @@ export class WorkspaceEnvironment {
     return this.#state;
   }
 
-  get service(): ServiceProcess | undefined {
+  get service(): OwnedProcess | undefined {
     return this.#service?.exit === undefined ? this.#service : undefined;
   }
 
@@ -97,13 +91,6 @@ export class WorkspaceEnvironment {
       }
       return this.#start(recipe);
     });
-  }
-
-  adopt(service: ServiceProcess): boolean {
-    if (this.service || this.#operation) return false;
-    this.#append(service.output);
-    this.#watch(service);
-    return true;
   }
 
   stop(): Promise<StopResult> {
@@ -198,7 +185,7 @@ export class WorkspaceEnvironment {
       return { kind: 'port-conflict', ports: busy };
     }
     this.#append(`\n$ ${recipe.run}\n`);
-    const service = await this.#spec.startService({
+    const service = await OwnedProcess.start({
       command: recipe.run,
       cwd: workspaceRoot,
       env: this.#env(),
@@ -207,7 +194,7 @@ export class WorkspaceEnvironment {
     return { kind: 'started' };
   }
 
-  #watch(service: ServiceProcess): void {
+  #watch(service: OwnedProcess): void {
     this.#service = service;
     this.#seenPorts.clear();
     service.onOutput((chunk) => {
@@ -233,12 +220,12 @@ export class WorkspaceEnvironment {
     for (const port of held) this.#seenPorts.add(port);
   }
 
-  #isCurrent(service: ServiceProcess): boolean {
+  #isCurrent(service: OwnedProcess): boolean {
     return this.#service === service && !this.#stopped.has(service);
   }
 
   /** The best answer stands in for up to `portWaitMs`, since a service may ignore PORT; output cuts a wait short. */
-  async #findPage(service: ServiceProcess): Promise<void> {
+  async #findPage(service: OwnedProcess): Promise<void> {
     const leased = this.#spec.lease.ports;
     let wait = 150;
     let printed = new AbortController();

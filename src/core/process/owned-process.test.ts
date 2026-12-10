@@ -34,7 +34,7 @@ async function until(
 }
 
 describe('OwnedProcess', () => {
-  it('rejects a command that cannot be spawned instead of crashing the runtime', async () => {
+  it('rejects a command that cannot be spawned instead of crashing Disnodo', async () => {
     await expect(
       OwnedProcess.start({ command: 'true', cwd: '/nonexistent/disnodo', env }),
     ).rejects.toThrow(/ENOENT/);

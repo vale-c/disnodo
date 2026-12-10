@@ -190,7 +190,7 @@ test('a recipe changed on disk runs only after it is approved again', async () =
     join(repo.root, '.disnodo/environment.json'),
     JSON.stringify({ run: `touch changed-recipe-ran && ${viteCommand({ mode })}` }),
   );
-  // The window may still show the approved recipe's Start; the runtime must refuse it anyway.
+  // The window may still show the approved recipe's Start; the main process must refuse it anyway.
   const refused = await page.evaluate((id) => window.disnodo.workspaces.start(id), workspace.id);
   expect(refused).toEqual({ ok: true, value: 'needs-approval' });
   await expect(service(page)).toContainText('Recipe needs review');

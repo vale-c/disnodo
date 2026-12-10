@@ -10,7 +10,7 @@ import {
   type KeptSessionStore,
   type PastSessionInfo,
 } from './kept-sessions';
-import type { HostedSession, LaunchSpec } from './terminal-session';
+import { TerminalSession } from './terminal-session';
 
 export interface CreateTerminalOptions {
   readonly id?: TerminalSessionId | undefined;
@@ -36,26 +36,18 @@ export type ResumeIdFinder = (query: {
   readonly claimed: ReadonlySet<string>;
 }) => string | undefined;
 
-export type SessionSpawner = (
-  id: TerminalSessionId,
-  spec: LaunchSpec,
-  size: TerminalSize,
-  onChange: () => void,
-) => Promise<HostedSession>;
-
 export interface TerminalHostOptions {
   readonly baseEnv: NodeJS.ProcessEnv;
   readonly platform: NodeJS.Platform;
   readonly keptSessions?: KeptSessionStore;
-  /** The session runtime's, or in tests one that runs sessions here. */
-  readonly spawner: SessionSpawner;
 }
 
 const identifyIntervalMs = 2_000;
+/** How long a closed or quitting session has to end by itself before it is killed. */
+const closeGraceMs = 2_000;
 
 export class TerminalHost {
-  readonly #sessions = new Map<TerminalSessionId, HostedSession>();
-  readonly #starting = new Set<TerminalSessionId>();
+  readonly #sessions = new Map<TerminalSessionId, TerminalSession>();
   readonly #past = new Map<TerminalSessionId, PastSessionInfo>();
   readonly #storedSignatures = new Map<TerminalSessionId, string>();
   readonly #unidentified = new Map<
@@ -70,39 +62,32 @@ export class TerminalHost {
     for (const session of options.keptSessions?.all() ?? []) this.#past.set(session.id, session);
   }
 
-  async create(options: CreateTerminalOptions): Promise<TerminalSessionInfo> {
+  create(options: CreateTerminalOptions): TerminalSessionInfo {
     if (!isDirectory(options.cwd)) throw new Error(`Not a directory: ${options.cwd}`);
     const id = options.id ?? (randomUUID() as TerminalSessionId);
-    if (this.#sessions.has(id) || this.#past.has(id) || this.#starting.has(id)) {
+    if (this.#sessions.has(id) || this.#past.has(id)) {
       throw new Error(`Session ${id} exists`);
     }
     const command: NonNullable<CreateTerminalOptions['command']> =
       options.command ?? defaultShell(this.#options.baseEnv, this.#options.platform);
-    const spawn = this.#options.spawner;
-    this.#starting.add(id);
-    let session: HostedSession;
-    try {
-      session = await spawn(
-        id,
-        {
-          file: command.file,
-          args: command.args,
-          name: command.name,
-          agent: options.agent,
-          resumeId: options.resumeId,
-          paste: options.paste,
-          cwd: options.cwd,
-          env: { ...terminalEnvironment(options.baseEnv ?? this.#options.baseEnv), ...options.env },
-          workspaceId: options.workspaceId,
-        },
-        options.size,
-        () => {
-          this.#changed(id);
-        },
-      );
-    } finally {
-      this.#starting.delete(id);
-    }
+    const session = new TerminalSession(
+      id,
+      {
+        file: command.file,
+        args: command.args,
+        name: command.name,
+        agent: options.agent,
+        resumeId: options.resumeId,
+        paste: options.paste,
+        cwd: options.cwd,
+        env: { ...terminalEnvironment(options.baseEnv ?? this.#options.baseEnv), ...options.env },
+        workspaceId: options.workspaceId,
+      },
+      options.size,
+      () => {
+        this.#changed(id);
+      },
+    );
     this.#sessions.set(id, session);
     if (options.resumeId === undefined && options.findResumeId) {
       this.#unidentified.set(id, { find: options.findResumeId, triedAt: 0 });
@@ -111,23 +96,8 @@ export class TerminalHost {
     return session.info;
   }
 
-  get(id: TerminalSessionId): HostedSession | undefined {
+  get(id: TerminalSessionId): TerminalSession | undefined {
     return this.#sessions.get(id);
-  }
-
-  adopt(start: (changed: (id: TerminalSessionId) => void) => readonly HostedSession[]): void {
-    for (const session of start((id) => {
-      this.#changed(id);
-    })) {
-      const { id } = session.info;
-      // Unless a lost connection showed it as ended: the runtime may still hold it.
-      if (this.#sessions.get(id)?.info.status.kind === 'running') continue;
-      this.#past.delete(id);
-      this.#sessions.set(id, session);
-      const left = remainsOf(session.info);
-      if (left) this.#storedSignatures.set(id, remainsSignature(left));
-    }
-    this.#emitChange();
   }
 
   #changed(id: TerminalSessionId): void {
@@ -142,7 +112,6 @@ export class TerminalHost {
     const jobs = await Promise.all(
       [...this.#sessions.values()]
         .filter((session) => which(session.info))
-        // A runtime that does not answer must not stop a quit.
         .map((session) => session.foregroundJob().catch(() => undefined)),
     );
     return jobs.flatMap((job) => job ?? []);
@@ -161,19 +130,20 @@ export class TerminalHost {
     this.#emitChange();
   }
 
+  /** Settles once everything the session started has ended. */
   close(id: TerminalSessionId): Promise<void> {
     const session = this.#sessions.get(id);
     if (!session && !this.#past.has(id)) return Promise.resolve();
     this.#sessions.delete(id);
     this.#past.delete(id);
     this.#unidentified.delete(id);
-    session?.dispose();
+    const ended = session?.end(closeGraceMs) ?? Promise.resolve();
     this.#storedSignatures.delete(id);
     this.#write((store) => {
       store.delete(id);
     });
     this.#emitChange();
-    return session?.ended ?? Promise.resolve();
+    return ended;
   }
 
   onChange(listener: () => void): () => void {
@@ -181,11 +151,7 @@ export class TerminalHost {
     return () => this.#listeners.delete(listener);
   }
 
-  /** Without `stopAll`, sessions keep running in the runtime. The runtime must exit last: a late exit notification would reach a torn-down JS environment. */
-  async shutdown({
-    graceMs = 2_000,
-    stopAll = true,
-  }: { graceMs?: number; stopAll?: boolean } = {}): Promise<void> {
+  async shutdown({ graceMs = closeGraceMs }: { graceMs?: number } = {}): Promise<void> {
     // A title changes without a write.
     for (const id of this.#sessions.keys()) {
       this.#identify(id, { now: true });
@@ -195,7 +161,7 @@ export class TerminalHost {
     // Forgotten first: an agent that clears its records on hangup must not empty what was stored.
     this.#sessions.clear();
     this.#listeners.clear();
-    if (stopAll) await Promise.all(sessions.map((session) => session.end(graceMs)));
+    await Promise.all(sessions.map((session) => session.end(graceMs)));
   }
 
   /** The first id found is kept for good. */

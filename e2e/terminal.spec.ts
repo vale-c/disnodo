@@ -116,7 +116,7 @@ test('text after an emoji lands where the program put it, before and after a rel
   }
 });
 
-test('killing the runtime process hangs up its shells', async () => {
+test('killing Disnodo hangs up its shells', async () => {
   const launched = await launchWorkspace();
   const { app, window: page } = launched;
   await typeInTerminal(page, 'echo shell-pid-$$');

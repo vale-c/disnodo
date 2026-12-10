@@ -13,8 +13,6 @@ export interface Settings {
   readonly agentLaunch: Readonly<Partial<Record<AgentId, LaunchChoices>>>;
   readonly appearance: Appearance;
   readonly notify: NotifySettings;
-  /** Terminals, agents and dev servers outlive a quit or crash. */
-  readonly keepRunning: boolean;
 }
 
 export interface NotifySettings {
