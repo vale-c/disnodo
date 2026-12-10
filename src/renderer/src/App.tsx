@@ -387,10 +387,12 @@ export function App() {
   /** An agent session that no longer runs starts again in place on its own conversation. */
   const reopenOf = (session: TerminalSessionInfo) =>
     usable && session.status.kind !== 'running' && canResume(session)
-      ? () =>
+      ? () => {
+          followUps.unqueue(session.id);
           void startSession(workspace.id, { resume: session.id }).then((started) => {
             if (started) focusTerminal();
-          })
+          });
+        }
       : undefined;
 
   const newSession = async (agent?: AgentId) => {

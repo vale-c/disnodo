@@ -102,5 +102,13 @@ export function useFollowUps(
     remove: (id: TerminalSessionId, item: string) => {
       change(id, (queue) => queue.filter((queued) => queued.id !== item));
     },
+    /** A reopened agent is sent nothing by itself: what waited for its last process goes back to the draft. */
+    unqueue: (id: TerminalSessionId) => {
+      const waiting = (queues[id] ?? []).map(({ text }) => text);
+      if (waiting.length === 0) return;
+      setDrafts((now) => ({ ...now, [id]: [now[id], ...waiting].filter(Boolean).join('\n\n') }));
+      setQueues((now) => ({ ...now, [id]: [] }));
+      setComposing((now) => ({ ...now, [id]: true }));
+    },
   };
 }

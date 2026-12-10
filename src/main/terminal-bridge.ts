@@ -6,6 +6,7 @@ import { ipc } from '@shared/ipc';
 import type {
   TerminalEvent,
   TerminalSessionId,
+  TerminalSessionInfo,
   TerminalServer,
   TerminalSize,
 } from '@shared/terminal';
@@ -67,6 +68,8 @@ export function registerTerminalBridge(
   router: IpcRouter,
   host: TerminalHost,
   launch: TerminalLauncher,
+  /** Once a session has started again in place. */
+  reopened: (info: TerminalSessionInfo) => void,
 ): TerminalBridge {
   const attachments = new Map<WebContents, Map<TerminalSessionId, StreamingAttachment>>();
 
@@ -130,7 +133,7 @@ export function registerTerminalBridge(
       try {
         // The window attaches again to the new process.
         detach(resume);
-        return await host.reopen(
+        const info = await host.reopen(
           resume,
           await launch({
             ...request,
@@ -138,6 +141,8 @@ export function registerTerminalBridge(
             resume: { session: before.id, id: before.resumeId },
           }),
         );
+        reopened(info);
+        return info;
       } finally {
         reopening.delete(resume);
       }
