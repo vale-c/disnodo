@@ -171,7 +171,7 @@ async function offerToStop(runtime: SessionRuntime, found: readonly UnreachableR
     cancelId: 1,
   });
   if (response !== 0) return;
-  await Promise.all(found.map(({ runtime: identity }) => runtime.stopUnreachable(identity)));
+  await Promise.all(found.map(({ runtime: identity }) => runtime.terminate(identity)));
 }
 
 if (!app.requestSingleInstanceLock()) {

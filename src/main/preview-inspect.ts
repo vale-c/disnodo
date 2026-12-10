@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { elementLabel, type ElementDetails, type InspectState } from '@shared/inspect';
 import { saveShot } from './inspect-shots';
 
-/** Chromium's own inspect overlay, in the colours DevTools uses, so it reads at a glance. */
+/** DevTools' own colours, so it reads at a glance. */
 const highlightConfig = {
   showInfo: true,
   showAccessibilityInfo: true,
@@ -15,7 +15,7 @@ const highlightConfig = {
   marginColor: { r: 246, g: 178, b: 107, a: 0.66 },
 };
 
-/** The picked element stays marked, more lightly, without a label over the page. */
+/** The picked element stays marked, more lightly, without a label. */
 const selectedConfig = {
   ...highlightConfig,
   showInfo: false,
@@ -26,7 +26,7 @@ const selectedConfig = {
   borderColor: { r: 37, g: 99, b: 235, a: 0.9 },
 };
 
-/** The page around the element the screenshot keeps, in CSS pixels. */
+/** CSS pixels of page kept around the element in its screenshot. */
 const shotMargin = 48;
 
 const text = (limit: number) => z.string().max(limit);
@@ -41,12 +41,11 @@ const details = z.object({
   viewport: z.object({ width: z.number(), height: z.number() }),
   styles: z.array(z.tuple([text(100), text(500)])).max(30),
   sources: z.array(text(600)).max(10),
-});
+}) satisfies z.ZodType<Omit<ElementDetails, 'role' | 'name'>>;
 
 /**
- * Reads what the agent needs to know about an element. It runs in an isolated world, where the
- * page's own scripts cannot see it or change what it reads; `this` is the element. Kept as source
- * so no build step rewrites it.
+ * Runs in an isolated world, where the page's scripts cannot see it or change what it reads;
+ * `this` is the element. Kept as source so no build step rewrites it.
  */
 const readElement = `function () {
   const element = this;
@@ -142,18 +141,17 @@ interface Pick {
 }
 
 /**
- * Element inspection in one preview page, through Chromium's DevTools protocol: its own
- * overlay highlights and picks, so nothing is injected into the page and the page cannot see
- * or tamper with the tool. The debugger is attached only while inspecting.
+ * Picks an element through the DevTools protocol's own overlay, so nothing is injected into the
+ * page and the page cannot tamper with the tool. The debugger is attached only while inspecting.
  */
 export class PreviewInspector {
   readonly #contents: WebContents;
   readonly #onChange: (state: InspectState) => void;
   #state: InspectState = { kind: 'off' };
   #pick: Pick | undefined;
-  /** Whether this inspector attached the debugger, and so detaches it. */
+  /** This inspector attached the debugger, so it detaches it. */
   #attached = false;
-  /** Bumped by every pick and stop, so a slow read for an older pick is dropped. */
+  /** Bumped by every pick and stop, so a slow read of an older pick is dropped. */
   #generation = 0;
 
   constructor(contents: WebContents, onChange: (state: InspectState) => void) {
@@ -178,7 +176,6 @@ export class PreviewInspector {
     return this.#state.kind !== 'off';
   }
 
-  /** Highlights what the pointer is over until a click picks it; an earlier pick is let go. */
   async start(): Promise<void> {
     const debug = this.#contents.debugger;
     if (!debug.isAttached()) {
@@ -203,7 +200,6 @@ export class PreviewInspector {
     this.#contents.focus();
   }
 
-  /** Ends inspection: the highlight goes and the debugger detaches. */
   stop(): void {
     if (this.#state.kind === 'off' && !this.#attached) return;
     this.#generation++;
@@ -223,10 +219,7 @@ export class PreviewInspector {
     this.#reset();
   }
 
-  /**
-   * The picked element's details, with its screenshot saved under `checkout` in a folder Git
-   * ignores; null while nothing is picked.
-   */
+  /** Saves the pick's screenshot under `checkout`; null while nothing is picked. */
   async take(
     checkout: string,
   ): Promise<{ details: ElementDetails; screenshot: string | null } | null> {
@@ -265,14 +258,13 @@ export class PreviewInspector {
     } catch (error) {
       if (generation !== this.#generation) return;
       console.error('[preview] reading the picked element failed', error);
-      // Still inspecting: the developer can pick again.
       await this.#send('Overlay.setInspectMode', { mode: 'searchForNode', highlightConfig }).catch(
         noop,
       );
     }
   }
 
-  async #read(backendNodeId: number): Promise<z.infer<typeof details>> {
+  async #read(backendNodeId: number): Promise<z.output<typeof details>> {
     const { frameTree } = (await this.#send('Page.getFrameTree')) as {
       frameTree: { frame: { id: string } };
     };
@@ -280,8 +272,8 @@ export class PreviewInspector {
       frameId: frameTree.frame.id,
       worldName: 'disnodo-inspect',
     })) as { executionContextId: number };
-    // Only the isolated world reads the page. An element in a child frame is not in it, and its
-    // own page world could patch what the reader calls.
+    // An element in a child frame is outside the isolated world, and its page world could patch
+    // what the reader calls.
     const resolved = (await this.#send('DOM.resolveNode', {
       backendNodeId,
       executionContextId,
@@ -327,7 +319,7 @@ export class PreviewInspector {
     }
   }
 
-  /** The element and some of the page around it, without the overlay, at the page's own scale. */
+  /** Without the overlay, at the page's own scale. */
   async #shoot(rect: { x: number; y: number; width: number; height: number }): Promise<Buffer> {
     const metrics = (await this.#send('Page.getLayoutMetrics')) as {
       cssVisualViewport: {
@@ -346,8 +338,7 @@ export class PreviewInspector {
     const height = bottom - top;
     if (width < 1 || height < 1) throw new Error('The element is out of view');
     await this.#send('Overlay.hideHighlight').catch(noop);
-    // The clip is in the view's pixels: a page scaled down to fit a wide viewport is shot as it
-    // shows, since a larger image would only be the same pixels enlarged.
+    // In the view's pixels: a page scaled down to fit is shot as it shows, not enlarged.
     const zoom = this.#contents.getZoomFactor();
     const { data } = (await this.#send('Page.captureScreenshot', {
       format: 'png',

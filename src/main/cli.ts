@@ -1,8 +1,4 @@
-/**
- * The `disnodo` command, on the PATH of every Disnodo terminal. It lets an agent (or you) hand
- * a task to another agent in a workspace of its own, and follow that work. It runs as plain
- * Node and talks to the running app through the socket its terminal names.
- */
+// The `disnodo` command in every Disnodo terminal. It runs as plain Node.
 import { readFileSync } from 'node:fs';
 import { connect } from 'node:net';
 import { agentIds, type AgentId } from '@shared/agents';
@@ -45,13 +41,15 @@ const help = `disnodo: hand work to other agents, each in a workspace of its own
 /** How long wait gives an agent that is not native to report anything. */
 const unreportedGraceMs = 20_000;
 
-class Usage extends Error {}
-/** The agent cannot say when it is done. */
-class Unknowable extends Error {}
-/** The agent was not done in time. */
-class TimedOut extends Error {}
-/** The agent ended with an earlier run and is not working on anything. */
-class NotRunning extends Error {}
+/** Exits with `code`: 2 usage, 3 an agent that does not report, 4 past, 124 timed out. */
+class Exit extends Error {
+  constructor(
+    message: string,
+    readonly code = 2,
+  ) {
+    super(message);
+  }
+}
 
 interface Parsed {
   readonly words: string[];
@@ -66,7 +64,7 @@ function parse(args: readonly string[]): Parsed {
     if (arg === '--json') options.set('json', true);
     else if (arg === '--agent' || arg === '--from' || arg === '--lines' || arg === '--timeout') {
       const value = args[++index];
-      if (value === undefined) throw new Usage(`${arg} needs a value.`);
+      if (value === undefined) throw new Exit(`${arg} needs a value.`);
       options.set(arg.slice(2), value);
     } else words.push(arg);
   }
@@ -77,7 +75,7 @@ function ask(request: DelegationRequest): Promise<unknown> {
   const socket = process.env[delegationEnv.socket];
   const token = process.env[delegationEnv.token];
   if (!socket || !token) {
-    throw new Usage('Run disnodo from a terminal that Disnodo started.');
+    throw new Exit('Run disnodo from a terminal that Disnodo started.');
   }
   return new Promise((resolve, reject) => {
     const connection = connect(socket);
@@ -128,7 +126,7 @@ async function main(args: readonly string[]): Promise<void> {
   const json = options.has('json');
   const target = () => {
     const name = words[0];
-    if (!name) throw new Usage(`disnodo ${command} needs the name of a delegate.`);
+    if (!name) throw new Exit(`disnodo ${command} needs the name of a delegate.`);
     return name;
   };
   switch (command) {
@@ -136,10 +134,10 @@ async function main(args: readonly string[]): Promise<void> {
       const [name, ...taskWords] = words;
       let task = taskWords.join(' ');
       if (task === '-') task = readFileSync(0, 'utf8');
-      if (!name || !task.trim()) throw new Usage('disnodo new needs a name and a task.');
+      if (!name || !task.trim()) throw new Exit('disnodo new needs a name and a task.');
       const agent = options.get('agent');
       if (agent !== undefined && !agentIds.some((id) => id === agent)) {
-        throw new Usage(`Unknown agent ${String(agent)}. Agents: ${agentIds.join(', ')}.`);
+        throw new Exit(`Unknown agent ${String(agent)}. Agents: ${agentIds.join(', ')}.`);
       }
       const from = options.get('from');
       const status = (await ask({
@@ -169,57 +167,49 @@ async function main(args: readonly string[]): Promise<void> {
     }
     case 'send': {
       const text = words.slice(1).join(' ');
-      if (!text.trim()) throw new Usage('disnodo send needs the text to send.');
+      if (!text.trim()) throw new Exit('disnodo send needs the text to send.');
       await ask({ op: 'send', target: target(), text });
       print({ sent: true }, json, () => `Sent to ${target()}.`);
       return;
     }
     case 'wait': {
       const seconds = Number(options.get('timeout') ?? 1800);
-      if (!(seconds > 0)) throw new Usage('--timeout needs a number of seconds.');
+      if (!(seconds > 0)) throw new Exit('--timeout needs a number of seconds.');
       const started = Date.now();
       const deadline = started + seconds * 1000;
       for (;;) {
         const status = (await ask({ op: 'show', target: target(), lines: 1 })) as DelegateStatus;
         if (status.state === 'past') {
           print(status, json, () => describe(status));
-          throw new NotRunning(
+          throw new Exit(
             `${status.name} ended with an earlier run of Disnodo, so its work was cut off. The developer can resume it in Disnodo.`,
+            4,
           );
         }
         if (status.finished) {
           print(status, json, () => describe(status));
           return;
         }
-        // An agent that is not native gets a moment to show that it reports.
         if (!status.reports && Date.now() - started > unreportedGraceMs) {
           print(status, json, () => describe(status));
-          throw new Unknowable(
+          throw new Exit(
             `${status.agent} does not report its activity, so wait cannot tell when it finishes. Follow it with disnodo show.`,
+            3,
           );
         }
         if (Date.now() >= deadline) {
           print(status, json, () => describe(status));
-          throw new TimedOut(`${status.name} was still ${status.state} after ${seconds} s.`);
+          throw new Exit(`${status.name} was still ${status.state} after ${seconds} s.`, 124);
         }
         await new Promise((resolve) => setTimeout(resolve, 2_000));
       }
     }
     default:
-      throw new Usage(`Unknown command ${command}. Run disnodo help.`);
+      throw new Exit(`Unknown command ${command}. Run disnodo help.`);
   }
 }
 
 main(process.argv.slice(2)).catch((error: unknown) => {
   process.stderr.write(`disnodo: ${error instanceof Error ? error.message : String(error)}\n`);
-  process.exitCode =
-    error instanceof Usage
-      ? 2
-      : error instanceof Unknowable
-        ? 3
-        : error instanceof TimedOut
-          ? 124
-          : error instanceof NotRunning
-            ? 4
-            : 1;
+  process.exitCode = error instanceof Exit ? error.code : 1;
 });

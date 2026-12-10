@@ -28,6 +28,10 @@ export type CommandId = AppCommandId | SlotCommandId;
 
 export type Platform = 'darwin' | 'linux' | 'win32' | 'other';
 
+export function platformOf(name: string): Platform {
+  return name === 'darwin' || name === 'linux' || name === 'win32' ? name : 'other';
+}
+
 export interface Chord {
   readonly code: string;
   readonly ctrl?: boolean;
