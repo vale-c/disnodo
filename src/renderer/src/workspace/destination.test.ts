@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { BranchInfo, WorkspaceInfo } from '@shared/workspace';
-import { attemptBranches, pickerRows, type Row } from './destination';
+import { pickerRows, type Row } from './destination';
 
 const branch = (name: string, extra: Partial<BranchInfo> = {}): BranchInfo => ({
   name,
@@ -61,11 +61,5 @@ describe('pickerRows', () => {
     expect(pickerRows('Fix Login', branches, workspaces).map(label)[0]).toBe('new Fix-Login');
     // A remote branch's name is free locally, so a new one may take it.
     expect(pickerRows('only-remote', branches, workspaces).map(label)[0]).toBe('new only-remote');
-  });
-});
-
-describe('attemptBranches', () => {
-  it('numbers past every taken name', () => {
-    expect(attemptBranches('fix', 3, new Set(['fix-2']))).toEqual(['fix', 'fix-3', 'fix-4']);
   });
 });

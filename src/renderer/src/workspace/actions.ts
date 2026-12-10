@@ -1,6 +1,5 @@
 import { editorIds, editorNames, type EditorChoice, type EditorId } from '@shared/editor';
 import { isForgettable, type ProjectInfo, type WorkspaceInfo } from '@shared/workspace';
-import { siblingAttempts } from './attempts';
 
 export const workspaceActionTitles = {
   start: 'Run service',
@@ -14,7 +13,6 @@ export const workspaceActionTitles = {
   'open-page': 'Open page in browser',
   'copy-path': 'Copy path',
   'copy-branch': 'Copy branch name',
-  keep: 'Keep this attempt',
   archive: 'Archive workspace',
   restore: 'Restore workspace',
   forget: 'Forget workspace',
@@ -78,7 +76,6 @@ export function workspaceActions(
     // An archived workspace keeps its folder.
     'copy-path': hasFolder,
     'copy-branch': true,
-    keep: !workspace.archived && siblingAttempts(workspace, listed).length > 0,
     archive: usable,
     restore: workspace.archived,
     forget: !workspace.archived && isForgettable(workspace.checkout),

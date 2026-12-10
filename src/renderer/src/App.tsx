@@ -60,8 +60,7 @@ import {
 } from './workspace/actions';
 import { placeOf, type Landing } from './workspace/attending';
 import { docketRows } from './workspace/docket';
-import { siblingAttempts } from './workspace/attempts';
-import { NewWorkspace, startInBackground, type Attempt, type Task } from './workspace/NewWorkspace';
+import { NewWorkspace, startInBackground, type Task } from './workspace/NewWorkspace';
 import { PastSessionNote } from './workspace/PastSessionNote';
 import { noTrail, previousOf, trailTo } from './workspace/previous';
 import { resolveSelection, type Selection } from './workspace/selection';
@@ -486,13 +485,8 @@ export function App() {
   const isOnScreen = (id: WorkspaceId | undefined) =>
     onScreen.current?.kind === 'workspace' && onScreen.current.id === id;
 
-  const created = async (
-    made: WorkspaceInfo,
-    waited: boolean,
-    task: Task | undefined,
-    attempt: Attempt | undefined,
-  ) => {
-    const { workspaces: current } = await refresh();
+  const created = async (made: WorkspaceInfo, waited: boolean, task: Task | undefined) => {
+    await refresh();
     const now = onScreen.current;
     const shown = waited && now?.kind === 'new' && now.projectId === made.projectId;
     if (shown) selectWorkspace(made.id);
@@ -500,37 +494,24 @@ export function App() {
     if (!task) return;
     const started = await startSession(made.id, { agent: task.agent, prompt: task.prompt });
     if (!started) return;
-    // Attempts keep the task's name, which is what groups them.
-    if (!attempt) nameFromAgent(made, started, task.prompt);
+    nameFromAgent(made, started, task.prompt);
     if (shown) {
       focusTerminal();
       return;
     }
-    // Attempts report once, after the last starts, and open at the first.
-    if (attempt && attempt.index < attempt.names.length - 1) return;
-    const first = attempt
-      ? current.find(
-          (candidate) =>
-            candidate.projectId === made.projectId && candidate.name === attempt.names[0],
-        )
-      : made;
-    const firstShown = isOnScreen(first?.id);
     setNotice({
       tone: 'done',
-      text: attempt
-        ? `Started ${attempt.names.length} attempts at the task${firstShown ? '' : ' in the background'}.`
-        : `Started ${made.name} in the background.`,
-      ...(first &&
-        !firstShown && {
-          action: {
-            id: 'open',
-            title: 'Open',
-            run: () => {
-              // Runs later, when another workspace may be on screen.
-              latestSelectWorkspace.current(first.id);
-            },
+      text: `Started ${made.name} in the background.`,
+      ...(!isOnScreen(made.id) && {
+        action: {
+          id: 'open',
+          title: 'Open',
+          run: () => {
+            // Runs later, when another workspace may be on screen.
+            latestSelectWorkspace.current(made.id);
           },
-        }),
+        },
+      }),
     });
   };
 
@@ -725,37 +706,6 @@ export function App() {
           });
         }
         break;
-      case 'keep': {
-        // Archive keeps every file and branch, so nothing is asked and the notice is the way back.
-        const archived: WorkspaceInfo[] = [];
-        for (const other of siblingAttempts(target, workspaces)) {
-          if (!(await attempt(api.workspaces.archive(other.id)))) break;
-          archived.push(other);
-        }
-        if (archived.length === 0) break;
-        if (archived.some((other) => isOnScreen(other.id))) latestSelectWorkspace.current(id);
-        const many = archived.length > 1;
-        setNotice({
-          tone: 'done',
-          text: `Kept ${name}. Archived ${many ? `the other ${archived.length} attempts` : archived[0]?.name}, with every file.`,
-          action: {
-            id: 'restore',
-            title: many ? 'Restore them' : workspaceActionTitles.restore,
-            run: () => {
-              void (async () => {
-                for (const other of archived) {
-                  const restored = await api.workspaces.restore(other.id);
-                  if (!restored.ok) {
-                    setNotice({ tone: 'failure', text: restored.error });
-                    return;
-                  }
-                }
-              })();
-            },
-          },
-        });
-        break;
-      }
       case 'restore':
         await attempt(api.workspaces.restore(id));
         break;
@@ -1359,9 +1309,7 @@ export function App() {
                 defaultAgent={defaultAgent?.id}
                 launch={settings.agentLaunch}
                 onLaunchChange={(agentLaunch) => void changeSettings({ agentLaunch })}
-                onCreated={(made, waited, task, attempt) =>
-                  void created(made, waited, task, attempt)
-                }
+                onCreated={(made, waited, task) => void created(made, waited, task)}
                 onAbandonedFailure={creationFailed}
                 onBackground={hasOtherWork ? leaveForm : undefined}
                 backgroundRequest={backgroundRequest}

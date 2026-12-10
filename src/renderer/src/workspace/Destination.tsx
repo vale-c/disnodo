@@ -16,9 +16,6 @@ interface DestinationPickerProps {
   readonly base: string;
   readonly branches: readonly BranchInfo[] | 'reading';
   readonly workspaces: readonly WorkspaceInfo[];
-  /** Set when several agents each start a branch of their own. */
-  readonly attemptBranches: readonly string[] | undefined;
-  readonly attempts: number;
   readonly disabled: boolean;
   readonly onOpen: () => void;
   readonly onGoTo: (id: WorkspaceId) => void;
@@ -29,14 +26,13 @@ interface DestinationPickerProps {
 type Leave = 'trigger' | 'prompt' | 'away';
 
 export function DestinationPicker(props: DestinationPickerProps) {
-  const { destination, onDestination, name, branches, workspaces, attempts, disabled } = props;
+  const { destination, onDestination, name, branches, workspaces, disabled } = props;
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState(0);
   const leave = useRef<Leave>('trigger');
   const branchField = useRef<HTMLInputElement>(null);
   const listId = useId();
-  const many = attempts > 1;
 
   const rows = useMemo<Row[]>(
     () =>
@@ -73,7 +69,7 @@ export function DestinationPicker(props: DestinationPickerProps) {
       case 'branch': {
         const { branch } = row;
         // A branch checked out elsewhere can still be branched from.
-        if (branchFrom || many || row.blocked) {
+        if (branchFrom || row.blocked) {
           const kept = destination.kind === 'new' ? destination.branch : undefined;
           onDestination({ kind: 'new', branch: kept, from: branch.name });
         } else if (branch.remote !== null) {
@@ -214,9 +210,7 @@ export function DestinationPicker(props: DestinationPickerProps) {
                     <RowContent
                       row={row}
                       active={index === activeIndex}
-                      many={many}
                       madeUp={props.madeUp}
-                      attemptBranches={props.attemptBranches}
                       from={from ?? props.base}
                       onBranchFrom={() => {
                         choose(row, true);
@@ -251,48 +245,36 @@ const rowKey = (row: Row) =>
 function RowContent({
   row,
   active,
-  many,
   madeUp,
-  attemptBranches,
   from,
   onBranchFrom,
   onCheckOut,
 }: {
   readonly row: Row;
   readonly active: boolean;
-  readonly many: boolean;
   readonly madeUp: string;
-  readonly attemptBranches: readonly string[] | undefined;
   readonly from: string;
   readonly onBranchFrom: () => void;
   readonly onCheckOut: () => void;
 }) {
   switch (row.kind) {
-    case 'create': {
-      const named = attemptBranches?.join(', ') ?? row.branch;
+    case 'create':
       return (
         <>
           <Plus aria-hidden />
           <span className={styles.main}>
-            {many ? 'New branches' : 'New branch'}{' '}
-            {named ? (
-              <span className={styles.mono}>{named}</span>
+            New branch{' '}
+            {row.branch ? (
+              <span className={styles.mono}>{row.branch}</span>
             ) : (
               <span className={styles.faint}>
-                {many ? (
-                  'one per agent'
-                ) : madeUp ? (
-                  <span className={styles.mono}>{madeUp}</span>
-                ) : (
-                  'named from the task'
-                )}
+                {madeUp ? <span className={styles.mono}>{madeUp}</span> : 'named from the task'}
               </span>
             )}
           </span>
           <span className={styles.aside}>from {from}</span>
         </>
       );
-    }
     case 'workspace':
       return (
         <>
@@ -318,12 +300,12 @@ function RowContent({
           {active ? (
             <span className={styles.actions}>
               {blocked && <span className={styles.aside}>{blocked}</span>}
-              {!many && !blocked && (
+              {!blocked && (
                 <RowAction keys="↵" onPress={onCheckOut}>
                   Check out
                 </RowAction>
               )}
-              <RowAction keys={many || blocked ? '↵' : '⇧↵'} onPress={onBranchFrom}>
+              <RowAction keys={blocked ? '↵' : '⇧↵'} onPress={onBranchFrom}>
                 New branch from it
               </RowAction>
             </span>
@@ -366,7 +348,7 @@ function RowAction({
 }
 
 function Summary(props: DestinationPickerProps): ReactNode {
-  const { destination, name, base, attemptBranches } = props;
+  const { destination, name, base } = props;
   const label = name?.value.trim();
   const prefix = label ? (
     <>
@@ -383,17 +365,15 @@ function Summary(props: DestinationPickerProps): ReactNode {
       </>
     );
   }
-  const named = attemptBranches?.join(', ') ?? destination.branch;
-  const plural = attemptBranches !== undefined && attemptBranches.length > 1;
   return (
     <>
       <GitBranchPlus aria-hidden />
       {prefix}
-      {label ? (plural ? 'new branches' : 'new branch') : plural ? 'New branches' : 'New branch'}
-      {named && (
+      {label ? 'new branch' : 'New branch'}
+      {destination.branch && (
         <>
           {' '}
-          <span className={styles.mono}>{named}</span>
+          <span className={styles.mono}>{destination.branch}</span>
         </>
       )}{' '}
       from {destination.from ?? base}
@@ -401,12 +381,12 @@ function Summary(props: DestinationPickerProps): ReactNode {
   );
 }
 
-function summaryText({ destination, name, base, attemptBranches }: DestinationPickerProps) {
+function summaryText({ destination, name, base }: DestinationPickerProps) {
   const label = name?.value.trim();
   const what =
     destination.kind === 'existing'
       ? `check out ${destination.branch}`
-      : `new branch ${attemptBranches?.join(', ') ?? destination.branch ?? ''} from ${destination.from ?? base}`.replace(
+      : `new branch ${destination.branch ?? ''} from ${destination.from ?? base}`.replace(
           /\s+/g,
           ' ',
         );
