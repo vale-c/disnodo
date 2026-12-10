@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { agentIds } from '@shared/agents';
 import type {
@@ -10,30 +9,13 @@ import type {
 import type { WorkspaceId } from '@shared/workspace';
 import type { ProcessExit } from '../process/owned-process';
 
-// One JSON message per line, over TLS on a Unix socket.
+// One JSON message per line over a Unix socket. Only the socket's 0600 mode and 0700 folder keep
+// other users out.
 
-/** Part of the socket's name: bump it only for a change an older runtime or app cannot read. */
-export const protocolVersion = 1;
+/** Part of the socket's and identity file's names: bump it for any change an older runtime or app cannot read. */
+export const protocolVersion = 2;
 
-export const maxLineLength = 32 * 1024 * 1024;
-export const maxHelloLength = 1024;
-export const keyLength = 32;
-
-/** Pre-shared key with an ephemeral ECDH exchange; OpenSSL and Electron's BoringSSL both offer it. */
-export const tlsOptions = {
-  minVersion: 'TLSv1.2',
-  maxVersion: 'TLSv1.2',
-  ciphers: 'ECDHE-PSK-CHACHA20-POLY1305',
-} as const;
-
-/** Names a key in the handshake without revealing it. */
-export function keyId(key: Buffer): string {
-  return createHash('sha256')
-    .update('disnodo-runtime-key\n')
-    .update(key)
-    .digest('hex')
-    .slice(0, 32);
-}
+const maxLineLength = 32 * 1024 * 1024;
 
 const sessionId = z.uuid().transform((id) => id as TerminalSessionId);
 const size = z.object({ cols: z.number().int().positive(), rows: z.number().int().positive() });
@@ -65,7 +47,6 @@ const serviceId = z.uuid();
 export const call = z.intersection(
   z.object({ t: z.literal('call'), seq: z.number().int().nonnegative() }),
   z.discriminatedUnion('op', [
-    z.object({ op: z.literal('rotated') }),
     z.object({ op: z.literal('create'), id: sessionId, spec: launchSpec, size }),
     z.object({ op: z.literal('write'), id: sessionId, data: z.string(), binary: z.boolean() }),
     z.object({ op: z.literal('paste'), id: sessionId, text: z.string(), submit: z.boolean() }),
@@ -103,10 +84,7 @@ export type RuntimeMessage =
       readonly t: 'ready';
       readonly runtime: RuntimeIdentity;
       readonly sessions: readonly TerminalSessionInfo[];
-      /** Absent from a runtime built before it ran services. */
-      readonly services?: readonly ServiceInfo[];
-      /** The old key works until the app confirms it stored this one (`rotated`). */
-      readonly nextKey: string;
+      readonly services: readonly ServiceInfo[];
     }
   | { readonly t: 'result'; readonly seq: number; readonly ok: true; readonly value: unknown }
   | { readonly t: 'result'; readonly seq: number; readonly ok: false; readonly error: string }
@@ -146,12 +124,8 @@ export interface CallResult {
 }
 export type ResultOf<Op extends Call['op']> = Op extends keyof CallResult ? CallResult[Op] : null;
 
-/** Splits a byte stream into lines; a pending line longer than `limit()` is dropped with `onOverflow`. */
-export function lineReader(
-  onLine: (line: string) => void,
-  onOverflow: () => void,
-  limit: () => number = () => maxLineLength,
-) {
+/** Splits a byte stream into lines; a pending line longer than `maxLineLength` calls `onOverflow`. */
+export function lineReader(onLine: (line: string) => void, onOverflow: () => void) {
   let pending = '';
   return (chunk: Buffer | string): void => {
     const start = pending.length;
@@ -165,7 +139,7 @@ export function lineReader(
       index = pending.indexOf('\n', from);
     }
     pending = pending.slice(from);
-    if (pending.length > limit()) {
+    if (pending.length > maxLineLength) {
       pending = '';
       onOverflow();
     }

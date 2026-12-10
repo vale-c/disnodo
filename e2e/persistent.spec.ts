@@ -16,9 +16,6 @@ import { addProject, approveRecipe, createRepo, createWorkspace, nodeCommand } f
 
 test.skip(process.platform !== 'linux', '/proc is read to check processes.');
 
-// No keyring runs here, so the key is kept unencrypted, which only the harness's user data allows.
-const env = { DISNODO_TEST_INSECURE_RUNTIME_KEY: '1' };
-
 const keepSessions = async ({ window: page }: LaunchedApp, on = true) => {
   expect(
     await page.evaluate((value) => window.disnodo.settings.set({ persistentSessions: value }), on),
@@ -37,7 +34,7 @@ const ancestors = (pid: number) => {
 test('sessions survive a crash and a quit, answer terminal queries meanwhile, and end with the setting off', async () => {
   test.setTimeout(120_000);
   const repo = await createRepo();
-  const runs = sameState(env);
+  const runs = sameState();
   try {
     const first = await runs.launch();
     const page = first.window;
@@ -112,7 +109,7 @@ test('a recipe service keeps running through a quit, and dies with its runtime',
   const marker = `kept-service-${process.pid}-${Date.now()}`;
   const server = `/*${marker}*/ require('http').createServer((q, s) => s.end('kept')).listen(process.env.PORT, '127.0.0.1', () => console.log('serving ' + process.pid))`;
   const repo = await createRepo({ recipe: { run: nodeCommand(server) } });
-  const runs = sameState(env);
+  const runs = sameState();
   const environment = async (page: Page) =>
     (await page.evaluate(() => window.disnodo.workspaces.list()))[0]?.environment;
   const servedPort = async ({ window }: LaunchedApp) => {
@@ -198,7 +195,7 @@ test('a recipe service keeps running through a quit, and dies with its runtime',
 
 test('quit and stop all ends a runtime that no longer answers, and everything it ran', async () => {
   const repo = await createRepo();
-  const runs = sameState(env);
+  const runs = sameState();
   try {
     const run = await runs.launch();
     await keepSessions(run);

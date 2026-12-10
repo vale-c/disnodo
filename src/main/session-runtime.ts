@@ -8,15 +8,12 @@ import {
   mkdirSync,
   openSync,
   readdirSync,
-  readFileSync,
   renameSync,
   rmSync,
   statSync,
-  writeFileSync,
 } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { app, safeStorage } from 'electron';
 import { startLocalService, type ServiceStarter } from '../core/process/owned-process';
 import { inheritableDescriptors } from '../core/runtime/descriptors';
 import {
@@ -28,82 +25,9 @@ import {
   runtimePaths,
   type RuntimePaths,
 } from '../core/runtime/endpoint';
-import { keyLength, protocolVersion, type RuntimeIdentity } from '../core/runtime/protocol';
-import { RuntimeAuthError, RuntimeConnection } from '../core/runtime/runtime-client';
+import type { RuntimeIdentity } from '../core/runtime/protocol';
+import { RuntimeConnection } from '../core/runtime/runtime-client';
 import { spawnLocal, type SessionSpawner } from '../core/terminal/terminal-host';
-
-/** Why sessions cannot outlive the app here. Their runtime's key needs the system keychain. */
-export async function persistenceUnavailable(): Promise<string | undefined> {
-  if (process.platform === 'win32') return 'Not available on Windows yet.';
-  if (insecureKeysForTests()) return undefined;
-  if (!(await safeStorage.isAsyncEncryptionAvailable())) return 'No system keychain is available.';
-  // On Linux the backend Chromium reports is not what encrypts: it uses any keyring that runs,
-  // and its built-in key when none answers. Only an encryption shows which.
-  const sealed = await safeStorage.encryptStringAsync('disnodo').catch(() => undefined);
-  if (!sealed || !sealedByKeyring(sealed)) {
-    return 'No system keyring (such as GNOME Keyring or KWallet) is running and unlocked.';
-  }
-  return undefined;
-}
-
-/** On Linux Chromium marks a keyring's encryption `v11`; `v10` is its built-in key, as good as plain text. */
-function sealedByKeyring(sealed: Buffer): boolean {
-  return process.platform !== 'linux' || sealed.subarray(0, 3).toString('latin1') === 'v11';
-}
-
-/** End-to-end tests have no keyring. Only an unpackaged build with isolated user data honours it. */
-function insecureKeysForTests(): boolean {
-  return (
-    !app.isPackaged &&
-    process.env['DISNODO_TEST_INSECURE_RUNTIME_KEY'] === '1' &&
-    process.env['DISNODO_USER_DATA_DIR'] !== undefined
-  );
-}
-
-/** Encrypted by the system keychain, readable only by this user. */
-class KeyFile {
-  readonly #path: string;
-
-  constructor(dir: string) {
-    this.#path = join(dir, `runtime-v${protocolVersion}.key`);
-  }
-
-  async load(): Promise<Buffer | undefined> {
-    let stored: Buffer;
-    try {
-      stored = readFileSync(this.#path);
-    } catch {
-      return undefined;
-    }
-    if (!insecureKeysForTests() && !sealedByKeyring(stored)) {
-      console.error('[runtime] the stored key was not encrypted by a keyring');
-      return undefined;
-    }
-    try {
-      const hex = insecureKeysForTests()
-        ? stored.toString('utf8')
-        : (await safeStorage.decryptStringAsync(stored)).result;
-      const key = Buffer.from(hex, 'hex');
-      return key.length === keyLength ? key : undefined;
-    } catch (error) {
-      console.error('[runtime] the stored key cannot be read', error);
-      return undefined;
-    }
-  }
-
-  async save(key: Buffer): Promise<void> {
-    const hex = key.toString('hex');
-    const stored = insecureKeysForTests()
-      ? Buffer.from(hex)
-      : await safeStorage.encryptStringAsync(hex);
-    if (!insecureKeysForTests() && !sealedByKeyring(stored)) {
-      throw new Error('No system keyring encrypted the key.');
-    }
-    const temp = `${this.#path}.${process.pid}`;
-    writeFileSync(temp, stored, { mode: 0o600 });
-    renameSync(temp, this.#path);
-  }
-}
 
 export interface SessionRuntimeOptions {
   readonly userData: string;
@@ -115,17 +39,16 @@ export interface SessionRuntimeOptions {
 /** Runs, but this app cannot control it. */
 export interface UnreachableRuntime {
   readonly runtime: RuntimeIdentity;
-  readonly why: 'older-version' | 'key-mismatch' | 'unresponsive';
+  readonly why: 'older-version' | 'unresponsive';
 }
 
 /**
  * The persistent session runtime: a detached process, so the sessions it holds outlive a quit, a
- * crash or an update of the app. Only this app, holding the key, can control it.
+ * crash or an update of the app.
  */
 export class SessionRuntime {
   readonly #options: SessionRuntimeOptions;
   readonly #paths: RuntimePaths;
-  readonly #keys: KeyFile;
   #connection: RuntimeConnection | undefined;
   #connecting: Promise<RuntimeConnection> | undefined;
   readonly #lostListeners = new Set<(reason: string) => void>();
@@ -137,9 +60,7 @@ export class SessionRuntime {
 
   constructor(options: SessionRuntimeOptions) {
     this.#options = options;
-    const dir = join(options.userData, 'runtime');
-    this.#paths = runtimePaths(dir);
-    this.#keys = new KeyFile(dir);
+    this.#paths = runtimePaths(join(options.userData, 'runtime'));
   }
 
   /** Connects to the runtime an earlier run left, if one runs. */
@@ -159,19 +80,12 @@ export class SessionRuntime {
       if (orphan) unreachable.push({ runtime: orphan, why: 'unresponsive' });
       return { unreachable, died: !orphan && runtimeDiedHere(this.#paths.identity) };
     }
-    const key = await this.#keys.load();
     try {
-      if (!key) throw new RuntimeAuthError('No key is stored for the running runtime.');
-      return { connection: await this.#open(key), unreachable, died: false };
+      return { connection: await this.#open(), unreachable, died: false };
     } catch (error) {
       console.error('[runtime] reconnecting to the session runtime failed', error);
       const runtime = readIdentity(this.#paths.identity);
-      if (runtime) {
-        unreachable.push({
-          runtime,
-          why: error instanceof RuntimeAuthError ? 'key-mismatch' : 'unresponsive',
-        });
-      }
+      if (runtime) unreachable.push({ runtime, why: 'unresponsive' });
       return { unreachable, died: false };
     }
   }
@@ -184,10 +98,9 @@ export class SessionRuntime {
       : spawnLocal(id, spec, size, onChange);
   };
 
-  /** A runtime built before it could run services, still holding sessions, leaves them to the app. */
   readonly serviceStarter: ServiceStarter = async (workspaceId, spec) => {
     const connection = await this.#usable();
-    return connection?.runsServices
+    return connection
       ? connection.startService(workspaceId, spec)
       : startLocalService(workspaceId, spec);
   };
@@ -289,29 +202,18 @@ export class SessionRuntime {
   }
 
   async #start(): Promise<RuntimeConnection> {
-    const liveness = await probe(this.#paths.socket);
-    if (liveness !== 'dead') {
-      const key = await this.#keys.load();
-      if (!key) throw new Error('A session runtime runs that this app has no key for.');
-      return this.#open(key);
-    }
-    // Its socket is gone but it runs: starting another would overwrite the key that reaches it.
+    if ((await probe(this.#paths.socket)) !== 'dead') return this.#open();
+    // Its socket is gone but it runs: another would overwrite the identity file that stops it.
     if (readIdentity(this.#paths.identity)) {
       throw new Error('A session runtime runs whose socket is gone.');
     }
     preparePrivateDir(this.#paths.dir);
-    const key = randomBytes(keyLength);
-    await this.#keys.save(key);
-    await this.#launch(key);
-    return this.#open(key);
+    await this.#launch();
+    return this.#open();
   }
 
-  async #open(key: Buffer): Promise<RuntimeConnection> {
-    const connection = await RuntimeConnection.connect({
-      socket: this.#paths.socket,
-      key,
-      storeKey: (next) => this.#keys.save(next),
-    });
+  async #open(): Promise<RuntimeConnection> {
+    const connection = await RuntimeConnection.connect(this.#paths.socket);
     connection.onLost((reason) => {
       if (this.#connection !== connection) return;
       this.#connection = undefined;
@@ -333,9 +235,9 @@ export class SessionRuntime {
 
   /**
    * Its own session and process group, and on Linux its own systemd scope, so a quit, a crash or
-   * the out-of-memory killer ending the app's scope leaves it running. The key goes on stdin only.
+   * the out-of-memory killer ending the app's scope leaves it running.
    */
-  async #launch(key: Buffer): Promise<void> {
+  async #launch(): Promise<void> {
     const command = runtimeCommand(this.#options, this.#paths);
     const attempts = command.scoped
       ? [command, runtimeCommand(this.#options, this.#paths, false)]
@@ -343,7 +245,7 @@ export class SessionRuntime {
     let lastError: unknown;
     for (const attempt of attempts) {
       try {
-        await startDetached(attempt, key, this.#paths);
+        await startDetached(attempt, this.#paths);
         return;
       } catch (error) {
         console.error('[runtime] starting the runtime failed:', error);
@@ -429,11 +331,7 @@ function privateAppImage(appImage: string, paths: RuntimePaths, build: string): 
 
 const maxLogBytes = 2 * 1024 * 1024;
 
-async function startDetached(
-  command: RuntimeCommand,
-  key: Buffer,
-  paths: RuntimePaths,
-): Promise<void> {
+async function startDetached(command: RuntimeCommand, paths: RuntimePaths): Promise<void> {
   try {
     if (statSync(paths.log).size > maxLogBytes) renameSync(paths.log, `${paths.log}.old`);
   } catch {
@@ -444,12 +342,11 @@ async function startDetached(
   const inherited = inheritableDescriptors([dirname(process.execPath), process.resourcesPath]);
   const child = spawn(command.file, [...command.args], {
     detached: true,
-    stdio: ['pipe', log, log],
+    stdio: ['ignore', log, log],
     env: { ...command.env, DISNODO_RUNTIME_INHERITED: JSON.stringify(inherited) },
     cwd: homedir(),
   });
   closeSync(log);
-  child.stdin?.end(`${key.toString('hex')}\n`);
   child.unref();
   const exited = new Promise<number | null>((resolve) => {
     child.once('exit', (code) => {

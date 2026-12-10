@@ -1,10 +1,4 @@
-import { randomBytes } from 'node:crypto';
 import type { Socket } from 'node:net';
-import {
-  createServer as createTlsServer,
-  type Server as TlsServer,
-  type TLSSocket,
-} from 'node:tls';
 import type { TerminalSessionId } from '@shared/terminal';
 import { OwnedProcess } from '../process/owned-process';
 import { TerminalSession, type TerminalAttachment } from '../terminal/terminal-session';
@@ -12,13 +6,8 @@ import { claimEndpoint, removeIdentity, writeIdentity, type RuntimePaths } from 
 import {
   call,
   hello,
-  keyId,
-  keyLength,
   lineReader,
-  maxHelloLength,
-  maxLineLength,
   protocolVersion,
-  tlsOptions,
   type Call,
   type RuntimeIdentity,
   type RuntimeMessage,
@@ -39,11 +28,8 @@ interface HostedService {
 
 interface RuntimeServerOptions {
   readonly paths: RuntimePaths;
-  /** The key the app that started this runtime holds. */
-  readonly key: Buffer;
   readonly build: string;
   readonly idleMs?: number;
-  readonly handshakeMs?: number;
   readonly log?: (...args: unknown[]) => void;
   readonly onExit?: () => void;
 }
@@ -57,49 +43,26 @@ export class RuntimeServer {
   readonly #sessions = new Map<TerminalSessionId, TerminalSession>();
   /** Exited services stay until the app takes in how they ended, even with no app connected. */
   readonly #services = new Map<string, HostedService>();
-  #keys: Buffer[];
   #controller: Controller | undefined;
   #release: (() => void) | undefined;
   #idleTimer: NodeJS.Timeout | undefined;
   #stopping = false;
-  readonly #tls: TlsServer;
-  readonly #proven = new WeakMap<TLSSocket, Buffer>();
   readonly identity: RuntimeIdentity;
 
   constructor(options: RuntimeServerOptions) {
-    if (options.key.length !== keyLength) throw new Error('The runtime key has the wrong length.');
     this.#options = options;
-    // A copy: the caller wipes its own.
-    this.#keys = [Buffer.from(options.key)];
     this.identity = {
       pid: process.pid,
       protocol: protocolVersion,
       build: options.build,
       startedAt: Date.now(),
     };
-    this.#tls = createTlsServer({
-      ...tlsOptions,
-      handshakeTimeout: options.handshakeMs ?? 5_000,
-      pskCallback: (socket, identity) => {
-        const key = this.#keys.find((candidate) => keyId(candidate) === identity);
-        if (!key) return null;
-        this.#proven.set(socket, key);
-        return key;
-      },
-    });
-    this.#tls.on('secureConnection', (socket) => {
-      this.#serve(socket);
-    });
-    this.#tls.on('tlsClientError', (error, socket) => {
-      this.#log('refused a connection:', error.message);
-      socket.destroy();
-    });
   }
 
   /** Resolves false when another runtime already serves this socket. */
   async start(): Promise<boolean> {
     const claimed = await claimEndpoint(this.#options.paths.socket, (socket) => {
-      this.#accept(socket);
+      this.#serve(socket);
     });
     if (claimed === 'taken') return false;
     this.#release = claimed.release;
@@ -149,18 +112,11 @@ export class RuntimeServer {
     return this.#stopping;
   }
 
-  #accept(raw: Socket): void {
+  #serve(socket: Socket): void {
     if (this.#stopping) {
-      raw.destroy();
+      socket.destroy();
       return;
     }
-    raw.on('error', () => undefined);
-    this.#tls.emit('connection', raw);
-  }
-
-  #serve(socket: TLSSocket): void {
-    const proven = this.#proven.get(socket);
-    let state: 'hello' | 'ready' = 'hello';
     let controller: Controller | undefined;
     const send = (message: RuntimeMessage) => {
       if (!socket.destroyed) socket.write(`${JSON.stringify(message)}\n`);
@@ -170,12 +126,6 @@ export class RuntimeServer {
       socket.end();
       socket.destroy();
     };
-    const timer = setTimeout(() => {
-      if (state !== 'ready') {
-        this.#log('dropped a connection that did not authenticate in time');
-        socket.destroy();
-      }
-    }, this.#options.handshakeMs ?? 5_000);
     socket.on(
       'data',
       lineReader(
@@ -187,13 +137,13 @@ export class RuntimeServer {
             refuse('malformed message');
             return;
           }
-          if (state === 'ready') {
-            controller?.receive(message);
+          if (controller) {
+            controller.receive(message);
             return;
           }
+          // Only a hello takes control: a liveness probe connects and says nothing.
           const parsed = hello.safeParse(message);
-          // A key revoked since this connection's handshake proves nothing any more.
-          if (!parsed.success || !proven || !this.#keys.includes(proven)) {
+          if (!parsed.success) {
             refuse('expected hello');
             return;
           }
@@ -205,29 +155,21 @@ export class RuntimeServer {
             refuse('stopping');
             return;
           }
-          clearTimeout(timer);
-          state = 'ready';
-          // A pending key the app never stored is dropped.
-          const nextKey = randomBytes(keyLength);
-          this.#keys = [proven, nextKey];
-          controller = this.#takeControl(socket, send, nextKey);
+          controller = this.#takeControl(socket, send);
           send({
             t: 'ready',
             runtime: this.identity,
             sessions: [...this.#sessions.values()].map((session) => session.info),
             services: [...this.#services.values()].map(serviceInfo),
-            nextKey: nextKey.toString('hex'),
           });
         },
         () => {
           refuse('message too long');
         },
-        () => (state === 'ready' ? maxLineLength : maxHelloLength),
       ),
     );
     socket.on('error', () => undefined);
     socket.on('close', () => {
-      clearTimeout(timer);
       if (controller && this.#controller === controller) {
         controller.detachAll();
         this.#controller = undefined;
@@ -237,15 +179,9 @@ export class RuntimeServer {
     });
   }
 
-  #takeControl(
-    socket: Socket,
-    send: (message: RuntimeMessage) => void,
-    nextKey: Buffer,
-  ): Controller {
+  #takeControl(socket: Socket, send: (message: RuntimeMessage) => void): Controller {
     const previous = this.#controller;
-    const controller = new Controller(this, socket, send, () => {
-      this.#keys = [nextKey];
-    });
+    const controller = new Controller(this, socket, send);
     this.#controller = controller;
     clearTimeout(this.#idleTimer);
     if (previous) {
@@ -346,19 +282,12 @@ class Controller {
   readonly #runtime: RuntimeServer;
   readonly #socket: Socket;
   readonly send: (message: RuntimeMessage) => void;
-  readonly #rotated: () => void;
   readonly #attachments = new Map<number, TerminalAttachment>();
 
-  constructor(
-    runtime: RuntimeServer,
-    socket: Socket,
-    send: (message: RuntimeMessage) => void,
-    rotated: () => void,
-  ) {
+  constructor(runtime: RuntimeServer, socket: Socket, send: (message: RuntimeMessage) => void) {
     this.#runtime = runtime;
     this.#socket = socket;
     this.send = send;
-    this.#rotated = rotated;
   }
 
   get backlog(): number {
@@ -405,9 +334,6 @@ class Controller {
   #run(request: Call): unknown {
     const runtime = this.#runtime;
     switch (request.op) {
-      case 'rotated':
-        this.#rotated();
-        return null;
       case 'create':
         return runtime.createSession(request).info;
       case 'write':
