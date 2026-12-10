@@ -6,7 +6,6 @@ import type { WorkspaceId } from '@shared/workspace';
 import { openInBrowser } from './browser';
 import { attempt, send, type IpcRouter } from './ipc';
 
-const none = z.tuple([]);
 // Longer than any address that opens, so the refusal is openInBrowser's, in its words.
 const link = z.tuple([z.string().max(65_536)]);
 const notification = z.tuple([
@@ -30,9 +29,6 @@ export function registerAppBridge(
   router: IpcRouter,
   window: () => BrowserWindow | undefined,
 ): void {
-  router.handle(ipc.toggleDevTools, none, () => {
-    window()?.webContents.toggleDevTools();
-  });
   router.handle(ipc.openLink, link, ([address]) => attempt(() => openInBrowser(address)));
   router.on(ipc.notify, notification, ([{ title, body, target }]) => {
     const current = window();
