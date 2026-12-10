@@ -1,28 +1,16 @@
-import { useEffect, useState } from 'react';
 import type { TerminalServer } from '@shared/terminal';
 import type { WorkspaceId } from '@shared/workspace';
+import { usePolled } from '../live';
 import { Glyph } from '../ui/Glyph';
 import styles from './TerminalServers.module.css';
 
-const pollMs = 2_000;
-
 export function useTerminalServers(workspaceId: WorkspaceId, wanted: boolean): TerminalServer[] {
-  const [servers, setServers] = useState<TerminalServer[]>([]);
-  useEffect(() => {
-    if (!wanted) return;
-    let live = true;
-    const read = async () => {
-      const found = await window.disnodo.terminal.servers(workspaceId).catch(() => []);
-      if (live) setServers(found);
-    };
-    void read();
-    const timer = setInterval(() => void read(), pollMs);
-    return () => {
-      live = false;
-      clearInterval(timer);
-    };
-  }, [workspaceId, wanted]);
-  return wanted ? servers : [];
+  const { value } = usePolled(
+    wanted ? workspaceId : undefined,
+    () => window.disnodo.terminal.servers(workspaceId).catch(() => []),
+    2_000,
+  );
+  return value ?? [];
 }
 
 interface TerminalServersProps {
