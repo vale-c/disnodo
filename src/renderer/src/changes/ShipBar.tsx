@@ -5,7 +5,6 @@ import { PullRequestFeedback } from './PullRequestFeedback';
 import { usePolled } from '../live';
 import styles from './ChangesView.module.css';
 
-/** From reviewed work to a pull request: commit everything, push, open it, follow its checks and review. */
 export function ShipBar({
   workspace,
   onFinish,
@@ -13,7 +12,6 @@ export function ShipBar({
 }: {
   workspace: WorkspaceInfo;
   onFinish: (action: 'archive' | 'delete') => void;
-  /** Types text into the workspace's agent; false when none is running. */
   onSendToAgent: (text: string, subject: string) => Promise<boolean>;
 }) {
   const api = window.disnodo.workspaces;
@@ -25,8 +23,7 @@ export function ShipBar({
     },
     15_000,
   );
-  /** Until the developer writes one, the commit says what the workspace is called. */
-  const [written, setMessage] = useState<string>();
+  const [written, setWritten] = useState<string>();
   const message = written ?? workspace.name;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
@@ -34,9 +31,7 @@ export function ShipBar({
   if (!state?.branch) return null;
   const { uncommitted, ahead, pr, github } = state;
   const openPr = pr?.state === 'open' ? pr : null;
-  // Merged with nothing since: the work is done, and the workspace can go.
   const finished = pr?.state === 'merged' && uncommitted === 0 && !(ahead && ahead > 0);
-  // Without GitHub the way ends at the push.
   const wantsPr = github.kind === 'ready' && !openPr && !finished;
   const toPush = !finished && (uncommitted > 0 || ahead === null || ahead > 0);
   const label =
@@ -131,7 +126,7 @@ export function ShipBar({
           value={message}
           spellCheck
           onChange={(event) => {
-            setMessage(event.target.value);
+            setWritten(event.target.value);
           }}
           onKeyDown={(event) => {
             if (event.key === 'Enter' && !busy) void ship();
