@@ -101,6 +101,11 @@ async function makeHome(): Promise<{ home: string; shell: string; project: strin
     JSON.stringify({ run: viteCommand({ root: 'fixtures/preview-app' }) }),
   );
   await writeFile(join(home, 'rc'), "unset PROMPT_COMMAND\nPS1='\\[\\e[2m\\]\\W\\[\\e[0m\\] $ '\n");
+  // A short alias keeps the typed command on one line.
+  await writeFile(
+    join(home, '.gitconfig'),
+    "[alias]\n\tlg = log -16 --format='%C(yellow)%h%C(reset) %<(62,trunc)%s'\n",
+  );
   const shell = join(home, 'bash');
   await writeFile(
     shell,
@@ -165,8 +170,8 @@ for (const theme of ['light', 'dark'] as const) {
       await widenTerminal(page);
       await mkdir(outputDir, { recursive: true });
 
-      await typeInTerminal(page, "git log -16 --format='%C(yellow)%h%C(reset) %<(62,trunc)%s'");
-      await waitForTerminal(page, /toolbar \$ git log[\s\S]+toolbar \$/);
+      await typeInTerminal(page, 'git lg');
+      await waitForTerminal(page, /toolbar \$ git lg[\s\S]+toolbar \$/);
       await page.waitForTimeout(1000);
       await capture(app, page, join(outputDir, `workspace-${theme}.png`));
 
