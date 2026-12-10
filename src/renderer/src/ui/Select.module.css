@@ -113,12 +113,6 @@
   transition: none;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .popup {
-    transition: none;
-  }
-}
-
 .list {
   outline: none;
 }

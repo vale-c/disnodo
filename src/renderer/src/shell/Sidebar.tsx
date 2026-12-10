@@ -30,18 +30,14 @@ interface SidebarProps {
   readonly workspaces: readonly WorkspaceInfo[];
   readonly sessions: readonly TerminalSessionInfo[];
   readonly rows: ReadonlyMap<WorkspaceId, WorkspaceRow>;
-  /** Changed files and lines against the base branch, by workspace. */
   readonly changes: Partial<Record<WorkspaceId, ChangeSummary>>;
   readonly pullRequests: Partial<Record<WorkspaceId, PullRequestInfo>>;
-  /** The keys of the needs the developer has seen; a session's line leaves them out. */
   readonly seen: ReadonlySet<string>;
   readonly selection: Selection | undefined;
   readonly activeSessionId: TerminalSessionId | undefined;
-  /** Sessions that show in a dock's Terminal tab rather than the centre. */
   readonly dockedSessionIds: ReadonlySet<TerminalSessionId>;
   readonly onSelectWorkspace: (id: WorkspaceId) => void;
   readonly onSelectSession: (id: TerminalSessionId) => void;
-  /** What can be done to each object. A row's menu lists all of it, and its buttons run entries of it. */
   readonly actions: RowActions;
   readonly menus: RowMenus;
   readonly rename: RowRename;
@@ -58,15 +54,13 @@ export interface RowActions {
   ) => readonly RowAction<'rename' | 'followUp' | 'handoff' | 'close'>[];
 }
 
-/** The name being edited in its row, and what the field there reports. */
 export interface RowRename {
   readonly target: RenameTarget | undefined;
-  /** Takes the text as the name. False when it is refused and the reason has been said. */
+  /** False when the text is refused and the reason has been said. */
   readonly commit: (text: string) => boolean;
   readonly end: (ending: RenameEnding, of: RenameTarget) => void;
 }
 
-/** The field that stands where the row's name is read, while that name is edited. */
 function renameField({ rename }: SidebarProps, target: RenameTarget, name: string) {
   const edited = rename.target;
   if (edited?.kind !== target.kind || edited.id !== target.id) return undefined;
@@ -84,12 +78,10 @@ function renameField({ rename }: SidebarProps, target: RenameTarget, name: strin
   );
 }
 
-/** The entry a row's own button runs, when the object offers it now. */
 function pick<Id extends string>(actions: readonly RowAction<Id>[], id: Id) {
   return actions.find((action) => action.id === id);
 }
 
-/** The menu state of the row called `row`. */
 function menuOf({ menus }: SidebarProps, row: string) {
   return {
     open: menus.row === row,
@@ -102,10 +94,7 @@ function menuOf({ menus }: SidebarProps, row: string) {
   };
 }
 
-/**
- * Projects, their workspaces, and the sessions of the selected workspace.
- * The tree keeps the order work was created in, so nothing moves on its own.
- */
+/** Projects, their workspaces, and the selected workspace's sessions, in creation order. */
 export function Sidebar(props: SidebarProps) {
   const { projects, workspaces, rows, selection, onAddProject, onOpenPalette } = props;
   const paletteShortcut = shortcutLabel('palette.toggle');
@@ -369,7 +358,6 @@ function WorkspaceRowContent({
 }: {
   readonly change?: ChangeSummary | undefined;
   readonly pullRequest?: PullRequestInfo | undefined;
-  /** The workspace's name, or the field it is edited in. */
   readonly title: ReactNode;
   readonly row: WorkspaceRow;
   readonly needs: readonly Need[];
@@ -486,7 +474,6 @@ function TopNeed({ need }: { readonly need: Need }) {
   );
 }
 
-/** Each stage has a mark besides its colour. */
 const stageMarks = {
   open: '',
   pending: ' …',
@@ -496,7 +483,6 @@ const stageMarks = {
   closed: ' closed',
 } as const;
 
-/** The branch's pull request as a number whose colour and mark say where it stands. */
 function PullRequestMark({ pr }: { readonly pr: PullRequestInfo }) {
   const stage =
     pr.state !== 'open'
@@ -525,7 +511,7 @@ function PullRequestMark({ pr }: { readonly pr: PullRequestInfo }) {
   );
 }
 
-/** A workspace's name. An attempt's agent stays whole while its task gives way. */
+/** An attempt's agent stays whole while its task gives way. */
 function WorkspaceName({ name }: { readonly name: string }) {
   const attempt = splitAttempt(name);
   if (!attempt) return <span className={styles.itemTitle}>{name}</span>;
