@@ -12,32 +12,19 @@ import styles from './TerminalView.module.css';
 
 interface TerminalViewProps {
   readonly sessionId: TerminalSessionId;
-  /**
-   * The one terminal on screen holds the keyboard. A hidden terminal stays mounted, keeping its
-   * screen and scroll position.
-   */
+  /** A hidden terminal stays mounted, keeping its screen and scroll. */
   readonly shown: boolean;
-  /** Takes keyboard focus whenever this changes while it is shown. */
   readonly focusRequest: number;
-  /** Takes the keyboard on arriving too (default). Otherwise only a new request moves it. */
   readonly focusOnShow?: boolean;
-  /** The user followed a link in the output. The runtime decides whether it opens. */
   readonly onOpenLink: (address: string) => void;
 }
 
-/**
- * A link is followed with the platform's command key held. A plain click stays with the
- * program on screen, which may ask for the mouse, and with selecting text.
- */
+// A plain click stays with the program (which may take the mouse) and with selecting text.
 const followsLink = (event: MouseEvent) => (platform === 'darwin' ? event.metaKey : event.ctrlKey);
 const followGesture = platform === 'darwin' ? '⌘ click' : 'Ctrl+click';
-/** How much of an address after its host the note shows. The host is always shown whole. */
 const shownAfterHost = 160;
 
-/**
- * The link under the pointer: the address it opens, in three parts so that the host can be
- * told from what surrounds it, and whether the pointer is in the lower half of the terminal.
- */
+/** The link under the pointer, split so the host stands out. */
 interface HoveredLink {
   readonly scheme: string;
   readonly host: string;
@@ -45,11 +32,9 @@ interface HoveredLink {
   readonly low: boolean;
 }
 
-/** The terminal's font: the chosen monospace family, then the usual fallbacks. */
 const monoFamily = () =>
   `${getComputedStyle(document.documentElement).getPropertyValue('--font-mono').trim()}, "JetBrainsMono Nerd Font", "SF Mono", Menlo, "Cascadia Mono", Consolas, "DejaVu Sans Mono", monospace`;
 
-/** Reads the terminal palette from the active CSS tokens. */
 function readTheme(): ITheme {
   const style = getComputedStyle(document.documentElement);
   const token = (name: string) => style.getPropertyValue(`--terminal-${name}`).trim();
@@ -78,10 +63,7 @@ function readTheme(): ITheme {
   };
 }
 
-/**
- * A real terminal bound to a runtime session. Output is written straight into
- * xterm.js and acknowledged once parsed; nothing streams through React state.
- */
+/** Output is written straight into xterm and acknowledged once parsed; none passes through React state. */
 export function TerminalView(props: TerminalViewProps) {
   const { sessionId, shown, focusRequest, focusOnShow = true, onOpenLink } = props;
   const mountedRequest = useRef(focusRequest);
@@ -94,7 +76,6 @@ export function TerminalView(props: TerminalViewProps) {
     if (followsLink(event)) onOpenLink(uri);
   });
   const hoverLink = useEffectEvent((event: MouseEvent, uri: string) => {
-    // The address as it would open, which is not always the text on screen.
     const address = webAddress(uri);
     const container = containerRef.current;
     if (address === undefined || !container) return;
@@ -106,7 +87,6 @@ export function TerminalView(props: TerminalViewProps) {
       scheme,
       host,
       rest: rest.length > shownAfterHost ? `${rest.slice(0, shownAfterHost)}…` : rest,
-      // The note takes the half the pointer is not in, so it is never under it.
       low: event.clientY > (top + bottom) / 2,
     });
   });
@@ -137,15 +117,13 @@ export function TerminalView(props: TerminalViewProps) {
       scrollback: 5_000,
       macOptionIsMeta: true,
       theme: readTheme(),
-      // Required by the Unicode width API.
       allowProposedApi: true,
-      // Links a program marks as such. xterm leaves out every scheme but http and https.
+      // xterm opens only http and https links of its own accord.
       linkHandler: links,
     });
     enableUnicode11(terminal);
     const fit = new FitAddon();
     terminal.loadAddon(fit);
-    // Addresses a program only prints.
     terminal.loadAddon(new WebLinksAddon(links.activate, links));
     terminal.open(container);
     terminalRef.current = terminal;
@@ -189,7 +167,7 @@ export function TerminalView(props: TerminalViewProps) {
       }),
     ];
     terminal.attachCustomKeyEventHandler((event) => clipboardShortcut(terminal, event));
-    // Ctrl+Shift+C copies a selection before it inspects the preview (see App).
+    // App reads data-selection so Ctrl+Shift+C copies before it inspects the preview.
     subscriptions.push(
       terminal.onSelectionChange(() => {
         container.toggleAttribute('data-selection', terminal.hasSelection());
@@ -229,17 +207,14 @@ export function TerminalView(props: TerminalViewProps) {
     terminal.options.theme = readTheme();
     terminal.options.fontFamily = monoFamily();
     terminal.options.fontSize = appearance.monoSize;
-    // A new font or size changes the cell, so the same box holds other columns and rows.
     refit.current?.();
   }, [paintVersion, appearance.monoSize]);
 
-  // Chromium takes focus from a hidden element only at the next frame. Keys that
-  // arrive before then would reach this session while another workspace is shown.
+  // Chromium drops focus from a hidden element only next frame; keys before then would reach this session.
   useLayoutEffect(() => {
     if (!shown) terminalRef.current?.blur();
   }, [shown]);
 
-  // Only on arriving or on request.
   useEffect(() => {
     if (shown && (focusOnShow || focusRequest !== mountedRequest.current)) {
       terminalRef.current?.focus();

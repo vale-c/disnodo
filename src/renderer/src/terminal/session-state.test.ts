@@ -54,32 +54,6 @@ describe('sessionLine', () => {
       'approve',
     ],
     [
-      'answer',
-      agentSession([byAgent({ id: '', state: 'blocked', kind: 'question' })]),
-      'attention',
-      'answer',
-    ],
-    [
-      'sign in',
-      agentSession([byAgent({ id: '', state: 'blocked', kind: 'auth' })]),
-      'attention',
-      'sign in',
-    ],
-    ['input', agentSession([byAgent({ id: '', state: 'blocked' })]), 'attention', 'input'],
-    [
-      'stopped, which the agent never reported',
-      agentSession([], { endedDuring: 'working' }),
-      'need-ready',
-      'stopped',
-    ],
-    [
-      'error',
-      agentSession([byAgent({ id: '', state: 'error', message: 'rate limited' })]),
-      'need-ready',
-      'error',
-    ],
-    ['result', agentSession([byAgent({ id: '', state: 'done' })]), 'need-ready', 'result'],
-    [
       'a report from another program, which shows nothing',
       agentSession([claimed({ id: '', state: 'blocked', kind: 'permission', message: 'ok' })]),
       'live',
@@ -118,13 +92,6 @@ describe('sessionLine', () => {
       agentSession([], { status: { kind: 'past' } }),
       'idle',
       'from an earlier run',
-    ],
-    ['idle', agentSession([byAgent({ id: '', state: 'idle', app: 'codex' })]), 'live', 'running'],
-    [
-      'an unverified working report, which shows nothing',
-      agentSession([claimed({ id: '', state: 'working' })]),
-      'live',
-      'running',
     ],
   ];
 

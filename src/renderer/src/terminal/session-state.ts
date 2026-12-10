@@ -15,16 +15,12 @@ export interface SessionLine {
   readonly text: string;
 }
 
-/** A past session was kept without its screen, so there is no terminal to show. */
+/** A past session was kept without its screen. */
 export function hasScreen(session: TerminalSessionInfo): boolean {
   return session.status.kind !== 'past';
 }
 
-/**
- * The session a workspace shows: the one it last showed, else one with a
- * screen, else what an earlier run left. Past sessions are listed first, and
- * closing a terminal should land on another terminal while there is one.
- */
+/** Past sessions are listed first, so closing a terminal lands on another terminal while there is one. */
 export function sessionToShow(
   sessions: readonly TerminalSessionInfo[],
   lastShown: TerminalSessionId | undefined,
@@ -39,7 +35,6 @@ export const needGlyphs: Record<NeedLevel, GlyphState> = {
   ready: 'need-ready',
 };
 
-/** Empty when it waits or does nothing. */
 export function activityText(activity: Activity): string {
   switch (activity.kind) {
     case 'working':
@@ -50,7 +45,6 @@ export function activityText(activity: Activity): string {
   }
 }
 
-/** A short, factual line. A finished turn says "result", never "done". */
 export function sessionLine(
   session: TerminalSessionInfo,
   seen: ReadonlySet<string> = new Set(),
@@ -69,13 +63,12 @@ export function sessionLine(
     const { level, word } = needKinds[need.kind];
     return { glyph: needGlyphs[level], text: word };
   }
-  // Never "running": a past session with nothing left has only where it is from to say.
+  // Never "running": a past session is not.
   if (status.kind === 'past') return { glyph: 'idle', text: 'from an earlier run' };
   const activity = sessionActivity(session);
   switch (activity.kind) {
     case 'working':
       return { glyph: 'active', text: activityText(activity) };
-    // An agent that waits always has a blocked need, which spoke above.
     case 'waiting':
     case 'none':
       return { glyph: 'live', text: 'running' };
