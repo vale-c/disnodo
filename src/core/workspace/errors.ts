@@ -1,2 +1,2 @@
-/** A request the user can act on: a refused folder or name, a stale recipe, a missing checkout. */
+/** A refusal the user can act on. */
 export class WorkspaceError extends Error {}
