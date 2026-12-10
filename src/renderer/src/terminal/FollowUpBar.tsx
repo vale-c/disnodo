@@ -6,41 +6,31 @@ import { IconButton } from '../ui/IconButton';
 import { Kbd } from '../ui/Kbd';
 import styles from './FollowUpBar.module.css';
 
-/** A message waiting for the agent to be ready for its next prompt. */
 export interface FollowUp {
   readonly id: string;
   readonly text: string;
 }
 
 interface FollowUpBarProps {
-  /** The agent's name, as the field and the line say it. */
   readonly agent: string;
   readonly queue: readonly FollowUp[];
-  /** Whether the agent takes a prompt now, or why what is queued waits. */
   readonly gate: FollowUpGate;
-  /** Whether the field shows: while composing, or always when nothing is queued. */
   readonly composing: boolean;
   readonly draft: string;
-  /** What Disnodo sent to this workspace's agents, oldest first: Up recalls it. */
+  /** Oldest first; Up recalls it. */
   readonly history: readonly string[];
-  /** The developer just asked for the field: it takes the keyboard, then says so. */
   readonly wantsFocus: boolean;
   readonly onFocused: () => void;
-  /** The item being edited, held from sending meanwhile. */
+  /** Held from sending while edited. */
   readonly editing: string | undefined;
   readonly onDraft: (text: string) => void;
   readonly onQueue: (text: string) => void;
   readonly onEdit: (id: string | undefined) => void;
   readonly onReplace: (id: string, text: string) => void;
   readonly onRemove: (id: string) => void;
-  /** Esc in an empty field: the keyboard goes back to the terminal. */
   readonly onClose: () => void;
 }
 
-/**
- * Under an agent's terminal: messages for the agent's next prompts, sent one at a time when it
- * says it is ready, and a field to write the next one. The terminal stays the agent's own.
- */
 export function FollowUpBar({
   agent,
   queue,
@@ -59,7 +49,6 @@ export function FollowUpBar({
   onClose,
 }: FollowUpBarProps) {
   const field = useRef<HTMLTextAreaElement>(null);
-  /** Where Up and Down are in the history, and the draft they set aside. */
   const [recall, setRecall] = useState<{ index: number; stash: string }>();
 
   useEffect(() => {
@@ -219,7 +208,7 @@ function EditItem({
   readonly onCancel: () => void;
 }) {
   const [value, setValue] = useState(text);
-  /** Ended by a key: the blur that follows changes nothing more. */
+  // A key ends the edit; the blur that follows must not save again.
   const ended = useRef(false);
   const end = (action: () => void) => {
     if (ended.current) return;
@@ -230,7 +219,6 @@ function EditItem({
     <textarea
       className={styles.field}
       aria-label="Edit follow-up"
-      // The developer asked to edit it, so the keyboard goes there.
       autoFocus
       rows={1}
       maxLength={32_000}

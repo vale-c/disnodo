@@ -17,7 +17,7 @@
   height: 100%;
 }
 
-/* Padding belongs on .xterm: FitAddon subtracts it there, but would count padding on the parent as room for cells. */
+/* FitAddon subtracts padding on .xterm but counts it on the parent as room for cells. */
 .viewport :global(.xterm) {
   height: 100%;
   padding: var(--space-2) 0 var(--space-1) var(--space-3);
@@ -27,11 +27,7 @@
   background: transparent !important;
 }
 
-/*
- * Where the link under the pointer leads and how to follow it. Laid over the output, so the
- * terminal keeps its size, in the half the pointer is not in. It wraps and is never cut, so
- * the host is read whole. The view shortens what follows the host.
- */
+/* Laid over the output in the half the pointer is not in; wraps so the host is read whole. */
 .link {
   position: absolute;
   bottom: 0;
