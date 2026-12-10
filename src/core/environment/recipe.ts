@@ -6,18 +6,11 @@ import type { DatabaseSync } from 'node:sqlite';
 import { z } from 'zod';
 import type { RecipeDraft } from '@shared/workspace';
 
-/** Where a project describes its environment, relative to its trusted root. */
 export const recipePath = '.disnodo/environment.json';
 
-/** Far more than any recipe needs; reading stops here. */
 const recipeLimit = 64 * 1024;
 
-/**
- * What a reviewer could not see: line breaks and other control characters,
- * format characters such as bidirectional overrides, characters that draw
- * nothing, and any blank but the plain space, which could pad the rest of a
- * command out of sight.
- */
+/** What a reviewer could not see: control and format characters (bidi overrides), characters that draw nothing, and any blank but a plain space, which could pad a command out of sight. */
 const hidden = /[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\u2800]|[^\S ]/u;
 
 const visibleLine = (subject: string) =>
@@ -27,22 +20,17 @@ const visibleLine = (subject: string) =>
 
 const recipeSchema = z
   .object({
-    /** Prepares a fresh workspace, e.g. installs dependencies. */
     setup: visibleLine('setup').trim().min(1).optional(),
-    /** Starts the development service; receives PORT and DISNODO_PORT_* variables. */
     run: visibleLine('run').trim().min(1).optional(),
-    /** Untracked files to copy from the project into each workspace, e.g. ".env". */
     files: z.array(visibleLine('file paths').min(1)).default([]),
   })
   .strict();
 
-/** The recipe `input` describes; throws with the first problem, in words. */
 function parseSchema(input: unknown): z.infer<typeof recipeSchema> {
   const result = recipeSchema.safeParse(input);
   if (result.success) return result.data;
   const [issue] = result.error.issues;
   if (!issue) throw new Error('The recipe is not valid');
-  // Messages of our own name their subject.
   const prefix =
     issue.code === 'custom' || issue.path.length === 0 ? '' : `${issue.path.join('.')}: `;
   throw new Error(`${prefix}${issue.message}`, { cause: result.error });
@@ -55,26 +43,21 @@ export interface Recipe {
 }
 
 declare const approvedBrand: unique symbol;
-/** A recipe the user has approved, exactly as it will run. */
+/** A recipe the user approved, exactly as it will run. */
 export type ApprovedRecipe = Recipe & { readonly [approvedBrand]: true };
 
 export interface LoadedRecipe {
   readonly recipe: Recipe;
-  /** Identifies the recipe's exact commands and files; any change needs new approval. */
+  /** Any change to the commands or files needs a new approval. */
   readonly fingerprint: string;
 }
 
-/** The recipe file as last read: its exact bytes' hash, or null when absent. */
+/** The hash of the file's exact bytes, or null when absent. */
 export type RecipeRevision = string | null;
 
-/** A recipe changed on disk after the user last saw it. */
 export class RecipeConflictError extends Error {}
 
-/**
- * Reads the recipe from the project's trusted root, the main checkout, never
- * from a workspace an agent could edit, with the revision it was read at.
- * `loaded` is undefined when the project has none; a malformed recipe throws.
- */
+/** Read from the trusted project root, never a workspace an agent could edit. `loaded` is undefined when there is none; a malformed recipe throws. */
 export async function readRecipeFile(
   projectRoot: string,
 ): Promise<{ readonly revision: RecipeRevision; readonly loaded: LoadedRecipe | undefined }> {
@@ -83,7 +66,6 @@ export async function readRecipeFile(
   return { revision: revisionOf(text), loaded: parseRecipe(text) };
 }
 
-/** The revision of the recipe file as it is now, valid or not. */
 export async function recipeRevision(projectRoot: string): Promise<RecipeRevision> {
   const text = await readRecipe(join(projectRoot, recipePath));
   return text === undefined ? null : revisionOf(text);
@@ -97,7 +79,7 @@ function parseRecipe(text: string): LoadedRecipe {
     const detail = error instanceof Error ? error.message : String(error);
     throw new Error(`${recipePath} is not a valid environment recipe: ${detail}`, { cause: error });
   }
-  // Frozen, so the value that was approved is exactly the value that runs.
+  // Frozen: what was approved is what runs.
   const recipe: Recipe = Object.freeze({ ...parsed, files: Object.freeze([...parsed.files]) });
   return { recipe, fingerprint: fingerprintOf(recipe) };
 }
@@ -106,7 +88,6 @@ function revisionOf(text: string): string {
   return createHash('sha256').update(text).digest('hex');
 }
 
-/** The recipe a draft describes; empty commands are left out. */
 export function recipeFromDraft(draft: RecipeDraft): Recipe {
   const parsed = parseSchema({
     ...(draft.setup.trim() ? { setup: draft.setup } : {}),
@@ -120,12 +101,7 @@ export function draftOf(recipe: Recipe): RecipeDraft {
   return { setup: recipe.setup ?? '', run: recipe.run ?? '', files: [...recipe.files] };
 }
 
-/**
- * Writes `recipe` to the project's recipe file, but only if the file is still
- * at `expected`, the revision the user edited. The file is replaced by a
- * rename, so a reader never sees half of it, and neither the file nor its
- * directory may be a symlink. Returns what was written, as read back.
- */
+/** Writes the recipe only if the file is still at `expected`, by rename so a reader never sees half of it; the file and its directory may not be symlinks. */
 export async function saveRecipe(
   projectRoot: string,
   recipe: Recipe,
@@ -167,18 +143,13 @@ export async function saveRecipe(
   return parseRecipe(text);
 }
 
-/** Identifies what setup depends on: its command and the files it copies. */
 export function setupFingerprintOf(recipe: Recipe): string {
   return createHash('sha256')
     .update(JSON.stringify([recipe.setup ?? null, recipe.files]))
     .digest('hex');
 }
 
-/**
- * The recipe's text, read from a regular file and at most `recipeLimit`
- * bytes. Repository content is read before anything is approved, so a
- * symlink, device or oversized file is refused rather than read.
- */
+/** Read before anything is approved, so a symlink, device or oversized file is refused. */
 async function readRecipe(file: string): Promise<string | undefined> {
   let handle: FileHandle;
   try {
@@ -211,7 +182,6 @@ function fingerprintOf(recipe: Recipe): string {
   return createHash('sha256').update(canonical).digest('hex');
 }
 
-/** Which recipe fingerprints each project's user has approved. */
 export class RecipeApprovals {
   readonly #db: DatabaseSync;
 
@@ -219,7 +189,6 @@ export class RecipeApprovals {
     this.#db = db;
   }
 
-  /** The recipe, if this exact version was approved for the project. */
   approved(projectId: string, loaded: LoadedRecipe): ApprovedRecipe | undefined {
     const row = this.#db
       .prepare('SELECT 1 FROM recipe_approvals WHERE project_id = ? AND fingerprint = ?')
@@ -227,7 +196,6 @@ export class RecipeApprovals {
     return row ? (loaded.recipe as ApprovedRecipe) : undefined;
   }
 
-  /** Whether any version of the project's recipe was ever approved. */
   hasAny(projectId: string): boolean {
     return Boolean(
       this.#db
@@ -236,7 +204,6 @@ export class RecipeApprovals {
     );
   }
 
-  /** Drops every approval the project's recipes were given. */
   forget(projectId: string): void {
     this.#db.prepare('DELETE FROM recipe_approvals WHERE project_id = ?').run(projectId);
   }

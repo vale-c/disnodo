@@ -18,7 +18,6 @@ export const gitEnv: NodeJS.ProcessEnv = {
   GIT_COMMITTER_EMAIL: 'test@disnodo.invalid',
 };
 
-/** An HTTP service that reports where it runs and the copied secret. */
 const serverSource = `
 import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
@@ -42,7 +41,6 @@ export interface Fixture {
   remove(): Promise<void>;
 }
 
-/** A disposable repository with a committed service and an ignored .env. */
 export async function createFixture(): Promise<Fixture> {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'disnodo-env-')));
   const project = join(root, 'project');
@@ -92,19 +90,9 @@ export async function hashFile(path: string): Promise<string> {
     .digest('hex');
 }
 
-export function isAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
-}
+export { exists as isAlive } from '../process/inspect';
 
-/**
- * Asks the OS for a currently free port on `host`. Nothing reserves it: a
- * caller must still handle a bind failure.
- */
+/** Nothing reserves the port: a caller must still handle a bind failure. */
 export async function findFreePort(host = '127.0.0.1'): Promise<number> {
   const server = createServer();
   await new Promise<void>((resolve, reject) => {
