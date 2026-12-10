@@ -793,27 +793,6 @@ PATH='${path}' exec git "$@"
     expect(existsSync(created.path)).toBe(false);
   });
 
-  it('starts a workspace from a commit another checkout names', async () => {
-    const { manager, project } = await approvedProject();
-    const first = await manager.createWorkspace(project.id, { name: 'first' });
-    await writeFile(join(first.path, 'step-one.txt'), 'done\n');
-    await git(['add', 'step-one.txt'], { cwd: first.path, env: gitEnv });
-    await git(['commit', '-qm', 'step one'], { cwd: first.path, env: gitEnv });
-    const next = await manager.createWorkspace(
-      project.id,
-      { name: 'next', branch: { kind: 'new', from: 'HEAD' } },
-      first.path,
-    );
-    expect(existsSync(join(next.path, 'step-one.txt'))).toBe(true);
-    await expect(
-      manager.createWorkspace(
-        project.id,
-        { name: 'nowhere', branch: { kind: 'new', from: 'no-such' } },
-        first.path,
-      ),
-    ).rejects.toThrow(/no-such names no commit/);
-  });
-
   it('refuses to discard a file whose contents changed since the user looked', async () => {
     const { manager, project } = await approvedProject();
     const created = await manager.createWorkspace(project.id, { name: 'edited' });

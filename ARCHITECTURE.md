@@ -41,10 +41,6 @@ What a session still owes the developer (a finished turn, an error, a resumable 
 
 ## Agents
 
-`src/shared/agents.ts` is the one table of agent CLIs: adding a provider is one entry, and IPC schemas and settings derive from it. Disnodo runs each CLI natively, never bypasses its permissions and stores only the reference it needs to resume.
+`src/shared/agents.ts` is the one table of agent CLIs: adding a provider is one entry, and IPC schemas and settings derive from it. Disnodo runs each CLI natively, never bypasses its permissions and stores only the reference it needs to resume. Text is typed only into the agent Disnodo launched.
 
 Agent status comes from OSC 7501, the Program Status Protocol, which Claude Code and Codex write. Any program can write a report, so a report counts only while the launch shell (`<shell> -i -c '<agent>; exec <shell>' disnodo-agent`, with `exit` in place of `exec <shell>` when it reopens a conversation) still has its original command line, checked through `/proc` or `ps`. Other reports are kept as unverified and show nothing. Silence never counts as done. Screen scraping, titles and idle guesses were rejected: they read presentation, not intent.
-
-## Delegation
-
-Delegation is a command, not a protocol. `disnodo` (`src/main/cli.ts`) sends one JSON request over a `0600` Unix socket. Each terminal gets a random token in `DISNODO_SESSION`; Disnodo keeps only its SHA-256, in memory, and a token reaches only the work its own session delegated, while the process it was issued to runs. Delegation links are keyed by session, so a reopened session keeps its delegated work under a new token; a reopened Codex session gives it up, since its id is found in Codex's files rather than assigned. That keeps cooperating agents apart, not hostile ones, which can read another terminal's environment. A delegate counts as finished only on its agent's word. Text is typed only into the agent Disnodo launched. There is no hierarchy, queue or workflow engine.

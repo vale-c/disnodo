@@ -30,7 +30,6 @@ export interface CreateTerminalOptions {
   readonly createdAt?: number | undefined;
   readonly givenName?: string | undefined;
   readonly baseEnv?: NodeJS.ProcessEnv;
-  readonly env?: Readonly<Record<string, string>>;
 }
 
 export type ResumeIdFinder = (query: {
@@ -88,7 +87,7 @@ export class TerminalHost {
         createdAt: options.createdAt,
         givenName: options.givenName,
         cwd: options.cwd,
-        env: { ...terminalEnvironment(options.baseEnv ?? this.#options.baseEnv), ...options.env },
+        env: terminalEnvironment(options.baseEnv ?? this.#options.baseEnv),
         workspaceId: options.workspaceId,
       },
       options.size,

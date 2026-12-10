@@ -73,6 +73,8 @@ const migrations: readonly string[] = [
   // Every terminal ends with the app now, so neither tokens nor the keep-running choice outlive it.
   `DROP TABLE IF EXISTS delegation_tokens;
    DELETE FROM preferences WHERE key = 'persistent-sessions';`,
+  // Delegation was removed; its rows and index go with its table.
+  `DROP TABLE IF EXISTS delegations;`,
 ];
 
 export const schemaVersion = migrations.length;
