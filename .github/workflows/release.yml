@@ -1,6 +1,6 @@
 name: Release
 
-# By hand: a development AppImage of the ref, kept two days. A tag vX.Y.Z[-alpha|beta|rc.N] on
+# By hand: a development build of the ref, kept two days. A tag vX.Y.Z[-alpha|beta|rc.N] on
 # master: every package, the full test suite once, checksums and a draft release.
 on:
   push:
@@ -73,25 +73,17 @@ jobs:
         run: pnpm check && pnpm playwright test
 
       - name: Package
-        run: >
-          pnpm electron-builder --linux AppImage ${{ env.RELEASE == 'true' && 'tar.gz' || '' }}
-          --${{ matrix.arch }} --publish never
+        run: pnpm electron-builder --linux tar.gz --${{ matrix.arch }} --publish never
 
-      - name: Run the AppImage
-        run: |
-          # The AppImage runtime mounts itself with FUSE 2, as on a user's machine.
-          if ! ldconfig -p | grep -q libfuse.so.2; then
-            sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends libfuse2t64
-          fi
-          DISNODO_TEST_PACKAGED=1 DISNODO_PACKAGED_EXECUTABLE="$(ls release/*.AppImage)" \
-            pnpm playwright test e2e/packaged.spec.ts
+      - name: Run the packaged app
+        run: DISNODO_TEST_PACKAGED=1 pnpm playwright test e2e/packaged.spec.ts
 
       - name: Keep the development build
         if: github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v4
         with:
           name: disnodo-linux-${{ matrix.arch }}
-          path: release/*.AppImage
+          path: release/*.tar.gz
           if-no-files-found: error
           retention-days: 2
           compression-level: 0
@@ -101,9 +93,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: release-linux-${{ matrix.arch }}
-          path: |
-            release/*.AppImage
-            release/*.tar.gz
+          path: release/*.tar.gz
           if-no-files-found: error
           retention-days: 1
           compression-level: 0
@@ -144,4 +134,4 @@ jobs:
           gh release create "$GITHUB_REF_NAME" packages/* \
             --repo "$GITHUB_REPOSITORY" --verify-tag --draft --prerelease="$prerelease" \
             --title "Disnodo ${GITHUB_REF_NAME#v}" --generate-notes \
-            --notes "Linux AppImage and tar.gz for x64 and arm64. Check a download with \`sha256sum --check --ignore-missing SHA256SUMS.txt\`."
+            --notes "Linux tar.gz for x64 and arm64; extract each version to a folder of its own. Check a download with \`sha256sum --check --ignore-missing SHA256SUMS.txt\`."

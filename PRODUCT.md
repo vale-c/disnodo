@@ -39,4 +39,4 @@ A proprietary agent, a general-purpose IDE (the file editor stays a one-file qui
 4. **Provider coverage.** Native status and resume for Antigravity, OpenCode and Grok Build.
 5. **Distribution.** Signed builds with in-app updates. Publishing a release needs the owner's go-ahead.
 
-Next architectural direction, after that: make the persistent session runtime the default, then remote workspaces over the system `ssh` with strict host verification and no stored credentials.
+Next architectural direction, after that: remote workspaces over the system `ssh` with strict host verification and no stored credentials. Windows waits for demand.

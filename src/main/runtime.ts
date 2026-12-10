@@ -1,10 +1,5 @@
 // The persistent session runtime, started detached in Node mode. It must not import Electron.
-import { accessSync, constants } from 'node:fs';
-import {
-  closeInherited,
-  inheritableDescriptors,
-  type Descriptor,
-} from '../core/runtime/descriptors';
+import { closeInherited, type Descriptor } from '../core/runtime/descriptors';
 import { runtimePaths } from '../core/runtime/endpoint';
 import { RuntimeServer } from '../core/runtime/runtime-server';
 
@@ -26,45 +21,7 @@ function closeWhatTheAppLeft(): void {
   log('closed', closeInherited(descriptors), 'descriptors left open by the app');
 }
 
-/** Under an AppImage, closes every descriptor an exec would pass on, then becomes the private copy's runtime. */
-function handOff(): void {
-  const copy = process.env['DISNODO_RUNTIME_EXEC'];
-  if (!copy) return;
-  delete process.env['DISNODO_RUNTIME_EXEC'];
-  delete process.env['DISNODO_RUNTIME_INHERITED'];
-  // The app's AppImage set these for itself; the copy sets its own.
-  const appDir = process.env['APPDIR'];
-  delete process.env['APPDIR'];
-  delete process.env['APPIMAGE'];
-  delete process.env['ARGV0'];
-  delete process.env['OWD'];
-  const libraries = process.env['LD_LIBRARY_PATH']
-    ?.split(':')
-    .filter(
-      (dir) =>
-        dir !== '' && (appDir === undefined || (dir !== appDir && !dir.startsWith(`${appDir}/`))),
-    );
-  if (libraries?.length) process.env['LD_LIBRARY_PATH'] = libraries.join(':');
-  else delete process.env['LD_LIBRARY_PATH'];
-  if (process.execve === undefined) throw new Error('this Electron cannot replace its process');
-  // A failed exec aborts Electron with a core dump; refuse a missing or noexec copy here instead.
-  accessSync(copy, constants.X_OK);
-  log('becomes', copy);
-  // Including the asar and V8 snapshot this process opened itself; only the log goes along.
-  closeInherited(inheritableDescriptors([]));
-  process.execve(
-    copy,
-    [
-      copy,
-      '-e',
-      `require(require('path').join(process.resourcesPath, 'app.asar/out/main/runtime.js'))`,
-    ],
-    process.env,
-  );
-}
-
 async function main(): Promise<void> {
-  handOff();
   closeWhatTheAppLeft();
   const dir = process.env['DISNODO_RUNTIME_DIR'];
   if (!dir) throw new Error('DISNODO_RUNTIME_DIR is not set');
