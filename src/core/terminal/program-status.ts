@@ -85,7 +85,9 @@ export function parseProgramReport(body: string): ProgramReport | undefined {
         record: { ...common, state, ...(isBlockedKind(kind) && { kind }), ...withProgress },
       };
     }
-    default:
+    case 'idle':
+    case 'done':
+    case 'error':
       return { kind: 'set', record: { ...common, state } };
   }
 }

@@ -360,7 +360,14 @@ function outcome(result: StartResult | SetupResult | Refusal): StartOutcome {
     case 'needs-approval':
     case 'no-run-command':
       return result.kind;
-    default:
+    case 'started':
+    case 'already-running':
+    case 'ports-still-bound':
+    case 'not-prepared':
+    case 'ready':
+    case 'failed':
+    case 'cancelled':
+    case 'service-running':
       return 'started';
   }
 }
