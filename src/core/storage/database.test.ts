@@ -59,9 +59,8 @@ const releases = [
       db.exec(schema1);
     },
     migrated: (db: DatabaseSync) => {
-      expect(db.prepare('SELECT workspace_id, block FROM port_leases').all()).toEqual([
-        { workspace_id: 'w1', block: 3 },
-      ]);
+      expect(names(db, 'port_leases')).toEqual([]);
+      expect(names(db, 'recipe_approvals')).toEqual([{ name: 'recipe_approvals' }]);
     },
     copy: (db: DatabaseSync) => {
       expect(db.prepare('SELECT workspace_id, block FROM port_leases').all()).toEqual([
@@ -221,6 +220,35 @@ describe('openDatabase', () => {
     const backup = new DatabaseSync(`${file}.schema-8.bak`, { readOnly: true });
     expect(backup.prepare('SELECT workspace_id FROM delegations').all()).toEqual([
       { workspace_id: 'w1' },
+    ]);
+    backup.close();
+  });
+
+  it('drops the port leases and keeps the workspaces they named', async () => {
+    const file = await stateFile();
+    const before = openDatabase(file);
+    before.exec(`
+      INSERT INTO projects VALUES ('p', '/repo', 'repo', 1);
+      INSERT INTO workspaces (id, project_id, name, branch, path, base_commit, created_at)
+        VALUES ('w1', 'p', 'Fix login', 'fix-login', '/w/fix-login', 'x', 1);
+      CREATE TABLE port_leases (
+        workspace_id TEXT PRIMARY KEY,
+        block INTEGER NOT NULL UNIQUE,
+        created_at INTEGER NOT NULL
+      );
+      INSERT INTO port_leases VALUES ('w1', 3, 2);
+      PRAGMA user_version = 10;`);
+    before.close();
+
+    const db = openDatabase(file);
+    expect(names(db, 'port_leases')).toEqual([]);
+    expect(db.prepare('SELECT id, name FROM workspaces').all()).toEqual([
+      { id: 'w1', name: 'Fix login' },
+    ]);
+    db.close();
+    const backup = new DatabaseSync(`${file}.schema-10.bak`, { readOnly: true });
+    expect(backup.prepare('SELECT workspace_id, block FROM port_leases').all()).toEqual([
+      { workspace_id: 'w1', block: 3 },
     ]);
     backup.close();
   });

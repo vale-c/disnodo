@@ -53,8 +53,6 @@ export function toolbarStatus({
       return { glyph, text: 'Stopping', label: 'stopping' };
     case 'exited':
       return { glyph, text: 'Exited', label: 'exited' };
-    case 'port-conflict':
-      return { glyph, text: 'Ports in use', label: 'ports in use' };
     case 'ports-still-bound':
       return { glyph, text: 'Ports still held', label: 'ports held' };
   }

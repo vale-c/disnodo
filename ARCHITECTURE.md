@@ -8,7 +8,7 @@ Electron, React, strict TypeScript, Vite and pnpm. xterm.js and node-pty run rea
 
 - The renderer owns presentation and UI preferences. It mirrors no domain state: it sends commands and receives coarse invalidations. Terminal data streams outside React state.
 - `src/main` owns windows, preview views and platform facilities, and keeps IPC handlers thin.
-- `src/core` owns projects, workspaces, leases, processes, sessions and durable state. It never imports Electron or React.
+- `src/core` owns projects, workspaces, ports, processes, sessions and durable state. It never imports Electron or React.
 
 Identity is a stable ID, never a path or a name. A workspace is today a Git worktree and branch, but the worktree is not its identity.
 
@@ -23,9 +23,11 @@ These never bend. A change to one needs a test at a real boundary that fails wit
 
 ## Workspaces
 
-Creating a workspace claims the folder and branch atomically, adds the worktree, leases a contiguous block of ports, copies the approved untracked files, runs setup and starts the service. A failed creation removes only what it can prove is its own. Port allocation is serialized and probes availability, but a probe cannot reserve a port.
+Creating a workspace claims the folder and branch atomically, adds the worktree, copies the approved untracked files, runs setup and starts the service. A failed creation removes only what it can prove is its own.
 
-The preview shows a listener that answers HTTP among the ports the service's own process group holds, `PORT` first. A page therefore never belongs to another program, and a service that ignores `PORT` still previews. Probing only the leased port or parsing the URL a server prints were rejected: both can show another program's page.
+A service gets a block of 10 ports, `PORT` first, from a hash of the workspace's ID, so nothing is stored and the ports stay the same across launches. Run walks upward from that block, wrapping, past a block another service of this app holds or with a port in use. If something still holds a port of its block after the last run ended, most likely what that run left behind, Run reports the ports as still held instead of walking on, and stops nothing. A probe cannot reserve a port.
+
+The preview shows a listener that answers HTTP among the ports the service's own process group holds, `PORT` first. A page therefore never belongs to another program, and a service that ignores `PORT` still previews. Probing only `PORT` or parsing the URL a server prints were rejected: both can show another program's page.
 
 Accepted races: Node has no directory-relative file lookups, so a workspace process that swaps a checked directory for a symlink during a copy can redirect it (`src/core/environment/files.ts`); a write that lands between Files' last check and its replace is lost.
 
