@@ -17,7 +17,6 @@ afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
 
-/** A user data folder with a runtime of `build` already serving it. */
 async function withRuntime(build = 'b') {
   const userData = mkdtempSync(join(tmpdir(), 'rt-app-'));
   cleanups.push(() => {
@@ -143,8 +142,7 @@ it('keeps a runtime of another build that holds sessions, rather than replacing 
 
 it('replaces an idle runtime of another build without waiting on itself', async () => {
   const { userData, paths } = await withRuntime('older');
-  // This build's runtime cannot start here, so the session runs in the app: what matters is
-  // that the start ends at all once the idle older runtime is gone.
+  // This build's runtime cannot start here; what matters is that the start ends once the older runtime is gone.
   const runtime = sessionRuntime(userData, 'newer');
   const session = await start(runtime);
   cleanups.push(() => session.end(200));

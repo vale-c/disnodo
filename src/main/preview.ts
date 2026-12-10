@@ -22,7 +22,7 @@ const emptyDocument = `(() => {
   return !body || (body.innerText.trim() === '' && !body.querySelector('img, svg, canvas, video, iframe'));
 })()`;
 
-/** No permissions, no downloads. Applied before any page loads in the partition. */
+/** Applied before any page loads in the partition. */
 function securePartition(partition: string): void {
   if (securedPartitions.has(partition)) return;
   securedPartitions.add(partition);
@@ -54,11 +54,7 @@ const blank: PreviewState = {
   inspect: { kind: 'off' },
 };
 
-/**
- * The embedded browser, created once there is both a target and a place to show it: in the
- * target's partition, with no preload and no privileges, its top-level navigation pinned to the
- * target's origin. A target in another partition replaces the view.
- */
+/** No preload, no privileges; top-level navigation pinned to the target's origin. */
 export class PreviewController {
   readonly #window: BrowserWindow;
   readonly #onChange: () => void;
@@ -67,7 +63,6 @@ export class PreviewController {
   #inspector: PreviewInspector | undefined;
   #target: PreviewTarget | null = null;
   #bounds: PreviewBounds | null = null;
-  /** The main frame's HTTP status from its last navigation. */
   #status: { readonly code: number; readonly text: string } | undefined;
   #state = blank;
   /** A page logging errors in a loop is reported in batches. */
@@ -115,7 +110,7 @@ export class PreviewController {
     this.#view.setVisible(bounds !== null);
   }
 
-  /** Loads `target` even when it is the one shown, as an address entered again does. */
+  /** Reloads even the target already shown, as an address entered again does. */
   open(target: PreviewTarget): void {
     const current = this.#target;
     if (this.#view && current?.url === target.url && current.partition === target.partition) {
@@ -171,7 +166,6 @@ export class PreviewController {
     await inspector.start();
   }
 
-  /** The picked element's screenshot goes under `checkout`. */
   async inspectPrompt(note: string, viewport: Viewport, checkout: string): Promise<string> {
     const taken = await this.#inspector?.take(checkout);
     if (!taken) throw new Error('Pick an element first.');
@@ -209,7 +203,6 @@ export class PreviewController {
     const inspector = new PreviewInspector(contents, (inspect) => {
       if (this.#inspector !== inspector) return;
       this.#update({ inspect });
-      // The note is typed in the window, beside the page.
       if (inspect.kind === 'picked' && !this.#window.isDestroyed())
         this.#window.webContents.focus();
     });
@@ -336,10 +329,7 @@ export class PreviewController {
     }
   }
 
-  /**
-   * An HTTP error with an empty body renders white and fails no load, so the status is reported
-   * instead. A server that is not the app, such as a storage emulator, answers like that.
-   */
+  /** An HTTP error with an empty body renders white without failing the load (storage emulators answer so). */
   async #reportEmptyErrorPage(contents: Electron.WebContents): Promise<void> {
     const answered = this.#status;
     if (!answered || answered.code < 400) return;

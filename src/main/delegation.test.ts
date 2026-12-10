@@ -66,7 +66,7 @@ async function delegation(command: string) {
     changeSummary: () => Promise.resolve(null),
   } as unknown as WorkspaceManager;
   const shell = { file: '/bin/sh', args: [] };
-  // The host keeps every session through a restart, as the persistent runtime does.
+  // Keeps every session through a restart, as the persistent runtime does.
   const run = async () => {
     const service = new Delegation({
       dir,
@@ -166,10 +166,8 @@ describe('delegation', { timeout: 30_000 }, () => {
     expect(stored).not.toContain(first.token);
     expect(stored).not.toContain(second.token);
 
-    // Closing a terminal revokes its token at once, and for good.
     await host.close(second.id);
     expect(await names(second.token)).toMatch(refused);
-    // So does its shell ending, which leaves the terminal open.
     host.get(first.id)!.write('exit\n');
     await until(() => host.get(first.id)?.info.status.kind === 'exited', 'the shell to exit');
     expect(await names(first.token)).toMatch(refused);
@@ -181,7 +179,7 @@ describe('delegation', { timeout: 30_000 }, () => {
 
   it('forgets at a restart the token of a terminal whose session did not run through it', async () => {
     const { ask, restart } = await delegation(fixtureAgent);
-    // The test's own caller has no session in the host: as after a crash without the runtime.
+    // The test's own caller has no session in the host, as after a crash without the runtime.
     expect((await ask({ op: 'list' })).ok).toBe(true);
     await restart();
     expect(await ask({ op: 'list' })).toMatchObject({ ok: false });
@@ -191,7 +189,6 @@ describe('delegation', { timeout: 30_000 }, () => {
     const { ask, show } = await delegation(fixtureAgent);
     await ask({ op: 'new', name: 'turns', task: 'the task' });
     await until(async () => (await show('turns')).screen?.includes('status protocol') ?? false);
-    // Started, but has said nothing yet: not finished, however long that takes.
     expect(await show('turns')).toMatchObject({ state: 'idle', finished: false, reports: true });
 
     await ask({ op: 'send', target: 'turns', text: 'state=working' });
@@ -201,12 +198,10 @@ describe('delegation', { timeout: 30_000 }, () => {
     await until(async () => (await show('turns')).finished, 'the end of the turn');
     expect((await show('turns')).state).toBe('ready');
 
-    // A new instruction: the earlier turn's result no longer answers it.
     await ask({ op: 'send', target: 'turns', text: 'after 1500 state=done:id=second' });
     expect(await show('turns')).toMatchObject({ state: 'ready', finished: false });
     await until(async () => (await show('turns')).finished, 'the second turn');
 
-    // A question for the developer is theirs to answer: the delegating agent cannot.
     await ask({ op: 'send', target: 'turns', text: 'ask permission may I push?' });
     await until(async () => (await show('turns')).state === 'waiting', 'the question');
     const answer = await ask({ op: 'send', target: 'turns', text: 'y' });

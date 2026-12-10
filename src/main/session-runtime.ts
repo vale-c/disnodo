@@ -36,16 +36,12 @@ export interface SessionRuntimeOptions {
   readonly script: string;
 }
 
-/** Runs, but this app cannot control it. */
 export interface UnreachableRuntime {
   readonly runtime: RuntimeIdentity;
   readonly why: 'older-version' | 'unresponsive';
 }
 
-/**
- * The persistent session runtime: a detached process, so the sessions it holds outlive a quit, a
- * crash or an update of the app.
- */
+/** A detached process, so its sessions outlive a quit, crash or update of the app. */
 export class SessionRuntime {
   readonly #options: SessionRuntimeOptions;
   readonly #paths: RuntimePaths;
@@ -66,7 +62,7 @@ export class SessionRuntime {
   async reconnect(): Promise<{
     readonly connection?: RuntimeConnection;
     readonly unreachable: readonly UnreachableRuntime[];
-    /** It stopped without cleaning up while the app was closed: its sessions ended. */
+    /** It stopped without cleaning up while the app was closed. */
     readonly died: boolean;
   }> {
     const unreachable: UnreachableRuntime[] = otherRuntimes(this.#paths.dir).map((runtime) => ({
@@ -89,7 +85,7 @@ export class SessionRuntime {
     }
   }
 
-  /** Where the runtime cannot be used, the session runs in the app instead. */
+  /** Falls back to running the session in the app. */
   readonly spawner: SessionSpawner = async (id, spec, size, onChange) => {
     const connection = await this.#usable();
     return connection
@@ -104,7 +100,6 @@ export class SessionRuntime {
       : startLocalService(workspaceId, spec);
   };
 
-  /** Once a run, when new sessions start in the app instead. */
   onUnavailable(listener: (reason: string) => void): void {
     this.#onUnavailable = listener;
   }
@@ -113,7 +108,6 @@ export class SessionRuntime {
     this.#lostListeners.add(listener);
   }
 
-  /** Every connection, so no session the runtime holds goes unseen. */
   onConnected(listener: (connection: RuntimeConnection) => void): void {
     this.#onConnected = listener;
   }
@@ -127,10 +121,7 @@ export class SessionRuntime {
     this.#connection = undefined;
   }
 
-  /**
-   * Ends every session the runtime holds, and the runtime. One that does not answer is ended by
-   * signal: it is Disnodo's, and nothing it ran may outlive a stop of everything.
-   */
+  /** A runtime that does not answer is killed: nothing Disnodo ran may outlive a stop of everything. */
   async stopAll(): Promise<void> {
     this.#quitting = true;
     const connection = this.#connection;
@@ -140,10 +131,7 @@ export class SessionRuntime {
     if (left) await this.terminate(left);
   }
 
-  /**
-   * SIGTERM, on which the runtime hangs up its sessions; then SIGKILL, for a stuck event loop.
-   * Each signal goes only to the process an identity file still names, started when it says.
-   */
+  /** Signals only the process an identity file still names, started when it says. */
   async terminate(runtime: RuntimeIdentity, graceMs = 3_000): Promise<void> {
     const still = () =>
       [readIdentity(this.#paths.identity), ...otherRuntimes(this.#paths.dir)].find(
@@ -232,10 +220,7 @@ export class SessionRuntime {
     return connection;
   }
 
-  /**
-   * Its own session and process group, and on Linux its own systemd scope, so a quit, a crash or
-   * the out-of-memory killer ending the app's scope leaves it running.
-   */
+  /** Own session, process group and (on Linux) systemd scope, so the app's quit, crash or OOM kill leaves it running. */
   async #launch(): Promise<void> {
     const command = runtimeCommand(this.#options, this.#paths);
     const attempts = command.scoped
@@ -279,10 +264,7 @@ function runtimeCommand(
   delete env['DISNODO_RUNTIME_EXEC'];
   const appImage = process.env['APPIMAGE'];
   if (process.platform === 'linux' && appImage) {
-    // The app's AppImage mount ends with the app, crashing anything still running from it. The
-    // runtime starts from the app's executable only to close what the app left open, then
-    // becomes a private copy with a mount of its own: an inherited descriptor would hold the
-    // app's mount, and its process, for as long as the runtime runs.
+    // The app's AppImage mount dies with the app, so the runtime re-execs from a private copy; an inherited descriptor would pin the app's mount.
     env['DISNODO_RUNTIME_EXEC'] = privateAppImage(appImage, paths, options.build);
   }
   const userManager =

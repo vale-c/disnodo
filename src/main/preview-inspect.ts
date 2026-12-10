@@ -15,7 +15,6 @@ const highlightConfig = {
   marginColor: { r: 246, g: 178, b: 107, a: 0.66 },
 };
 
-/** The picked element stays marked, more lightly, without a label. */
 const selectedConfig = {
   ...highlightConfig,
   showInfo: false,
@@ -26,7 +25,6 @@ const selectedConfig = {
   borderColor: { r: 37, g: 99, b: 235, a: 0.9 },
 };
 
-/** CSS pixels of page kept around the element in its screenshot. */
 const shotMargin = 48;
 
 const text = (limit: number) => z.string().max(limit);
@@ -43,10 +41,7 @@ const details = z.object({
   sources: z.array(text(600)).max(10),
 }) satisfies z.ZodType<Omit<ElementDetails, 'role' | 'name'>>;
 
-/**
- * Runs in an isolated world, where the page's scripts cannot see it or change what it reads;
- * `this` is the element. Kept as source so no build step rewrites it.
- */
+/** Runs in an isolated world the page cannot see or patch; kept as source so no build step rewrites it. */
 const readElement = `function () {
   const element = this;
   const clip = (value, limit) => (value.length > limit ? value.slice(0, limit - 1) + '…' : value);
@@ -140,10 +135,7 @@ interface Pick {
   readonly png: Buffer | null;
 }
 
-/**
- * Picks an element through the DevTools protocol's own overlay, so nothing is injected into the
- * page and the page cannot tamper with the tool. The debugger is attached only while inspecting.
- */
+/** Uses the DevTools protocol's own overlay, so nothing is injected into the page; attached only while inspecting. */
 export class PreviewInspector {
   readonly #contents: WebContents;
   readonly #onChange: (state: InspectState) => void;
@@ -219,7 +211,6 @@ export class PreviewInspector {
     this.#reset();
   }
 
-  /** Saves the pick's screenshot under `checkout`; null while nothing is picked. */
   async take(
     checkout: string,
   ): Promise<{ details: ElementDetails; screenshot: string | null } | null> {
@@ -272,8 +263,7 @@ export class PreviewInspector {
       frameId: frameTree.frame.id,
       worldName: 'disnodo-inspect',
     })) as { executionContextId: number };
-    // An element in a child frame is outside the isolated world, and its page world could patch
-    // what the reader calls.
+    // A child frame's element is outside the isolated world, where the page could patch what the reader calls.
     const resolved = (await this.#send('DOM.resolveNode', {
       backendNodeId,
       executionContextId,
@@ -319,7 +309,6 @@ export class PreviewInspector {
     }
   }
 
-  /** Without the overlay, at the page's own scale. */
   async #shoot(rect: { x: number; y: number; width: number; height: number }): Promise<Buffer> {
     const metrics = (await this.#send('Page.getLayoutMetrics')) as {
       cssVisualViewport: {
