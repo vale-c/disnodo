@@ -86,7 +86,6 @@ export class PreviewController {
     return this.#state;
   }
 
-  /** The same target again changes nothing. */
   setTarget(target: PreviewTarget | null): void {
     const current = this.#target;
     if (current?.url === target?.url && current?.partition === target?.partition) return;
@@ -105,7 +104,6 @@ export class PreviewController {
     }
   }
 
-  /** null hides the view. */
   setBounds(bounds: PreviewBounds | null): void {
     this.#bounds = bounds;
     if (bounds) this.#ensureView();
@@ -141,7 +139,6 @@ export class PreviewController {
     this.#view?.webContents.reload();
   }
 
-  /** Shown in place of the native view while it is hidden. */
   async capture(): Promise<string | null> {
     const view = this.#view;
     if (!view?.getVisible()) return null;
@@ -174,7 +171,7 @@ export class PreviewController {
     await inspector.start();
   }
 
-  /** The message for the agent about the picked element; its screenshot goes under `checkout`. */
+  /** The picked element's screenshot goes under `checkout`. */
   async inspectPrompt(note: string, viewport: Viewport, checkout: string): Promise<string> {
     const taken = await this.#inspector?.take(checkout);
     if (!taken) throw new Error('Pick an element first.');

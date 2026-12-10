@@ -32,17 +32,13 @@ import { keyLength, protocolVersion, type RuntimeIdentity } from '../core/runtim
 import { RuntimeAuthError, RuntimeConnection } from '../core/runtime/runtime-client';
 import { spawnLocal, type SessionSpawner } from '../core/terminal/terminal-host';
 
-/**
- * Why sessions cannot outlive the app here, or undefined when they can. Reconnecting needs the
- * runtime's key kept where only this app reads it: the system keychain.
- */
+/** Why sessions cannot outlive the app here. Their runtime's key needs the system keychain. */
 export async function persistenceUnavailable(): Promise<string | undefined> {
   if (process.platform === 'win32') return 'Not available on Windows yet.';
   if (insecureKeysForTests()) return undefined;
   if (!(await safeStorage.isAsyncEncryptionAvailable())) return 'No system keychain is available.';
-  // On Linux, the backend Chromium reports is not what encrypts: it uses a keyring that runs even
-  // with its plain-text store selected, and its built-in key when none answers, whatever is
-  // selected. Only an encryption shows which.
+  // On Linux the backend Chromium reports is not what encrypts: it uses any keyring that runs,
+  // and its built-in key when none answers. Only an encryption shows which.
   const sealed = await safeStorage.encryptStringAsync('disnodo').catch(() => undefined);
   if (!sealed || !sealedByKeyring(sealed)) {
     return 'No system keyring (such as GNOME Keyring or KWallet) is running and unlocked.';
@@ -196,17 +192,16 @@ export class SessionRuntime {
       : startLocalService(workspaceId, spec);
   };
 
-  /** Called once a run, when new sessions start in the app because the runtime cannot be used. */
+  /** Once a run, when new sessions start in the app instead. */
   onUnavailable(listener: (reason: string) => void): void {
     this.#onUnavailable = listener;
   }
 
-  /** Called when the runtime stops while the app still uses it. */
   onLost(listener: (reason: string) => void): void {
     this.#lostListeners.add(listener);
   }
 
-  /** Called with every connection, so no session the runtime holds goes unseen. */
+  /** Every connection, so no session the runtime holds goes unseen. */
   onConnected(listener: (connection: RuntimeConnection) => void): void {
     this.#onConnected = listener;
   }
@@ -215,7 +210,6 @@ export class SessionRuntime {
     this.#quitting = true;
   }
 
-  /** Leaves the runtime and its sessions running for the next run. */
   disconnect(): void {
     this.#connection?.close();
     this.#connection = undefined;

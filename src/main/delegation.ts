@@ -91,7 +91,6 @@ export class Delegation {
   readonly #options: DelegationOptions;
   /** By token hash. */
   readonly #callers = new Map<string, Holder>();
-  /** Oldest first. */
   #delegates: Delegate[] = [];
   #server: Server | undefined;
   #unsubscribe: (() => void) | undefined;
