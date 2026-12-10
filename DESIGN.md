@@ -18,6 +18,8 @@ Disnodo should feel like a precision instrument: calm, compact and fast, made fo
 - **Focus goes back** to where it was when a menu, rename or question ends. While a name is edited, no key reaches a terminal.
 - **Links are followed on purpose:** `Ctrl`+click (`Cmd` on macOS). A plain click belongs to the program in the terminal.
 - **Count the interactions.** A change to a frequent task must not add key presses or pointer actions.
+- **Make the simple path immediate and the advanced path obvious.** A clean interface is not the one with the fewest visible controls but the one where every visible control earns its place. Disclose progressively, but never at the cost of finding the option: a quiet control that states what will happen beats a hidden one.
+- **Say the operation before it happens.** Where an action could mean two things, such as a new branch or an existing one, the control names which, and a choice never changes into the other without the developer seeing it.
 
 ## Layout
 

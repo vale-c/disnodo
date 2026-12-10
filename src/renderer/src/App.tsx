@@ -1358,6 +1358,8 @@ export function App() {
               <NewWorkspace
                 key={project.id}
                 project={project}
+                workspaces={workspaces.filter((each) => each.projectId === project.id)}
+                onGoTo={visitWorkspace}
                 agents={agents}
                 defaultAgent={defaultAgent?.id}
                 launch={settings.agentLaunch}
