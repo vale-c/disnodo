@@ -219,10 +219,11 @@ if (!app.requestSingleInstanceLock()) {
       const assigns = agent !== undefined && agentProvider(agent).resume?.assign !== undefined;
       const sessionId =
         agent === undefined ? undefined : (resume?.id ?? (assigns ? randomUUID() : undefined));
-      const id = randomUUID() as TerminalSessionId;
-      // Only an id Disnodo gave is proof of the same session. A Codex id is found in Codex's files
-      // afterwards, which another Codex in the same folder could have won: it inherits nothing.
-      const succeeds = assigns ? resume?.session : undefined;
+      // A reopened session keeps its id, and with it the work it delegated.
+      const id = resume?.session ?? (randomUUID() as TerminalSessionId);
+      // Only an id Disnodo gave is proof of the same conversation. A Codex id is found in Codex's
+      // files afterwards, which another Codex in the same folder could have won: it keeps nothing.
+      if (resume !== undefined && !assigns) delegation.release(resume.session);
       if (install !== undefined) {
         return { id, workspaceId, cwd, size, baseEnv, command: installLaunch(install, shell) };
       }
@@ -232,7 +233,7 @@ if (!app.requestSingleInstanceLock()) {
         cwd,
         size,
         baseEnv,
-        env: delegation.envFor({ workspaceId, sessionId: id, succeeds }, baseEnv['PATH']),
+        env: delegation.envFor({ workspaceId, sessionId: id }, baseEnv['PATH']),
         ...(agent === undefined
           ? {}
           : {

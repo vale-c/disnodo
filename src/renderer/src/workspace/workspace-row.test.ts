@@ -209,13 +209,13 @@ describe('needMarks', () => {
   it('draws one glyph per need and names each by its word', () => {
     expect(needMarks(needs.slice(0, 3), 3)).toEqual({
       glyphs: ['attention', 'need-ready', 'need-ready'],
-      label: 'approve, result, stopped',
+      label: 'approve, result, interrupted',
     });
   });
 
   it('draws only the first few, and says how many more there are', () => {
     const marks = needMarks(needs, 3);
     expect(marks.glyphs).toHaveLength(3);
-    expect(marks.label).toBe('approve, result, stopped and 1 more');
+    expect(marks.label).toBe('approve, result, interrupted and 1 more');
   });
 });

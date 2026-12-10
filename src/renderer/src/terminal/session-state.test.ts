@@ -76,7 +76,7 @@ describe('sessionLine', () => {
       'a request that was open when the app ended',
       agentSession([], { status: { kind: 'past', lastSeen: 'blocked' } }),
       'need-ready',
-      'stopped',
+      'interrupted',
     ],
     [
       'a kept error over a kept claim',
@@ -91,7 +91,7 @@ describe('sessionLine', () => {
       'an earlier run that left no need, never as running',
       agentSession([], { status: { kind: 'past' } }),
       'idle',
-      'from an earlier run',
+      'not running',
     ],
   ];
 

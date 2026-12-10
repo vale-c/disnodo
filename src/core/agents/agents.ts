@@ -85,7 +85,8 @@ export function agentLaunch(
       : provider.prompt.kind === 'flag'
         ? [provider.prompt.flag, word]
         : [word];
-  const reopen = [shell.file, ...shell.args].map(shellQuote).join(' ');
+  // A resume that fails must not leave a shell in the agent's place: the session ends instead.
+  const after = resume ? 'exit' : `exec ${[shell.file, ...shell.args].map(shellQuote).join(' ')}`;
   const line = [
     options.command ?? provider.commands[0],
     ...[...(provider.leadingArgs ?? []), ...session, ...(options.extra ?? []), ...promptWords].map(
@@ -95,7 +96,7 @@ export function agentLaunch(
   return {
     command: {
       file: shell.file,
-      args: [...shell.args, '-i', '-c', `${line}; exec ${reopen}`, launchMarker],
+      args: [...shell.args, '-i', '-c', `${line}; ${after}`, launchMarker],
       name: provider.name,
     },
     paste: prompt && provider.prompt.kind === 'none' ? prompt : undefined,

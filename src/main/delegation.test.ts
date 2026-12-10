@@ -144,10 +144,11 @@ async function delegation(command: string) {
 const size = { cols: 80, rows: 24 };
 
 describe('delegation', { timeout: 30_000 }, () => {
-  it('keeps a token through a restart only while its terminal runs, and only for its own work', async () => {
-    const { db, host, askAs, terminal, restart } = await delegation(fixtureAgent);
+  it('lets a token reach only its own work, while its terminal runs, and never after a restart', async () => {
+    const { host, askAs, terminal, restart } = await delegation(fixtureAgent);
     const first = terminal();
     const second = terminal();
+    const third = terminal();
     expect(await askAs(first.token, { op: 'new', name: 'firsts', task: 't' })).toMatchObject({
       ok: true,
     });
@@ -160,24 +161,18 @@ describe('delegation', { timeout: 30_000 }, () => {
     };
     const refused = /not started by this Disnodo/;
 
-    await restart();
     expect(await names(first.token)).toEqual(['firsts']);
-    expect(await names(second.token)).toEqual(['seconds']);
     const across = await askAs(first.token, { op: 'show', target: 'seconds' });
     expect(across.ok ? 'reached' : across.error).toMatch(/No work this terminal delegated/);
-    const stored = JSON.stringify(db.prepare('SELECT * FROM delegation_tokens').all());
-    expect(stored).not.toContain(first.token);
-    expect(stored).not.toContain(second.token);
 
     await host.close(second.id);
     expect(await names(second.token)).toMatch(refused);
     host.get(first.id)!.write('exit\n');
     await until(() => host.get(first.id)?.info.status.kind === 'exited', 'the shell to exit');
     expect(await names(first.token)).toMatch(refused);
+    expect(await names(third.token)).toEqual([]);
     await restart();
-    expect(await names(first.token)).toMatch(refused);
-    expect(await names(second.token)).toMatch(refused);
-    expect(db.prepare('SELECT * FROM delegation_tokens').all()).toEqual([]);
+    expect(await names(third.token)).toMatch(refused);
   });
 
   it('forgets at a restart the token of a terminal whose session did not run through it', async () => {

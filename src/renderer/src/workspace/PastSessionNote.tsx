@@ -8,12 +8,12 @@ import styles from './Placeholder.module.css';
 interface PastSessionNoteProps {
   readonly session: TerminalSessionInfo;
   readonly onClose: () => void;
-  readonly onResume?: (() => void) | undefined;
+  readonly onReopen?: (() => void) | undefined;
   readonly children: ReactNode;
 }
 
-/** No control takes focus, so a key typed on arrival closes nothing. */
-export function PastSessionNote({ session, onClose, onResume, children }: PastSessionNoteProps) {
+/** No control takes focus, so a key typed on arrival closes nothing; Enter reopens, which sends nothing. */
+export function PastSessionNote({ session, onClose, onReopen, children }: PastSessionNoteProps) {
   const needs = sortNeeds(sessionNeeds(session));
   const heading = useRef<HTMLHeadingElement>(null);
   // Focus left on the body is lost to the keyboard and screen readers.
@@ -21,16 +21,22 @@ export function PastSessionNote({ session, onClose, onResume, children }: PastSe
     if (document.activeElement === document.body) heading.current?.focus();
   }, []);
   return (
-    <div className={styles.scroll}>
+    <div
+      className={styles.scroll}
+      onKeyDown={(event) => {
+        if (event.key !== 'Enter' || event.target !== heading.current || !onReopen) return;
+        event.preventDefault();
+        onReopen();
+      }}
+    >
       <div className={styles.view}>
         <h1 ref={heading} tabIndex={-1} className={styles.title}>
           {session.title}
         </h1>
         <p className={styles.detail}>
-          From an earlier run of Disnodo. Its terminal is gone and its screen was not kept.{' '}
-          {onResume
-            ? 'Resuming starts the agent again on its own record of the conversation.'
-            : 'What it left stays here until you close it.'}
+          {onReopen
+            ? 'Not running. Reopening brings the conversation back where it left off, without sending anything.'
+            : 'Not running. What it left stays here until you close it.'}
         </p>
         <ul className={styles.needs} aria-label={`Left by ${session.title}`}>
           {needs.map((need, index) => {
@@ -48,9 +54,9 @@ export function PastSessionNote({ session, onClose, onResume, children }: PastSe
           })}
         </ul>
         <div className={styles.actions}>
-          {onResume && (
-            <Button variant="primary" onClick={onResume}>
-              Resume {session.agent ? agentName(session.agent) : 'agent'}
+          {onReopen && (
+            <Button variant="primary" onClick={onReopen}>
+              Reopen {session.agent ? agentName(session.agent) : 'agent'}
             </Button>
           )}
           <Button onClick={onClose}>Close</Button>

@@ -65,7 +65,12 @@ export interface TerminalSessionInfo {
   readonly cwd: string;
   readonly size: TerminalSize;
   readonly status: TerminalStatus;
+  /** Its place in the list, kept when it reopens. */
   readonly createdAt: number;
+  /** When its last process started; it tells one run of a session from the next. */
+  readonly startedAt?: number;
+  /** The developer's; the title follows it. */
+  readonly name?: string | undefined;
   readonly agent?: AgentId;
   readonly resumeId?: string;
   /** Kept until the session closes. */

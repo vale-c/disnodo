@@ -29,6 +29,8 @@ export function remainsOf(info: TerminalSessionInfo): PastSessionInfo | undefine
     size: info.size,
     status: lastSeen === undefined ? { kind: 'past' } : { kind: 'past', lastSeen },
     createdAt: info.createdAt,
+    ...(info.startedAt !== undefined && { startedAt: info.startedAt }),
+    ...(info.name !== undefined && { name: info.name }),
     ...(info.agent !== undefined && { agent: info.agent }),
     ...(info.resumeId !== undefined && { resumeId: info.resumeId }),
     ...(info.endedDuring !== undefined && { endedDuring: info.endedDuring }),
@@ -44,6 +46,7 @@ export function remainsSignature(left: PastSessionInfo): string {
     left.endedAt,
     left.status.lastSeen,
     left.resumeId,
+    left.name,
   ]);
 }
 
@@ -78,6 +81,8 @@ const keptInfo = z
       lastSeen: z.enum(['working', 'blocked']).exactOptional(),
     }),
     createdAt: z.number(),
+    startedAt: z.number().exactOptional(),
+    name: z.string().exactOptional(),
     agent: z.enum(agentIds).exactOptional(),
     resumeId: z.string().max(200).exactOptional(),
     endedDuring: z.enum(['working', 'blocked']).exactOptional(),

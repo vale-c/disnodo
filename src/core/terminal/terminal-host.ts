@@ -27,6 +27,8 @@ export interface CreateTerminalOptions {
   /** Undefined until exactly one unclaimed session started `since` matches. */
   readonly findResumeId?: ResumeIdFinder | undefined;
   readonly paste?: string | undefined;
+  readonly createdAt?: number | undefined;
+  readonly givenName?: string | undefined;
   readonly baseEnv?: NodeJS.ProcessEnv;
   readonly env?: Readonly<Record<string, string>>;
 }
@@ -80,6 +82,8 @@ export class TerminalHost {
         agent: options.agent,
         resumeId: options.resumeId,
         paste: options.paste,
+        createdAt: options.createdAt,
+        givenName: options.givenName,
         cwd: options.cwd,
         env: { ...terminalEnvironment(options.baseEnv ?? this.#options.baseEnv), ...options.env },
         workspaceId: options.workspaceId,
@@ -118,8 +122,38 @@ export class TerminalHost {
     return jobs.flatMap((job) => job ?? []);
   }
 
+  /** In the order they were first created, whether they run now or ran before. */
   list(): TerminalSessionInfo[] {
-    return [...this.#past.values(), ...[...this.#sessions.values()].map((session) => session.info)];
+    return [
+      ...this.#past.values(),
+      ...[...this.#sessions.values()].map((session) => session.info),
+    ].sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id));
+  }
+
+  /** A session that no longer runs starts again under its id, in its place and with its name. */
+  async reopen(
+    id: TerminalSessionId,
+    options: CreateTerminalOptions,
+  ): Promise<TerminalSessionInfo> {
+    const live = this.#sessions.get(id);
+    const before = live?.info ?? this.#past.get(id);
+    if (!before || before.status.kind === 'running') {
+      throw new Error('That session is running or gone.');
+    }
+    if (live) {
+      this.#sessions.delete(id);
+      // What its process left behind goes with it.
+      await this.#end(live, closeGraceMs);
+    }
+    this.#past.delete(id);
+    try {
+      return this.create({ ...options, id, createdAt: before.createdAt, givenName: before.name });
+    } catch (error) {
+      const kept = before.status.kind === 'past' ? (before as PastSessionInfo) : remainsOf(before);
+      if (kept) this.#past.set(id, kept);
+      this.#emitChange();
+      throw error;
+    }
   }
 
   /** Stored at once, so the name holds if the app ends without warning. */
