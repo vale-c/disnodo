@@ -54,7 +54,7 @@ export function docketOf(rows: readonly DocketRow[]): Docket {
   return { line: found.map(({ request }) => request) };
 }
 
-export function atPlace(request: Request, here: Place | undefined): boolean {
+function atPlace(request: Request, here: Place | undefined): boolean {
   if (here?.workspaceId !== request.workspaceId) return false;
   return request.sessionId === undefined || request.sessionId === here.sessionId;
 }

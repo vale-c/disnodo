@@ -3,7 +3,6 @@ import { needKinds, type Need, type NeedKind } from '@shared/attention';
 import type { TerminalSessionId } from '@shared/terminal';
 import type { ProjectId, WorkspaceId, WorkspaceInfo } from '@shared/workspace';
 import {
-  atPlace,
   docketCount,
   docketOf,
   nextRequest,
@@ -108,36 +107,19 @@ describe('docketCount', () => {
   });
 });
 
-describe('atPlace and requestsAt', () => {
+describe('requestsAt', () => {
   const session = { ...need('k', 'approve', 1, 's1'), workspaceId: ws('a') };
   const environment = { ...need('e', 'server', 1), workspaceId: ws('a') };
+  const line = [session, environment, { ...session, key: 'k2' }];
 
-  it('holds a session request on the shown session of its workspace only', () => {
-    expect(atPlace(session, place('a', 's1'))).toBe(true);
-    expect(atPlace(session, place('a', 's2'))).toBe(false);
-    expect(atPlace(session, place('a'))).toBe(false);
-    expect(atPlace(session, place('b', 's1'))).toBe(false);
-  });
-
-  it('holds a request with no session on its workspace, whatever session is shown', () => {
-    expect(atPlace(environment, place('a'))).toBe(true);
-    expect(atPlace(environment, place('a', 's2'))).toBe(true);
-    expect(atPlace(environment, place('b'))).toBe(false);
-  });
-
-  it('holds nothing while the new-workspace form is on screen', () => {
-    expect(atPlace(session, undefined)).toBe(false);
-    expect(atPlace(environment, undefined)).toBe(false);
-  });
-
-  it('lists what is on screen, in line order', () => {
-    const second = { ...session, key: 'k2' };
-    expect(keys(requestsAt([session, environment, second], place('a', 's1')))).toEqual([
-      'k',
-      'e',
-      'k2',
-    ]);
-    expect(requestsAt([session], undefined)).toEqual([]);
+  it.each([
+    [place('a', 's1'), ['k', 'e', 'k2']],
+    [place('a', 's2'), ['e']],
+    [place('a'), ['e']],
+    [place('b', 's1'), []],
+    [undefined, []],
+  ])('lists what is on screen at %o, in line order', (here, expected) => {
+    expect(keys(requestsAt(line, here))).toEqual(expected);
   });
 });
 
