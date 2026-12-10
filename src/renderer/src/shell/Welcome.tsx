@@ -5,7 +5,6 @@ import { AgentLogo } from '../ui/AgentLogo';
 import styles from './Welcome.module.css';
 
 interface WelcomeProps {
-  /** What the last action said: why it failed, or what it did. */
   readonly notice: { readonly tone: 'failure' | 'done'; readonly text: string } | undefined;
   readonly agents: readonly AgentInfo[];
   readonly onOpenFolder: () => void;
@@ -13,7 +12,6 @@ interface WelcomeProps {
   readonly onCreate: () => void;
 }
 
-/** The first run: one thing to do, which is to point Disnodo at a project. */
 export function Welcome({ notice, agents, onOpenFolder, onClone, onCreate }: WelcomeProps) {
   const shown = agents.slice(0, 5);
   const named = agents.slice(0, 2);

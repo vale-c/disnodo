@@ -7,28 +7,19 @@ interface Open {
   readonly caret: Element | null;
 }
 
-/**
- * How a menu ended. `done`: by a key, an item or a command. `pressed-outside`: by a press that
- * lands on nothing else. `focus-left`: the keyboard went somewhere else, or the row went away.
- */
 export type MenuEnding = 'done' | 'pressed-outside' | 'focus-left';
 
 export interface RowMenus {
-  /** The row whose menu is open. */
   readonly row: string | undefined;
   readonly opened: (row: string, caret: Element | null) => void;
   readonly closed: (row: string, ending: MenuEnding) => void;
-  /** Closes the open menu, whichever row it belongs to, and returns the keyboard. */
   readonly dismiss: () => void;
 }
 
-/**
- * Which sidebar row has its menu open. One menu at a time, and the keyboard goes back where it
- * was the moment the menu ends, so a dialog that opens in the same commit returns it there too.
- */
+/** Which sidebar row has its menu open, one at a time. The keyboard goes back the moment it ends. */
 export function useRowMenu(onFocusLost: () => void): RowMenus {
   const [open, setOpen] = useState<Open>();
-  // What the handlers act on. Two rows can report before the next render.
+  // Two rows can report before the next render.
   const latest = useRef<Open | undefined>(undefined);
   const set = (next: Open | undefined) => {
     latest.current = next;
@@ -44,9 +35,7 @@ export function useRowMenu(onFocusLost: () => void): RowMenus {
     };
     if (ending !== 'focus-left') giveBack();
     if (ending === 'done') return;
-    // The press that ended the menu goes on to take the keyboard from whatever holds it, and
-    // a keyboard that left the menu may have gone nowhere. Once that has settled, a keyboard
-    // that nothing holds goes back.
+    // The press goes on to take the keyboard, and it may have gone nowhere: once settled, take it back.
     requestAnimationFrame(() => {
       if (document.activeElement === document.body) giveBack();
     });

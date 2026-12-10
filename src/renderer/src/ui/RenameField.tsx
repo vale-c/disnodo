@@ -2,25 +2,19 @@ import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 're
 import styles from './RenameField.module.css';
 
 interface RenameFieldProps {
-  /** Names the field, such as "Name of fix-login". */
   readonly label: string;
-  /** The name as it is read now. The edit starts from it. */
   readonly name: string;
   readonly placeholder?: string | undefined;
   readonly className?: string | undefined;
-  /** Takes the text as the new name. False when it is refused; the field then stays. */
+  /** False when the text is refused; the field then stays. */
   readonly onCommit: (text: string) => boolean;
-  /** The edit ended without a new name: `Esc`, the same text, or the keyboard left. */
   readonly onEnd: (ending: 'done' | 'focus-left') => void;
 }
 
-/**
- * A name edited where it is read. `Enter` keeps the new name, and `Esc` or leaving the field
- * keeps the old one. While it holds the keyboard, no key reaches anything else.
- */
+/** A name edited where it is read: `Enter` commits, `Esc` or leaving keeps the old name. */
 export function RenameField(props: RenameFieldProps) {
   const { label, name, placeholder, className, onCommit, onEnd } = props;
-  // Set once: a title that changes while it is edited must not replace what was typed.
+  // A title that changes mid-edit must not replace what was typed.
   const [text, setText] = useState(name);
   const [began] = useState(name);
   const [refused, setRefused] = useState(false);
@@ -31,14 +25,14 @@ export function RenameField(props: RenameFieldProps) {
     input.current?.select();
   }, []);
 
-  // A row that goes away takes its field with it, and no blur is reported for it.
+  // A removed field reports no blur.
   const onGone = useEffectEvent(() => {
     onEnd('focus-left');
   });
   useEffect(() => {
     const field = input.current;
     return () => {
-      // React also runs this once on a field that stays, when it checks effects in development.
+      // Strict mode runs this once on a field that stays.
       if (!field?.isConnected) onGone();
     };
   }, []);
@@ -60,7 +54,7 @@ export function RenameField(props: RenameFieldProps) {
         setRefused(false);
       }}
       onKeyDown={(event) => {
-        // Nothing typed here is a key for the row, the tree or the terminal.
+        // No key typed here is a shortcut for the row, the tree or the terminal.
         event.stopPropagation();
         if (event.nativeEvent.isComposing) return;
         if (event.key === 'Escape') {
@@ -73,7 +67,7 @@ export function RenameField(props: RenameFieldProps) {
         }
       }}
       onBlur={(event) => {
-        // The window lost the keyboard, not the field: the edit waits for it to come back.
+        // The window lost focus, not the field: the edit waits.
         if (document.activeElement === event.currentTarget) return;
         onEnd('focus-left');
       }}

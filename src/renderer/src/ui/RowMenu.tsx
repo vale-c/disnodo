@@ -9,7 +9,6 @@ import {
 } from 'react';
 import styles from './RowMenu.module.css';
 
-/** One thing the user can do to an object, in the same words wherever it is offered. */
 export interface RowAction<Id extends string = string> {
   readonly id: Id;
   readonly title: string;
@@ -17,30 +16,23 @@ export interface RowAction<Id extends string = string> {
 }
 
 interface RowMenuProps {
-  /** Names the menu, such as "Actions for fix-login". */
   readonly label: string;
   readonly actions: readonly RowAction[];
   readonly open: boolean;
-  /** `caret` is what held the keyboard when the menu was asked for. */
   readonly onOpen: (caret: Element | null) => void;
   readonly onClose: (ending: 'done' | 'pressed-outside' | 'focus-left') => void;
-  /** The row's own element. A right press on it, or the menu key inside it, opens the menu. */
   readonly row: ReactElement;
   readonly children: ReactNode;
 }
 
-/**
- * A row and the menu of what can be done to its object. The menu opens at the pointer on a
- * right press, and at the row on `Shift+F10` or the menu key.
- */
+/** A row and its context menu: at the pointer on a right press, at the row on `Shift+F10`. */
 export function RowMenu(props: RowMenuProps) {
   const { label, actions, open, onOpen, onClose, row, children } = props;
-  // The list as it was when the menu opened. A report from the background must not move an
-  // item under the pointer.
+  // Frozen while open, so a background update cannot move an item under the pointer.
   const [shown, setShown] = useState(actions);
   const caret = useRef<Element | null>(null);
 
-  // A row that goes away takes its menu with it. The library reports no closing for it.
+  // The library reports no closing for a removed row.
   const onGone = useEffectEvent(() => {
     if (open) onClose('focus-left');
   });
@@ -71,7 +63,7 @@ export function RowMenu(props: RowMenuProps) {
     >
       <ContextMenu.Trigger
         render={row}
-        // A right press must not take the keyboard: the menu gives it back to where it was.
+        // A right press must not take the keyboard from where the menu will return it.
         onMouseDown={(event) => {
           if (event.button === 2) event.preventDefault();
         }}

@@ -1,7 +1,5 @@
-/* Sits in the name's own place and keeps the row's height. */
 .field {
   min-width: 0;
-  /* The padding is taken back on both sides, so the text stays where the name was. */
   width: calc(100% + 2 * var(--space-1));
   height: var(--leading-normal);
   margin: 0 calc(-1 * var(--space-1));
@@ -15,7 +13,7 @@
   user-select: text;
 }
 
-/* Drawn on the field's own edge: the ring the window gives other controls would cover the glyph beside it. */
+/* The default ring would cover the glyph beside the field. */
 .field:focus-visible {
   outline: 2px solid var(--focus-ring);
   outline-offset: 0;

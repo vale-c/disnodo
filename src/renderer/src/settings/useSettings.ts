@@ -13,7 +13,6 @@ const initial: Settings = {
   persistentSessions: { on: false },
 };
 
-/** The runtime's settings, and a way to change them that answers with an error or nothing. */
 export function useSettings(): {
   readonly settings: Settings;
   readonly change: (change: SettingsChange) => Promise<string | undefined>;
