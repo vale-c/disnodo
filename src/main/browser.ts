@@ -2,11 +2,7 @@ import { shell } from 'electron';
 import { WorkspaceError } from '../core/workspace/errors';
 import { webAddress } from '@shared/web-address';
 
-/**
- * The one way anything leaves Disnodo for the default browser. Whatever asks, a link printed
- * in a terminal or a workspace's page, only an `http` or `https` address is handed over, and
- * it is the address as parsed here, not the text that came in.
- */
+/** The one way out to the default browser: only http and https, as parsed here, not as given. */
 export async function openInBrowser(raw: string): Promise<void> {
   const address = webAddress(raw);
   if (address === undefined) throw new WorkspaceError('Disnodo opens only http and https links.');

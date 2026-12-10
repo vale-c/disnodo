@@ -8,11 +8,7 @@ export const appOrigin = `${scheme}://${host}`;
 
 const rendererRoot = resolve(import.meta.dirname, '../renderer');
 
-/**
- * Production content policy for the application renderer. Inline styles are
- * allowed because xterm.js injects its theme stylesheet at runtime; scripts,
- * connections and every other resource stay same-origin.
- */
+/** Inline styles only because xterm.js injects its theme stylesheet at runtime. */
 const contentSecurityPolicy = [
   "default-src 'none'",
   "script-src 'self'",
@@ -32,7 +28,7 @@ export function registerAppScheme(): void {
   ]);
 }
 
-/** Resolves a request path inside the renderer bundle, or undefined if it escapes it. */
+/** Undefined for a path that escapes the bundle. */
 export function resolveRendererFile(root: string, pathname: string): string | undefined {
   let requested: string;
   try {
@@ -46,7 +42,6 @@ export function resolveRendererFile(root: string, pathname: string): string | un
   return join(root, rel);
 }
 
-/** Serves the built renderer from app://disnodo with a strict content policy. */
 export function registerAppProtocol(): void {
   protocol.handle(scheme, async (request) => {
     const url = new URL(request.url);

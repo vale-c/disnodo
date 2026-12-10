@@ -2,13 +2,10 @@ import { screen, type BrowserWindow } from 'electron';
 import type { Preferences } from '../core/storage/preferences';
 import { parsePlace, placeOn, writePlace, type WindowPlace } from '../core/window/placement';
 
-/** How long the window rests before its bounds are written, so a drag writes once. */
+/** A drag writes once. */
 const settleMs = 500;
 
-/**
- * Where the window opens: where it was, on a display that is there now. Undefined on a first
- * run, and when what was stored cannot be read, so the window opens as it always has.
- */
+/** Where the window was, on a display that is there now. */
 export function savedPlace(preferences: Preferences): WindowPlace | undefined {
   try {
     const place = parsePlace(preferences.get('window'));
@@ -24,7 +21,6 @@ export function savedPlace(preferences: Preferences): WindowPlace | undefined {
   }
 }
 
-/** Writes the window's bounds once they rest after a change, and as it closes. */
 export function rememberPlace(window: BrowserWindow, preferences: Preferences): void {
   let written: string | undefined;
   let timer: NodeJS.Timeout | undefined;
@@ -41,7 +37,6 @@ export function rememberPlace(window: BrowserWindow, preferences: Preferences): 
       preferences.set('window', place);
       written = place;
     } catch (error) {
-      // The window works without it; the next change tries again.
       console.error('[window] saving its bounds failed', error);
     }
   };
@@ -53,7 +48,6 @@ export function rememberPlace(window: BrowserWindow, preferences: Preferences): 
   window.on('move', changed);
   window.on('maximize', changed);
   window.on('unmaximize', changed);
-  // A quit within the wait would lose the last change.
   window.on('close', save);
   window.on('closed', () => {
     clearTimeout(timer);
