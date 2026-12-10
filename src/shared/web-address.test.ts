@@ -6,7 +6,6 @@ describe('webAddress', () => {
     expect(webAddress('https://example.com/a?b=c#d')).toBe('https://example.com/a?b=c#d');
     expect(webAddress('http://localhost:5173')).toBe('http://localhost:5173/');
     expect(webAddress('HTTPS://Example.com')).toBe('https://example.com/');
-    // What opens is what the parser read, not the text that was printed.
     expect(webAddress(' https://example.com\n')).toBe('https://example.com/');
     expect(webAddress('https://example.com\\@evil.example/')).toBe(
       'https://example.com/@evil.example/',

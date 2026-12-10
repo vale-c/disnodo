@@ -1,21 +1,11 @@
-/** When a follow-up the developer queued for an agent may be typed into it. */
-
 import type { TerminalSessionInfo } from './terminal';
 import { agentName } from './agents';
 
-/**
- * `turn` names the agent's latest report, so a follow-up sent at it is not followed by another
- * until the agent has reported again. `reason` says, in the developer's words, why it waits.
- */
 export type FollowUpGate =
   | { readonly kind: 'ready'; readonly turn: number }
   | { readonly kind: 'held'; readonly reason: string };
 
-/**
- * Ready only on the agent's own word that it waits for its next prompt: it reported, nothing it
- * reported is working or waits on the developer, and it reported after `after`, the turn the last
- * follow-up went at. Silence, a plain shell and an ended agent hold it.
- */
+/** Ready only on the agent's own report, newer than `after`, that it waits. Silence holds it. */
 export function followUpGate(session: TerminalSessionInfo, after?: number): FollowUpGate {
   if (session.agent === undefined) return held('This is a shell, so nothing is sent to it.');
   const who = agentName(session.agent);

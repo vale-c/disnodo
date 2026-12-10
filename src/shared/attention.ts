@@ -1,8 +1,3 @@
-/**
- * What needs the developer, and what a session is doing, from the facts the
- * runtime publishes.
- */
-
 import type {
   BlockedKind,
   ProgramRecord,
@@ -36,12 +31,9 @@ export interface Need {
   readonly kind: NeedKind;
   readonly fact: string;
   readonly sessionId?: TerminalSessionId;
-  /** When it arose, in epoch ms. */
+  /** Epoch ms. */
   readonly since: number;
-  /**
-   * Names this request and no later one: when a report changes the record's
-   * state, kind or words, the request it raises gets another key.
-   */
+  /** A changed report raises its need under a new key. */
   readonly key: string;
 }
 
@@ -50,10 +42,7 @@ export type Activity =
   | { readonly kind: 'working'; readonly who: string; readonly progress?: number }
   | { readonly kind: 'waiting'; readonly who: string };
 
-/**
- * Only the agent Disnodo started speaks for a session. A report from anything else, such as a
- * program the developer typed, raises nothing and shows nothing, since anything can forge one.
- */
+/** Only the agent Disnodo started raises needs; other programs can forge reports. */
 export function sessionNeeds(session: TerminalSessionInfo): Need[] {
   const needs: Need[] = [];
   for (const record of session.programs) {
@@ -121,7 +110,6 @@ export function environmentNeeds(workspaceId: WorkspaceId, environment: Environm
 }
 
 export function sessionActivity(session: TerminalSessionInfo): Activity {
-  // Nothing runs in a terminal whose process has exited or is gone, whatever its records say.
   if (session.status.kind !== 'running') return { kind: 'none' };
   const agent = session.programs.filter((record) => record.source === 'agent');
   const who = session.agent === undefined ? 'agent' : agentName(session.agent);
@@ -188,7 +176,6 @@ function agentNeed(record: ProgramRecord): Words | undefined {
   }
 }
 
-/** The first text that says something; a report can carry an empty one. */
 function firstText(...texts: readonly (string | undefined)[]): string | undefined {
   return texts.find((text) => text !== undefined && text.trim() !== '');
 }

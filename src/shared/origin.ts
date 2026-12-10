@@ -1,8 +1,4 @@
-/**
- * Returns `scheme://host[:port]` for any absolute URL, or undefined when the
- * input is not one. WHATWG `URL.origin` is the opaque string "null" for
- * non-special schemes such as `app:`, so it cannot be used to compare them.
- */
+/** `URL.origin` is "null" for non-special schemes such as `app:`. */
 export function originOf(url: string): string | undefined {
   try {
     const parsed = new URL(url);
