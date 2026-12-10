@@ -7,12 +7,10 @@ export type Loaded<T> =
   | { readonly kind: 'failed'; readonly error: string }
   | { readonly kind: 'ready'; readonly value: T };
 
-/** The workspace's files, as an agent adds and removes them. */
 export function useFiles(id: WorkspaceId | undefined): Loaded<WorkspaceFiles> {
   return useLoaded(id, id && (() => window.disnodo.workspaces.files(id)), 4_000);
 }
 
-/** One file's contents, as an agent writes them. */
 export function useFileContent(
   id: WorkspaceId | undefined,
   path: string | undefined,
