@@ -4,7 +4,7 @@ import type {
   WorkspaceChanges,
   WorkspaceId,
 } from '@shared/workspace';
-import { usePolled } from './usePolled';
+import { usePolled } from '../live';
 
 export type ChangesState =
   | { readonly kind: 'loading' }
