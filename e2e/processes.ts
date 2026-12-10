@@ -50,14 +50,15 @@ export function runtimesFor(userDataDir: string): number[] {
   });
 }
 
-export const runtimePid = (userDataDir: string) =>
-  (
-    JSON.parse(readFileSync(join(userDataDir, 'runtime', 'runtime-v2.json'), 'utf8')) as {
-      pid: number;
-    }
-  ).pid;
+/** The pid its identity file names, whatever its protocol. */
+export function runtimePid(userDataDir: string): number {
+  const dir = join(userDataDir, 'runtime');
+  const identity = readdirSync(dir).find((name) => /^runtime-v\d+\.json$/.test(name));
+  if (!identity) throw new Error(`No runtime identity in ${dir}`);
+  return (JSON.parse(readFileSync(join(dir, identity), 'utf8')) as { pid: number }).pid;
+}
 
-/** SIGTERM first, so a packaged runtime unmounts its AppImage copy instead of leaving the mount stale. */
+/** SIGTERM first, so the runtime ends its sessions itself. */
 export async function killRuntimes(userDataDir: string): Promise<void> {
   const signal = (name: NodeJS.Signals) => {
     for (const pid of runtimesFor(userDataDir)) {
@@ -78,8 +79,6 @@ export async function killRuntimes(userDataDir: string): Promise<void> {
 export const keptShells = (page: Page) =>
   page.evaluate(async () =>
     (await window.disnodo.terminal.list()).flatMap((session) =>
-      session.status.kind === 'running' && session.persistent
-        ? [{ id: session.id, pid: session.status.pid }]
-        : [],
+      session.status.kind === 'running' ? [{ id: session.id, pid: session.status.pid }] : [],
     ),
   );

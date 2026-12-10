@@ -112,9 +112,7 @@ test('the AppImage keeps sessions through a crash and a replaced AppImage', asyn
   try {
     const a = await runs.launch();
     expect(await a.app.evaluate(({ app }) => app.isPackaged)).toBe(true);
-    const set = await a.window.evaluate(() =>
-      window.disnodo.settings.set({ persistentSessions: true }),
-    );
+    const set = await a.window.evaluate(() => window.disnodo.settings.set({ keepRunning: true }));
     expect(set).toMatchObject({ ok: true });
     const project = await addProject(a, repo.root);
     const workspace = await createWorkspace(a.window, project, 'Kept work');

@@ -156,7 +156,7 @@ export class RuntimeServer {
             refuse('stopping');
             return;
           }
-          controller = this.#takeControl(socket, send);
+          controller = this.#takeControl(socket, send, parsed.data.keep);
           send({
             t: 'ready',
             runtime: this.identity,
@@ -175,15 +175,20 @@ export class RuntimeServer {
       if (controller && this.#controller === controller) {
         controller.detachAll();
         this.#controller = undefined;
+        if (!controller.keep) {
+          this.#log('app disconnected; it keeps nothing running');
+          void this.stop();
+          return;
+        }
         this.#log('app disconnected;', this.#sessions.size, 'sessions keep running');
         this.#checkIdle();
       }
     });
   }
 
-  #takeControl(socket: Socket, send: (message: RuntimeMessage) => void): Controller {
+  #takeControl(socket: Socket, send: (message: RuntimeMessage) => void, keep: boolean): Controller {
     const previous = this.#controller;
-    const controller = new Controller(this, socket, send);
+    const controller = new Controller(this, socket, send, keep);
     this.#controller = controller;
     clearTimeout(this.#idleTimer);
     if (previous) {
@@ -284,11 +289,19 @@ class Controller {
   readonly #socket: Socket;
   readonly send: (message: RuntimeMessage) => void;
   readonly #attachments = new Map<number, TerminalAttachment>();
+  /** Whether sessions outlive this app's connection. */
+  keep: boolean;
 
-  constructor(runtime: RuntimeServer, socket: Socket, send: (message: RuntimeMessage) => void) {
+  constructor(
+    runtime: RuntimeServer,
+    socket: Socket,
+    send: (message: RuntimeMessage) => void,
+    keep: boolean,
+  ) {
     this.#runtime = runtime;
     this.#socket = socket;
     this.send = send;
+    this.keep = keep;
   }
 
   get backlog(): number {
@@ -406,6 +419,9 @@ class Controller {
         return runtime.startService(request);
       case 'serviceStop':
         return runtime.stopService(request.id, request.graceMs);
+      case 'keep':
+        this.keep = request.on;
+        return null;
       case 'shutdown':
         // Answered first: the app takes the socket closing as the sign everything ended.
         setImmediate(() => void runtime.stop());

@@ -6,19 +6,13 @@ import { z } from 'zod';
 import { agentCommand, agentLaunch, installLaunch } from '../core/agents/agents';
 import { findCodexSession } from '../core/agents/codex-sessions';
 import { agentProvider, isAgentId } from '@shared/agents';
-import {
-  agentWords,
-  applyTheme,
-  persistentSessionsOn,
-  registerSettingsBridge,
-} from './settings-bridge';
+import { agentWords, applyTheme, keepRunning, registerSettingsBridge } from './settings-bridge';
 import { loginShellEnvironment } from '../core/process/shell-environment';
 import { openDatabase } from '../core/storage/database';
 import { Preferences } from '../core/storage/preferences';
 import { KeptSessions } from '../core/terminal/kept-sessions';
 import { KeptDelegations } from './delegation-store';
-import { startLocalService } from '../core/process/owned-process';
-import { defaultShell, spawnLocal, TerminalHost } from '../core/terminal/terminal-host';
+import { defaultShell, TerminalHost } from '../core/terminal/terminal-host';
 import { WorkspaceManager } from '../core/workspace/manager';
 import { ipc } from '@shared/ipc';
 import { originOf } from '@shared/origin';
@@ -188,34 +182,30 @@ if (!app.requestSingleInstanceLock()) {
   let environment = readEnvironment();
   let terminals: TerminalHost | undefined;
   let manager: WorkspaceManager | undefined;
-  const runtime =
-    process.platform === 'win32'
-      ? undefined
-      : new SessionRuntime({
-          userData: app.getPath('userData'),
-          build: `${__DISNODO_BUILD__.version}+${__DISNODO_BUILD__.commit}`,
-          script: join(import.meta.dirname, 'runtime.js'),
-        });
+  const runtime = new SessionRuntime({
+    userData: app.getPath('userData'),
+    build: `${__DISNODO_BUILD__.version}+${__DISNODO_BUILD__.commit}`,
+    script: join(import.meta.dirname, 'runtime.js'),
+  });
   let keepSessions = () => false;
   let unsavedFiles: readonly string[] = [];
   const { guardWindow, quitAndStopAll } = installQuitFlow({
-    runningJobs: (everything) =>
-      terminals?.runningJobs(
-        everything || !keepSessions() ? undefined : (session) => !session.persistent,
-      ) ?? Promise.resolve([]),
+    // Kept running, nothing ends.
+    runningJobs: async (everything) =>
+      everything || !keepSessions() ? ((await terminals?.runningJobs()) ?? []) : [],
     unsavedFiles: () => unsavedFiles,
     forgetUnsaved: () => {
       unsavedFiles = [];
     },
     shutdown: async (everything) => {
       const stopAll = everything || !keepSessions();
-      runtime?.prepareToQuit();
+      runtime.prepareToQuit();
       await Promise.allSettled([terminals?.shutdown({ stopAll }), manager?.shutdown({ stopAll })]);
       if (stopAll)
-        await runtime?.stopAll().catch((error: unknown) => {
+        await runtime.stopAll().catch((error: unknown) => {
           console.error('[runtime] stopping the session runtime failed', error);
         });
-      else runtime?.disconnect();
+      else runtime.disconnect();
     },
     window: () => mainWindow,
   });
@@ -233,30 +223,23 @@ if (!app.requestSingleInstanceLock()) {
       return;
     }
     const preferences = new Preferences(db);
-    const unavailable = runtime ? undefined : 'Not available on Windows yet.';
-    keepSessions = () => persistentSessionsOn(preferences, unavailable);
+    keepSessions = () => keepRunning(preferences);
+    runtime.setKeep(keepSessions());
     const host = new TerminalHost({
       baseEnv: process.env,
       platform: process.platform,
       keptSessions: new KeptSessions(db),
-      spawner: () => (runtime && keepSessions() ? runtime.spawner : spawnLocal),
+      spawner: runtime.spawner,
     });
     terminals = host;
-    // Kept sessions come back before anything reads the session list, whatever the setting.
-    runtime?.onConnected((connection) => {
+    // Kept sessions come back before anything reads the session list.
+    runtime.onConnected((connection) => {
       host.adopt((changed) => connection.adopt(changed));
       // At startup the services wait for the workspaces, which open after the sessions.
       if (manager) void manager.adoptServices(connection.adoptServices());
     });
-    const reconnected = runtime ? await runtime.reconnect() : undefined;
-    runtime?.onUnavailable((reason) => {
-      tell({
-        type: 'warning',
-        message: 'New sessions will not keep running after quit',
-        detail: `Disnodo could not use the process that keeps sessions running, so new sessions run in Disnodo itself for now. ${reason}`,
-      });
-    });
-    runtime?.onLost((reason) => {
+    const reconnected = await runtime.reconnect();
+    runtime.onLost((reason) => {
       console.error('[runtime] the session runtime was lost:', reason);
       tell({
         type: 'error',
@@ -268,17 +251,19 @@ if (!app.requestSingleInstanceLock()) {
       db,
       workspacesRoot,
       environment,
-      startService: () => (runtime && keepSessions() ? runtime.serviceStarter : startLocalService),
+      startService: runtime.serviceStarter,
     });
     manager = workspaces;
-    if (runtime?.connection) void workspaces.adoptServices(runtime.connection.adoptServices());
+    if (runtime.connection) void workspaces.adoptServices(runtime.connection.adoptServices());
     registerAppProtocol();
     applyAppSessionPolicy(rendererOrigin);
     installApplicationMenu();
     applyTheme(preferences);
     const router = new IpcRouter(rendererOrigin);
     registerAppBridge(router, () => mainWindow, quitAndStopAll);
-    registerSettingsBridge(router, preferences, unavailable);
+    registerSettingsBridge(router, preferences, (on) => {
+      runtime.setKeep(on);
+    });
     router.on(
       ipc.workspaces.reportUnsaved,
       z.tuple([z.array(z.string().max(4_096)).max(1_000)]),
@@ -393,10 +378,10 @@ if (!app.requestSingleInstanceLock()) {
       void workspaces.refresh().catch(() => undefined);
     });
     openWindow();
-    if (runtime && reconnected && reconnected.unreachable.length > 0) {
+    if (reconnected.unreachable.length > 0) {
       void offerToStop(runtime, reconnected.unreachable);
     }
-    if (reconnected?.died) {
+    if (reconnected.died) {
       tell({
         type: 'warning',
         message: 'Sessions that kept running have ended',

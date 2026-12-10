@@ -10,7 +10,7 @@ import {
   type KeptSessionStore,
   type PastSessionInfo,
 } from './kept-sessions';
-import { TerminalSession, type HostedSession, type LaunchSpec } from './terminal-session';
+import type { HostedSession, LaunchSpec } from './terminal-session';
 
 export interface CreateTerminalOptions {
   readonly id?: TerminalSessionId | undefined;
@@ -43,14 +43,12 @@ export type SessionSpawner = (
   onChange: () => void,
 ) => Promise<HostedSession>;
 
-export const spawnLocal: SessionSpawner = (id, spec, size, onChange) =>
-  Promise.resolve(new TerminalSession(id, spec, size, onChange));
-
 export interface TerminalHostOptions {
   readonly baseEnv: NodeJS.ProcessEnv;
   readonly platform: NodeJS.Platform;
   readonly keptSessions?: KeptSessionStore;
-  readonly spawner?: () => SessionSpawner;
+  /** The session runtime's, or in tests one that runs sessions here. */
+  readonly spawner: SessionSpawner;
 }
 
 const identifyIntervalMs = 2_000;
@@ -80,7 +78,7 @@ export class TerminalHost {
     }
     const command: NonNullable<CreateTerminalOptions['command']> =
       options.command ?? defaultShell(this.#options.baseEnv, this.#options.platform);
-    const spawn = this.#options.spawner?.() ?? spawnLocal;
+    const spawn = this.#options.spawner;
     this.#starting.add(id);
     let session: HostedSession;
     try {
@@ -123,8 +121,7 @@ export class TerminalHost {
     })) {
       const { id } = session.info;
       // Unless a lost connection showed it as ended: the runtime may still hold it.
-      const here = this.#sessions.get(id);
-      if (here && !(here.persistent && here.info.status.kind !== 'running')) continue;
+      if (this.#sessions.get(id)?.info.status.kind === 'running') continue;
       this.#past.delete(id);
       this.#sessions.set(id, session);
       const left = remainsOf(session.info);
@@ -184,7 +181,7 @@ export class TerminalHost {
     return () => this.#listeners.delete(listener);
   }
 
-  /** Persistent sessions keep running unless `stopAll`. The runtime must exit last: a late exit notification would reach a torn-down JS environment. */
+  /** Without `stopAll`, sessions keep running in the runtime. The runtime must exit last: a late exit notification would reach a torn-down JS environment. */
   async shutdown({
     graceMs = 2_000,
     stopAll = true,
@@ -198,11 +195,7 @@ export class TerminalHost {
     // Forgotten first: an agent that clears its records on hangup must not empty what was stored.
     this.#sessions.clear();
     this.#listeners.clear();
-    await Promise.all(
-      sessions
-        .filter((session) => stopAll || !session.persistent)
-        .map((session) => session.end(graceMs)),
-    );
+    if (stopAll) await Promise.all(sessions.map((session) => session.end(graceMs)));
   }
 
   /** The first id found is kept for good. */

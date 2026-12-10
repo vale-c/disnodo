@@ -17,6 +17,7 @@ import type { WorkspaceId } from '@shared/workspace';
 import { claimEndpoint, preparePrivateDir, probe, readIdentity, runtimePaths } from './endpoint';
 import { RuntimeConnection } from './runtime-client';
 import { RuntimeServer } from './runtime-server';
+import { exists } from '../process/inspect';
 
 const cleanups: (() => unknown)[] = [];
 afterEach(async () => {
@@ -40,8 +41,8 @@ async function startRuntime(idleMs = 60_000) {
   return { server, paths, exited };
 }
 
-async function connect(socket: string) {
-  const connection = await RuntimeConnection.connect(socket);
+async function connect(socket: string, keep = true) {
+  const connection = await RuntimeConnection.connect(socket, keep);
   cleanups.push(() => {
     connection.close();
   });
@@ -57,6 +58,35 @@ const shell = (script: string) => ({
 });
 
 describe('the runtime connection', () => {
+  it('ends every session and service once an app that keeps nothing goes, as when it crashes', async () => {
+    const { paths, exited } = await startRuntime();
+    const kept = await connect(paths.socket, false);
+    kept.send({ op: 'keep', on: true });
+    const survivor = await kept.spawner(
+      randomUUID() as TerminalSessionId,
+      shell('sleep 30'),
+      { cols: 80, rows: 24 },
+      () => undefined,
+    );
+    kept.close();
+    const survivorPid = (survivor.info.status as { pid: number }).pid;
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(exists(survivorPid)).toBe(true);
+
+    const app = await connect(paths.socket, false);
+    const service = await app.startService(randomUUID() as WorkspaceId, {
+      command: 'sleep 30',
+      cwd: homedir(),
+      env: { PATH: process.env['PATH'] ?? '/usr/bin:/bin' },
+    });
+    app.close();
+    await vi.waitFor(() => {
+      expect(exited).toHaveBeenCalled();
+    });
+    expect(exists(survivorPid)).toBe(false);
+    expect(exists(-service.group)).toBe(false);
+  });
+
   it('keeps a session running after the app disconnects, and hands it to the next app', async () => {
     const { paths } = await startRuntime();
     const first = await connect(paths.socket);
@@ -448,7 +478,7 @@ describe('the runtime socket', () => {
     });
     await new Promise<void>((resolve) => impostor.listen(socket, resolve));
     cleanups.push(() => new Promise((resolve) => impostor.close(resolve)));
-    await expect(RuntimeConnection.connect(socket)).rejects.toThrow(/only this user/);
+    await expect(RuntimeConnection.connect(socket, true)).rejects.toThrow(/only this user/);
     expect(received).toEqual([]);
   });
 

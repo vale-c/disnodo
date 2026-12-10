@@ -33,6 +33,7 @@ async function withRuntime(build = 'b') {
 
 function sessionRuntime(userData: string, build: string) {
   const runtime = new SessionRuntime({ userData, build, script: '/nowhere/runtime.js' });
+  runtime.setKeep(true);
   cleanups.push(() => {
     runtime.disconnect();
   });
@@ -55,7 +56,7 @@ const start = (runtime: SessionRuntime) =>
   );
 
 async function keepSession(socket: string) {
-  const app = await RuntimeConnection.connect(socket);
+  const app = await RuntimeConnection.connect(socket, true);
   const session = await app.spawner(
     randomUUID() as TerminalSessionId,
     { ...shell, workspaceId: randomUUID() as WorkspaceId },
@@ -66,7 +67,7 @@ async function keepSession(socket: string) {
   return session;
 }
 
-it('leaves a runtime whose socket was removed alone, and says once that sessions run in the app', async () => {
+it('refuses new sessions while an unreachable runtime runs, says how to end it, and leaves it alone', async () => {
   const { paths, runtime } = await withRuntime();
   await keepSession(paths.socket);
   unlinkSync(paths.socket);
@@ -74,13 +75,8 @@ it('leaves a runtime whose socket was removed alone, and says once that sessions
 
   const found = await runtime.reconnect();
   expect(found.unreachable.map(({ why }) => why)).toEqual(['unresponsive']);
-  const said = vi.fn();
-  runtime.onUnavailable(said);
-  const first = await start(runtime);
-  const second = await start(runtime);
-  cleanups.push(() => Promise.all([first.end(200), second.end(200)]));
-  expect([first.persistent, second.persistent]).toEqual([false, false]);
-  expect(said).toHaveBeenCalledTimes(1);
+  await expect(start(runtime)).rejects.toThrow(/Quit and stop all sessions to end it/);
+  await expect(start(runtime)).rejects.toThrow(/could not start/);
   expect(readIdentity(paths.identity)?.pid).toBe(process.pid);
 });
 
@@ -120,7 +116,6 @@ it('takes in again, on reconnecting, the sessions a lost connection showed as en
   runtime.onConnected(connected);
   const session = await start(runtime);
   cleanups.push(() => session.end(200));
-  expect(session.persistent).toBe(true);
   runtime.connection?.close();
   const next = await start(runtime);
   cleanups.push(() => next.end(200));
@@ -144,8 +139,6 @@ it('replaces an idle runtime of another build without waiting on itself', async 
   const { userData, paths } = await withRuntime('older');
   // This build's runtime cannot start here; what matters is that the start ends once the older runtime is gone.
   const runtime = sessionRuntime(userData, 'newer');
-  const session = await start(runtime);
-  cleanups.push(() => session.end(200));
-  expect(session.persistent).toBe(false);
+  await expect(start(runtime)).rejects.toThrow(/could not start/);
   expect(await probe(paths.socket)).toBe('dead');
 }, 20_000);
