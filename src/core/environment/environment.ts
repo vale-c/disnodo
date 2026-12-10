@@ -15,7 +15,6 @@ import { busyPorts } from './ports';
 import type { ApprovedRecipe } from './recipe';
 
 export interface EnvironmentSpec {
-  /** The trusted checkout approved files are copied from. */
   readonly projectRoot: string;
   readonly workspaceRoot: string;
   readonly lease: PortLease;
@@ -50,20 +49,14 @@ const notPageRetryMs = 10_000;
 /** How long a page on another port stands in while the service may still open PORT. */
 const portWaitMs = 60_000;
 
-/**
- * One workspace's development environment: retryable setup and an
- * idempotently started and stopped service on the workspace's leased ports.
- * Its page is only ever a listener of the service's own process group.
- */
+/** A page is only ever a listener of the service's own process group. */
 export class WorkspaceEnvironment {
   readonly #spec: EnvironmentSpec;
   #state: EnvironmentState = { phase: 'idle' };
   #service: ServiceProcess | undefined;
   readonly #stopped = new WeakSet<ServiceProcess>();
-  /** Ports outside the lease the current or last service was seen holding. */
   readonly #seenPorts = new Set<number>();
   #lifecycle: Promise<unknown> = Promise.resolve();
-  /** Aborts the running operation; stop uses it to cancel setup. */
   #operation: AbortController | undefined;
   #output = '';
   #outputStart = 0;
@@ -108,7 +101,7 @@ export class WorkspaceEnvironment {
     });
   }
 
-  /** Takes in a service the runtime kept running while the app was closed; false if one runs or an operation is under way. */
+  /** False when a service runs or an operation is under way. */
   adopt(service: ServiceProcess): boolean {
     if (this.service || this.#operation) return false;
     this.#append(service.output);
@@ -170,7 +163,6 @@ export class WorkspaceEnvironment {
       signal.removeEventListener('abort', abort);
       stopOutput();
       await cancelling;
-      // Background processes setup left do not outlive it.
       if (setup.isGroupAlive()) await setup.stop();
     }
   }
@@ -260,7 +252,7 @@ export class WorkspaceEnvironment {
     let printed = new AbortController();
     let giveUpAt = Infinity;
     let shownRank = Infinity;
-    // Each probe is a line in the port's log, so a port that answered without a page is asked rarely.
+    // Each probe is a line in the port's log.
     const notPages = new Map<number, number>();
     const stopWatching = service.onOutput(() => {
       printed.abort();
@@ -297,7 +289,7 @@ export class WorkspaceEnvironment {
           if (shownRank === 0) return;
           giveUpAt = Math.min(giveUpAt, Date.now() + portWaitMs);
         }
-        // Half of each wait always passes: a service that prints all the time is looked at at most twice a second.
+        // Half the wait always passes, so output cannot make this spin.
         await delay(wait / 2);
         await delay(wait / 2, undefined, { signal: printed.signal }).catch(() => undefined);
         printed = new AbortController();
@@ -352,7 +344,6 @@ export class WorkspaceEnvironment {
     this.#spec.onChange?.();
   }
 
-  /** A repeated refusal keeps the first one's timestamp. */
   #heldSince(phase: 'port-conflict' | 'ports-still-bound'): number {
     return this.#state.phase === phase ? this.#state.since : Date.now();
   }
@@ -367,7 +358,6 @@ export class WorkspaceEnvironment {
     this.#spec.onOutput?.();
   }
 
-  /** Appends how a command exited, naming the tool when a shell exited 127 for a command it could not find. */
   async #reportExit(exit: ProcessExit): Promise<{ missing?: MissingTool }> {
     const command = exit.code === commandNotFound ? notFoundCommand(this.#output) : undefined;
     if (!command) {
@@ -398,7 +388,6 @@ interface Answer {
   readonly page: boolean;
 }
 
-/** Added to the rank of a non-page answer, past any page's. */
 const notPage = 1_000;
 
 /**

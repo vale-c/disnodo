@@ -13,7 +13,7 @@ export interface LeaseOptions {
   readonly busyPorts?: (ports: readonly number[]) => Promise<number[]>;
 }
 
-/** One fixed-size port block per workspace, stored by index under a UNIQUE constraint so leases never overlap. */
+/** The UNIQUE block index keeps leases from overlapping. */
 export class PortLeases {
   readonly #db: DatabaseSync;
   readonly #firstPort: number;

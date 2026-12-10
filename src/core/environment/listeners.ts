@@ -5,7 +5,7 @@ import { statFields } from '../process/inspect';
 
 export interface Listener {
   readonly port: number;
-  /** The loopback address that reaches it: '127.0.0.1' or '::1'. */
+  /** '127.0.0.1' or '::1'. */
   readonly host: string;
 }
 
@@ -90,7 +90,7 @@ async function socketInodes(pid: number): Promise<string[]> {
     .map((target) => target.slice(8, -1));
 }
 
-/** Read concurrently: sequential reads take tens of milliseconds with a few hundred processes. */
+/** Read concurrently: sequential reads take tens of milliseconds. */
 async function processesWith(field: 'group' | 'session', id: number): Promise<number[]> {
   const pids = (await readdir('/proc')).filter((entry) => /^\d+$/.test(entry)).map(Number);
   const ids = await Promise.all(pids.map((pid) => statField(pid, field)));
@@ -106,7 +106,6 @@ async function statField(pid: number, field: 'group' | 'session'): Promise<numbe
   }
 }
 
-/** Listening sockets of a /proc/net/tcp or tcp6 table bound to loopback or any address. */
 export function parseTcpTable(
   table: string,
   family: 4 | 6,
