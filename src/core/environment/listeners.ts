@@ -5,22 +5,17 @@ import { statFields } from '../process/inspect';
 
 export interface Listener {
   readonly port: number;
-  /** '127.0.0.1' or '::1'. */
   readonly host: string;
 }
 
 type Holders = { readonly group: number } | { readonly session: number } | { readonly pid: number };
 
-/**
- * Loopback TCP ports that processes in `group` listen on, lowest first.
- * Ports the runtime itself listens on never appear: the group can only have
- * inherited them. Linux reads procfs; macOS asks lsof, which is untested.
- */
+/** Loopback ports `group` listens on, minus the runtime's own (inherited). The macOS lsof path is untested. */
 export function ownedListeners(group: number): Promise<Listener[]> {
   return heldListeners({ group });
 }
 
-/** Like `ownedListeners` for a session: a shell puts each job in a group of its own but keeps it in its session. */
+/** A shell puts each job in its own group but keeps it in its session. */
 export function sessionListeners(session: number): Promise<Listener[]> {
   return heldListeners({ session });
 }

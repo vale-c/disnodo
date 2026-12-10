@@ -17,14 +17,13 @@ const patchLimit = 4 * 1024 * 1024;
 
 interface ChangeOptions {
   readonly cwd: string;
-  /** The branch the work is compared with, such as main. */
   readonly base: string;
   /** Where to compare from when base shares no history with HEAD. */
   readonly fallback: string;
   readonly env: NodeJS.ProcessEnv;
 }
 
-/** Where HEAD and the base branch meet: comparing with it shows commits and uncommitted changes as a pull request would. */
+/** The merge-base, so the comparison shows what a pull request would. */
 async function startOf({ cwd, base, fallback, env }: ChangeOptions): Promise<string> {
   try {
     return (await git(['merge-base', 'HEAD', base], { cwd, env })).trim();
@@ -114,7 +113,6 @@ async function listChanges(
   return { files, untracked };
 }
 
-/** Counts by new path; null for a binary file. */
 function parseNumstat(
   output: string,
 ): Map<string, { additions: number | null; deletions: number | null }> {
@@ -183,7 +181,7 @@ async function lineCount(
   return added === undefined || added === '' || added === '-' ? null : Number(added);
 }
 
-/** Puts one changed file back as at the merge-base, in the working tree and index; commits stay. */
+/** Restores one file to the merge-base in the working tree and index; commits stay. */
 export async function discardFile(options: ChangeOptions, path: string): Promise<void> {
   const { cwd, env } = options;
   const start = await startOf(options);

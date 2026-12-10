@@ -83,13 +83,12 @@ import { currentBase, observeCheckouts, resolveRepository } from './repository';
 
 export interface WorkspaceManagerOptions {
   readonly db: DatabaseSync;
-  /** New worktrees go to `<workspacesRoot>/<project name>/<workspace slug>`. */
   readonly workspacesRoot: string;
   /** The user's login-shell environment. */
   readonly environment: Promise<NodeJS.ProcessEnv>;
   readonly leases?: LeaseOptions;
   readonly home?: string;
-  /** Where services start, asked at each start; in the app by default. */
+  /** Asked at each start; defaults to in-app. */
   readonly startService?: () => ServiceStarter;
 }
 
@@ -99,10 +98,8 @@ const numberedLimit = 20;
 
 type Closing = 'archived' | 'forgotten' | 'deleted';
 
-/** A service the session runtime kept, waiting for its workspace's environment. */
 interface KeptService {
   readonly service: ServiceProcess;
-  /** The stop under way, which every stop meanwhile shares. */
   stopping?: Promise<void> | undefined;
 }
 
@@ -239,7 +236,7 @@ export class WorkspaceManager {
     this.#emitChange();
   }
 
-  /** Forgets a project's records, and its workspaces' if its folder is gone. Returns the workspace folders left on disk. */
+  /** Returns the workspace folders left on disk. */
   async forgetProject(
     id: ProjectId,
     beforeRemoval?: (workspaces: readonly WorkspaceId[]) => void,
@@ -303,7 +300,6 @@ export class WorkspaceManager {
       .map((record) => this.#workspaceInfo(record, fingerprints.get(record.projectId) ?? null));
   }
 
-  /** Local branches, the one committed to last first, with the folder that has each checked out. */
   async branches(projectId: ProjectId): Promise<BranchInfo[]> {
     const project = this.#project(projectId);
     if (await isGone(project.root)) throw new WorkspaceError(this.#goneMessage(project));
@@ -361,7 +357,6 @@ export class WorkspaceManager {
     return branch.commit;
   }
 
-  /** Which of the name, branch or folder is taken, and the way out. */
   #takenMessage(project: ProjectRecord, record: WorkspaceRecord, existing: boolean): string {
     const others = this.#catalog.workspaces();
     const siblings = others.filter((other) => other.projectId === record.projectId);
@@ -392,12 +387,7 @@ export class WorkspaceManager {
     return folderTaken;
   }
 
-  /**
-   * Steps: the record (reserving name, branch and path), the port lease, the worktree. A failed
-   * step undoes those before it. With `existing`, the workspace takes that local branch as it is.
-   * `base` is a commit as `cwd`'s checkout names it, instead of the project's HEAD.
-   * `numbered` takes the first of `name`, `name 2`, `name 3`… that is free.
-   */
+  /** A failed step undoes the steps before it. `base` is a commit as `cwd`'s checkout names it. */
   async createWorkspace(
     projectId: ProjectId,
     name: string,
@@ -474,7 +464,7 @@ export class WorkspaceManager {
     throw new Error('unreachable: the last name either returns or throws');
   }
 
-  /** Changes the label only: the branch and folder keep their names. */
+  /** The branch and folder keep their names. */
   rename(id: WorkspaceId, name: string): void {
     const record = this.#record(id);
     const trimmed = name.trim();
@@ -507,7 +497,6 @@ export class WorkspaceManager {
     return result;
   }
 
-  /** Runs setup first when the workspace was never prepared for this recipe's setup and files. */
   async start(id: WorkspaceId): Promise<StartResult | Refusal> {
     const { project } = this.#active(id);
     const recipe = await this.#approvedRecipe(project);
@@ -538,7 +527,7 @@ export class WorkspaceManager {
     return stopped;
   }
 
-  /** `afterArchive` runs only once archived: a refused archive keeps everything earlier runs left. */
+  /** A refused archive skips `afterArchive`, keeping what earlier runs left. */
   async archive(id: WorkspaceId, afterArchive?: () => void): Promise<StopResult> {
     this.#record(id);
     return this.#closingAs(id, 'archived', async () => {
@@ -556,7 +545,7 @@ export class WorkspaceManager {
     this.#emitChange();
   }
 
-  /** For a missing or incomplete checkout. Removes nothing but the workspace's own folder, if empty. */
+  /** Removes nothing but the workspace's own folder, if empty. */
   async forget(id: WorkspaceId, beforeRemoval?: () => void): Promise<void> {
     const record = this.#record(id);
     const checkout = this.#checkouts.get(id) ?? { kind: 'unknown' };
@@ -580,19 +569,13 @@ export class WorkspaceManager {
     });
   }
 
-  /** What deleting would remove. Jobs are the bridge's to add. */
   async removal(id: WorkspaceId): Promise<Omit<Removal, 'jobs'>> {
     const { record, project } = this.#deletable(id);
     const entry = await this.#worktreeEntry(record, project);
     return { ...(await this.#changeState(record.path)), locked: entry.locked ?? null };
   }
 
-  /**
-   * Deletes the worktree folder; the branch stays. Uncommitted changes refuse it unless `discard`
-   * is the fingerprint `removal` gave for the changes the user saw, and they are unchanged once
-   * `beforeRemoval` has stopped the workspace's programs. Never deletes a locked worktree, nor a
-   * folder Git does not list as a worktree of the project.
-   */
+  /** Dirty work is deleted only when `discard` matches the fingerprint of the changes the user saw. */
   async remove(
     id: WorkspaceId,
     discard: string | null,
@@ -666,7 +649,7 @@ export class WorkspaceManager {
     return entry;
   }
 
-  /** Uncommitted changes as `XY path`, fingerprinted with their contents so a further edit shows. */
+  /** Fingerprinted with file contents so a further edit shows. */
   async #changeState(path: string): Promise<{ changes: string[]; fingerprint: string }> {
     const output = await git(['status', '--porcelain=v1', '-z', '--untracked-files=all'], {
       cwd: path,
@@ -773,14 +756,13 @@ export class WorkspaceManager {
         try {
           summaries[record.id] = await changeSummary(await this.#changeOptions(record.id));
         } catch {
-          // A checkout Git cannot read right now shows no count; the next poll tries again.
+          // An unreadable checkout shows no count; the next poll retries.
         }
       }),
     );
     return summaries;
   }
 
-  /** One `gh` call per project; a project `gh` cannot reach shows none. */
   async pullRequests(): Promise<Partial<Record<WorkspaceId, PullRequestInfo>>> {
     const found: Partial<Record<WorkspaceId, PullRequestInfo>> = {};
     const byProject = new Map<ProjectId, { id: WorkspaceId; branch: string }[]>();
@@ -801,7 +783,7 @@ export class WorkspaceManager {
             if (pr) found[id] = pr;
           }
         } catch {
-          // No gh, no GitHub remote or no network: the rows show no pull request.
+          // No gh, GitHub remote or network: no pull request.
         }
       }),
     );
@@ -839,7 +821,7 @@ export class WorkspaceManager {
     await Promise.allSettled(environments.map((environment) => environment.stop()));
   }
 
-  /** A kept service nothing would show or stop (workspace gone, archived, closing, or another service there) is stopped. */
+  /** Stops any kept service nothing would show or stop (workspace gone, archived, closing or taken). */
   async adoptServices(
     services: readonly { readonly workspaceId: WorkspaceId; readonly service: ServiceProcess }[],
   ): Promise<void> {
@@ -870,7 +852,7 @@ export class WorkspaceManager {
     );
   }
 
-  /** One that is not taken in is stopped, and stays waiting until a stop succeeds so a later one still reaches it. */
+  /** A service not taken in is stopped, and waits until a stop succeeds. */
   async #takeKept(id: WorkspaceId, environment: WorkspaceEnvironment): Promise<void> {
     let kept = this.#kept.get(id);
     // A stop under way decides first; a service it failed to stop is still taken in.
@@ -909,7 +891,6 @@ export class WorkspaceManager {
     });
   }
 
-  /** Also how the runtime forgets a service that ended. */
   async #release(service: ServiceProcess): Promise<void> {
     await service.stop().catch((error: unknown) => {
       console.error('[workspace] a kept service did not stop', error);
@@ -982,7 +963,6 @@ export class WorkspaceManager {
     };
   }
 
-  /** Reading never fails the project list. */
   async #recipeStatus(
     project: ProjectRecord,
   ): Promise<{ recipe: RecipeStatus; revision: RecipeRevision }> {
@@ -1021,7 +1001,6 @@ export class WorkspaceManager {
     return { kind: loaded ? 'needs-approval' : 'no-recipe' };
   }
 
-  /** The recipe changed since the window last read it, so it must read it again. */
   #refused(refusal: Refusal): Refusal {
     this.#emitChange();
     return refusal;

@@ -5,11 +5,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import type { WorkspaceId } from '@shared/workspace';
 import { liveGroupMembers } from './inspect';
 
-/**
- * Runs as the leader of a new process group. If the runtime dies, even by SIGKILL, the lifeline
- * pipe on fd 3 reaches EOF and the watcher ends the group. The watcher ignores SIGTERM and
- * outlives the command; the runtime ends it once it is alone.
- */
+/** Leads a new process group; if the runtime dies, even by SIGKILL, EOF on the fd-3 lifeline makes the watcher end the group. */
 export const supervisorScript = `
 sh -c "$1" 3<&- </dev/null &
 child=$!
@@ -25,7 +21,6 @@ wait "$child"
 `;
 
 export interface OwnedProcessSpec {
-  /** A POSIX shell command line. */
   readonly command: string;
   readonly cwd: string;
   readonly env: Readonly<Record<string, string>>;
@@ -40,7 +35,6 @@ export interface StopResult {
   readonly escalated: boolean;
 }
 
-/** A recipe's running service: started here, or held by the persistent runtime. */
 export interface ServiceProcess {
   readonly persistent: boolean;
   readonly group: number;
@@ -135,7 +129,6 @@ export class OwnedProcess implements ServiceProcess {
     return this.#signal(0);
   }
 
-  /** SIGTERM, then SIGKILL after `graceMs`; resolves once the group is empty. */
   async stop({ graceMs = 5_000 }: { graceMs?: number } = {}): Promise<StopResult> {
     if (!this.#signal('SIGTERM')) return { escalated: false };
     if (await this.#waitForExit(graceMs, true)) return { escalated: false };
@@ -169,7 +162,6 @@ export class OwnedProcess implements ServiceProcess {
     timer.unref();
   }
 
-  /** Ends the lifeline watcher once it is alone in the group; true when it did. */
   #endLoneWatcher(): boolean {
     const members = liveGroupMembers(this.#group);
     if (members === undefined || members > 1) return false;

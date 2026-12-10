@@ -7,7 +7,6 @@ export interface CopyReport {
   readonly skipped: readonly string[];
 }
 
-/** Every path is checked to be a regular file inside the source tree before anything is written. */
 export async function copyApprovedFiles(
   sourceRoot: string,
   targetRoot: string,
@@ -24,9 +23,7 @@ export async function copyApprovedFiles(
   const skipped: string[] = [];
   for (const relativePath of relativePaths) {
     await makeDirectoriesWithin(targetBase, dirname(relativePath), relativePath);
-    // Accepted race: copyFile resolves the path again, so swapping a checked
-    // directory for a symlink in between redirects it. Node lacks openat, and
-    // workspace processes run as the user anyway.
+    // Accepted race: copyFile re-resolves the path, so a directory swapped for a symlink redirects it; Node lacks openat.
     try {
       // EXCL refuses an existing file or symlink at the target.
       await copyFile(

@@ -25,11 +25,10 @@ export async function availableAgents(env: NodeJS.ProcessEnv): Promise<AgentInfo
   return found.filter((agent) => agent !== null);
 }
 
-/** The launch shell's last argument ($0). `ps` mangles printed prompts, so without procfs this word tells the launch shell from the shell it becomes. */
+/** The launch shell's $0: without procfs, `ps` mangles prompts, so this word tells it from the shell it becomes. */
 const launchMarker = 'disnodo-agent';
 const installMarker = 'disnodo-install';
 
-/** Runs the agent's install command in the user's interactive shell, then stays a shell. */
 export function installLaunch(
   id: AgentId,
   shell: { readonly file: string; readonly args: readonly string[] },
@@ -54,11 +53,11 @@ export function installLaunch(
 
 export interface AgentLaunch {
   readonly command: { readonly file: string; readonly args: string[]; readonly name: string };
-  /** A prompt the agent cannot take on its command line: pasted once it is ready. */
+  /** Pasted once the agent is ready, when its command line cannot take it. */
   readonly paste: string | undefined;
 }
 
-/** Runs the agent through the user's interactive shell, so it sees their aliases and PATH; when it exits the terminal becomes a shell. */
+/** Through the user's interactive shell, for their aliases and PATH. */
 export function agentLaunch(
   id: AgentId,
   shell: { readonly file: string; readonly args: readonly string[] },

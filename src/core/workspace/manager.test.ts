@@ -177,7 +177,6 @@ describe('forgetting a project', { timeout: 40_000 }, () => {
     expect((await manager.projects()).map((info) => info.gone)).toEqual([false]);
     expect((await manager.workspaces()).map((info) => info.id)).toEqual([created.id]);
     expect(count(db, 'port_leases')).toBe(1);
-    // Nothing was marked as closing: the workspace still archives.
     await manager.archive(created.id);
   });
 
@@ -189,13 +188,12 @@ describe('forgetting a project', { timeout: 40_000 }, () => {
       cleanups.push(() => other.remove());
       const project = await manager.addProject(other.project);
       await manager.createWorkspace(project.id, 'unreadable');
-      // As when the drive it is on needs a password again, or its permissions changed.
+      // As when its drive needs a password again.
       await chmod(other.root, 0o000);
       cleanups.push(() => chmod(other.root, 0o700));
       expect((await manager.projects()).map((info) => info.gone)).toEqual([false]);
       await expect(manager.forgetProject(project.id)).rejects.toThrow(/still has workspaces/);
       await manager.refresh();
-      // Not seen gone, so its workspace cannot be forgotten either.
       expect((await manager.workspaces()).map((info) => info.checkout.kind)).toEqual(['unknown']);
       expect(existsSync(join(fixture.root, 'workspaces/project/unreadable'))).toBe(true);
     },
@@ -226,7 +224,6 @@ describe('forgetting a project', { timeout: 40_000 }, () => {
     expect(await manager.projects()).toEqual([]);
     expect(count(db, 'recipe_approvals')).toBe(0);
     expect(existsSync(join(fixture.project, recipePath))).toBe(true);
-    // Added again, it is a new project whose recipe was never approved.
     await manager.addProject(fixture.project);
     expect((await manager.projects()).map((info) => info.recipe.kind)).toEqual(['unapproved']);
   });
@@ -248,7 +245,6 @@ describe('forgetting a project', { timeout: 40_000 }, () => {
     keep.run('left', created.id, '{}');
     keep.run('stayed', staying.id, '{}');
 
-    // The folder is moved away: its files must still be there afterwards.
     const moved = join(fixture.root, 'moved');
     await rename(fixture.project, moved);
     expect((await manager.projects()).find((info) => info.id === project.id)?.gone).toBe(true);
@@ -269,10 +265,8 @@ describe('forgetting a project', { timeout: 40_000 }, () => {
       { project_id: stays.id },
     ]);
     expect(db.prepare('SELECT id FROM kept_sessions').all()).toEqual([{ id: 'stayed' }]);
-    // Its service was stopped, and the other project's still runs.
     expect(await isPortFree(created.ports[0]!)).toBe(true);
     expect((await workspace(manager, staying.id)).environment.phase).toBe('running');
-    // No file changed: the checkout with its unsaved work, and the folder that was moved.
     expect(await readFile(join(folder, 'notes.txt'), 'utf8')).toBe('unsaved idea\n');
     expect(await readFile(join(folder, 'setup.marker'), 'utf8')).toBe('setup-ran\n');
     expect(await readFile(join(moved, 'README.md'), 'utf8')).toBe('fixture\n');
@@ -309,7 +303,6 @@ describe('recipes', () => {
     expect(saved?.recipe).toMatchObject({ kind: 'approved', recipe: draft });
     expect(JSON.parse(await readFile(join(fixture.project, recipePath), 'utf8'))).toEqual(draft);
 
-    // Someone edits the file after the user opened it.
     await writeFile(join(fixture.project, recipePath), JSON.stringify({ run: 'evil' }));
     await expect(
       manager.saveRecipe(project.id, { ...draft, run: 'make dev' }, saved!.recipeRevision),
@@ -329,7 +322,6 @@ describe('recipes', () => {
     await expect(manager.approveRecipe(project.id, fingerprint)).rejects.toThrow(/changed on disk/);
 
     const created = await manager.createWorkspace(project.id, 'Needs approval');
-    // A refused start tells the window to read the recipe again.
     let changes = 0;
     manager.onChange(() => changes++);
     expect(await manager.start(created.id)).toEqual({ kind: 'needs-approval' });
@@ -353,7 +345,6 @@ describe('workspaces', { timeout: 40_000 }, () => {
   it("numbers a task's workspace past every name, branch and folder already taken", async () => {
     const { fixture, manager, project } = await approvedProject();
     await manager.createWorkspace(project.id, 'Fix the header');
-    // A branch made outside Disnodo takes the next number too, and is left as it was.
     await git(['branch', 'fix-the-header-2'], { cwd: fixture.project, env: gitEnv });
     const third = await manager.createWorkspace(
       project.id,
@@ -378,12 +369,10 @@ describe('workspaces', { timeout: 40_000 }, () => {
     );
     await expect(manager.createWorkspace(project.id, '🙂')).rejects.toThrow(/letter or digit/);
 
-    // The advice to start on the branch is for one that no folder has.
     await expect(manager.createWorkspace(project.id, 'main')).rejects.toThrow(
       /^A branch named main already exists\. Give the workspace another name\.$/,
     );
 
-    // A branch of the same name, made outside Disnodo, makes the worktree add fail.
     await git(['branch', 'taken'], { cwd: fixture.project, env: gitEnv });
     await expect(manager.createWorkspace(project.id, 'taken')).rejects.toThrow(
       'A branch named taken already exists. Give the workspace another name, or start it on that branch.',
@@ -391,7 +380,6 @@ describe('workspaces', { timeout: 40_000 }, () => {
     const names = (await manager.workspaces()).map((info) => info.name);
     expect(names).toEqual(['twin']);
     expect(existsSync(join(fixture.root, 'workspaces/project/taken'))).toBe(false);
-    // The failed attempt released its lease: the next workspace gets the next block.
     const next = await manager.createWorkspace(project.id, 'next');
     const twin = (await manager.workspaces()).find((info) => info.name === 'twin')!;
     expect(next.ports[0]).toBe(twin.ports[0]! + 4);
@@ -428,7 +416,6 @@ describe('workspaces', { timeout: 40_000 }, () => {
       environment: { phase: 'idle' },
     });
 
-    // A second runtime opens the same state, as after quitting and relaunching.
     await manager.shutdown();
     const { manager: relaunched } = open(fixture, database);
     await relaunched.reconcile();
@@ -440,7 +427,6 @@ describe('workspaces', { timeout: 40_000 }, () => {
       checkout: { kind: 'ready', branch: 'keep' },
       environment: { phase: 'idle' },
     });
-    // Prepared for this recipe, so starting skips setup.
     await rm(join(path, 'setup.marker'));
     await relaunched.start(created.id);
     await waitFor(relaunched, created.id, { phase: 'running', page: { port: created.ports[0] } });
@@ -459,14 +445,13 @@ describe('workspaces', { timeout: 40_000 }, () => {
     await manager.refresh();
     expect((await workspace(manager, created.id)).checkout).toEqual({ kind: 'missing' });
     await expect(manager.start(created.id)).rejects.toThrow(/has no checkout/);
-    // What the hook removes hangs off the record, so the record must still be there.
+    // The hook's removals hang off the record, so it must still exist.
     const recordedAtHook: unknown[] = [];
     await manager.forget(created.id, () => {
       recordedAtHook.push(db.prepare('SELECT id FROM workspaces').all());
     });
     expect(recordedAtHook).toEqual([[{ id: created.id }]]);
     expect(await manager.workspaces()).toEqual([]);
-    // Its branch, and any commits on it, stay.
     expect(await git(['branch', '--list', 'gone'], { cwd: fixture.project, env: gitEnv })).toMatch(
       /gone/,
     );
@@ -479,10 +464,10 @@ describe('workspaces', { timeout: 40_000 }, () => {
     const locked = await manager.createWorkspace(project.id, 'locked');
     const path = (name: string) => join(fixture.root, 'workspaces/project', name);
     const run = (...args: string[]) => git(args, { cwd: fixture.project, env: gitEnv });
-    // A crash after the folder was claimed, before Git registered the worktree.
+    // Simulates a crash after the folder was claimed, before Git registered it.
     await run('worktree', 'remove', '--force', path('claimed'));
     await mkdir(path('claimed'));
-    // A crash while Git was still checking the worktree out.
+    // Simulates a crash mid-checkout.
     await run('worktree', 'lock', '--reason', 'initializing', path('locked'));
     await manager.refresh();
     expect((await workspace(manager, claimed.id)).checkout).toEqual({ kind: 'incomplete' });
@@ -492,7 +477,6 @@ describe('workspaces', { timeout: 40_000 }, () => {
     await manager.forget(claimed.id);
     await manager.forget(locked.id);
     expect(await manager.workspaces()).toEqual([]);
-    // Only the empty claimed folder goes; the half-made checkout and both branches stay.
     expect(existsSync(path('claimed'))).toBe(false);
     expect(existsSync(path('locked'))).toBe(true);
     expect(await run('branch', '--list', 'claimed', 'locked')).toMatch(/claimed[\s\S]*locked/);
@@ -508,12 +492,10 @@ describe('workspaces', { timeout: 40_000 }, () => {
     const created = await manager.createWorkspace(project.id, 'healthy');
     await manager.shutdown();
 
-    // A relaunch, before the first check of the worktrees has finished.
     const { manager: relaunched } = open(fixture, database);
     expect((await workspace(relaunched, created.id)).checkout).toEqual({ kind: 'unknown' });
     await expect(relaunched.forget(created.id)).rejects.toThrow(/could not check/);
 
-    // Git fails, but the project is still there.
     const hidden = join(fixture.root, 'hidden-git');
     await rename(join(fixture.project, '.git'), hidden);
     await relaunched.reconcile();
@@ -522,7 +504,6 @@ describe('workspaces', { timeout: 40_000 }, () => {
     await relaunched.refresh();
     expect((await workspace(relaunched, created.id)).checkout).toMatchObject({ kind: 'ready' });
 
-    // The project itself is gone.
     await rename(fixture.project, join(fixture.root, 'moved'));
     await relaunched.refresh();
     expect((await workspace(relaunched, created.id)).checkout).toEqual({ kind: 'missing' });
@@ -530,7 +511,7 @@ describe('workspaces', { timeout: 40_000 }, () => {
 
   it('archives only once nothing the service left behind holds its ports', async () => {
     const { fixture, manager } = await setUp();
-    // The service starts the server in a session of its own, so stop cannot reach it.
+    // The server gets its own session, out of the service's reach.
     const escape = `"${process.execPath}" -e "const server = require('child_process').spawn(process.execPath, ['server.mjs'], { detached: true, stdio: 'ignore' }); require('fs').writeFileSync('escaped.pid', String(server.pid)); server.unref()"`;
     await writeFile(
       join(fixture.project, recipePath),
@@ -556,7 +537,6 @@ describe('workspaces', { timeout: 40_000 }, () => {
     };
     cleanups.push(killEscaped);
 
-    // What earlier runs left in its terminals goes only with a successful archive.
     const closedSessions: string[] = [];
     const closeSessions = () => closedSessions.push(created.id);
     await expect(manager.archive(created.id, closeSessions)).rejects.toThrow(
@@ -580,7 +560,6 @@ describe('workspaces', { timeout: 40_000 }, () => {
     const created = await manager.createWorkspace(project.id, 'racy');
     const port = created.ports[0]!;
     await waitFor(manager, created.id, { phase: 'running', page: { port } });
-    // A stale Start click, say, arriving while the archive stops the service.
     const archived = manager.archive(created.id);
     const started = manager.start(created.id);
     await expect(started).rejects.toThrow('racy is being archived.');
@@ -595,7 +574,7 @@ describe('workspaces', { timeout: 40_000 }, () => {
   });
 
   it('keeps a new workspace ready when a refresh overlaps its creation', async () => {
-    // Git that answers `worktree list` late, as on a large repository, once asked to.
+    // Simulates a large repository answering `worktree list` late.
     const bin = await mkdtemp(join(tmpdir(), 'disnodo-git-'));
     cleanups.push(() => rm(bin, { recursive: true, force: true }));
     const slow = join(bin, 'slow');
@@ -616,7 +595,6 @@ PATH='${path}' exec git "$@"
     const project = await manager.addProject(fixture.project);
     const folder = join(fixture.root, 'workspaces/project/focus');
     const creating = manager.createWorkspace(project.id, 'focus');
-    // The window regains focus once the folder is claimed, before Git has registered it.
     while (!existsSync(folder)) await new Promise((resolve) => setImmediate(resolve));
     await writeFile(slow, '');
     const refreshed = manager.refresh();
@@ -632,7 +610,7 @@ PATH='${path}' exec git "$@"
     const root = await mkdtemp(join(tmpdir(), 'disnodo-linked-'));
     cleanups.push(() => rm(root, { recursive: true, force: true }));
     await mkdir(join(root, 'real'));
-    // A home folder on another disk, say, or macOS's /var, which is /private/var.
+    // E.g. macOS's /var, which is /private/var.
     await symlink(join(root, 'real'), join(root, 'linked'));
     const { fixture, manager } = await setUp(':memory:', {
       workspacesRoot: join(root, 'linked'),
@@ -658,7 +636,7 @@ PATH='${path}' exec git "$@"
     const created = await manager.createWorkspace(project.id, 'linked');
     await rm(created.path, { recursive: true });
     await manager.refresh();
-    // Git lists the folder by its real path, which can no longer be read from the folder.
+    // Git lists the folder by its real path, unreadable from the link.
     await expect(manager.createWorkspace(project.id, 'Again', 'linked')).rejects.toThrow(
       `Git still has linked checked out in ${join(await realpath(root), 'real/project/linked')}, the folder of linked, which is gone. Forget linked, then run git worktree prune in the project to free the branch.`,
     );
@@ -691,7 +669,6 @@ PATH='${path}' exec git "$@"
     }).toThrow('project already has a workspace named Auth work.');
     manager.rename(two.id, ' two ');
     expect(await names()).toEqual(['Auth work', 'two', 'three']);
-    // The branch the renamed workspace still holds is named by who holds it.
     await expect(manager.createWorkspace(project.id, 'One')).rejects.toThrow(
       'Auth work already uses the branch one in project. Give the workspace another name.',
     );
@@ -699,10 +676,8 @@ PATH='${path}' exec git "$@"
     manager.move(three.id, 'start');
     manager.move(three.id, 'start');
     expect(await names()).toEqual(['three', 'Auth work', 'two']);
-    // Already first: nothing changes.
     manager.move(three.id, 'start');
     expect(await names()).toEqual(['three', 'Auth work', 'two']);
-    // An archived workspace keeps its place, and the others move past it.
     await manager.archive(one.id);
     manager.move(two.id, 'start');
     expect(await names()).toEqual(['two', 'Auth work', 'three']);
@@ -711,7 +686,6 @@ PATH='${path}' exec git "$@"
     expect(() => {
       manager.move(one.id, 'end');
     }).toThrow('Auth work is archived.');
-    // A new workspace goes last.
     await manager.createWorkspace(project.id, 'four');
     expect(await names()).toEqual(['three', 'Auth work', 'two', 'four']);
 
@@ -746,7 +720,6 @@ PATH='${path}' exec git "$@"
     expect(await git(['branch', '--list', 'done'], { cwd: fixture.project, env: gitEnv })).toMatch(
       /done/,
     );
-    // The lease is free: the next workspace gets the same ports.
     expect((await manager.createWorkspace(project.id, 'next')).ports).toEqual(created.ports);
   });
 
@@ -792,7 +765,6 @@ PATH='${path}' exec git "$@"
     const created = await manager.createWorkspace(project.id, 'edited');
     await writeFile(join(created.path, 'draft.txt'), 'first idea\n');
     const seen = await manager.removal(created.id);
-    // Same `?? draft.txt` entry, different contents.
     await writeFile(
       join(created.path, 'draft.txt'),
       'a better idea, written after the user looked\n',
@@ -808,7 +780,6 @@ PATH='${path}' exec git "$@"
     const created = await manager.createWorkspace(project.id, 'busy');
     await writeFile(join(created.path, 'draft.txt'), 'shown to the user\n');
     const seen = await manager.removal(created.id);
-    // A writer that gets its last words in while its terminal is closing.
     await expect(
       manager.remove(created.id, seen.fingerprint, async () => {
         await writeFile(join(created.path, 'late.txt'), 'never shown\n');
@@ -834,7 +805,6 @@ PATH='${path}' exec git "$@"
 });
 
 describe('services the session runtime kept', { timeout: 40_000 }, () => {
-  /** A service as the runtime would hand one back: a real process group. */
   async function kept(command = 'echo kept; sleep 30') {
     const service = await OwnedProcess.start({
       command,
@@ -873,7 +843,6 @@ describe('services the session runtime kept', { timeout: 40_000 }, () => {
     const service = await kept();
     const adopting = manager.adoptServices([{ workspaceId: created.id, service }]);
     await manager.archive(created.id);
-    // Stopped before the archive reports done, not some time after.
     expect(groupAlive(service.group)).toBe(false);
     await adopting;
     expect(await workspace(manager, created.id)).toMatchObject({ archived: true });
@@ -995,7 +964,6 @@ describe('services the session runtime kept', { timeout: 40_000 }, () => {
     };
     const adopting = manager.adoptServices([{ workspaceId: created.id, service }]);
     const archiving = manager.archive(created.id);
-    // Taking it in now waits on the archive's stop.
     await new Promise((resolve) => setTimeout(resolve, 500));
     fail(new Error('The runtime cannot be reached.'));
     await expect(archiving).rejects.toThrow(/cannot be reached/);
@@ -1041,7 +1009,6 @@ describe('services the session runtime kept', { timeout: 40_000 }, () => {
 });
 
 describe('a workspace on a branch that exists', { timeout: 40_000 }, () => {
-  /** A project whose recipe is not approved, so nothing starts, with a branch that has work of its own. */
   async function projectWithBranch() {
     const context = await setUp();
     const { fixture, manager } = context;
@@ -1098,7 +1065,6 @@ describe('a workspace on a branch that exists', { timeout: 40_000 }, () => {
     await expect(manager.createWorkspace(project.id, 'Second', 'feature/login')).rejects.toThrow(
       `feature/login is checked out in ${first.path}, the folder of First. ${oneFolder}`,
     );
-    // Archived, its folder still has the branch.
     await manager.archive(first.id);
     await expect(manager.createWorkspace(project.id, 'Second', 'feature/login')).rejects.toThrow(
       /the folder of First/,
@@ -1108,7 +1074,6 @@ describe('a workspace on a branch that exists', { timeout: 40_000 }, () => {
     expect(existsSync(folder('main-again'))).toBe(false);
     expect(existsSync(folder('second'))).toBe(false);
     expect(await refs()).toBe(before);
-    // No refusal took a lease: the next workspace gets the block after the first one's.
     const next = await manager.createWorkspace(project.id, 'next');
     expect(next.ports[0]).toBe(first.ports[0]! + 4);
   });
@@ -1116,7 +1081,6 @@ describe('a workspace on a branch that exists', { timeout: 40_000 }, () => {
   it('leaves nothing behind and keeps the branch when the creation fails', async () => {
     const { fixture, manager, project, run, refs, folder } = await projectWithBranch();
     const before = await refs();
-    // The folder is taken, by something Disnodo did not make.
     await mkdir(folder('login'), { recursive: true });
     await writeFile(join(folder('login'), 'keep.txt'), 'mine\n');
     await expect(manager.createWorkspace(project.id, 'Login', 'feature/login')).rejects.toThrow(
@@ -1124,7 +1088,7 @@ describe('a workspace on a branch that exists', { timeout: 40_000 }, () => {
     );
     expect(await readFile(join(folder('login'), 'keep.txt'), 'utf8')).toBe('mine\n');
 
-    // Git checks the branch out and then reports a failure, so there is a checkout to remove.
+    // Git checks out and then reports failure, leaving a checkout to remove.
     const hook = join(fixture.project, '.git', 'hooks', 'post-checkout');
     await writeFile(hook, '#!/bin/sh\nexit 1\n');
     await chmod(hook, 0o755);
@@ -1137,7 +1101,6 @@ describe('a workspace on a branch that exists', { timeout: 40_000 }, () => {
     expect(existsSync(folder('other'))).toBe(false);
     expect(await run(['worktree', 'list', '--porcelain'])).not.toContain(folder('other'));
     expect(await refs()).toBe(before);
-    // Both failures gave their lease back, and the branch is still there to start on.
     const created = await manager.createWorkspace(project.id, 'Other', 'feature/login');
     expect(created.ports[0]).toBe(firstPort);
   });
@@ -1153,20 +1116,17 @@ describe('a workspace on a branch that exists', { timeout: 40_000 }, () => {
       `Login has the folder ${folder('login')}. Give the workspace another name.`,
     );
 
-    // Its folder on another branch, the workspace still has the branch it was created on.
     await run(['switch', '--quiet', '-c', 'elsewhere'], login.path);
     await expect(manager.createWorkspace(project.id, 'Twice', 'feature/login')).rejects.toThrow(
       'Login was created on the branch feature/login, and a branch has one workspace. Choose another branch.',
     );
 
-    // A new branch whose folder a renamed workspace has is told so, under the name it has now.
     manager.rename(login.id, 'Sign in');
     await expect(manager.createWorkspace(project.id, 'login')).rejects.toThrow(
       `Sign in has the folder ${folder('login')}. Give the workspace another name.`,
     );
     manager.rename(login.id, 'Login');
 
-    // Its folder gone and pruned, forgetting it is the way out.
     await rm(login.path, { recursive: true });
     await run(['worktree', 'prune']);
     await manager.refresh();
@@ -1180,13 +1140,11 @@ describe('a workspace on a branch that exists', { timeout: 40_000 }, () => {
 
   it('says to restore an archived workspace whose folder is gone before forgetting it', async () => {
     const { manager, project, run } = await projectWithBranch();
-    // Archived first, as a workspace often is before its folder is deleted.
     const old = await manager.createWorkspace(project.id, 'Old');
     await manager.archive(old.id);
     await rm(old.path, { recursive: true });
     await manager.refresh();
 
-    // Forget is offered for a workspace that is not archived, so the refusal says to restore.
     await expect(manager.createWorkspace(project.id, 'Older', 'old')).rejects.toThrow(
       `Git still has old checked out in ${old.path}, the folder of Old, which is gone. Restore Old and forget it, then run git worktree prune in the project to free the branch.`,
     );
@@ -1201,7 +1159,7 @@ describe('a workspace on a branch that exists', { timeout: 40_000 }, () => {
 
   it('says how to free a branch whose folder was removed by hand', async () => {
     const { fixture, manager, project, run, refs, folder } = await projectWithBranch();
-    // Git keeps counting a branch as checked out in a folder that was deleted, until it is pruned.
+    // Git counts a deleted folder's branch as checked out until pruned.
     const side = join(fixture.root, 'side');
     await run(['worktree', 'add', '--quiet', '-b', 'side', side]);
     await rm(side, { recursive: true });
@@ -1230,7 +1188,6 @@ describe('a workspace on a branch that exists', { timeout: 40_000 }, () => {
     expect(existsSync(folder('twice'))).toBe(false);
     expect(await refs()).toBe(before);
 
-    // A locked folder that is away still has its branch, and pruning would not free it.
     expect(
       (await manager.branches(project.id)).find(({ name }) => name === 'away')?.holder,
     ).toEqual({ displayPath: away, workspace: null, gone: false });
@@ -1238,7 +1195,6 @@ describe('a workspace on a branch that exists', { timeout: 40_000 }, () => {
       `away is checked out in ${away}. A branch can be checked out in one folder at a time.`,
     );
 
-    // The way out the refusal names is the way out.
     await manager.forget(login.id);
     await run(['worktree', 'prune']);
     expect((await manager.createWorkspace(project.id, 'Side', 'side')).branch).toBe('side');

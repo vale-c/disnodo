@@ -20,7 +20,6 @@ const ids = {
   older: '01a25669-0000-7000-8000-000000000003',
 };
 
-/** A rollout file as Codex writes it: session metadata first, then the conversation. */
 async function rollout(
   id: string,
   meta: { cwd?: string; at?: number; originator?: string; extra?: object } = {},
@@ -46,7 +45,6 @@ async function rollout(
   };
   const turn = { type: 'response_item', payload: { content: 'never read' } };
   await writeFile(file, `${JSON.stringify(first)}\n${JSON.stringify(turn)}\n`);
-  // Written to since launch, as a session still in use elsewhere would be.
   const touched = new Date(Math.max(at.getTime(), launched + 1_000));
   await utimes(file, touched, touched);
 }
@@ -88,7 +86,6 @@ describe('findCodexSession', () => {
     await rollout(ids.ours);
     await rollout(ids.other, { at: launched + 2_000 });
     expect(find()).toBeUndefined();
-    // One that another Disnodo session already holds is not a candidate.
     expect(find([ids.other])).toBe(ids.ours);
   });
 

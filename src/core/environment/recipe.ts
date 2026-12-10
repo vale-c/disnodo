@@ -52,12 +52,11 @@ export interface LoadedRecipe {
   readonly fingerprint: string;
 }
 
-/** The hash of the file's exact bytes, or null when absent. */
 export type RecipeRevision = string | null;
 
 export class RecipeConflictError extends Error {}
 
-/** Read from the trusted project root, never a workspace an agent could edit. `loaded` is undefined when there is none; a malformed recipe throws. */
+/** From the trusted project root, never a workspace an agent could edit. */
 export async function readRecipeFile(
   projectRoot: string,
 ): Promise<{ readonly revision: RecipeRevision; readonly loaded: LoadedRecipe | undefined }> {
@@ -101,7 +100,7 @@ export function draftOf(recipe: Recipe): RecipeDraft {
   return { setup: recipe.setup ?? '', run: recipe.run ?? '', files: [...recipe.files] };
 }
 
-/** Writes the recipe only if the file is still at `expected`, by rename so a reader never sees half of it; the file and its directory may not be symlinks. */
+/** Atomic rename, only if the file is still at `expected`; neither it nor its folder may be a symlink. */
 export async function saveRecipe(
   projectRoot: string,
   recipe: Recipe,

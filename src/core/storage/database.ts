@@ -35,13 +35,11 @@ const migrations: readonly string[] = [
      UNIQUE (project_id, name),
      UNIQUE (project_id, branch)
    );`,
-  // `info` is JSON.
   `CREATE TABLE kept_sessions (
      id TEXT PRIMARY KEY,
      workspace_id TEXT NOT NULL REFERENCES workspaces (id) ON DELETE CASCADE,
      info TEXT NOT NULL
    );`,
-  // Rows keep their creation order.
   `ALTER TABLE workspaces ADD COLUMN position INTEGER NOT NULL DEFAULT 0;
    UPDATE workspaces SET position = (
      SELECT COUNT(*) FROM workspaces AS earlier
@@ -62,7 +60,7 @@ const migrations: readonly string[] = [
      created_at INTEGER NOT NULL
    );
    CREATE INDEX delegations_parent ON delegations (parent_session);`,
-  // Keyed by the token's SHA-256, never the token, so a session the runtime kept running through a restart still reaches its work.
+  // Keyed by the token's SHA-256, never the token itself.
   `CREATE TABLE delegation_tokens (
      token_hash TEXT PRIMARY KEY,
      workspace_id TEXT NOT NULL REFERENCES workspaces (id) ON DELETE CASCADE,
@@ -74,7 +72,7 @@ const migrations: readonly string[] = [
 
 export const schemaVersion = migrations.length;
 
-/** Opens and migrates the durable state. Refuses newer state and never resets damaged data; existing state is copied aside before migrating. */
+/** Refuses newer state and never resets damaged data; copies existing state aside before migrating. */
 export function openDatabase(file: string): DatabaseSync {
   const existed = file !== ':memory:' && existsSync(file);
   const db = new DatabaseSync(file, { timeout: 2_000 });

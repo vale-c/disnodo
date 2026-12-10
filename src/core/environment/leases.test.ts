@@ -74,7 +74,6 @@ describe('port leases', () => {
     expect(ports).not.toContain(firstPort + 2);
     expect(ports.every((port) => port >= firstPort + 4)).toBe(true);
 
-    // Allocation is idempotent per workspace, even when requested concurrently.
     const again = await Promise.all([
       leases.allocate('workspace-0'),
       leases.allocate('workspace-0'),

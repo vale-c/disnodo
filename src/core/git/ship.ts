@@ -116,7 +116,6 @@ async function pullRequest(options: ShipOptions): Promise<PullRequestInfo | null
   return pullRequestInfo(JSON.parse(raw) as RawPullRequest);
 }
 
-/** The newest pull request of each branch, open or not. */
 export async function pullRequestsByBranch(
   options: Pick<ShipOptions, 'cwd' | 'env'>,
 ): Promise<Map<string, PullRequestInfo>> {
@@ -158,7 +157,7 @@ export async function shipState(options: ShipOptions): Promise<ShipState> {
   return { branch, uncommitted, ahead, pr, github };
 }
 
-/** Commits uncommitted work (needs `message`), pushes, and opens a pull request when `gh` can and none is open. */
+/** Commits (needs `message`), pushes, and opens a pull request when `gh` can and none is open. */
 export async function ship(options: ShipOptions, message: string | null): Promise<ShipState> {
   const { cwd, env, base } = options;
   const before = await shipState(options);

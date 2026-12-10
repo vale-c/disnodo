@@ -66,7 +66,7 @@ export class Catalog {
     return row && toWorkspace(row);
   }
 
-  /** Appended after the project's others; false when its name, branch or path is taken. */
+  /** False when its name, branch or path is taken. */
   insertWorkspace(workspace: WorkspaceRecord): boolean {
     return unlessTaken(() => {
       this.#db
@@ -91,14 +91,13 @@ export class Catalog {
     });
   }
 
-  /** False when another workspace of the project has the name. */
   renameWorkspace(id: WorkspaceId, name: string): boolean {
     return unlessTaken(() => {
       this.#db.prepare('UPDATE workspaces SET name = ? WHERE id = ?').run(name, id);
     });
   }
 
-  /** Moves past the nearest unarchived workspace of its project; false when there is none that way. */
+  /** False when no unarchived workspace lies that way. */
   moveWorkspace(id: WorkspaceId, towards: 'start' | 'end'): boolean {
     return inTransaction(this.#db, () => {
       const moved = this.workspace(id);

@@ -65,17 +65,12 @@ describe('OwnedProcess', () => {
   it('cleans up stragglers the command left behind', async () => {
     const owned = await start('sleep 30 & echo left-behind');
     await owned.exited;
-    // The command exited, but the background sleep is still in the group.
     expect(owned.isGroupAlive()).toBe(true);
     await owned.stop();
     expect(owned.isGroupAlive()).toBe(false);
   });
 
-  /**
-   * Starts `command` under the supervisor in an intermediate owner that holds the lifeline, then
-   * SIGKILLs that owner, after it sent the group SIGTERM when `stopFirst`. Resolves with the
-   * group and the PIDs the command wrote to its PID file, once the owner is dead.
-   */
+  /** SIGKILLs an intermediate owner holding the lifeline (after a group SIGTERM when `stopFirst`). */
   async function orphan(command: (pidFile: string) => string, { stopFirst = false } = {}) {
     const pidFile = join(await mkdtemp(join(tmpdir(), 'disnodo-owner-')), 'pids');
     const ownerSource = `
@@ -121,8 +116,7 @@ describe('OwnedProcess', () => {
     const { group, pids } = await orphan(
       (pidFile) => `sleep 30 & echo $! > ${pidFile}; sleep 30 & echo $! >> ${pidFile}; wait`,
     );
-    // The command's processes end on SIGTERM as soon as the lifeline breaks;
-    // the watcher lingers for its grace period, then takes the group down with it.
+    // The command ends on SIGTERM once the lifeline breaks; the watcher lingers, then takes the group down.
     await until(() => pids.every((pid) => !isAlive(pid)), 2_000);
     await until(() => !isAlive(-group), 10_000);
   });

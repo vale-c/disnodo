@@ -9,8 +9,7 @@ import type {
 import type { WorkspaceId } from '@shared/workspace';
 import type { ProcessExit } from '../process/owned-process';
 
-// One JSON message per line over a Unix socket. Only the socket's 0600 mode and 0700 folder keep
-// other users out.
+// JSON lines over a Unix socket; only its 0600 mode and 0700 folder keep other users out.
 
 /** Names the socket and identity file: bump it for any change an older runtime or app cannot read. */
 export const protocolVersion = 2;
@@ -112,7 +111,6 @@ export interface ServiceInfo {
   readonly exit: ProcessExit | null;
 }
 
-/** What each call answers with; calls not listed answer null. */
 export interface CallResult {
   readonly foregroundJob: string | null;
   readonly screenText: string;
@@ -124,7 +122,6 @@ export interface CallResult {
 }
 export type ResultOf<Op extends Call['op']> = Op extends keyof CallResult ? CallResult[Op] : null;
 
-/** Splits a byte stream into lines; a pending line longer than `maxLineLength` calls `onOverflow`. */
 export function lineReader(onLine: (line: string) => void, onOverflow: () => void) {
   let pending = '';
   return (chunk: Buffer | string): void => {
