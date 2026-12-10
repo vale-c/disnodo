@@ -12,7 +12,6 @@ const darkQuery = window.matchMedia('(prefers-color-scheme: dark)');
 const cacheKey = 'disnodo.appearance';
 
 let appearance: Appearance = readCached();
-/** Bumped whenever the colours or fonts on screen change. */
 let version = 0;
 const listeners = new Set<() => void>();
 
@@ -35,32 +34,29 @@ function subscribe(onChange: () => void): () => void {
 
 const scheme = (): 'light' | 'dark' => (darkQuery.matches ? 'dark' : 'light');
 
-/** The active appearance, following the operating system or the theme setting. */
 export function useColorScheme(): 'light' | 'dark' {
   return useSyncExternalStore(subscribe, scheme);
 }
 
-/** The palette on screen; components that paint outside CSS re-read it when it changes. */
+/** For components that paint outside CSS: `version` moves on every repaint. */
 export function usePalette(): { palette: Palette; appearance: Appearance; version: number } {
-  // Every change, light or dark included, repaints and so moves the version.
   const seen = useSyncExternalStore(subscribe, () => version);
   return { palette: paletteFor(appearance, scheme()), appearance, version: seen };
 }
 
 export const currentAppearance = (): Appearance => appearance;
 
-/** Takes a new appearance: paints it now and remembers it for the next launch's first frame. */
+/** Cached so the next launch's first frame already has it. */
 export function setAppearance(next: Appearance): void {
   appearance = next;
   try {
     localStorage.setItem(cacheKey, JSON.stringify(next));
   } catch {
-    // Without storage the next launch starts from the defaults, then the settings arrive.
+    // The next launch starts from the defaults until the settings arrive.
   }
   paint();
 }
 
-/** Sets every colour and font token from the palette for the current light or dark. */
 function paint(): void {
   const palette = paletteFor(appearance, scheme());
   const root = document.documentElement;
@@ -71,7 +67,6 @@ function paint(): void {
     `color-mix(in oklab, ${one} ${share}%, ${other})`;
   const dark = scheme() === 'dark';
 
-  // The palette's own names, for styles that speak in them.
   for (const [key, value] of Object.entries(palette) as [string, string][]) {
     if (key !== 'syntax') set(`palette-${key}`, value);
   }
@@ -128,8 +123,7 @@ function paint(): void {
   const mono = fontFamilyFor(appearance.monoFont);
   set('font-ui', `${ui}, 'Inter Variable', system-ui, sans-serif`);
   set('font-mono', `${mono}, 'JetBrains Mono Variable', ui-monospace, monospace`);
-  // A face loads on first use, after the terminal has measured its cells with a fallback. Once
-  // both are in, everything that measures text is told the fonts changed, and measures again.
+  // A face loads on first use, after xterm measured its cells with a fallback: tell it to measure again.
   void Promise.all([
     document.fonts.load(`13px ${ui}`),
     document.fonts.load(`13px ${mono}`),

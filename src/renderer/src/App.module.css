@@ -9,7 +9,6 @@
   flex: 1;
 }
 
-/* A gap of canvas between panels; a hairline of accent shows where it can be dragged. */
 .separator {
   position: relative;
   width: var(--gutter);
@@ -51,7 +50,6 @@
   overflow-wrap: anywhere;
 }
 
-/* Done, and how to take it back: no failure's red, and the way back at the end of the line. */
 .notice[data-tone='done'] {
   display: flex;
   align-items: center;

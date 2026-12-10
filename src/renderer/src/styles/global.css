@@ -1,5 +1,5 @@
 @import '@fontsource-variable/inter/opsz.css';
-/* Every font Settings offers ships with the app; each loads only when it is chosen. */
+/* Each bundled font loads only when chosen. */
 @import '@fontsource-variable/geist/wght.css';
 @import '@fontsource-variable/ibm-plex-sans/wght.css';
 @import '@fontsource-variable/jetbrains-mono/wght.css';
@@ -39,7 +39,6 @@ body {
   background: color-mix(in oklch, var(--accent, var(--state-activity)) 30%, transparent);
 }
 
-/* Floating panels: the sidebar and the inspector sit over the canvas the terminal paints. */
 .panel-card {
   border-radius: var(--radius-panel);
   background: var(--surface-panel, var(--surface-base));
