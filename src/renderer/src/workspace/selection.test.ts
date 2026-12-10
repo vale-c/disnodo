@@ -13,7 +13,6 @@ describe('resolveSelection', () => {
     expect(resolveSelection(chosen('b'), projects, [workspace('a'), workspace('b')])).toEqual(
       chosen('b'),
     );
-    // A workspace appears ahead of it and the chosen one is archived.
     expect(
       resolveSelection(chosen('b'), projects, [
         workspace('new'),

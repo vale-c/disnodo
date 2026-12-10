@@ -11,7 +11,6 @@ interface RenameFieldProps {
   readonly onEnd: (ending: 'done' | 'focus-left') => void;
 }
 
-/** A name edited where it is read: `Enter` commits, `Esc` or leaving keeps the old name. */
 export function RenameField(props: RenameFieldProps) {
   const { label, name, placeholder, className, onCommit, onEnd } = props;
   // A title that changes mid-edit must not replace what was typed.
@@ -54,7 +53,7 @@ export function RenameField(props: RenameFieldProps) {
         setRefused(false);
       }}
       onKeyDown={(event) => {
-        // No key typed here is a shortcut for the row, the tree or the terminal.
+        // Keys typed here are text, not shortcuts.
         event.stopPropagation();
         if (event.nativeEvent.isComposing) return;
         if (event.key === 'Escape') {

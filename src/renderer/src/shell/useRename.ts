@@ -20,13 +20,12 @@ interface Editing {
   readonly target: RenameTarget;
   /** What held the keyboard before the field took it. */
   readonly from: Element | null;
-  /** The edit replaces the row's button, so the keyboard goes back to the row's new one. */
+  /** The edit replaces the row's button, so focus returns to its new one. */
   readonly row: Element | null;
 }
 
 const same = (a: RenameTarget, b: RenameTarget) => a.kind === b.kind && a.id === b.id;
 
-/** Which name is being edited, one at a time. The keyboard goes back the moment the edit ends. */
 export function useRename(onFocusLost: () => void): Renaming {
   const [editing, setEditing] = useState<Editing>();
   // The field reports its blur before the next render.
@@ -60,7 +59,7 @@ export function useRename(onFocusLost: () => void): Renaming {
         giveBack();
         return;
       }
-      // A blur may have left the keyboard on nothing (a press on empty window): once settled, take it back.
+      // A blur may leave the keyboard on the body; take it back once settled.
       requestAnimationFrame(() => {
         if (document.activeElement === document.body) giveBack();
       });

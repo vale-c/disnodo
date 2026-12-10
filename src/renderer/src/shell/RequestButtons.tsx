@@ -10,7 +10,7 @@ interface RequestButtonProps {
   readonly onHandOffFocus: () => void;
 }
 
-/** Removing the focused element drops focus to the page; hand it on while the element is still there. */
+/** Hands focus on before the focused button unmounts, or it falls to the body. */
 function useHandOffFocus(onHandOff: () => void) {
   const ref = useRef<HTMLButtonElement>(null);
   const handOff = useEffectEvent(onHandOff);

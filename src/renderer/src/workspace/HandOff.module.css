@@ -55,7 +55,6 @@
   cursor: default;
 }
 
-/* The native radio does the choosing and the keys; the label draws it. */
 .agent input {
   position: absolute;
   opacity: 0;

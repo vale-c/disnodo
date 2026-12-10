@@ -29,7 +29,6 @@ export function useWorkspaces(): {
   });
 
   useEffect(() => {
-    // A failed refresh keeps the catalog as it was; the next change tries again.
     const update = () => {
       refresh().catch((error: unknown) => {
         console.error('[workspaces] could not refresh', error);

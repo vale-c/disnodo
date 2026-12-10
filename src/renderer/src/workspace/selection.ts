@@ -5,7 +5,6 @@ export type Selection =
   | { readonly kind: 'workspace'; readonly id: WorkspaceId }
   | { readonly kind: 'new'; readonly projectId: ProjectId };
 
-/** The chosen selection while it exists, else slot 1, else a new workspace in the first project. */
 export function resolveSelection(
   chosen: Selection | undefined,
   projects: readonly ProjectInfo[],

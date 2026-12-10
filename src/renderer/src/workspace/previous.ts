@@ -13,7 +13,6 @@ function settled(trail: Trail, shown: WorkspaceId | undefined): Trail {
   return shown === undefined || shown === trail.last ? trail : { last: shown, before: trail.last };
 }
 
-/** The new-workspace form is not a place to return to, so it never enters the trail. */
 export function trailTo(trail: Trail, shown: WorkspaceId | undefined, next: Selection): Trail {
   const now = settled(trail, shown);
   if (next.kind === 'new' || next.id === now.last) return now;

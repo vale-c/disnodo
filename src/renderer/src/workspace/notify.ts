@@ -54,7 +54,6 @@ function line({ who, need }: Arrival): string {
   return `${who} ${verbs[need.kind]}: ${need.fact}`;
 }
 
-/** One notification for news that arrived together; the most urgent decides where a click goes. */
 export function notificationOf(arrivals: readonly Arrival[]): DesktopNotification | undefined {
   const first =
     arrivals.find((arrival) => needKinds[arrival.need.kind].level === 'blocked') ?? arrivals[0];
@@ -71,7 +70,7 @@ export function notificationOf(arrivals: readonly Arrival[]): DesktopNotificatio
   };
 }
 
-/** Only news arriving while the window runs counts; the runtime drops it while the window has focus. */
+/** Needs present at start are not news. Main drops a notification while the window has focus. */
 export function useDesktopNotifications(
   arrivals: readonly Arrival[] | undefined,
   settings: NotifySettings,

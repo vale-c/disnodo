@@ -29,7 +29,6 @@ interface AgentListProps {
   readonly onAgentsChanged: () => void;
 }
 
-/** Every agent Disnodo knows. An installed one opens to how it starts; a missing one says how to fix it. */
 export function AgentList(props: AgentListProps) {
   const [report, setReport] = useState<ProviderReport>();
   const [open, setOpen] = useState<AgentId | null>(props.defaultAgent);
@@ -50,7 +49,7 @@ export function AgentList(props: AgentListProps) {
       setReport(await window.disnodo.workspaces.diagnoseAgents(true));
       props.onAgentsChanged();
     } catch {
-      // Keep what the list showed; the button can be pressed again.
+      // Keep the last report; Check again stays available.
     } finally {
       setChecking(false);
     }
@@ -59,7 +58,6 @@ export function AgentList(props: AgentListProps) {
   const diagnosis = (id: AgentId) => report?.providers.find((provider) => provider.id === id);
   const missing = report?.providers.filter(({ install }) => install.kind === 'missing') ?? [];
   const missingShown = showMissing || props.agents.length === 0;
-  // Most missing agents share one fix, said once under the rows.
   const fixes = missingShown
     ? [...new Set(missing.map(({ install }) => (install.kind === 'missing' ? install.fix : '')))]
     : [];

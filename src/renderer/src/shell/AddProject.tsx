@@ -90,7 +90,6 @@ interface AddProjectProps {
   readonly start?: 'clone' | 'new' | undefined;
 }
 
-/** Where a project comes from. Keyboard first: arrows choose, Enter takes, Backspace on an empty field goes back. */
 export function AddProject({ open, onClose, onAdded, start }: AddProjectProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -142,7 +141,6 @@ export function AddProject({ open, onClose, onAdded, start }: AddProjectProps) {
       void finish(() => api().addProject());
       return;
     }
-    // Text typed in the search comes along when it fits the step.
     const pasted = text.trim();
     setStep(source);
     setText(source.ask.valid(pasted) ? pasted : '');
