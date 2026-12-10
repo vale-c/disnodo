@@ -3,7 +3,7 @@ import { channels, type RendererEvents } from '../shared/ipc';
 import { platformOf } from '../shared/keymap';
 import type { DisnodoApi } from './api';
 
-function broadcast<Channel extends keyof RendererEvents>(channel: Channel) {
+function subscription<Channel extends keyof RendererEvents>(channel: Channel) {
   type Payload = RendererEvents[Channel];
   const listeners = new Set<(payload: Payload) => void>();
   ipcRenderer.on(channel, (_event, payload: Payload) => {
@@ -14,14 +14,6 @@ function broadcast<Channel extends keyof RendererEvents>(channel: Channel) {
     return () => listeners.delete(listener);
   };
 }
-
-const onTerminalEvent = broadcast(channels.terminalEvent);
-const onTerminalChanged = broadcast(channels.terminalChanged);
-const onPreviewChanged = broadcast(channels.previewChanged);
-const onWorkspaceChanged = broadcast(channels.workspaceChanged);
-const onWorkspaceOutput = broadcast(channels.workspaceOutputChanged);
-const onCommand = broadcast(channels.appCommand);
-const onNotificationClicked = broadcast(channels.appNotificationClicked);
 
 const api: DisnodoApi = {
   platform: platformOf(process.platform),
@@ -49,11 +41,8 @@ const api: DisnodoApi = {
     kill: (id) => ipcRenderer.invoke(channels.terminalKill, { id }),
     close: (id) => ipcRenderer.invoke(channels.terminalClose, { id }),
     rename: (id, name) => ipcRenderer.invoke(channels.terminalRename, { id, name }),
-    onEvent: (listener) => onTerminalEvent(listener),
-    onChanged: (listener) =>
-      onTerminalChanged(() => {
-        listener();
-      }),
+    onEvent: subscription(channels.terminalEvent),
+    onChanged: subscription(channels.terminalChanged),
   },
   preview: {
     state: () => ipcRenderer.invoke(channels.previewState),
@@ -72,10 +61,7 @@ const api: DisnodoApi = {
     clearErrors: () => ipcRenderer.invoke(channels.previewClearErrors),
     inspect: (on) => ipcRenderer.invoke(channels.previewInspect, on),
     inspectPrompt: (request) => ipcRenderer.invoke(channels.previewInspectPrompt, request),
-    onChanged: (listener) =>
-      onPreviewChanged(() => {
-        listener();
-      }),
+    onChanged: subscription(channels.previewChanged),
   },
   workspaces: {
     projects: () => ipcRenderer.invoke(channels.projectList),
@@ -127,11 +113,8 @@ const api: DisnodoApi = {
       ipcRenderer.invoke(channels.agentDiagnose, again ? { again } : undefined),
     editors: () => ipcRenderer.invoke(channels.editorList),
     chooseEditor: (editor) => ipcRenderer.invoke(channels.editorChoose, { editor }),
-    onChanged: (listener) =>
-      onWorkspaceChanged(() => {
-        listener();
-      }),
-    onOutput: (listener) => onWorkspaceOutput(listener),
+    onChanged: subscription(channels.workspaceChanged),
+    onOutput: subscription(channels.workspaceOutputChanged),
   },
   settings: {
     get: () => ipcRenderer.invoke(channels.settingsGet),
@@ -140,11 +123,11 @@ const api: DisnodoApi = {
   toggleDevTools: () => ipcRenderer.invoke(channels.appToggleDevTools),
   quitAndStopAll: () => ipcRenderer.invoke(channels.appQuitAndStopAll),
   openLink: (address) => ipcRenderer.invoke(channels.appOpenLink, { address }),
-  onCommand: (listener) => onCommand(listener),
+  onCommand: subscription(channels.appCommand),
   notify: (notification) => {
     ipcRenderer.send(channels.appNotify, notification);
   },
-  onNotificationClicked: (listener) => onNotificationClicked(listener),
+  onNotificationClicked: subscription(channels.appNotificationClicked),
 };
 
 contextBridge.exposeInMainWorld('disnodo', api);
