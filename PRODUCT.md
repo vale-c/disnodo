@@ -36,7 +36,7 @@ A proprietary agent, a general-purpose IDE (the file editor stays a one-file qui
 1. **Daily use.** The owner works a full week in Disnodo and keeps a friction log. The log, not this list, decides what comes next.
 2. **Integration reliability.** A consented smoke run against the real agent CLIs. macOS arm64 is validated by hand (issue #63) and not yet supported.
 3. **UX refinement** from the friction log, then speed budgets for cold start, workspace switch and terminal echo.
-4. **Provider coverage.** Native status and resume for Antigravity, OpenCode and Grok Build.
+4. **Provider coverage.** Native status for Antigravity, OpenCode and Grok Build, and resume for Antigravity and OpenCode.
 5. **Distribution.** Signed builds with in-app updates. Publishing a release needs the owner's go-ahead.
 
 Next architectural direction, after that: remote workspaces over the system `ssh` with strict host verification and no stored credentials. Windows waits for demand.

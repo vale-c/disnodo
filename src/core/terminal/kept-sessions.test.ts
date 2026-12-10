@@ -22,7 +22,7 @@ const live = (patch: Partial<TerminalSessionInfo> = {}): TerminalSessionInfo => 
   size: { cols: 80, rows: 24 },
   status: { kind: 'running', pid: 7 },
   createdAt: 10,
-  agent: 'qwen',
+  agent: 'aider',
   programs: [],
   ...patch,
 });
@@ -50,7 +50,7 @@ describe('remainsOf', () => {
       size: { cols: 80, rows: 24 },
       status: { kind: 'past' },
       createdAt: 10,
-      agent: 'qwen',
+      agent: 'aider',
       endedDuring: 'blocked',
       endedAt: 99,
       programs,
@@ -67,7 +67,7 @@ describe('remainsOf', () => {
     });
   });
 
-  // Qwen Code has no resume of its own.
+  // Aider has no resume of its own.
   it('leaves nothing for an idle or plain session', () => {
     expect(remainsOf(live())).toBeUndefined();
     expect(remainsOf(live({ programs: [byAgent({ id: '', state: 'idle' })] }))).toBeUndefined();
