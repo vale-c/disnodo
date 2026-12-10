@@ -6,7 +6,9 @@ import { dirname, join } from 'node:path';
 import { expect, type Page } from '@playwright/test';
 import electronPath from 'electron';
 import type { ProjectInfo, RecipeDraft, WorkspaceInfo } from '../src/shared/workspace';
+import { createAgentShim, type AgentShim, type AgentShimOptions } from './agent-shim';
 import { launchApp, type LaunchedApp, type LaunchOptions } from './launch';
+import { openTerminal, waitForTerminal } from './ui';
 
 export interface FixtureRepo {
   readonly root: string;
@@ -113,68 +115,71 @@ export async function createWorkspace(
   return result.value;
 }
 
-/** Opens a session from the workspace's start view and waits for its terminal. */
-export async function openTerminal(page: Page, choice = 'Terminal'): Promise<void> {
-  await page
-    .getByRole('group', { name: /^Start a (new )?session/ })
-    .getByRole('button', { name: new RegExp(`^${choice}`) })
-    .click();
-  await page.locator('[data-testid="terminal"]:visible textarea').waitFor();
-}
-
 export interface LaunchedWorkspace extends LaunchedApp {
   readonly repo: FixtureRepo;
   readonly project: ProjectInfo;
   readonly workspace: WorkspaceInfo;
-  /** The workspace's worktree. */
   readonly worktree: string;
+  readonly shim: AgentShim;
 }
 
 interface WorkspaceLaunchOptions extends LaunchOptions {
   readonly repo?: RepoOptions;
   /** Approves the recipe before the workspace is created, so creating it starts the service. */
   readonly approve?: boolean;
-  /** Opens a plain terminal in the workspace (default). */
-  readonly terminal?: boolean;
+  readonly agents?: AgentShimOptions;
+  /** The session to open, `Claude Code` once it has seen status support. */
+  readonly session?: 'Terminal' | 'Claude Code' | false;
 }
 
-/** Launches the app with one project and one workspace selected, by default with a terminal open in it. */
+/** Launches the app with stand-in agents and one project with one workspace, selected. */
 export async function launchWorkspace(
   env: Record<string, string> = {},
   {
     repo: repoOptions,
     approve = false,
-    terminal = true,
+    agents,
+    session = 'Terminal',
     ...launchOptions
   }: WorkspaceLaunchOptions = {},
 ): Promise<LaunchedWorkspace> {
+  const shim = await createAgentShim(agents);
   const repo = await createRepo(repoOptions);
-  const launched = await launchApp(env, launchOptions);
+  const cleanUp = async () => {
+    await repo.remove();
+    await shim.remove();
+  };
+  let launched: LaunchedApp | undefined;
   try {
+    launched = await launchApp({ ...shim.env, ...env }, launchOptions);
     let project = await addProject(launched, repo.root);
     if (approve) {
       await approveRecipe(launched.window, project);
       project = (await launched.window.evaluate(() => window.disnodo.workspaces.projects()))[0]!;
     }
     const workspace = await createWorkspace(launched.window, project, 'Fixture work');
-    if (terminal) await openTerminal(launched.window);
+    if (session) await openTerminal(launched.window, session);
+    if (session === 'Claude Code')
+      await waitForTerminal(launched.window, /status protocol supported/);
+    const app = launched;
     return {
-      ...launched,
+      ...app,
       repo,
       project,
       workspace,
-      worktree: join(launched.userDataDir, 'workspaces', project.name, workspace.branch),
+      worktree: join(app.userDataDir, 'workspaces', project.name, workspace.branch),
+      shim,
       async close() {
         try {
-          await launched.close();
+          await app.close();
         } finally {
-          await repo.remove();
+          await cleanUp();
         }
       },
     };
   } catch (error) {
-    await launched.close().catch(() => undefined);
-    await repo.remove();
+    await launched?.close().catch(() => undefined);
+    await cleanUp();
     throw error;
   }
 }

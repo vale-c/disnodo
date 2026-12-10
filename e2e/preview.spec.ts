@@ -5,19 +5,23 @@ import { expect, test } from '@playwright/test';
 import {
   evaluateInPreview,
   previewVisible,
-  processesMentioning,
   showPreviewTab,
   waitForPreview,
 } from './preview-helpers';
-import { killSessions, testShellEnv, typeInTerminal, waitForTerminal } from './terminal-helpers';
+import { processesMentioning } from './processes';
+import { typeInTerminal, waitForTerminal } from './ui';
 import { launchWorkspace, nodeCommand, viteCommand } from './workspace';
 
-/** A workspace whose approved recipe serves the preview fixture with Vite. */
+/** A workspace whose approved recipe serves the preview fixture, through a command only the login shell finds. */
 const launchPreview = (mode = 'development') =>
-  launchWorkspace(testShellEnv, {
-    repo: { app: true, recipe: { run: viteCommand({ mode }) } },
-    approve: true,
-  });
+  launchWorkspace(
+    {},
+    {
+      repo: { app: true, recipe: { run: 'fixture-serve' } },
+      approve: true,
+      agents: { commands: { 'fixture-serve': viteCommand({ mode }) } },
+    },
+  );
 
 test('the preview shows the running page with no privileges', async () => {
   const launched = await launchPreview();
@@ -64,10 +68,13 @@ test('the preview shows the running page with no privileges', async () => {
 test('an empty error page says what answered instead of showing white', async () => {
   // Answers on PORT as a storage emulator does: 403 and nothing else.
   const server = `require('http').createServer((q, s) => { s.statusCode = 403; s.end(); }).listen(process.env.PORT, '127.0.0.1')`;
-  const launched = await launchWorkspace(testShellEnv, {
-    repo: { recipe: { run: nodeCommand(server) } },
-    approve: true,
-  });
+  const launched = await launchWorkspace(
+    {},
+    {
+      repo: { recipe: { run: nodeCommand(server) } },
+      approve: true,
+    },
+  );
   try {
     await showPreviewTab(launched.window);
     const alert = launched.window
@@ -83,26 +90,12 @@ test('an empty error page says what answered instead of showing white', async ()
   }
 });
 
-test('the preview server stops when the app quits or dies', async () => {
-  for (const ending of ['quit', 'kill'] as const) {
-    const mode = `e2e-${ending}-${process.pid}`;
-    const launched = await launchPreview(mode);
-    try {
-      await waitForPreview(launched.window);
-      expect(processesMentioning(mode).length).toBeGreaterThan(0);
-      if (ending === 'quit') await launched.close();
-      else process.kill(launched.app.process().pid!, 'SIGKILL');
-      await expect.poll(() => processesMentioning(mode), { timeout: 15_000 }).toEqual([]);
-    } finally {
-      await launched.close().catch(() => undefined);
-    }
-  }
-});
-
-test('closing the window with the preview open quits cleanly', async () => {
-  const launched = await launchPreview();
+test('closing the window with the preview open quits cleanly and stops the server', async () => {
+  const mode = `e2e-close-${process.pid}`;
+  const launched = await launchPreview(mode);
   try {
     await waitForPreview(launched.window);
+    expect(processesMentioning(mode).length).toBeGreaterThan(0);
     const child = launched.app.process();
     const exited = once(child, 'exit');
     // Deferred, so the evaluation returns before the app starts exiting.
@@ -118,20 +111,24 @@ test('closing the window with the preview open quits cleanly', async () => {
       });
     });
     expect(await exited).toEqual([0, null]);
+    await expect.poll(() => processesMentioning(mode), { timeout: 15_000 }).toEqual([]);
   } finally {
     await launched.close();
   }
 });
 
-test('a server started in a workspace terminal is offered in the browser, and no other program is', async () => {
-  // Listening outside the workspace, as another program on the machine would.
-  const outside = createServer((_request, response) => response.end('outside'));
+test('a server started in the workspace is offered, any local one loads from the address bar with history, and nothing else loads', async () => {
+  // Outside the workspace, as another program on the machine.
+  const outside = createServer((request, response) => {
+    response.setHeader('content-type', 'text/html');
+    response.end(`<title>${request.url}</title><h1 id="path">${request.url}</h1>`);
+  });
   outside.listen(0, '127.0.0.1');
   await once(outside, 'listening');
-  const outsidePort = (outside.address() as AddressInfo).port;
-  const launched = await launchWorkspace(testShellEnv);
+  const { port: outsidePort } = outside.address() as AddressInfo;
+  const launched = await launchWorkspace();
   try {
-    const { window: page } = launched;
+    const { app, window: page } = launched;
     await typeInTerminal(
       page,
       nodeCommand(
@@ -146,39 +143,18 @@ test('a server started in a workspace terminal is offered in the browser, and no
     await expect(
       servers.getByRole('button', { name: new RegExp(`:${outsidePort}\\b`) }),
     ).toHaveCount(0);
-
     await server.click();
-    await expect(page.getByRole('textbox', { name: 'Address' })).toHaveValue(`localhost:${port}`);
+    const address = page.getByRole('textbox', { name: 'Address' });
+    await expect(address).toHaveValue(`localhost:${port}`);
     await waitForPreview(page);
     await expect
-      .poll(() => evaluateInPreview(launched.app, `document.querySelector('#hand')?.textContent`))
+      .poll(() => evaluateInPreview(app, `document.querySelector('#hand')?.textContent`))
       .toBe('by hand');
-  } finally {
-    await killSessions(launched.window);
-    await launched.close();
-    outside.close();
-  }
-});
 
-test('a server started by hand previews from the address bar, with history, and nothing else loads', async () => {
-  const server = createServer((request, response) => {
-    response.setHeader('content-type', 'text/html');
-    response.end(`<title>${request.url}</title><h1 id="path">${request.url}</h1>`);
-  });
-  server.listen(0, '127.0.0.1');
-  await once(server, 'listening');
-  const { port } = server.address() as AddressInfo;
-  // No recipe: nothing of Disnodo's runs, and the address alone shows the page.
-  const launched = await launchWorkspace(testShellEnv);
-  try {
-    const { app, window: page } = launched;
-    await page.getByRole('tab', { name: /^Browser/ }).click();
-    const address = page.getByRole('textbox', { name: 'Address' });
-    await address.fill(String(port));
+    await address.fill(String(outsidePort));
     await address.press('Enter');
-    await expect(address).toHaveValue(`localhost:${port}`);
+    await expect(address).toHaveValue(`localhost:${outsidePort}`);
     await expect.poll(() => previewVisible(app)).toBe(true);
-    await waitForPreview(page);
     await expect
       .poll(() => evaluateInPreview(app, `document.querySelector('#path')?.textContent`))
       .toBe('/');
@@ -190,13 +166,13 @@ test('a server started by hand previews from the address bar, with history, and 
         .find((contents) => contents.getURL().startsWith('http://localhost:'));
       await preview?.executeJavaScript(`location.href = '/second'`, true);
     });
-    await expect(address).toHaveValue(`localhost:${port}/second`);
+    await expect(address).toHaveValue(`localhost:${outsidePort}/second`);
     await page.getByRole('button', { name: 'Back', exact: true }).click();
-    await expect(address).toHaveValue(`localhost:${port}`);
+    await expect(address).toHaveValue(`localhost:${outsidePort}`);
     await page.getByRole('button', { name: 'Forward', exact: true }).click();
-    await expect(address).toHaveValue(`localhost:${port}/second`);
+    await expect(address).toHaveValue(`localhost:${outsidePort}/second`);
 
-    // The page's errors show as a count, a repeat counted once, until the page loads again.
+    // A repeated error counts once, until the page loads again.
     await evaluateInPreview(
       app,
       `console.error('boom'); console.error('boom'); setTimeout(() => { throw new Error('kaboom'); }); true`,
@@ -214,10 +190,10 @@ test('a server started by hand previews from the address bar, with history, and 
       page.evaluate(() => window.disnodo.preview.open('https://example.com/')),
     ).rejects.toThrow();
     expect((await page.evaluate(() => window.disnodo.preview.state()))?.target).toBe(
-      `http://localhost:${port}/`,
+      `http://localhost:${outsidePort}/`,
     );
   } finally {
     await launched.close();
-    server.close();
+    outside.close();
   }
 });

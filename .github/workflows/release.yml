@@ -1,11 +1,7 @@
 name: Release
 
-# Builds and smoke-tests Linux packages. Every package is the AppImage a user downloads, started
-# and driven through a real shell before it is kept.
-#
-# - Run by hand: a development build of the chosen ref, kept as a run artifact for two days.
-# - Tag vX.Y.Z or vX.Y.Z-alpha.N / -beta.N / -rc.N on a master commit: every package, the full
-#   test suite once, SHA256 checksums, and a draft release the owner publishes by hand.
+# By hand: a development AppImage of the ref, kept two days. A tag vX.Y.Z[-alpha|beta|rc.N] on
+# master: every package, the full test suite once, checksums and a draft release.
 on:
   push:
     tags: ['v*']
@@ -64,7 +60,6 @@ jobs:
             fi
             version=${GITHUB_REF_NAME#v}
           else
-            # The commit is in the version, so in the file name and in Settings.
             version=0.0.0-dev.$(git rev-parse --short=7 HEAD)
           fi
           npm pkg set "version=$version"
@@ -73,7 +68,10 @@ jobs:
       - name: Build
         run: pnpm electron-vite build
 
-      # A release runs everything on exactly what it ships.
+      - name: Keyring for the end-to-end tests
+        if: env.RELEASE == 'true' && matrix.arch == 'x64'
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends gnome-keyring dbus
+
       - name: Check and run every end-to-end test
         if: env.RELEASE == 'true' && matrix.arch == 'x64'
         run: pnpm check && pnpm playwright test
@@ -100,7 +98,6 @@ jobs:
           path: release/*.AppImage
           if-no-files-found: error
           retention-days: 2
-          # An AppImage is already compressed.
           compression-level: 0
 
       - name: Hand the packages to the release

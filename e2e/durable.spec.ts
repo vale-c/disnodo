@@ -1,17 +1,10 @@
-import { rm } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
 import { createAgentShim } from './agent-shim';
-import { launchApp, type LaunchedApp } from './launch';
-import { processesMentioning } from './preview-helpers';
-import { quitApp } from './quit-helpers';
-import { burst } from './keys';
-import { listSessions, paletteChord, reading, rowOf, startSession, tree } from './sidebar-helpers';
-import { killSessions, typeInTerminal } from './terminal-helpers';
+import { burst, chords } from './keys';
+import { killApp, quitApp, sameState, type LaunchedApp } from './launch';
+import { processesMentioning } from './processes';
+import { listSessions, reading, rowOf, startSession, tree, typeInTerminal } from './ui';
 import { addProject, createRepo, createWorkspace } from './workspace';
-
-// What a session still owes the developer survives the app. The test seeds
-// sessions with the status fixture, ends the app, and reads the window of the
-// next run on the same user-data folder.
 
 const encode = (text: string) => Buffer.from(text).toString('base64');
 const said = (state: string, text?: string, extra = '') =>
@@ -50,56 +43,6 @@ const seeds = {
 type SeedName = keyof typeof seeds;
 const seedNames = Object.keys(seeds) as SeedName[];
 
-interface World {
-  /** The next run on the same state. */
-  relaunch(): Promise<LaunchedApp>;
-}
-
-/**
- * A first run with `names` as workspaces in one project. The body ends each
- * run itself; whatever is still open when it returns is closed here.
- */
-async function withWorld(
-  names: readonly string[],
-  body: (world: World, first: LaunchedApp) => Promise<void>,
-): Promise<void> {
-  const shim = await createAgentShim();
-  const repo = await createRepo();
-  const runs: LaunchedApp[] = [];
-  let userDataDir: string | undefined;
-  const launch = async (reuse?: string) => {
-    const run = await launchApp(shim.env, {
-      keepUserData: true,
-      ...(reuse !== undefined && { userDataDir: reuse }),
-    });
-    runs.push(run);
-    userDataDir = run.userDataDir;
-    return run;
-  };
-  try {
-    const first = await launch();
-    const project = await addProject(first, repo.root);
-    for (const name of names) await createWorkspace(first.window, project, name);
-    const dir = first.userDataDir;
-    await body({ relaunch: () => launch(dir) }, first);
-  } finally {
-    try {
-      for (const run of runs) {
-        await killSessions(run.window);
-        // close() fails on a SIGKILL, which is how that run was meant to end.
-        if (killed.has(run)) await run.close().catch(() => undefined);
-        else await run.close();
-      }
-    } finally {
-      if (userDataDir) await rm(userDataDir, { recursive: true, force: true });
-      await shim.remove();
-      await repo.remove();
-    }
-  }
-}
-
-const newTaskChord = process.platform === 'darwin' ? 'Meta+n' : 'Control+Shift+n';
-
 /**
  * Starts the agent in the workspace, has it report once the developer has left for the
  * new-task form, since looking at a result clears it, and waits until its row says so.
@@ -107,7 +50,7 @@ const newTaskChord = process.platform === 'darwin' ? 'Meta+n' : 'Control+Shift+n
 async function seed(page: Page, name: SeedName): Promise<void> {
   await startSession(page, name, 'Claude Code');
   for (const line of seeds[name].say) await typeInTerminal(page, `after 1000 ${line}`);
-  await page.keyboard.press(newTaskChord);
+  await page.keyboard.press(chords.newTask);
   await expect.poll(() => reading(rowOf(page, name), name)).toBe(seeds[name].live);
 }
 
@@ -148,16 +91,11 @@ async function expectKept(page: Page, names: readonly SeedName[], where: string)
   expect(sessions, where).toHaveLength(names.length);
 }
 
-const killed = new Set<LaunchedApp>();
 const ended = {
-  quit: async (run: LaunchedApp) => {
-    await quitApp(run);
-  },
+  quit: quitApp,
   kill: async (run: LaunchedApp) => {
-    killed.add(run);
-    process.kill(run.app.process().pid!, 'SIGKILL');
-    await run.close().catch(() => undefined);
-    // The agents are hung up when their terminals go; none may outlive the run.
+    await killApp(run);
+    // The agents are hung up when their terminals go.
     await expect.poll(() => processesMentioning('status-agent.mjs')).toEqual([]);
   },
 } as const;
@@ -179,7 +117,7 @@ async function onlyAnArchiveRemovesRecords(page: Page): Promise<void> {
   await expect(rowOf(page, 'Result two')).toHaveAttribute('aria-current', 'true');
   await allKept('slot key, then Enter');
 
-  await page.keyboard.press(paletteChord);
+  await page.keyboard.press(chords.palette);
   const palette = page.getByRole('dialog', { name: 'Command palette' });
   await expect(palette.getByRole('combobox')).toBeFocused();
   await page.keyboard.type('Workspace: Approval');
@@ -195,16 +133,26 @@ async function onlyAnArchiveRemovesRecords(page: Page): Promise<void> {
 for (const how of ['quit', 'kill'] as const) {
   test(`after ${how === 'quit' ? 'quitting' : 'a SIGKILL'} with two results and two sessions waiting, nothing reads as working or waiting and each of the four is still named`, async () => {
     test.setTimeout(120_000);
-    await withWorld(seedNames, async (world, first) => {
+    const shim = await createAgentShim();
+    const repo = await createRepo();
+    const runs = sameState(shim.env);
+    try {
+      const first = await runs.launch();
+      const project = await addProject(first, repo.root);
+      for (const name of seedNames) await createWorkspace(first.window, project, name);
       for (const name of seedNames) await seed(first.window, name);
       await ended[how](first);
 
-      const run = await world.relaunch();
+      const run = await runs.launch();
       await expectKept(run.window, seedNames, 'after the relaunch');
       // A request that was open keeps no text: only finished records are stored.
       await expect(rowOf(run.window, 'Approval')).not.toContainText('stripe');
       if (how === 'quit') await onlyAnArchiveRemovesRecords(run.window);
       await run.close();
-    });
+    } finally {
+      await runs.dispose();
+      await shim.remove();
+      await repo.remove();
+    }
   });
 }

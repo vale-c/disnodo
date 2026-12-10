@@ -1,4 +1,3 @@
-import { execFileSync } from 'node:child_process';
 import { expect, type ElectronApplication, type Page } from '@playwright/test';
 import type { PreviewState } from '../src/shared/preview';
 
@@ -47,16 +46,4 @@ export function previewVisible(app: ElectronApplication): Promise<boolean> {
     const views = BrowserWindow.getAllWindows()[0]?.contentView.children ?? [];
     return views.some((view) => view.getVisible());
   });
-}
-
-/** PIDs of processes whose command line mentions `text`. */
-export function processesMentioning(text: string): number[] {
-  try {
-    return execFileSync('pgrep', ['-f', text], { encoding: 'utf8' })
-      .split('\n')
-      .filter(Boolean)
-      .map(Number);
-  } catch {
-    return [];
-  }
 }

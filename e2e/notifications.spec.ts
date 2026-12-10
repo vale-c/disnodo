@@ -1,11 +1,10 @@
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test';
-import { createAgentShim } from './agent-shim';
-import { typeInTerminal, waitForTerminal } from './terminal-helpers';
-import { launchWorkspace, openTerminal } from './workspace';
+import { chords } from './keys';
+import { typeInTerminal } from './ui';
+import { launchWorkspace } from './workspace';
 
 const sessions = (page: Page) =>
   page.getByRole('list', { name: 'Fixture work sessions' }).getByRole('listitem');
-const newTerminalChord = process.platform === 'darwin' ? 'Meta+T' : 'Control+Shift+T';
 const workspaceRow = (page: Page) =>
   page
     .getByRole('navigation')
@@ -55,12 +54,9 @@ const desktop = (app: ElectronApplication) =>
   });
 
 test('an agent that finishes while the window is elsewhere notifies once, and only a click opens it', async () => {
-  const shim = await createAgentShim();
-  const launched = await launchWorkspace(shim.env, { terminal: false });
+  const launched = await launchWorkspace({}, { session: 'Claude Code' });
   try {
     const { app, window: page } = launched;
-    await openTerminal(page, 'Claude Code');
-    await waitForTerminal(page, /status protocol supported/);
     await spyOnDesktop(app);
 
     // The developer is here: the sidebar says it, and the desktop stays quiet.
@@ -72,7 +68,7 @@ test('an agent that finishes while the window is elsewhere notifies once, and on
     // Elsewhere, with another terminal in front: the finished turn is news, told once.
     await setFocused(app, false);
     await typeInTerminal(page, 'after 1500 state=done');
-    await page.keyboard.press(newTerminalChord);
+    await page.keyboard.press(chords.newTerminal);
     await expect(sessions(page)).toHaveCount(2);
     await expect
       .poll(async () => (await desktop(app)).shown)
@@ -91,11 +87,9 @@ test('an agent that finishes while the window is elsewhere notifies once, and on
     });
     await expect(sessions(page).first().locator('button[aria-current="true"]')).toBeVisible();
     expect((await desktop(app)).raised).toContain('focus');
-
-    await typeInTerminal(page, 'quit');
-    await waitForTerminal(page, /bye/);
+    // Looking at the result is what clears it.
+    await expect(workspaceRow(page)).toHaveAttribute('data-needs', 'none');
   } finally {
     await launched.close();
-    await shim.remove();
   }
 });

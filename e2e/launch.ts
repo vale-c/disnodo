@@ -1,17 +1,27 @@
+import { once } from 'node:events';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { _electron, expect, test, type ElectronApplication, type Page } from '@playwright/test';
 import electronPath from 'electron';
+import { killRuntimes } from './processes';
+
+/** A bash that reads no dotfiles and keeps no history. */
+export const testShellEnv = {
+  SHELL: join(process.cwd(), 'e2e/fixtures/test-shell.sh'),
+  HISTFILE: '/dev/null',
+  // macOS's bash prints a notice about zsh at every start.
+  BASH_SILENCE_DEPRECATION_WARNING: '1',
+};
 
 export interface LaunchedApp {
   readonly app: ElectronApplication;
   readonly window: Page;
   readonly userDataDir: string;
+  /** Ends every session, closes the app, and fails on a crash or a dialog no test answered. */
   close(): Promise<void>;
 }
 
-/** The addresses the app handed to the default browser, in order. */
 export function openedInBrowser(app: ElectronApplication): Promise<string[]> {
   return app.evaluate(() => (globalThis as { openedInBrowser?: string[] }).openedInBrowser ?? []);
 }
@@ -20,17 +30,13 @@ export interface LaunchOptions {
   readonly chromiumArgs?: readonly string[];
   /** A packaged app's executable instead of the built app. */
   readonly executable?: string;
-  /** Reuses the state of an earlier launch, which then must have kept it. */
   readonly userDataDir?: string;
-  /** Keeps the state on close, for a relaunch. */
   readonly keepUserData?: boolean;
 }
 
 /**
- * Launches the built app (`pnpm build`), or a packaged app's `executable`,
- * with isolated user data and workspaces. Runs on Chromium's headless Ozone
- * platform unless DISNODO_E2E_HEADED=1, so the functional suite never opens
- * windows on the developer's desktop.
+ * Launches the built app, or a packaged `executable`, with isolated user data and the test shell,
+ * headless unless DISNODO_E2E_HEADED=1.
  */
 export async function launchApp(
   env: Record<string, string> = {},
@@ -50,17 +56,16 @@ export async function launchApp(
     ],
     env: {
       ...process.env,
+      ...testShellEnv,
       ...env,
       DISNODO_USER_DATA_DIR: userDataDir,
       DISNODO_WORKSPACES_DIR: env['DISNODO_WORKSPACES_DIR'] ?? workspacesDir,
     },
   });
-  // Captured now: Playwright stops answering app.process() once the app has exited.
+  // Playwright stops answering app.process() once the app has exited.
   const child = app.process();
-  // Main-process console output, attached to the test report for diagnosis.
   const mainLog: string[] = [];
   app.on('console', (message) => mainLog.push(`[${message.type()}] ${message.text()}`));
-  // No test reaches the developer's own browser. What the app hands over is recorded instead.
   await app.evaluate(({ shell }) => {
     const opened: string[] = [];
     (globalThis as { openedInBrowser?: string[] }).openedInBrowser = opened;
@@ -70,10 +75,7 @@ export async function launchApp(
     };
   });
   if (!headed) {
-    // Headless Electron aborts (SIGTRAP) on a native message box. A dialog no
-    // test answered is logged and accepted instead, and close() reports it.
-    // Electron reports an uncaught exception in the main process through an
-    // error box, so that is logged too, with its stack.
+    // Headless Electron aborts (SIGTRAP) on a native message box.
     await app.evaluate(({ dialog }) => {
       dialog.showMessageBox = (...args: unknown[]) => {
         const options = args.at(-1) as Electron.MessageBoxOptions;
@@ -92,15 +94,97 @@ export async function launchApp(
     window,
     userDataDir,
     async close() {
-      const running = child.exitCode === null && child.signalCode === null;
-      if (running) await app.close();
+      if (child.exitCode === null && child.signalCode === null) {
+        await killSessions(window);
+        await app.close();
+      }
       if (mainLog.length > 0) {
         await test.info().attach('main-process.log', { body: mainLog.join('\n') });
       }
       if (!keepUserData) await rm(userDataDir, { recursive: true, force: true });
-      // A crash during teardown must fail the test, not hide behind a green run.
       expect({ code: child.exitCode, signal: child.signalCode }).toEqual({ code: 0, signal: null });
       expect(mainLog.filter((line) => line.includes('unexpected dialog'))).toEqual([]);
     },
   };
+}
+
+/** Ends every session, so closing the window asks nothing. */
+async function killSessions(page: Page): Promise<void> {
+  await page
+    .evaluate(async () => {
+      const running = async () =>
+        (await window.disnodo.terminal.list()).filter(({ status }) => status.kind === 'running');
+      for (const { id } of await running()) await window.disnodo.terminal.kill(id);
+      const deadline = Date.now() + 5_000;
+      while ((await running()).length > 0 && Date.now() < deadline)
+        await new Promise((resolve) => setTimeout(resolve, 20));
+    })
+    .catch(() => undefined);
+}
+
+/** Runs of the app on one user data folder, as a crash, a quit or an update leaves it. */
+export function sameState(env: Record<string, string> = {}, options: LaunchOptions = {}) {
+  const runs: LaunchedApp[] = [];
+  let userDataDir = options.userDataDir;
+  return {
+    async launch(): Promise<LaunchedApp> {
+      const run = await launchApp(env, {
+        ...options,
+        keepUserData: true,
+        ...(userDataDir !== undefined && { userDataDir }),
+      });
+      userDataDir = run.userDataDir;
+      runs.push(run);
+      return run;
+    },
+    /** Closes every run, ends what is left of their runtime and deletes the folder. */
+    async dispose(): Promise<void> {
+      for (const run of runs) await run.close().catch(() => undefined);
+      if (userDataDir === undefined) return;
+      await killRuntimes(userDataDir);
+      await rm(userDataDir, { recursive: true, force: true });
+    },
+  };
+}
+
+/** Answers every confirmation dialog with button `response` and records what was asked. */
+export const answerConfirmations = (app: ElectronApplication, response: number) =>
+  app.evaluate(({ dialog }, answer) => {
+    const asked: string[] = [];
+    dialog.showMessageBox = (...args: unknown[]) => {
+      asked.push((args.at(-1) as Electron.MessageBoxOptions).message);
+      return Promise.resolve({ response: answer, checkboxChecked: false });
+    };
+    (globalThis as { asked?: string[] }).asked = asked;
+  }, response);
+export const askedConfirmations = (app: ElectronApplication) =>
+  app.evaluate(() => (globalThis as { asked?: string[] }).asked ?? []);
+
+/**
+ * Quits, or quits and stops every kept session, and expects a clean exit. A confirmation gets
+ * button `answer`: 1 (Cancel) proves that none was asked.
+ */
+export async function quitApp(
+  { app, window: page }: Pick<LaunchedApp, 'app' | 'window'>,
+  { stopAll = false, answer = 0 } = {},
+): Promise<void> {
+  await answerConfirmations(app, answer);
+  const exited = once(app.process(), 'exit');
+  if (stopAll) {
+    await page.evaluate(() => window.disnodo.quitAndStopAll());
+  } else {
+    // Deferred, so the evaluation returns before the app starts exiting.
+    await app.evaluate(({ app: electronApp }) => {
+      setImmediate(() => {
+        electronApp.quit();
+      });
+    });
+  }
+  expect(await exited).toEqual([0, null]);
+}
+
+export async function killApp({ app }: Pick<LaunchedApp, 'app'>): Promise<void> {
+  const exited = once(app.process(), 'exit');
+  app.process().kill('SIGKILL');
+  await exited;
 }

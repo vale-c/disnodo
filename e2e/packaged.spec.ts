@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
-import { testShellEnv, typeInTerminal, waitForTerminal } from './terminal-helpers';
+import { typeInTerminal, waitForTerminal } from './ui';
 import { launchWorkspace } from './workspace';
 
 test.skip(
@@ -10,7 +10,7 @@ test.skip(
 );
 
 test('the packaged app runs a real shell and quits cleanly', async () => {
-  const launched = await launchWorkspace(testShellEnv, { executable: packagedExecutable() });
+  const launched = await launchWorkspace({}, { executable: packagedExecutable() });
   try {
     const { app, window: page } = launched;
     expect(await app.evaluate(({ app: electronApp }) => electronApp.isPackaged)).toBe(true);

@@ -1,12 +1,12 @@
 import { expect, test } from '@playwright/test';
 import { openedInBrowser } from './launch';
+import { waitForTerminal } from './ui';
 import { launchWorkspace, type LaunchedWorkspace } from './workspace';
-import { testShellEnv, waitForTerminal } from './terminal-helpers';
 
 let launched: LaunchedWorkspace;
 
 test.beforeAll(async () => {
-  launched = await launchWorkspace(testShellEnv);
+  launched = await launchWorkspace();
 });
 
 test.afterAll(async () => {

@@ -1,15 +1,8 @@
 import { existsSync } from 'node:fs';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
-import { createAgentShim } from './agent-shim';
-import { capture, useColorScheme } from './capture';
-import { listSessions, rowOf } from './sidebar-helpers';
-import { killSessions, typeInTerminal, waitForTerminal } from './terminal-helpers';
+import { chords } from './keys';
+import { listSessions, rowOf, typeInTerminal, waitForTerminal } from './ui';
 import { choose, launchWorkspace } from './workspace';
-
-const newTaskChord = process.platform === 'darwin' ? 'Meta+N' : 'Control+Shift+N';
 
 const workspaceNamed = async (page: Page, name: string) => {
   const workspaces = await page.evaluate(() => window.disnodo.workspaces.list());
@@ -35,17 +28,10 @@ async function expectAgentOnPrompt(page: Page, name: string, agent: string): Pro
 }
 
 test('one prompt starts several agents, and keeping one archives the others', async () => {
-  const shim = await createAgentShim();
-  const scratch = await mkdtemp(join(tmpdir(), 'disnodo-attempts-'));
-  const launched = await launchWorkspace({
-    ...shim.env,
-    CODEX_HOME: join(scratch, 'codex-home'),
-    CODEX_ARGS_LOG: join(scratch, 'args.jsonl'),
-  });
-  const shots = process.env['DISNODO_E2E_SHOTS'];
+  const launched = await launchWorkspace();
   try {
-    const { app, window: page } = launched;
-    await page.keyboard.press(newTaskChord);
+    const { window: page } = launched;
+    await page.keyboard.press(chords.newTask);
     await expect(page.getByRole('textbox', { name: 'Task' })).toBeFocused();
     await page.keyboard.type('Fix the login form');
     await choose(page, 'Agent', 'Claude Code');
@@ -55,13 +41,6 @@ test('one prompt starts several agents, and keeping one archives the others', as
     await expect(page.getByRole('textbox', { name: 'Task' })).toBeFocused();
     const form = page.getByRole('form', { name: 'New task' });
     await expect(form).toContainText('fix-the-login-form-claude-code, fix-the-login-form-codex');
-    if (shots) {
-      for (const theme of ['light', 'dark'] as const) {
-        await useColorScheme(app, page, theme);
-        await page.waitForTimeout(400);
-        await capture(app, page, `${shots}/form-${theme}.png`);
-      }
-    }
     await page.keyboard.press('Enter');
 
     // The first attempt is the one shown; the other sits right after it.
@@ -76,13 +55,6 @@ test('one prompt starts several agents, and keeping one archives the others', as
     await expect(page.getByRole('status')).toContainText('Started 2 attempts at the task.');
     await expectAgentOnPrompt(page, second, 'codex');
     await expectAgentOnPrompt(page, first, 'claude');
-    if (shots) {
-      for (const theme of ['light', 'dark'] as const) {
-        await useColorScheme(app, page, theme);
-        await page.waitForTimeout(400);
-        await capture(app, page, `${shots}/sidebar-${theme}.png`);
-      }
-    }
 
     // Keep the Codex attempt: the Claude one is archived with its files, and Restore brings it back.
     const other = await workspaceNamed(page, first);
@@ -101,9 +73,6 @@ test('one prompt starts several agents, and keeping one archives the others', as
     await notice.getByRole('button', { name: 'Restore workspace' }).click();
     await expect.poll(async () => (await workspaceNamed(page, first)).archived).toBe(false);
   } finally {
-    await killSessions(launched.window);
     await launched.close();
-    await shim.remove();
-    await rm(scratch, { recursive: true, force: true });
   }
 });

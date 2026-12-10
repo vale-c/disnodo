@@ -1,9 +1,9 @@
 import { expect, test } from '@playwright/test';
-import { killSessions, terminalText, testShellEnv, typeInTerminal } from './terminal-helpers';
+import { terminalText, typeInTerminal } from './ui';
 import { launchWorkspace } from './workspace';
 
 test('the dock keeps a shell of its own beside the centre terminal, without taking the keyboard', async () => {
-  const launched = await launchWorkspace(testShellEnv);
+  const launched = await launchWorkspace();
   const { window: page } = launched;
   const dock = page.getByRole('region', { name: 'Workspace panel' });
   const dockScreen = dock.locator('[data-testid="terminal"]');
@@ -45,7 +45,6 @@ test('the dock keeps a shell of its own beside the centre terminal, without taki
     await tab.click();
     await expect(sessions).toHaveCount(2);
   } finally {
-    await killSessions(page);
     await launched.close();
   }
 });

@@ -1,30 +1,22 @@
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
-import { createAgentShim } from './agent-shim';
-import { killSessions, typeInTerminal, waitForTerminal } from './terminal-helpers';
-import { launchWorkspace, openTerminal, type LaunchedWorkspace } from './workspace';
-
-const followUpChord = process.platform === 'darwin' ? 'Meta+Enter' : 'Control+Shift+Enter';
+import { chords } from './keys';
+import { typeInTerminal, waitForTerminal } from './ui';
+import { launchWorkspace } from './workspace';
 
 test('a follow-up queued while the agent works reaches it once, when it says it is ready', async () => {
-  const shim = await createAgentShim();
-  const scratch = await mkdtemp(join(tmpdir(), 'disnodo-follow-up-'));
-  const log = join(scratch, 'delivered.log');
+  const launched = await launchWorkspace({}, { session: 'Claude Code' });
+  const log = join(launched.shim.dir, 'delivered.log');
   const delivered = () => readFile(log, 'utf8').catch(() => '');
-  let launched: LaunchedWorkspace | undefined;
   try {
-    launched = await launchWorkspace(shim.env, { terminal: false });
     const { window: page } = launched;
-    await openTerminal(page, 'Claude Code');
-    await waitForTerminal(page, /status protocol supported/);
 
     // The agent works, and ends its turn a while later, as an agent does.
     await typeInTerminal(page, 'state=working');
     await typeInTerminal(page, 'after 2500 state=done');
 
-    await page.keyboard.press(followUpChord);
+    await page.keyboard.press(chords.followUp);
     const bar = page.getByRole('region', { name: 'Follow-ups for Claude Code' });
     const field = bar.getByRole('textbox', { name: 'Follow-up for Claude Code' });
     await expect(field).toBeFocused();
@@ -52,30 +44,22 @@ test('a follow-up queued while the agent works reaches it once, when it says it 
     await field.press('ArrowUp');
     await expect(field).toHaveValue(message);
   } finally {
-    await killSessions(launched?.window);
-    await launched?.close();
-    await shim.remove();
-    await rm(scratch, { recursive: true, force: true });
+    await launched.close();
   }
 });
 
 test('a follow-up never reaches the shell an agent leaves when it quits', async () => {
-  const shim = await createAgentShim();
-  const scratch = await mkdtemp(join(tmpdir(), 'disnodo-follow-up-'));
-  const log = join(scratch, 'leaked.log');
-  let launched: LaunchedWorkspace | undefined;
+  const launched = await launchWorkspace({}, { session: 'Claude Code' });
+  const log = join(launched.shim.dir, 'leaked.log');
   try {
-    launched = await launchWorkspace(shim.env, { terminal: false });
     const { window: page } = launched;
-    await openTerminal(page, 'Claude Code');
-    await waitForTerminal(page, /status protocol supported/);
     // Its last word is that it is ready, then it quits and its terminal is a shell. Only the
     // terminal's side can tell: the window still reads the agent's last report.
     await typeInTerminal(page, 'state=done');
     await typeInTerminal(page, 'quit');
     await waitForTerminal(page, /bye/);
 
-    await page.keyboard.press(followUpChord);
+    await page.keyboard.press(chords.followUp);
     const bar = page.getByRole('region', { name: 'Follow-ups for Claude Code' });
     const field = bar.getByRole('textbox', { name: 'Follow-up for Claude Code' });
     await field.fill(`echo leaked >> ${log}`);
@@ -89,9 +73,6 @@ test('a follow-up never reaches the shell an agent leaves when it quits', async 
     await page.waitForTimeout(1_000);
     expect(await readFile(log, 'utf8').catch(() => 'absent')).toBe('absent');
   } finally {
-    await killSessions(launched?.window);
-    await launched?.close();
-    await shim.remove();
-    await rm(scratch, { recursive: true, force: true });
+    await launched.close();
   }
 });

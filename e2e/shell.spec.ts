@@ -1,19 +1,15 @@
-import { once } from 'node:events';
 import { rm } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
-import { answerConfirmations, askedConfirmations } from './quit-helpers';
-import { rowOf, runFromPalette } from './sidebar-helpers';
+import { chords } from './keys';
+import { answerConfirmations, askedConfirmations, quitApp } from './launch';
+import { isProcessAlive, processesMentioning } from './processes';
+import { rowOf, runFromPalette, typeInTerminal, waitForTerminal } from './ui';
 import { launchWorkspace, type LaunchedWorkspace } from './workspace';
-import { processesMentioning } from './preview-helpers';
-import { testShellEnv, typeInTerminal } from './terminal-helpers';
-
-const mac = process.platform === 'darwin';
-const closeTerminal = mac ? 'Meta+w' : 'Control+Shift+w';
 
 let launched: LaunchedWorkspace;
 
 test.beforeEach(async () => {
-  launched = await launchWorkspace(testShellEnv);
+  launched = await launchWorkspace();
 });
 
 test.afterEach(async () => {
@@ -27,12 +23,12 @@ test('closing a terminal with a running job asks first', async () => {
   const { app, window: page } = launched;
   await typeInTerminal(page, 'sleep 30');
   await answerConfirmations(app, 1);
-  await page.keyboard.press(closeTerminal);
+  await page.keyboard.press(chords.closeTerminal);
   await expect.poll(() => askedConfirmations(app)).toEqual(['Close the terminal running sleep?']);
   expect(await sessionCount(page)).toBe(1);
 
   await answerConfirmations(app, 0);
-  await page.keyboard.press(closeTerminal);
+  await page.keyboard.press(chords.closeTerminal);
   await expect.poll(() => sessionCount(page)).toBe(0);
   await expect(page.getByRole('group', { name: 'Start a session' })).toBeVisible();
 });
@@ -63,9 +59,10 @@ test('forgetting a workspace whose folder is gone asks before it ends a running 
   await expect.poll(() => processesMentioning('^sleep 41$')).toEqual([]);
 });
 
-test('quitting with a running job asks first, then ends it before exiting', async () => {
+test('quitting with a running job asks first, then ends the shell and the job before exiting @smoke', async () => {
   const { app, window: page } = launched;
-  await typeInTerminal(page, 'sleep 37');
+  await typeInTerminal(page, 'echo shell-pid-$$; sleep 37');
+  const shell = Number((await waitForTerminal(page, /shell-pid-(\d+)/))[1]);
   await expect.poll(() => processesMentioning('^sleep 37$').length).toBe(1);
   const [sleeper] = processesMentioning('^sleep 37$');
 
@@ -76,14 +73,7 @@ test('quitting with a running job asks first, then ends it before exiting', asyn
   await expect.poll(() => askedConfirmations(app)).toEqual(['Quit with sleep running?']);
   expect(await sessionCount(page)).toBe(1);
 
-  await answerConfirmations(app, 0);
-  const exited = once(app.process(), 'exit');
-  // Deferred, so the evaluation returns before the app starts exiting.
-  await app.evaluate(({ app: electronApp }) => {
-    setImmediate(() => {
-      electronApp.quit();
-    });
-  });
-  expect(await exited).toEqual([0, null]);
+  await quitApp(launched);
+  await expect.poll(() => isProcessAlive(shell)).toBe(false);
   expect(processesMentioning('^sleep 37$')).not.toContain(sleeper);
 });
