@@ -59,6 +59,9 @@ describe('agents', () => {
     expect(line('qwen', shell, { extra, prompt })).toBe(
       `qwen '--model' 'x' '-i' ${quoted}${reopen}`,
     );
+    expect(line('opencode', shell, { extra, prompt })).toBe(
+      `opencode '--standalone' '--model' 'x' '--prompt' ${quoted}${reopen}`,
+    );
     expect(line('kiro', shell, { extra, prompt })).toBe(
       `kiro-cli 'chat' '--model' 'x' ${quoted}${reopen}`,
     );
