@@ -5,18 +5,11 @@ import type { TerminalSessionId, TerminalSessionInfo, TerminalStatus } from '@sh
 import type { WorkspaceId } from '@shared/workspace';
 import { finishedRecords, unfinishedAgentState } from './program-status';
 
-/** A session from an earlier run: no process and no screen, only what it left. */
 export type PastSessionInfo = TerminalSessionInfo & {
   readonly status: Extract<TerminalStatus, { kind: 'past' }>;
 };
 
-/**
- * What the session leaves if the app ends now: its finished records, and what
- * its agent was doing. Undefined when it would leave nothing.
- *
- * An observed `endedDuring` is kept as it is. `status.lastSeen` is only for an
- * agent that is still unfinished, which Disnodo will not have seen end.
- */
+/** `lastSeen` is only for an agent still unfinished, which Disnodo has not seen end. */
 export function remainsOf(info: TerminalSessionInfo): PastSessionInfo | undefined {
   const programs = finishedRecords(info.programs);
   const lastSeen = info.endedDuring === undefined ? unfinishedAgentState(info.programs) : undefined;
@@ -44,7 +37,6 @@ export function remainsOf(info: TerminalSessionInfo): PastSessionInfo | undefine
   };
 }
 
-/** The part of what remains that decides whether the stored copy is out of date. */
 export function remainsSignature(left: PastSessionInfo): string {
   return JSON.stringify([
     left.programs,
@@ -56,13 +48,12 @@ export function remainsSignature(left: PastSessionInfo): string {
 }
 
 export interface KeptSessionStore {
-  /** Every session whose record was kept, oldest first. */
   all(): PastSessionInfo[];
   put(session: PastSessionInfo): void;
   delete(id: TerminalSessionId): void;
 }
 
-/** Only finished records are kept, so a stored row can never read as working or waiting. */
+// Only finished records are kept, so a stored row never reads as working or waiting.
 const programRecord = z.object({
   id: z.string(),
   state: z.enum(['done', 'error']),
@@ -102,7 +93,6 @@ const keptInfo = z
     'leaves nothing',
   ) satisfies z.ZodType<PastSessionInfo>;
 
-/** A row that cannot be read is logged and left in the table. */
 export class KeptSessions implements KeptSessionStore {
   readonly #db: DatabaseSync;
 
@@ -145,10 +135,7 @@ export class KeptSessions implements KeptSessionStore {
   }
 }
 
-/**
- * A resumable agent's session is kept even when it left nothing else. Rows from before a
- * Codex session's id was known have none; they are still read, and offer no Resume.
- */
+/** Rows from before a Codex session's id was known have none; they offer no Resume. */
 function resumable(info: { readonly agent?: AgentId | undefined }): boolean {
   return info.agent !== undefined && agentProvider(info.agent).resume !== undefined;
 }

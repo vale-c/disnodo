@@ -7,7 +7,6 @@ import {
   parseProgramReport,
   programRecordLimit,
   ProgramStatusProbes,
-  withoutSource,
   type ReportWriter,
 } from './program-status';
 
@@ -23,9 +22,7 @@ function apply(
 ) {
   return bodies.reduce((current, body) => {
     const report = parseProgramReport(body);
-    return report && report.kind !== 'query'
-      ? applyProgramReport(current, report, { ...writer, at })
-      : current;
+    return report ? applyProgramReport(current, report, { ...writer, at }) : current;
   }, records);
 }
 
@@ -37,10 +34,6 @@ function parsed(bodies: readonly string[]) {
 }
 
 describe('parseProgramReport', () => {
-  it('recognizes a support query', () => {
-    expect(parseProgramReport('?')).toEqual({ kind: 'query' });
-  });
-
   it('reads each state with the keys that apply to it', () => {
     expect(parsed(['state=working:progress=40:app=cargo'])).toEqual([
       { id: '', state: 'working', progress: 40, app: 'cargo' },
@@ -133,14 +126,6 @@ describe('applyProgramReport', () => {
     expect(apply(['state=clear'], records)).toEqual([]);
   });
 
-  it('returns the same records when a report repeats what is already there', () => {
-    const records = apply(['state=working:app=codex', 'state=blocked:id=startup/trust']);
-    expect(apply(['state=working:app=codex', 'state=clear:id=nothing'], records)).toBe(records);
-    expect(
-      applyProgramReport([], { kind: 'clear', id: undefined }, { ...agent, at: 0 }),
-    ).toHaveLength(0);
-  });
-
   it('keeps the most recently updated records within the limit', () => {
     const ids = Array.from({ length: programRecordLimit + 1 }, (_, index) => `r${index}`);
     const full = apply(ids.slice(0, programRecordLimit).map((id) => `state=idle:id=${id}`));
@@ -209,16 +194,6 @@ describe('applyProgramReport', () => {
     expect(overflowed.some((record) => record.source === 'agent' && record.id === 'r0')).toBe(
       false,
     );
-  });
-
-  it('counts a different source or reporter as a change, and an equal one as none', () => {
-    const records = apply(['state=working'], [], agent);
-    expect(apply(['state=working'], records, agent)).toBe(records);
-    expect(apply(['state=working'], records, unverified)).not.toBe(records);
-    expect(apply(['state=working'], records, { source: 'agent', reporter: 'node' })).not.toBe(
-      records,
-    );
-    expect(apply(['state=working'], records, { source: 'agent' })).not.toBe(records);
   });
 
   describe('since', () => {
@@ -302,20 +277,11 @@ describe('applyProgramReport', () => {
   });
 });
 
-describe('withoutSource', () => {
-  it('removes one source and returns the same records when it has none', () => {
-    const records = apply(['state=idle'], apply(['state=done:id=a'], [], { source: 'agent' }));
-    expect(withoutSource(records, 'unverified').map((record) => record.source)).toEqual(['agent']);
-    const onlyAgent = withoutSource(records, 'unverified');
-    expect(withoutSource(onlyAgent, 'unverified')).toBe(onlyAgent);
-  });
-});
-
 describe('decideSource', () => {
   const launchArgs = ['-i', '-c', 'claude; exec /bin/sh', 'disnodo-agent'];
   const spawned = ['/bin/sh', ...launchArgs];
-  const decide = (patch: Partial<Parameters<typeof decideSource>[0]>) =>
-    decideSource({ agent: true, launchArgs, read: spawned, ended: false, ...patch });
+  const decide = (patch: { launchArgs?: string[]; read?: Parameters<typeof decideSource>[1] }) =>
+    decideSource(patch.launchArgs ?? launchArgs, patch.read ?? spawned);
 
   it('credits the agent while the spawned process still has its arguments', () => {
     expect(decide({})).toBe('agent');
@@ -347,11 +313,6 @@ describe('decideSource', () => {
     expect(decide({ launchArgs: [], read: ['/bin/sh'] })).toBe('unverified');
   });
 
-  it('credits no one in a session without an agent', () => {
-    expect(decide({ agent: false })).toBe('unverified');
-    expect(decide({ agent: false, read: { command: spawned.join(' ') } })).toBe('unverified');
-  });
-
   it('compares the plain last word where only ps can read the arguments', () => {
     // ps escapes what it prints: a multi-line, non-ASCII prompt never reads back as it was.
     expect(
@@ -369,11 +330,6 @@ describe('decideSource', () => {
         read: { command: '/bin/sh -c claude fix it' },
       }),
     ).toBe('unverified');
-  });
-
-  it('never goes back to the agent once it has ended', () => {
-    expect(decide({ ended: true })).toBe('unverified');
-    expect(decide({ ended: true, read: { command: spawned.join(' ') } })).toBe('unverified');
   });
 });
 

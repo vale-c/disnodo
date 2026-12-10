@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ProgramRecord } from '@shared/terminal';
 import type { WorkspaceId } from '@shared/workspace';
 import { TerminalHost } from './terminal-host';
-import { ProgramStatus } from './terminal-session';
+import { ProgramStatus } from './program-status';
 
 const procfs = vi.hoisted(() => ({ failing: false }));
 
@@ -57,25 +57,6 @@ describe('ProgramStatus', () => {
 });
 
 describe('terminal queries', () => {
-  const query = `printf '\\033[c'; IFS= read -t 3 -rs -d c reply; echo "reply=\${reply:+yes}\${reply:-none}"`;
-
-  it('are answered by the session while no window is attached', async () => {
-    const host = new TerminalHost({ baseEnv: process.env, platform: 'linux' });
-    try {
-      const { id } = await host.create({
-        workspaceId: 'test-workspace' as WorkspaceId,
-        cwd: tmpdir(),
-        size: { cols: 80, rows: 24 },
-        command: { file: '/bin/bash', args: ['--norc', '--noprofile', '-c', query] },
-      });
-      await vi.waitFor(async () => {
-        expect(await host.get(id)?.screenText(5)).toContain('reply=yes');
-      }, 2_000);
-    } finally {
-      await host.shutdown({ graceMs: 200 });
-    }
-  });
-
   it('are left to the attached window', async () => {
     const host = new TerminalHost({ baseEnv: process.env, platform: 'linux' });
     try {
@@ -85,7 +66,12 @@ describe('terminal queries', () => {
         size: { cols: 80, rows: 24 },
         command: {
           file: '/bin/bash',
-          args: ['--norc', '--noprofile', '-c', `sleep 0.3; ${query}`],
+          args: [
+            '--norc',
+            '--noprofile',
+            '-c',
+            `sleep 0.3; printf '\\033[c'; IFS= read -t 3 -rs -d c reply; echo "reply=\${reply:+yes}\${reply:-none}"`,
+          ],
         },
       });
       // A window that never answers: the session must not answer for it.

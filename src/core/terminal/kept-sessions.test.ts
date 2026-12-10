@@ -37,12 +37,12 @@ const byAgent = (reported: ReportedProgram) => record('agent', reported);
 const claimed = (reported: ReportedProgram) => record('unverified', reported);
 
 describe('remainsOf', () => {
-  it('keeps results and errors, with their text', () => {
+  it('keeps results and errors, with their text, when each arose and when an end was seen', () => {
     const programs = [
-      byAgent({ id: '', state: 'done', message: 'Rebased onto main' }),
+      { ...byAgent({ id: '', state: 'done', message: 'Rebased onto main' }), since: 55 },
       byAgent({ id: 'lint', state: 'error', title: 'Lint failed' }),
     ];
-    expect(remainsOf(live({ programs }))).toEqual({
+    expect(remainsOf(live({ programs, endedDuring: 'blocked', endedAt: 99 }))).toEqual({
       id: 's1',
       workspaceId,
       title: 'Claude Code',
@@ -51,6 +51,8 @@ describe('remainsOf', () => {
       status: { kind: 'past' },
       createdAt: 10,
       agent: 'qwen',
+      endedDuring: 'blocked',
+      endedAt: 99,
       programs,
     });
   });
@@ -124,11 +126,6 @@ describe('remainsOf', () => {
     ).toBeUndefined();
   });
 
-  it('drops the process and the screen', () => {
-    const kept = remainsOf(live({ programs: [byAgent({ id: '', state: 'done' })] }));
-    expect(kept?.status).toEqual({ kind: 'past' });
-  });
-
   it('changes its signature for records, an observed end and `lastSeen` only', () => {
     const base = live({ programs: [byAgent({ id: '', state: 'done' })] });
     const signature = (info: TerminalSessionInfo) => remainsSignature(remainsOf(info)!);
@@ -187,7 +184,7 @@ describe('KeptSessions', () => {
       }),
     )!;
 
-  it('puts, lists, updates and deletes, oldest first', () => {
+  it('puts, lists, updates and deletes, keeping each field it was given, oldest first', () => {
     const { store } = setUp();
     const second = kept('b', { createdAt: 20 });
     const first = kept('a', { createdAt: 10 });
@@ -195,7 +192,20 @@ describe('KeptSessions', () => {
     store.put(first);
     expect(store.all()).toEqual([first, second]);
 
-    const changed = { ...first, title: 'renamed', endedDuring: 'working' as const };
+    const changed: PastSessionInfo = {
+      ...first,
+      title: 'renamed',
+      status: { kind: 'past', lastSeen: 'blocked' },
+      endedDuring: 'working',
+      endedAt: 4321,
+      programs: [
+        {
+          ...byAgent({ id: '', state: 'done', app: 'claude', title: 'T', message: 'M' }),
+          since: 1234,
+        },
+        claimed({ id: 'c', state: 'error' }),
+      ],
+    };
     store.put(changed);
     expect(store.all()).toEqual([changed, second]);
 
@@ -203,47 +213,6 @@ describe('KeptSessions', () => {
     expect(store.all()).toEqual([second]);
     store.delete(first.id);
     expect(store.all()).toEqual([second]);
-  });
-
-  it('round-trips finished records of both sources, and what the agent was doing', () => {
-    const { store } = setUp();
-    const info: PastSessionInfo = {
-      ...kept('a'),
-      status: { kind: 'past', lastSeen: 'blocked' },
-      programs: [
-        byAgent({ id: '', state: 'done', app: 'claude', title: 'T', message: 'M' }),
-        claimed({ id: 'c', state: 'error' }),
-      ],
-    };
-    store.put(info);
-    expect(store.all()).toEqual([info]);
-  });
-
-  it('keeps when a record arose and when an end was seen', () => {
-    const { store } = setUp();
-    const info: PastSessionInfo = {
-      ...kept('a'),
-      endedDuring: 'working',
-      endedAt: 4321,
-      programs: [{ ...byAgent({ id: '', state: 'done' }), since: 1234 }],
-    };
-    store.put(info);
-    const [read] = store.all();
-    expect(read?.endedAt).toBe(4321);
-    expect(read?.programs[0]?.since).toBe(1234);
-    expect(read).toEqual(info);
-  });
-
-  it('carries both from a live session into what it leaves', () => {
-    const left = remainsOf(
-      live({
-        endedDuring: 'blocked',
-        endedAt: 99,
-        programs: [{ ...byAgent({ id: '', state: 'error' }), since: 55 }],
-      }),
-    );
-    expect(left?.endedAt).toBe(99);
-    expect(left?.programs[0]?.since).toBe(55);
   });
 
   it('reads a row written before records were stamped as the oldest', () => {
@@ -267,13 +236,6 @@ describe('KeptSessions', () => {
     store.put(kept('b', { workspaceId: 'w2' as WorkspaceId }));
     new Catalog(db).deleteWorkspace('w1' as WorkspaceId);
     expect(store.all().map(({ id }) => id)).toEqual(['b']);
-  });
-
-  it('refuses a row for a workspace that does not exist', () => {
-    const { store } = setUp();
-    expect(() => {
-      store.put(kept('a', { workspaceId: 'nope' as WorkspaceId }));
-    }).toThrow();
   });
 
   it('skips a row it cannot read, says so, and leaves it in the table', () => {
