@@ -33,6 +33,9 @@ export interface LaunchSpec {
   readonly agent?: AgentId | undefined;
   readonly resumeId?: string | undefined;
   readonly paste?: string | undefined;
+  /** A reopened session keeps its place and the name it was given. */
+  readonly createdAt?: number | undefined;
+  readonly givenName?: string | undefined;
 }
 
 const pasteQuietMs = 1_000;
@@ -119,6 +122,7 @@ export class TerminalSession {
     this.#file = spec.file;
     this.#program = spec.name ?? basename(spec.file);
     this.#programTitle = this.#program;
+    this.#givenName = spec.givenName;
     this.#launchArgs = spec.args;
     this.#mirror = new HeadlessTerminal({
       cols: size.cols,
@@ -154,11 +158,13 @@ export class TerminalSession {
     this.#info = {
       id,
       workspaceId: spec.workspaceId,
-      title: this.#program,
+      title: this.#givenName ?? this.#program,
       cwd: spec.cwd,
       size,
       status: { kind: 'running', pid: this.#pty.pid },
-      createdAt: Date.now(),
+      createdAt: spec.createdAt ?? Date.now(),
+      startedAt: Date.now(),
+      ...(this.#givenName !== undefined && { name: this.#givenName }),
       ...(spec.agent !== undefined && { agent: spec.agent }),
       ...(spec.resumeId !== undefined && { resumeId: spec.resumeId }),
       programs: [],
@@ -206,7 +212,7 @@ export class TerminalSession {
 
   rename(name: string): void {
     this.#givenName = clipped(name.trim(), maxNameLength) || undefined;
-    this.#update({ title: this.#givenName ?? this.#programTitle });
+    this.#update({ title: this.#givenName ?? this.#programTitle, name: this.#givenName });
   }
 
   foregroundJob(): Promise<string | undefined> {

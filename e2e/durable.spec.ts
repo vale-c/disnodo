@@ -16,7 +16,7 @@ interface Seed {
   readonly kept: string;
 }
 
-const waiting = 'stopped was waiting when Disnodo ended';
+const waiting = 'interrupted was waiting when Disnodo ended';
 const seeds = {
   'Result one': {
     say: [said('done', 'Rebased onto main')],

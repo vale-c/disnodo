@@ -22,7 +22,7 @@ export const needKinds: Record<
   input: { level: 'blocked', source: 'reported', word: 'input' },
   result: { level: 'ready', source: 'reported', word: 'result' },
   error: { level: 'ready', source: 'reported', word: 'error' },
-  stopped: { level: 'ready', source: 'observed', word: 'stopped' },
+  stopped: { level: 'ready', source: 'observed', word: 'interrupted' },
   server: { level: 'ready', source: 'observed', word: 'server' },
   setup: { level: 'ready', source: 'observed', word: 'setup' },
 };
@@ -66,17 +66,20 @@ export function sessionNeeds(session: TerminalSessionInfo): Need[] {
       key: `${session.id}/ended/${since}`,
     });
   }
+  // Its last report said it was mid-turn or waiting, and Disnodo ended it there.
   if (session.status.kind === 'past' && session.status.lastSeen !== undefined) {
     const fact =
       session.status.lastSeen === 'working'
         ? 'was mid-turn when Disnodo ended'
         : 'was waiting when Disnodo ended';
+    // A session reopens under its id, so each run it was cut short in raises its own need.
+    const since = session.startedAt ?? session.createdAt;
     needs.push({
       kind: 'stopped',
       fact,
       sessionId: session.id,
-      since: session.createdAt,
-      key: `${session.id}/last-seen`,
+      since,
+      key: `${session.id}/last-seen/${since}`,
     });
   }
   return needs;

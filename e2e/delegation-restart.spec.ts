@@ -23,7 +23,7 @@ const sessionRow = (page: Page, workspace: string, title: string) =>
 async function showPast(page: Page, workspace: string, title: string): Promise<void> {
   await rowOf(page, workspace).click();
   await sessionRow(page, workspace, title).click();
-  await expect(page.getByRole('button', { name: /^Resume / })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Reopen / })).toBeVisible();
 }
 
 async function viaAgent(page: Page, command: string, until: RegExp): Promise<string> {
@@ -31,7 +31,7 @@ async function viaAgent(page: Page, command: string, until: RegExp): Promise<str
   return waitForTerminal(page, until).then(() => terminalText(page));
 }
 
-test('delegated work outlives a restart and is reached again only by the same agent session, resumed', async () => {
+test('delegated work outlives a restart and is reached again only by the same agent session, reopened', async () => {
   test.setTimeout(180_000);
   const shim = await createAgentShim();
   const repo = await createRepo();
@@ -68,8 +68,11 @@ test('delegated work outlives a restart and is reached again only by the same ag
     expect(await terminalText(page)).toContain('This terminal has delegated nothing yet.');
 
     await showPast(page, 'Lead', 'Parent agent');
-    await page.getByRole('button', { name: /^Resume / }).click();
+    await page.getByRole('button', { name: /^Reopen / }).click();
     await waitForTerminal(page, /status protocol supported/);
+    // The same session, under its name: its delegated work is still its own.
+    const reopened = (await listSessions(page)).find((s) => s.id === parent!.id);
+    expect([reopened?.name, reopened?.status.kind]).toEqual(['Parent agent', 'running']);
     await typeInTerminal(page, 'args');
     await waitForTerminal(page, new RegExp(`args --resume ${parent!.resumeId}\\b`));
     const listed = await viaAgent(page, 'disnodo list', /Login fix \[past\]/);
@@ -82,7 +85,7 @@ test('delegated work outlives a restart and is reached again only by the same ag
     ).toContain('exit 4');
 
     await rowOf(page, 'Login fix').click();
-    await page.getByRole('button', { name: /^Resume / }).click();
+    await page.getByRole('button', { name: /^Reopen / }).click();
     await waitForTerminal(page, /status protocol supported/);
     await rowOf(page, 'Lead').click();
     await expect

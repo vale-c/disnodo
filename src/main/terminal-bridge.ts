@@ -96,48 +96,51 @@ export function registerTerminalBridge(
     return session;
   };
 
-  const close = (id: TerminalSessionId) => {
+  const detach = (id: TerminalSessionId) => {
     for (const byId of attachments.values()) {
       byId.get(id)?.detach();
       byId.delete(id);
     }
+  };
+
+  const close = (id: TerminalSessionId) => {
+    detach(id);
     return host.close(id);
   };
 
   // A second press must not start the agent twice.
-  const resuming = new Set<string>();
+  const reopening = new Set<string>();
   router.handle(ipc.terminal.create, schemas.create, ([{ resume, ...request }]) =>
     attempt(async () => {
       if (request.install !== undefined && (request.agent !== undefined || resume !== undefined))
         throw new Error('An install runs on its own.');
       if (resume === undefined) return host.create(await launch(request));
-      const past = host.list().find(({ id }) => id === resume);
+      const before = host.list().find(({ id }) => id === resume);
       if (
-        resuming.has(resume) ||
-        past?.status.kind !== 'past' ||
-        past.agent === undefined ||
-        past.workspaceId !== request.workspaceId ||
-        !canResume(past)
+        reopening.has(resume) ||
+        before === undefined ||
+        before.status.kind === 'running' ||
+        before.agent === undefined ||
+        before.workspaceId !== request.workspaceId ||
+        !canResume(before)
       ) {
-        throw new Error('That session cannot be resumed.');
+        throw new Error('That session cannot be reopened.');
       }
-      resuming.add(resume);
-      let info;
+      reopening.add(resume);
       try {
-        info = host.create(
+        // The window attaches again to the new process.
+        detach(resume);
+        return await host.reopen(
+          resume,
           await launch({
             ...request,
-            agent: past.agent,
-            resume: { session: past.id, id: past.resumeId },
+            agent: before.agent,
+            resume: { session: before.id, id: before.resumeId },
           }),
         );
-      } catch (error) {
-        resuming.delete(resume);
-        throw error;
+      } finally {
+        reopening.delete(resume);
       }
-      // The resumed session takes the earlier one's place.
-      void Promise.resolve(close(past.id)).finally(() => resuming.delete(resume));
-      return info;
     }),
   );
   router.handle(ipc.terminal.list, schemas.none, () => host.list());

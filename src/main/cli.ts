@@ -182,7 +182,7 @@ async function main(args: readonly string[]): Promise<void> {
         if (status.state === 'past') {
           print(status, json, () => describe(status));
           throw new Exit(
-            `${status.name} ended with an earlier run of Disnodo, so its work was cut off. The developer can resume it in Disnodo.`,
+            `${status.name} ended with an earlier run of Disnodo, so its work was cut off. The developer can reopen it in Disnodo.`,
             4,
           );
         }

@@ -3,10 +3,12 @@ import { WebLinksAddon } from '@xterm/addon-web-links';
 import { Terminal, type ITheme } from '@xterm/xterm';
 import '@xterm/xterm/css/xterm.css';
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
+import { agentName, type AgentId } from '@shared/agents';
 import { flowAckBatch, type TerminalExit, type TerminalSessionId } from '@shared/terminal';
 import { enableUnicode11 } from '@shared/unicode-widths';
 import { webAddress } from '@shared/web-address';
 import { platform } from '../platform';
+import { Button } from '../ui/Button';
 import { currentAppearance, usePalette } from '../theme';
 import styles from './TerminalView.module.css';
 
@@ -16,6 +18,9 @@ interface TerminalViewProps {
   readonly focusRequest: number;
   readonly focusOnShow?: boolean;
   readonly onOpenLink: (address: string) => void;
+  readonly agent?: AgentId | undefined;
+  /** Starts the agent again on its own conversation once it has ended. */
+  readonly onReopen?: (() => void) | undefined;
 }
 
 // A plain click belongs to the program, which may take the mouse, and to selecting text.
@@ -63,7 +68,7 @@ function readTheme(): ITheme {
 
 /** Output goes straight into xterm and is acknowledged once parsed, never through React state. */
 export function TerminalView(props: TerminalViewProps) {
-  const { sessionId, shown, focusRequest, focusOnShow = true, onOpenLink } = props;
+  const { sessionId, shown, focusRequest, focusOnShow = true, onOpenLink, agent, onReopen } = props;
   const mountedRequest = useRef(focusRequest);
   const containerRef = useRef<HTMLDivElement>(null);
   const terminalRef = useRef<Terminal | null>(null);
@@ -232,9 +237,14 @@ export function TerminalView(props: TerminalViewProps) {
         )}
       </div>
       {exit && (
-        <p className={styles.exit} role="status">
-          {describeExit(exit)}
-        </p>
+        <div className={styles.exit}>
+          <p role="status">{describeExit(exit)}</p>
+          {onReopen && agent && (
+            <Button variant="quiet" onClick={onReopen}>
+              Reopen {agentName(agent)}
+            </Button>
+          )}
+        </div>
       )}
     </div>
   );

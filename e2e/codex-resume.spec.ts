@@ -6,7 +6,7 @@ import { quitApp, sameState } from './launch';
 import { listSessions, openTerminal, rowOf, typeInTerminal, waitForTerminal } from './ui';
 import { addProject, createRepo, createWorkspace } from './workspace';
 
-test('a Codex session resumes by the id Codex gave it, not the folder’s latest', async () => {
+test('a Codex session reopens in place by the id Codex gave it, not the folder’s latest', async () => {
   const shim = await createAgentShim();
   const repo = await createRepo();
   const runs = sameState(shim.env);
@@ -24,7 +24,7 @@ test('a Codex session resumes by the id Codex gave it, not the folder’s latest
     await expect.poll(async () => (await session())?.resumeId).toBe(id);
 
     // Codex started by hand here later is the folder's latest session.
-    const { cwd } = (await session())!;
+    const { cwd, id: sessionId } = (await session())!;
     const now = new Date();
     const day = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((n) =>
       String(n).padStart(2, '0'),
@@ -39,7 +39,9 @@ test('a Codex session resumes by the id Codex gave it, not the folder’s latest
     await quitApp(first);
     const second = await runs.launch();
     await rowOf(second.window, 'Codex work').click();
-    await second.window.getByRole('button', { name: 'Resume Codex' }).click();
+    // It was mid-turn when Disnodo quit, and says so.
+    await expect(second.window.getByText('was mid-turn when Disnodo ended')).toBeVisible();
+    await second.window.getByRole('button', { name: 'Reopen Codex' }).click();
     await waitForTerminal(second.window, /status protocol supported/);
 
     const bypass = '--dangerously-bypass-approvals-and-sandbox';
@@ -48,7 +50,9 @@ test('a Codex session resumes by the id Codex gave it, not the folder’s latest
       ['--no-daemon', 'resume', id, bypass],
     ]);
     const resumed = (await listSessions(second.window)).filter((s) => s.agent === 'codex');
-    expect(resumed.map((s) => [s.status.kind, s.resumeId])).toEqual([['running', id]]);
+    expect(resumed.map((s) => [s.id, s.status.kind, s.resumeId])).toEqual([
+      [sessionId, 'running', id],
+    ]);
   } finally {
     await runs.dispose();
     await shim.remove();

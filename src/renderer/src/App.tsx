@@ -130,14 +130,14 @@ export function App() {
     'disnodo:workspace',
     undefined,
   );
-  // sessionStorage: the session last shown survives a renderer reload, not a relaunch.
+  // A session keeps its id when it reopens, so the one last shown is there after a relaunch too.
   const [activeSessions, setActiveSessions] = useStored<SessionMap>(
-    sessionStorage,
+    localStorage,
     'disnodo:active-sessions',
     {},
   );
   const [dockedSessions, setDockedSessions] = useStored<SessionMap>(
-    sessionStorage,
+    localStorage,
     'disnodo:docked-sessions',
     {},
   );
@@ -383,6 +383,15 @@ export function App() {
     }
     if (focus) setDockFocus((request) => request + 1);
   };
+
+  /** An agent session that no longer runs starts again in place on its own conversation. */
+  const reopenOf = (session: TerminalSessionInfo) =>
+    usable && session.status.kind !== 'running' && canResume(session)
+      ? () =>
+          void startSession(workspace.id, { resume: session.id }).then((started) => {
+            if (started) focusTerminal();
+          })
+      : undefined;
 
   const newSession = async (agent?: AgentId) => {
     if (!usable) return;
@@ -1284,6 +1293,7 @@ export function App() {
             sidebarCollapsed={sidebarCollapsed}
             previewCollapsed={Boolean(usable) && !dockShown}
             onNewTerminal={usable ? () => void newSession() : undefined}
+            onReopen={reopenOf}
             service={
               usable &&
               project && (
@@ -1326,16 +1336,7 @@ export function App() {
                 key={activeSession.id}
                 session={activeSession}
                 onClose={() => void closeSession(activeSession.id)}
-                onResume={
-                  usable && canResume(activeSession)
-                    ? () =>
-                        void startSession(workspace.id, { resume: activeSession.id }).then(
-                          (started) => {
-                            if (started) focusTerminal();
-                          },
-                        )
-                    : undefined
-                }
+                onReopen={reopenOf(activeSession)}
               >
                 <WorkspaceNext
                   workspace={workspace}

@@ -24,6 +24,8 @@ interface TerminalPaneProps {
   readonly sidebarCollapsed: boolean;
   readonly previewCollapsed: boolean;
   readonly onNewTerminal: (() => void) | undefined;
+  /** Offered once a session's agent has ended. */
+  readonly onReopen: (session: TerminalSessionInfo) => (() => void) | undefined;
   readonly service?: ReactNode;
   readonly onShowSidebar: () => void;
   readonly onShowPreview: () => void;
@@ -44,6 +46,7 @@ export function TerminalPane({
   sidebarCollapsed,
   previewCollapsed,
   onNewTerminal,
+  onReopen,
   service,
   onShowSidebar,
   onShowPreview,
@@ -108,12 +111,15 @@ export function TerminalPane({
       </header>
       <div className={styles.body}>
         {sessions.filter(hasScreen).map((session) => (
+          // A reopened session is a new process to attach to.
           <TerminalView
-            key={session.id}
+            key={`${session.id}/${session.startedAt}`}
             sessionId={session.id}
             shown={session.id === activeId}
             focusRequest={focusRequest}
             onOpenLink={onOpenLink}
+            agent={session.agent}
+            onReopen={onReopen(session)}
           />
         ))}
         {!(active && hasScreen(active)) && children}
