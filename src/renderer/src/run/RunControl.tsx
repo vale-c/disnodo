@@ -8,15 +8,13 @@ import { Glyph } from '../ui/Glyph';
 import menuStyles from '../ui/RowMenu.module.css';
 import { workspaceActionTitle } from '../workspace/actions';
 import { RecipeForm } from './RecipeForm';
-import { isRunning } from './RunPane';
-import { toolbarStatus, useElapsed } from './service-status';
+import { isRunning, recipeNeedsReview, toolbarStatus, useElapsed } from './service-status';
 import styles from './RunControl.module.css';
 
 interface RunControlProps {
   readonly project: ProjectInfo;
   readonly workspace: WorkspaceInfo;
   readonly preview: PreviewState | null | undefined;
-  /** How the project runs, open for review or a change beside this control. */
   readonly setupOpen: boolean;
   readonly onSetupOpenChange: (open: boolean) => void;
   readonly onRun: () => void;
@@ -24,17 +22,10 @@ interface RunControlProps {
   readonly onRestart: () => void;
   readonly onSetup: () => void;
   readonly onOpenPage: () => void;
-  /** Shows the browser in the dock, on the page or on the service's output. */
   readonly onShow: (view: 'page' | 'output') => void;
-  /** Asks the workspace's agent to write the recipe; absent when no agent runs here. */
   readonly onAskAgent: (() => void) | undefined;
 }
 
-/**
- * The workspace's service, from the header: Run while nothing runs, and once something does,
- * where it is, with Stop beside it. Its menu holds the rest. Nothing here moves the keyboard
- * or the dock by itself: the service's progress shows in place.
- */
 export function RunControl(props: RunControlProps) {
   const { project, workspace } = props;
   const anchor = useRef<HTMLDivElement>(null);
@@ -44,10 +35,9 @@ export function RunControl(props: RunControlProps) {
   const elapsed = useElapsed('since' in environment ? environment.since : undefined);
   const recipe = project.recipe;
   const approved = recipe.kind === 'approved' ? recipe.recipe : undefined;
-  const needsReview = recipe.kind === 'invalid' || (recipe.kind === 'unapproved' && recipe.changed);
+  const needsReview = recipeNeedsReview(recipe);
   const running = isRunning(environment);
   const page = environment.phase === 'running' ? environment.page : null;
-  // A recipe that needs review is the one thing to do while nothing runs, whatever ran before.
   const status =
     needsReview && !running
       ? ({ glyph: 'attention', text: 'Recipe needs review', label: 'needs review' } as const)
@@ -58,7 +48,6 @@ export function RunControl(props: RunControlProps) {
           reviewing: needsReview,
           elapsed,
         });
-  // Idle reads as the action itself; any other state reads as where the service is.
   const idle =
     environment.phase === 'idle' || (environment.phase === 'exited' && status.glyph === 'idle');
 

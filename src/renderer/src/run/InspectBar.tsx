@@ -10,14 +10,9 @@ import styles from './InspectBar.module.css';
 interface InspectBarProps {
   readonly state: Exclude<InspectState, { kind: 'off' }>;
   readonly viewport: Viewport;
-  /** Gives the message to the workspace's agent; false when no agent can take it. */
   readonly onSend: (text: string) => Promise<boolean>;
 }
 
-/**
- * Below the page while inspecting: what to do while picking, then the picked element and a field
- * for what should change. Enter sends it to the agent; Esc lets it go.
- */
 export function InspectBar({ state, viewport, onSend }: InspectBarProps) {
   const api = window.disnodo.preview;
   const [note, setNote] = useState('');
@@ -143,7 +138,6 @@ export function InspectBar({ state, viewport, onSend }: InspectBarProps) {
   );
 }
 
-/** Why inspecting could not start, such as the page's developer tools being open. */
 export function InspectProblem({
   message,
   onDismiss,

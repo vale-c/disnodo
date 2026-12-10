@@ -1,4 +1,3 @@
-/* Below the page while inspecting; the page's view gives up the room it takes. */
 .bar {
   display: flex;
   flex: none;
@@ -23,12 +22,6 @@
   from {
     opacity: 0;
     transform: translateY(4px);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .bar {
-    animation: none;
   }
 }
 
@@ -85,7 +78,6 @@
   min-width: 0;
 }
 
-/* The element as the overlay labelled it; a click picks another. */
 .chip {
   display: inline-flex;
   align-items: baseline;

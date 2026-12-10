@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { PreviewState } from '@shared/preview';
-import type { EnvironmentState } from '@shared/workspace';
+import type { EnvironmentState, ProjectInfo } from '@shared/workspace';
 import type { GlyphState } from '../ui/Glyph';
 import { serviceState } from '../workspace/workspace-row';
 import { displayUrl } from './AddressBar';
@@ -8,7 +8,6 @@ import { displayUrl } from './AddressBar';
 export interface ToolbarStatus {
   readonly glyph: GlyphState;
   readonly text: string;
-  /** Accessible name for the glyph. */
   readonly label: string;
   readonly mono?: boolean;
 }
@@ -59,6 +58,19 @@ export function toolbarStatus({
     case 'ports-still-bound':
       return { glyph, text: 'Ports still held', label: 'ports held' };
   }
+}
+
+export function isRunning(environment: EnvironmentState): boolean {
+  return (
+    environment.phase === 'setting-up' ||
+    environment.phase === 'running' ||
+    environment.phase === 'stopping'
+  );
+}
+
+/** Changed since approval or unreadable; a recipe never approved waits until the first run. */
+export function recipeNeedsReview(recipe: ProjectInfo['recipe'] | undefined): boolean {
+  return recipe?.kind === 'invalid' || (recipe?.kind === 'unapproved' && recipe.changed);
 }
 
 /** Whole seconds since `since`, ticking while it is set. */
