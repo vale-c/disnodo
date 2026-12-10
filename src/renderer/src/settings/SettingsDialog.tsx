@@ -237,66 +237,46 @@ function AppearanceRows({
         />
       </Row>
       <Row label="Interface font">
-        <FontPair
-          label="Interface font"
-          sizeLabel="Interface text size"
-          font={appearance.uiFont}
-          fonts={uiFonts}
-          size={appearance.uiSize}
-          range={uiSizeRange}
-          onFont={(uiFont) => {
-            onChange({ uiFont });
-          }}
-          onSize={(uiSize) => {
-            onChange({ uiSize });
-          }}
-        />
+        <div className={styles.fontPair}>
+          <FontField
+            label="Interface font"
+            value={appearance.uiFont}
+            fonts={uiFonts}
+            onChange={(uiFont) => {
+              onChange({ uiFont });
+            }}
+          />
+          <SizeStepper
+            label="Interface text size"
+            value={appearance.uiSize}
+            range={uiSizeRange}
+            onChange={(uiSize) => {
+              onChange({ uiSize });
+            }}
+          />
+        </div>
       </Row>
       <Row label="Code font" hint="The terminal and diffs.">
-        <FontPair
-          label="Code font"
-          sizeLabel="Code font size"
-          font={appearance.monoFont}
-          fonts={monoFonts}
-          size={appearance.monoSize}
-          range={monoSizeRange}
-          onFont={(monoFont) => {
-            onChange({ monoFont });
-          }}
-          onSize={(monoSize) => {
-            onChange({ monoSize });
-          }}
-        />
+        <div className={styles.fontPair}>
+          <FontField
+            label="Code font"
+            value={appearance.monoFont}
+            fonts={monoFonts}
+            onChange={(monoFont) => {
+              onChange({ monoFont });
+            }}
+          />
+          <SizeStepper
+            label="Code font size"
+            value={appearance.monoSize}
+            range={monoSizeRange}
+            onChange={(monoSize) => {
+              onChange({ monoSize });
+            }}
+          />
+        </div>
       </Row>
     </>
-  );
-}
-
-function FontPair(props: {
-  label: string;
-  sizeLabel: string;
-  font: string;
-  fonts: FontChoices;
-  size: number;
-  range: { readonly min: number; readonly max: number };
-  onFont: (font: string) => void;
-  onSize: (size: number) => void;
-}) {
-  return (
-    <div className={styles.fontPair}>
-      <FontField
-        label={props.label}
-        value={props.font}
-        fonts={props.fonts}
-        onChange={props.onFont}
-      />
-      <SizeStepper
-        label={props.sizeLabel}
-        value={props.size}
-        range={props.range}
-        onChange={props.onSize}
-      />
-    </div>
   );
 }
 
@@ -357,17 +337,11 @@ function SizeStepper(props: {
 
 const otherFont = ':other';
 
-type FontChoices = readonly {
-  readonly name: string;
-  readonly label: string;
-  readonly family: string;
-}[];
-
 /** A shipped font family, or any installed family typed by hand after choosing Other. */
 function FontField(props: {
   label: string;
   value: string;
-  fonts: FontChoices;
+  fonts: readonly { readonly name: string; readonly label: string; readonly family: string }[];
   onChange: (font: string) => void;
 }) {
   const [typing, setTyping] = useState(false);
