@@ -15,20 +15,14 @@ import { busyPorts } from './ports';
 import type { ApprovedRecipe } from './recipe';
 
 export interface EnvironmentSpec {
-  /** The trusted project checkout that approved files are copied from. */
+  /** The trusted checkout approved files are copied from. */
   readonly projectRoot: string;
-  /** The workspace's own checkout, where commands run. */
   readonly workspaceRoot: string;
   readonly lease: PortLease;
-  /** Environment for commands, already free of runtime-specific variables. */
   readonly baseEnv: Readonly<Record<string, string>>;
-  /** Starts the service: in the app unless given, which ends it when the app exits. */
-  readonly startService?: (spec: OwnedProcessSpec) => Promise<ServiceProcess>;
-  /** Setup finished successfully for `recipe`. */
+  readonly startService: (spec: OwnedProcessSpec) => Promise<ServiceProcess>;
   readonly onSetupReady?: (recipe: ApprovedRecipe) => void;
-  /** The state changed. */
   readonly onChange?: () => void;
-  /** Output was appended. */
   readonly onOutput?: () => void;
 }
 
@@ -48,40 +42,28 @@ export type StartResult =
 
 export type StopResult =
   | { readonly kind: 'stopped'; readonly escalated: boolean }
-  /**
-   * The service's group is gone but its ports are still bound, by a process
-   * that escaped it. Every later stop checks again until they are free.
-   */
+  /** The service's group is gone but a process that escaped it still holds its ports. */
   | { readonly kind: 'ports-still-bound'; readonly ports: readonly number[] };
 
-/** How long a page probe waits for an HTTP answer; a first render can take seconds. */
 const probeTimeoutMs = 5_000;
-/** How long a port that answered without a page waits before it is asked again. */
 const notPageRetryMs = 10_000;
 /** How long a page on another port stands in while the service may still open PORT. */
 const portWaitMs = 60_000;
 
 /**
- * One workspace's development environment: explicit, retryable setup and an
- * idempotently started and stopped service, confined to the workspace's
- * leased ports. Its page is the listener the service's own process group
- * holds that serves a page, PORT first, so a page never belongs to another
- * process.
+ * One workspace's development environment: retryable setup and an
+ * idempotently started and stopped service on the workspace's leased ports.
+ * Its page is only ever a listener of the service's own process group.
  */
 export class WorkspaceEnvironment {
   readonly #spec: EnvironmentSpec;
   #state: EnvironmentState = { phase: 'idle' };
   #service: ServiceProcess | undefined;
-  /** Services a stop was asked for; they no longer report their own exit. */
   readonly #stopped = new WeakSet<ServiceProcess>();
-  /** Ports outside the lease that the current or last service was seen holding. */
+  /** Ports outside the lease the current or last service was seen holding. */
   readonly #seenPorts = new Set<number>();
-  /**
-   * Setup, start and stop run one at a time, so overlapping calls never run
-   * two setups or start two services.
-   */
   #lifecycle: Promise<unknown> = Promise.resolve();
-  /** Aborts the operation that is running now; stop uses it to cancel setup. */
+  /** Aborts the running operation; stop uses it to cancel setup. */
   #operation: AbortController | undefined;
   #output = '';
   #outputStart = 0;
@@ -98,7 +80,6 @@ export class WorkspaceEnvironment {
     return this.#service?.exit === undefined ? this.#service : undefined;
   }
 
-  /** Output since offset `since`, or all that is kept when older text was dropped. */
   output(since = 0): OutputSlice {
     const from = Math.min(
       Math.max(since, this.#outputStart),
@@ -111,17 +92,12 @@ export class WorkspaceEnvironment {
     };
   }
 
-  /**
-   * Copies approved files that are not already present, then runs the setup
-   * command to completion. Safe to repeat after a failure or a fix.
-   */
   setup(recipe: ApprovedRecipe): Promise<SetupResult> {
     return this.#serialized(async (signal): Promise<SetupResult> =>
       this.service ? { kind: 'service-running' } : this.#setup(recipe, signal),
     );
   }
 
-  /** Starts the service, running setup first when `setupFirst` is set. */
   start(recipe: ApprovedRecipe, { setupFirst = false } = {}): Promise<StartResult> {
     return this.#serialized(async (signal) => {
       if (setupFirst && !this.service) {
@@ -132,11 +108,7 @@ export class WorkspaceEnvironment {
     });
   }
 
-  /**
-   * Takes in a service the persistent runtime kept running while the app was closed, as if this
-   * environment had started it. At once, waiting on nothing: false, taking nothing, when a
-   * service already runs here, or a setup, start or stop is under way, which would not count it.
-   */
+  /** Takes in a service the runtime kept running while the app was closed; false if one runs or an operation is under way. */
   adopt(service: ServiceProcess): boolean {
     if (this.service || this.#operation) return false;
     this.#append(service.output);
@@ -144,15 +116,13 @@ export class WorkspaceEnvironment {
     return true;
   }
 
-  /** Cancels a running setup, then stops the service and everything in its group. */
   stop(): Promise<StopResult> {
     this.#operation?.abort();
     return this.#serialized(() => this.#stop());
   }
 
   async #setup(recipe: ApprovedRecipe, signal: AbortSignal): Promise<SetupResult> {
-    // A call, not a property read: the compiler would otherwise assume an
-    // await cannot change it.
+    // A call, not a property read: the compiler would assume an await cannot change it.
     const aborted = () => signal.aborted;
     if (aborted()) return { kind: 'cancelled' };
     const { projectRoot, workspaceRoot } = this.#spec;
@@ -182,14 +152,12 @@ export class WorkspaceEnvironment {
     const stopOutput = setup.onOutput((chunk) => {
       this.#append(chunk);
     });
-    // Set only when the abort stops a command that is still running; a
-    // command that already exited reports how it exited.
     let cancelling: Promise<unknown> | undefined;
     const abort = () => {
       if (setup.exit === undefined) cancelling ??= setup.stop();
     };
     signal.addEventListener('abort', abort, { once: true });
-    // The listener never fires for an abort that arrived while the command started.
+    // An abort that arrived while the command started never fires the listener.
     if (aborted()) abort();
     try {
       const exit = await setup.exited;
@@ -202,7 +170,7 @@ export class WorkspaceEnvironment {
       signal.removeEventListener('abort', abort);
       stopOutput();
       await cancelling;
-      // Background processes left by setup do not outlive it.
+      // Background processes setup left do not outlive it.
       if (setup.isGroupAlive()) await setup.stop();
     }
   }
@@ -241,13 +209,15 @@ export class WorkspaceEnvironment {
       return { kind: 'port-conflict', ports: busy };
     }
     this.#append(`\n$ ${recipe.run}\n`);
-    const start = this.#spec.startService ?? ((spec) => OwnedProcess.start(spec));
-    const service = await start({ command: recipe.run, cwd: workspaceRoot, env: this.#env() });
+    const service = await this.#spec.startService({
+      command: recipe.run,
+      cwd: workspaceRoot,
+      env: this.#env(),
+    });
     this.#watch(service);
     return { kind: 'started' };
   }
 
-  /** Makes `service` the one running: its output, its exit and its page. */
   #watch(service: ServiceProcess): void {
     this.#service = service;
     this.#seenPorts.clear();
@@ -268,27 +238,21 @@ export class WorkspaceEnvironment {
     void this.#findPage(service);
   }
 
-  /**
-   * Keeps only the seen ports still held once the service's group is gone: a
-   * port outside the lease that nothing holds then is no longer the
-   * service's, whatever takes it next.
-   */
+  /** Once the group is gone, a seen port nothing holds is no longer the service's. */
   #keepSeenPorts(held: readonly number[]): void {
     this.#seenPorts.clear();
     for (const port of held) this.#seenPorts.add(port);
   }
 
-  /** Whether the service is the current one and no stop was asked for. */
   #isCurrent(service: ServiceProcess): boolean {
     return this.#service === service && !this.#stopped.has(service);
   }
 
   /**
    * Polls the service's own listeners until PORT serves a page or the service
-   * ends. Until then, the best answer found stands in, for at most
-   * `portWaitMs`: a service that ignores PORT never opens it. A stand-in is
-   * replaced only by a better answer, never by a helper that turns up later.
-   * Servers usually print as they start listening, so output cuts a wait short.
+   * ends. The best answer so far stands in for at most `portWaitMs`, since a
+   * service that ignores PORT never opens it, and only a better answer replaces it.
+   * Output cuts a wait short: servers print as they start listening.
    */
   async #findPage(service: ServiceProcess): Promise<void> {
     const leased = this.#spec.lease.ports;
@@ -296,8 +260,7 @@ export class WorkspaceEnvironment {
     let printed = new AbortController();
     let giveUpAt = Infinity;
     let shownRank = Infinity;
-    // When ports last answered without a page. They are asked again only now and
-    // then: each probe is a line in their log, and a page may follow once they boot.
+    // Each probe is a line in the port's log, so a port that answered without a page is asked rarely.
     const notPages = new Map<number, number>();
     const stopWatching = service.onOutput(() => {
       printed.abort();
@@ -310,8 +273,7 @@ export class WorkspaceEnvironment {
         for (const listener of listeners) {
           if (!leased.includes(listener.port)) this.#seenPorts.add(listener.port);
         }
-        // Only listeners that could outrank the page shown are asked, all at once:
-        // a socket that never answers, or a slow first render, delays no other.
+        // Asked all at once, so a socket that never answers delays no other.
         const candidates = listeners.filter(
           (listener) =>
             Date.now() - (notPages.get(listener.port) ?? -Infinity) >= notPageRetryMs &&
@@ -335,10 +297,8 @@ export class WorkspaceEnvironment {
           if (shownRank === 0) return;
           giveUpAt = Math.min(giveUpAt, Date.now() + portWaitMs);
         }
-        // Half of each wait always passes, so a service that prints all the
-        // time is looked at no more than twice a second.
+        // Half of each wait always passes: a service that prints all the time is looked at at most twice a second.
         await delay(wait / 2);
-        // Rejects only when output aborts it.
         await delay(wait / 2, undefined, { signal: printed.signal }).catch(() => undefined);
         printed = new AbortController();
         wait = Math.min(1_000, Math.round(wait * 1.5));
@@ -359,8 +319,7 @@ export class WorkspaceEnvironment {
     const { escalated } = await service.stop();
     this.#keepSeenPorts(await busyPorts([...this.#seenPorts]));
     const busy = await busyPorts([...this.#spec.lease.ports, ...this.#seenPorts]);
-    // The service is forgotten only once its ports are free, so a repeated
-    // stop, or a refused start, keeps reporting what still holds them.
+    // Forgotten only once its ports are free, so a repeated stop keeps reporting what holds them.
     if (busy.length > 0) {
       this.#setState({
         phase: 'ports-still-bound',
@@ -393,7 +352,7 @@ export class WorkspaceEnvironment {
     this.#spec.onChange?.();
   }
 
-  /** A refused start or a repeated stop finds the request it raised before, so it keeps that stamp. */
+  /** A repeated refusal keeps the first one's timestamp. */
   #heldSince(phase: 'port-conflict' | 'ports-still-bound'): number {
     return this.#state.phase === phase ? this.#state.since : Date.now();
   }
@@ -408,10 +367,7 @@ export class WorkspaceEnvironment {
     this.#spec.onOutput?.();
   }
 
-  /**
-   * Appends how a command exited. A shell that could not find a command
-   * exits 127; that is named, with the fix, instead of the bare code.
-   */
+  /** Appends how a command exited, naming the tool when a shell exited 127 for a command it could not find. */
   async #reportExit(exit: ProcessExit): Promise<{ missing?: MissingTool }> {
     const command = exit.code === commandNotFound ? notFoundCommand(this.#output) : undefined;
     if (!command) {
@@ -436,25 +392,19 @@ export class WorkspaceEnvironment {
   }
 }
 
-/** An HTTP answer from one of the service's listeners. */
 interface Answer {
   readonly listener: Listener;
-  /**
-   * Whether it is a page to show: HTML, including a framework's error page,
-   * or any answer below 400. An empty 403 from a storage emulator is not.
-   */
+  /** HTML (a framework's error page too) or below 400; an empty 403 from a storage emulator is not. */
   readonly page: boolean;
 }
 
-/** Added to the rank of an answer that is not a page, past any page's. */
+/** Added to the rank of a non-page answer, past any page's. */
 const notPage = 1_000;
 
 /**
- * Where an answer ranks as the service's page, lowest best: pages first, then
- * PORT, the rest of the lease in order, and any other port. Ports outside the
- * lease tie. An answer that is not a page counts only on the lease, where the
- * service was asked to listen; elsewhere it belongs to a helper such as a
- * debugger, a socket server or an emulator. Undefined when it cannot be the page.
+ * Lowest ranks best: pages before non-pages, then PORT, the rest of the lease
+ * in order, then any other port (a tie). A non-page counts only on the lease;
+ * elsewhere it is a helper such as a debugger or an emulator.
  */
 function rank(port: number, page: boolean, leased: readonly number[]): number | undefined {
   const index = leased.indexOf(port);
@@ -462,7 +412,6 @@ function rank(port: number, page: boolean, leased: readonly number[]): number | 
   return (page ? 0 : notPage) + (index === -1 ? leased.length : index);
 }
 
-/** The answer that ranks best, the lowest port among equals. */
 function bestAnswer(
   answers: readonly (Answer | null)[],
   leased: readonly number[],
@@ -494,7 +443,6 @@ async function probe(listener: Listener): Promise<Answer | null> {
     const html = response.headers.get('content-type')?.includes('text/html') ?? false;
     return { listener, page: html || response.status < 400 };
   } catch {
-    // Not HTTP, or not answering yet.
     return null;
   }
 }

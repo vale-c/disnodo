@@ -17,7 +17,7 @@ const packageJson = z.object({
 
 type PackageManager = 'pnpm' | 'yarn' | 'bun' | 'npm';
 
-/** Lockfiles in the order a project that has several most likely uses them. */
+/** In the order a project with several most likely uses them. */
 const lockfiles: readonly (readonly [string, PackageManager])[] = [
   ['pnpm-lock.yaml', 'pnpm'],
   ['yarn.lock', 'yarn'],
@@ -26,12 +26,7 @@ const lockfiles: readonly (readonly [string, PackageManager])[] = [
   ['package-lock.json', 'npm'],
 ];
 
-/**
- * A starting recipe read from the project's manifests: install with its
- * package manager, run its `dev` (or `start`) script, and copy the ignored
- * `.env` files at its root. Only a suggestion: nothing runs until the user
- * saves or approves a recipe. Empty when nothing is recognized.
- */
+/** A starting recipe from the project's manifests; nothing runs until the user approves a recipe. */
 export async function suggestRecipe(
   projectRoot: string,
   env: NodeJS.ProcessEnv,
@@ -49,11 +44,7 @@ export async function suggestRecipe(
   };
 }
 
-/**
- * The project's package manager when `env`'s PATH lacks it, so a recipe that
- * installs with it would fail with "command not found". Null when it is
- * found or the project has no package.json.
- */
+/** The project's package manager when `env`'s PATH lacks it; null when found or there is no package.json. */
 export async function missingPackageManager(
   projectRoot: string,
   env: NodeJS.ProcessEnv,
@@ -99,15 +90,14 @@ async function readManifest(file: string): Promise<z.infer<typeof packageJson> |
   }
 }
 
-/** `.env`, `.env.local` and the like at the root that Git ignores, so a worktree lacks them. */
+/** `.env` files at the root that Git ignores, so a worktree lacks them. */
 async function ignoredEnvFiles(root: string, env: NodeJS.ProcessEnv): Promise<string[]> {
   const names: string[] = [];
   for (const name of (await readdir(root)).sort()) {
     if (/^\.env(\..+)?$/.test(name) && (await isRegularFile(join(root, name)))) names.push(name);
   }
   if (names.length === 0) return [];
-  // check-ignore prints the paths that are ignored, one per line, and exits 1
-  // when none are. The names matched the pattern above, so none holds a newline.
+  // Exits 1 when none are ignored. The names matched the pattern above, so none holds a newline.
   try {
     const output = await git(['check-ignore', '--', ...names], {
       cwd: root,

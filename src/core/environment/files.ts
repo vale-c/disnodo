@@ -4,15 +4,15 @@ import { dirname, isAbsolute, join, normalize, relative, sep } from 'node:path';
 
 export interface CopyReport {
   readonly copied: readonly string[];
-  /** Targets that already existed; never overwritten, so a user's edits survive. */
+  /** Targets that already existed, never overwritten. */
   readonly skipped: readonly string[];
 }
 
 /**
- * Copies explicitly approved files, given relative to `sourceRoot`, to the
- * same place under `targetRoot`. Every path must name a regular file inside
- * the source tree, checked before anything is written. In the target, an
- * existing file is never overwritten and a symlinked directory is refused.
+ * Copies approved files, relative to `sourceRoot`, to the same place under
+ * `targetRoot`. Every path must name a regular file inside the source tree,
+ * checked before anything is written. An existing target file is never
+ * overwritten and a symlinked target directory is refused.
  */
 export async function copyApprovedFiles(
   sourceRoot: string,
@@ -30,11 +30,9 @@ export async function copyApprovedFiles(
   const skipped: string[] = [];
   for (const relativePath of relativePaths) {
     await makeDirectoriesWithin(targetBase, dirname(relativePath), relativePath);
-    // Accepted risk: copyFile resolves the path again, so a process that
-    // swaps a checked directory for a symlink in between can redirect the
-    // read or the write. Closing that needs lookups relative to directory
-    // descriptors (openat), which Node lacks. Workspace processes already
-    // run as the user and could copy the file themselves.
+    // Accepted race: copyFile resolves the path again, so swapping a checked
+    // directory for a symlink in between redirects it. Node lacks openat, and
+    // workspace processes run as the user anyway.
     try {
       // EXCL refuses an existing file or symlink at the target.
       await copyFile(
@@ -76,7 +74,6 @@ async function requireRegularFileWithin(base: string, file: string, label: strin
   }
 }
 
-/** Creates each missing directory of `relativeDir` under `base`, refusing to pass through symlinks. */
 async function makeDirectoriesWithin(
   base: string,
   relativeDir: string,

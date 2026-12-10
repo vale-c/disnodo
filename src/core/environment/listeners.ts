@@ -3,32 +3,24 @@ import { readdir, readFile, readlink } from 'node:fs/promises';
 import { promisify } from 'node:util';
 import { statFields } from '../process/inspect';
 
-/** A TCP port that a process listens on, and the loopback address that reaches it. */
 export interface Listener {
   readonly port: number;
-  /** '127.0.0.1' or '::1'. */
+  /** The loopback address that reaches it: '127.0.0.1' or '::1'. */
   readonly host: string;
 }
 
-/** Processes whose sockets are listed: one process group, one session, or one process. */
 type Holders = { readonly group: number } | { readonly session: number } | { readonly pid: number };
 
 /**
- * The loopback-reachable TCP ports that processes in `group` listen on,
- * lowest first. A port held by a process outside the group never appears,
- * and neither does one the runtime itself listens on, which the group can
- * only have inherited. So a page found here is the group's own. Linux reads
- * procfs; macOS asks lsof, which is untested.
+ * Loopback TCP ports that processes in `group` listen on, lowest first.
+ * Ports the runtime itself listens on never appear: the group can only have
+ * inherited them. Linux reads procfs; macOS asks lsof, which is untested.
  */
 export function ownedListeners(group: number): Promise<Listener[]> {
   return heldListeners({ group });
 }
 
-/**
- * The loopback-reachable TCP ports that processes in the session `session` listen on, lowest
- * first: what a terminal's shell and every job it started serve, since a shell puts each job in
- * a process group of its own but keeps them in its session. The runtime's own ports never show.
- */
+/** Like `ownedListeners` for a session: a shell puts each job in a group of its own but keeps it in its session. */
 export function sessionListeners(session: number): Promise<Listener[]> {
   return heldListeners({ session });
 }
@@ -82,7 +74,6 @@ async function procfsListeners(holders: Holders): Promise<Listener[]> {
   return listeners;
 }
 
-/** The inodes of the sockets `pid` has open, or none once it has exited. */
 async function socketInodes(pid: number): Promise<string[]> {
   let fds: string[];
   try {
@@ -91,7 +82,7 @@ async function socketInodes(pid: number): Promise<string[]> {
     return [];
   }
   const targets = await Promise.all(
-    // A descriptor closed meanwhile has no target.
+    // Closed meanwhile.
     fds.map((fd) => readlink(`/proc/${pid}/fd/${fd}`).catch(() => '')),
   );
   return targets
@@ -99,11 +90,7 @@ async function socketInodes(pid: number): Promise<string[]> {
     .map((target) => target.slice(8, -1));
 }
 
-/**
- * PIDs whose process group or session is `id`, from each /proc/<pid>/stat. Read
- * concurrently: one read after another takes tens of milliseconds on a
- * desktop with a few hundred processes.
- */
+/** Read concurrently: sequential reads take tens of milliseconds with a few hundred processes. */
 async function processesWith(field: 'group' | 'session', id: number): Promise<number[]> {
   const pids = (await readdir('/proc')).filter((entry) => /^\d+$/.test(entry)).map(Number);
   const ids = await Promise.all(pids.map((pid) => statField(pid, field)));
@@ -115,15 +102,11 @@ async function statField(pid: number, field: 'group' | 'session'): Promise<numbe
     const fields = statFields(await readFile(`/proc/${pid}/stat`, 'utf8'));
     return Number(fields[field === 'group' ? 2 : 3]);
   } catch {
-    // Exited meanwhile.
     return undefined;
   }
 }
 
-/**
- * Listening sockets in a /proc/net/tcp or tcp6 table, with the loopback
- * address that reaches each. Sockets bound to other addresses are left out.
- */
+/** Listening sockets of a /proc/net/tcp or tcp6 table bound to loopback or any address. */
 export function parseTcpTable(
   table: string,
   family: 4 | 6,
@@ -162,13 +145,12 @@ function loopbackHost(address: string, family: 4 | 6): string | undefined {
 
 const execFileAsync = promisify(execFile);
 
-/** The processes of a session, from pgrep, where there is no procfs. */
 async function sessionProcesses(session: number): Promise<number[]> {
   try {
     const { stdout } = await execFileAsync('pgrep', ['-s', String(session)], { timeout: 2_000 });
     return stdout.split('\n').filter(Boolean).map(Number);
   } catch {
-    // pgrep exits 1 when it finds nothing.
+    // Exits 1 when it finds nothing.
     return [];
   }
 }
@@ -191,7 +173,7 @@ async function lsofListeners(holders: Holders): Promise<Listener[]> {
       { timeout: 2_000 },
     ));
   } catch {
-    // lsof exits 1 when it finds nothing.
+    // Exits 1 when it finds nothing.
     return [];
   }
   const listeners: Listener[] = [];
