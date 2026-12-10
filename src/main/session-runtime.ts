@@ -33,8 +33,8 @@ import { RuntimeAuthError, RuntimeConnection } from '../core/runtime/runtime-cli
 import { spawnLocal, type SessionSpawner } from '../core/terminal/terminal-host';
 
 /**
- * Why sessions cannot outlive the app here, or undefined when they can. Reconnecting after a
- * restart needs the runtime's key kept where only this app reads it: the system keychain.
+ * Why sessions cannot outlive the app here, or undefined when they can. Reconnecting needs the
+ * runtime's key kept where only this app reads it: the system keychain.
  */
 export async function persistenceUnavailable(): Promise<string | undefined> {
   if (process.platform === 'win32') return 'Not available on Windows yet.';
@@ -50,18 +50,12 @@ export async function persistenceUnavailable(): Promise<string | undefined> {
   return undefined;
 }
 
-/**
- * Whether `sealed` was encrypted with a key a keyring holds. On Linux Chromium marks those `v11`;
- * `v10` is its built-in key, no better than plain text.
- */
+/** On Linux Chromium marks a keyring's encryption `v11`; `v10` is its built-in key, as good as plain text. */
 function sealedByKeyring(sealed: Buffer): boolean {
   return process.platform !== 'linux' || sealed.subarray(0, 3).toString('latin1') === 'v11';
 }
 
-/**
- * End-to-end tests run where no keyring is: the key is then kept unencrypted. Honoured only by an
- * unpackaged build, with the isolated user data folder the test harness sets.
- */
+/** End-to-end tests have no keyring. Only an unpackaged build with isolated user data honours it. */
 function insecureKeysForTests(): boolean {
   return (
     !app.isPackaged &&
@@ -70,7 +64,7 @@ function insecureKeysForTests(): boolean {
   );
 }
 
-/** The runtime's key at rest: encrypted by the system keychain, readable only by this user. */
+/** Encrypted by the system keychain, readable only by this user. */
 class KeyFile {
   readonly #path: string;
 
@@ -116,24 +110,21 @@ class KeyFile {
 }
 
 export interface SessionRuntimeOptions {
-  /** The app's user data folder; the runtime keeps its socket, identity, key and log in it. */
   readonly userData: string;
-  /** This build, e.g. `0.4.0+abc1234`. A runtime of another build is replaced once idle. */
+  /** e.g. `0.4.0+abc1234`. A runtime of another build is replaced once idle. */
   readonly build: string;
-  /** The built runtime entry point, `out/main/runtime.js`. */
   readonly script: string;
 }
 
-/** A runtime that runs but this app cannot control: started by an older version, or keyless. */
+/** Runs, but this app cannot control it. */
 export interface UnreachableRuntime {
   readonly runtime: RuntimeIdentity;
   readonly why: 'older-version' | 'key-mismatch' | 'unresponsive';
 }
 
 /**
- * Finds, starts, upgrades and stops the persistent session runtime for the main process. The
- * runtime is a detached process, so sessions it holds outlive a quit, a crash or an update of
- * the app. Only this app, holding the key, can control it.
+ * The persistent session runtime: a detached process, so the sessions it holds outlive a quit, a
+ * crash or an update of the app. Only this app, holding the key, can control it.
  */
 export class SessionRuntime {
   readonly #options: SessionRuntimeOptions;
@@ -142,12 +133,10 @@ export class SessionRuntime {
   #connection: RuntimeConnection | undefined;
   #connecting: Promise<RuntimeConnection> | undefined;
   readonly #lostListeners = new Set<(reason: string) => void>();
-  /** Said once a run: the runtime could not be used, so new sessions run in the app. */
   #onUnavailable: ((reason: string) => void) | undefined;
   #saidUnavailable = false;
-  /** Gets the sessions each new connection finds, so none the runtime holds goes unseen. */
   #onConnected: ((connection: RuntimeConnection) => void) | undefined;
-  /** The app is quitting: a connection lost now is expected, not news. */
+  /** A connection lost now is expected, not news. */
   #quitting = false;
 
   constructor(options: SessionRuntimeOptions) {
@@ -157,14 +146,11 @@ export class SessionRuntime {
     this.#keys = new KeyFile(dir);
   }
 
-  /**
-   * Connects to the runtime left by an earlier run, if one runs. Resolves undefined when there is
-   * none, and the runtimes found that this app cannot control, so it can say so.
-   */
+  /** Connects to the runtime an earlier run left, if one runs. */
   async reconnect(): Promise<{
     readonly connection?: RuntimeConnection;
     readonly unreachable: readonly UnreachableRuntime[];
-    /** A runtime stopped without cleaning up while the app was closed: its sessions ended. */
+    /** It stopped without cleaning up while the app was closed: its sessions ended. */
     readonly died: boolean;
   }> {
     const unreachable: UnreachableRuntime[] = otherRuntimes(this.#paths.dir).map((runtime) => ({
@@ -194,38 +180,23 @@ export class SessionRuntime {
     }
   }
 
-  /**
-   * Starts sessions in the runtime, starting or upgrading the runtime first when needed. Where the
-   * runtime cannot be used, the session runs in the app instead, and that is said once.
-   */
+  /** Where the runtime cannot be used, the session runs in the app instead. */
   readonly spawner: SessionSpawner = async (id, spec, size, onChange) => {
-    let connection: RuntimeConnection;
-    try {
-      connection = await this.#ensure();
-    } catch (error) {
-      this.#unavailable(error);
-      return spawnLocal(id, spec, size, onChange);
-    }
-    return connection.spawner(id, spec, size, onChange);
+    const connection = await this.#usable();
+    return connection
+      ? connection.spawner(id, spec, size, onChange)
+      : spawnLocal(id, spec, size, onChange);
   };
 
-  /**
-   * Starts a recipe's service in the runtime, like a session. A runtime built before it could run
-   * services, which still holds sessions, leaves the service to the app.
-   */
+  /** A runtime built before it could run services, still holding sessions, leaves them to the app. */
   readonly serviceStarter: ServiceStarter = async (workspaceId, spec) => {
-    let connection: RuntimeConnection;
-    try {
-      connection = await this.#ensure();
-    } catch (error) {
-      this.#unavailable(error);
-      return startLocalService(workspaceId, spec);
-    }
-    if (!connection.runsServices) return startLocalService(workspaceId, spec);
-    return connection.startService(workspaceId, spec);
+    const connection = await this.#usable();
+    return connection?.runsServices
+      ? connection.startService(workspaceId, spec)
+      : startLocalService(workspaceId, spec);
   };
 
-  /** Called once when new sessions start in the app because the runtime cannot be used. */
+  /** Called once a run, when new sessions start in the app because the runtime cannot be used. */
   onUnavailable(listener: (reason: string) => void): void {
     this.#onUnavailable = listener;
   }
@@ -235,20 +206,16 @@ export class SessionRuntime {
     this.#lostListeners.add(listener);
   }
 
-  /**
-   * Called with every connection made, at startup and after one was lost, so the sessions the
-   * runtime holds are taken in again.
-   */
+  /** Called with every connection, so no session the runtime holds goes unseen. */
   onConnected(listener: (connection: RuntimeConnection) => void): void {
     this.#onConnected = listener;
   }
 
-  /** From here on the app is quitting: losing the runtime is expected and not reported. */
   prepareToQuit(): void {
     this.#quitting = true;
   }
 
-  /** Leaves the runtime and its sessions running, for the next run of the app. */
+  /** Leaves the runtime and its sessions running for the next run. */
   disconnect(): void {
     this.#connection?.close();
     this.#connection = undefined;
@@ -264,20 +231,14 @@ export class SessionRuntime {
     this.#connection = undefined;
     await connection?.shutdown();
     const left = readIdentity(this.#paths.identity);
-    if (left) await this.#terminate(left);
-  }
-
-  /** Ends a runtime this app cannot control, after checking the process is still that runtime. */
-  async stopUnreachable(runtime: RuntimeIdentity): Promise<void> {
-    await this.#terminate(runtime);
+    if (left) await this.terminate(left);
   }
 
   /**
-   * SIGTERM, on which the runtime hangs up its sessions and exits; then, if its event loop is
-   * stuck and it never acts on that, SIGKILL. Each signal goes only to the process the identity
-   * file still names, started when it says.
+   * SIGTERM, on which the runtime hangs up its sessions; then SIGKILL, for a stuck event loop.
+   * Each signal goes only to the process an identity file still names, started when it says.
    */
-  async #terminate(runtime: RuntimeIdentity, graceMs = 3_000): Promise<void> {
+  async terminate(runtime: RuntimeIdentity, graceMs = 3_000): Promise<void> {
     const still = () =>
       [readIdentity(this.#paths.identity), ...otherRuntimes(this.#paths.dir)].find(
         (found) => found?.pid === runtime.pid && found.startedAt === runtime.startedAt,
@@ -300,12 +261,17 @@ export class SessionRuntime {
     runtimeDiedHere(this.#paths.identity);
   }
 
-  #unavailable(error: unknown): void {
-    const reason = error instanceof Error ? error.message : String(error);
-    console.error('[runtime] the session runtime cannot be used:', reason);
-    if (!this.#saidUnavailable) {
-      this.#saidUnavailable = true;
-      this.#onUnavailable?.(reason);
+  async #usable(): Promise<RuntimeConnection | undefined> {
+    try {
+      return await this.#ensure();
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      console.error('[runtime] the session runtime cannot be used:', reason);
+      if (!this.#saidUnavailable) {
+        this.#saidUnavailable = true;
+        this.#onUnavailable?.(reason);
+      }
+      return undefined;
     }
   }
 
@@ -335,8 +301,7 @@ export class SessionRuntime {
       if (!key) throw new Error('A session runtime runs that this app has no key for.');
       return this.#open(key);
     }
-    // Its socket was removed but it runs: starting another would leave its sessions unreachable
-    // for good, and overwrite the key that could still reach them.
+    // Its socket is gone but it runs: starting another would overwrite the key that reaches it.
     if (readIdentity(this.#paths.identity)) {
       throw new Error('A session runtime runs whose socket is gone.');
     }
@@ -373,9 +338,8 @@ export class SessionRuntime {
   }
 
   /**
-   * Starts the runtime detached from the app: its own session and process group, and on Linux
-   * its own systemd scope, so a quit, a crash, or the out-of-memory killer ending the app's
-   * scope leaves it running. The key goes in on stdin and nowhere else.
+   * Its own session and process group, and on Linux its own systemd scope, so a quit, a crash or
+   * the out-of-memory killer ending the app's scope leaves it running. The key goes on stdin only.
    */
   async #launch(key: Buffer): Promise<void> {
     const command = runtimeCommand(this.#options, this.#paths);
@@ -405,9 +369,6 @@ interface RuntimeCommand {
 
 const systemdRun = ['/usr/bin/systemd-run', '/bin/systemd-run'].find((path) => existsSync(path));
 
-/** The private AppImage the runtime becomes, once it has closed what the app left open. */
-const handOffVariable = 'DISNODO_RUNTIME_EXEC';
-
 function runtimeCommand(
   options: SessionRuntimeOptions,
   paths: RuntimePaths,
@@ -419,17 +380,15 @@ function runtimeCommand(
     DISNODO_RUNTIME_DIR: paths.dir,
     DISNODO_RUNTIME_BUILD: options.build,
   };
-  // Only this app asks for a hand-off, never an environment it inherited.
+  // Only this app asks for a hand-off, never an inherited environment.
   delete env['DISNODO_RUNTIME_EXEC'];
   const appImage = process.env['APPIMAGE'];
   if (process.platform === 'linux' && appImage) {
-    // The window's AppImage mount ends with the app, and anything still running from it then
-    // crashes. A private copy of the AppImage gives the runtime a mount of its own, which a
-    // replaced or updated AppImage file does not touch. The runtime starts from the app's own
-    // executable only to close what the app left open, then becomes that copy: a descriptor
-    // inherited by the copy's mount would hold the app's mount, and its process, for as long
-    // as the runtime runs.
-    env[handOffVariable] = privateAppImage(appImage, paths, options.build);
+    // The app's AppImage mount ends with the app, crashing anything still running from it. The
+    // runtime starts from the app's executable only to close what the app left open, then
+    // becomes a private copy with a mount of its own: an inherited descriptor would hold the
+    // app's mount, and its process, for as long as the runtime runs.
+    env['DISNODO_RUNTIME_EXEC'] = privateAppImage(appImage, paths, options.build);
   }
   const userManager =
     process.env['XDG_RUNTIME_DIR'] &&
@@ -455,7 +414,7 @@ function runtimeCommand(
   return { file: process.execPath, args: [options.script], env, scoped: false };
 }
 
-/** Copies the AppImage once per build, as a reflink where the file system allows. */
+/** Once per build, as a reflink where the file system allows. */
 function privateAppImage(appImage: string, paths: RuntimePaths, build: string): string {
   const dir = join(paths.dir, 'app');
   mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -474,7 +433,6 @@ function privateAppImage(appImage: string, paths: RuntimePaths, build: string): 
   return target;
 }
 
-/** Old logs beyond this are dropped when the runtime starts. */
 const maxLogBytes = 2 * 1024 * 1024;
 
 async function startDetached(

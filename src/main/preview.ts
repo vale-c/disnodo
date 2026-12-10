@@ -1,5 +1,5 @@
 import { WebContentsView, session, type BrowserWindow } from 'electron';
-import { commandForKey, type CommandId, type Platform } from '@shared/keymap';
+import { commandForKey, platformOf, type CommandId } from '@shared/keymap';
 import { formatInspectPrompt } from '@shared/inspect';
 import { originOf } from '@shared/origin';
 import {
@@ -11,24 +11,18 @@ import {
 } from '@shared/preview';
 import { PreviewInspector } from './preview-inspect';
 
-const platform: Platform =
-  process.platform === 'darwin' || process.platform === 'linux' || process.platform === 'win32'
-    ? process.platform
-    : 'other';
+const platform = platformOf(process.platform);
 
 const securedPartitions = new Set<string>();
 
-/** A world id of our own, apart from the page's (0) and Electron's. */
+/** Apart from the page's world (0) and Electron's. */
 const emptyCheckWorld = 1_001;
 const emptyDocument = `(() => {
   const body = document.body;
   return !body || (body.innerText.trim() === '' && !body.querySelector('img, svg, canvas, video, iframe'));
 })()`;
 
-/**
- * Preview pages get nothing: no permissions, no downloads. Applied once per
- * partition, before any page loads in it.
- */
+/** No permissions, no downloads. Applied before any page loads in the partition. */
 function securePartition(partition: string): void {
   if (securedPartitions.has(partition)) return;
   securedPartitions.add(partition);
@@ -43,19 +37,27 @@ function securePartition(partition: string): void {
   });
 }
 
-/** A page to preview, and the browser partition it loads in. */
 export interface PreviewTarget {
   readonly url: string;
-  /** One per workspace, so workspaces never share cookies or storage. */
   readonly partition: string;
 }
 
+const blank: PreviewState = {
+  target: null,
+  url: null,
+  title: '',
+  loading: false,
+  error: null,
+  canGoBack: false,
+  canGoForward: false,
+  errors: [],
+  inspect: { kind: 'off' },
+};
+
 /**
- * The embedded browser for the shown workspace's running service. The native
- * view is created lazily, the first time there is both a target and a place
- * to show it, in the target's own session partition, with no preload and no
- * privileges. Top-level navigation is pinned to the target's origin. A target
- * in another partition replaces the view.
+ * The embedded browser, created once there is both a target and a place to show it: in the
+ * target's partition, with no preload and no privileges, its top-level navigation pinned to the
+ * target's origin. A target in another partition replaces the view.
  */
 export class PreviewController {
   readonly #window: BrowserWindow;
@@ -67,18 +69,8 @@ export class PreviewController {
   #bounds: PreviewBounds | null = null;
   /** The main frame's HTTP status from its last navigation. */
   #status: { readonly code: number; readonly text: string } | undefined;
-  #state: PreviewState = {
-    target: null,
-    url: null,
-    title: '',
-    loading: false,
-    error: null,
-    canGoBack: false,
-    canGoForward: false,
-    errors: [],
-    inspect: { kind: 'off' },
-  };
-  /** Errors recorded since the renderer was last told; a page logging in a loop is told of in batches. */
+  #state = blank;
+  /** A page logging errors in a loop is reported in batches. */
   #errorsPending: NodeJS.Timeout | undefined;
 
   constructor(
@@ -94,7 +86,7 @@ export class PreviewController {
     return this.#state;
   }
 
-  /** Shows `target`; the same target again changes nothing. */
+  /** The same target again changes nothing. */
   setTarget(target: PreviewTarget | null): void {
     const current = this.#target;
     if (current?.url === target?.url && current?.partition === target?.partition) return;
@@ -102,17 +94,7 @@ export class PreviewController {
       throw new Error(`Refusing to preview a non-local URL: ${target.url}`);
     }
     this.#target = target;
-    this.#update({
-      target: target?.url ?? null,
-      url: null,
-      title: '',
-      loading: false,
-      error: null,
-      canGoBack: false,
-      canGoForward: false,
-      errors: [],
-      inspect: { kind: 'off' },
-    });
+    this.#update({ ...blank, target: target?.url ?? null });
     if (target === null || target.partition !== current?.partition) {
       this.#destroyView();
       this.#ensureView();
@@ -123,7 +105,7 @@ export class PreviewController {
     }
   }
 
-  /** Places the native view over the renderer's preview area; null hides it. */
+  /** null hides the view. */
   setBounds(bounds: PreviewBounds | null): void {
     this.#bounds = bounds;
     if (bounds) this.#ensureView();
@@ -135,7 +117,7 @@ export class PreviewController {
     this.#view.setVisible(bounds !== null);
   }
 
-  /** Loads `target`, even when it is the one shown, as an address entered again does. */
+  /** Loads `target` even when it is the one shown, as an address entered again does. */
   open(target: PreviewTarget): void {
     const current = this.#target;
     if (this.#view && current?.url === target.url && current.partition === target.partition) {
@@ -159,7 +141,7 @@ export class PreviewController {
     this.#view?.webContents.reload();
   }
 
-  /** A still image of the page, shown in place of the native view while it is hidden. */
+  /** Shown in place of the native view while it is hidden. */
   async capture(): Promise<string | null> {
     const view = this.#view;
     if (!view?.getVisible()) return null;
@@ -167,7 +149,6 @@ export class PreviewController {
     return image.isEmpty() ? null : image.toDataURL();
   }
 
-  /** Forgets the page's errors, as a new load does. */
   clearErrors(): void {
     this.#update({ errors: [] });
   }
@@ -183,7 +164,6 @@ export class PreviewController {
     }
   }
 
-  /** Starts or ends picking an element in the page to tell the agent about. */
   async inspect(on: boolean): Promise<void> {
     const inspector = this.#inspector;
     if (!on) {
@@ -194,10 +174,7 @@ export class PreviewController {
     await inspector.start();
   }
 
-  /**
-   * The message for the agent about the picked element, with the developer's note; its
-   * screenshot is saved under `checkout`. Inspection ends once it is written.
-   */
+  /** The message for the agent about the picked element; its screenshot goes under `checkout`. */
   async inspectPrompt(note: string, viewport: Viewport, checkout: string): Promise<string> {
     const taken = await this.#inspector?.take(checkout);
     if (!taken) throw new Error('Pick an element first.');
@@ -241,13 +218,13 @@ export class PreviewController {
     });
     this.#inspector = inspector;
     this.#status = undefined;
-    // Frames inside the page may go anywhere a direct load could; only the page itself is pinned.
+    // Frames may go anywhere a direct load could; only the page itself is pinned.
     const pinToTarget = (event: Electron.Event<{ url: string; isMainFrame: boolean }>) => {
       const current = this.#state.target;
       if (!event.isMainFrame) return;
       if (current === null || originOf(event.url) !== originOf(current)) event.preventDefault();
     };
-    // Application shortcuts keep working while the page has focus.
+    // App shortcuts keep working while the page has focus.
     contents.on('before-input-event', (event, input) => {
       if (input.type !== 'keyDown') return;
       if (input.code === 'Escape' && inspector.active) {
@@ -310,8 +287,7 @@ export class PreviewController {
     };
     contents.on('did-navigate', (_event, url, code, statusText) => {
       this.#status = { code, text: statusText };
-      // A new document, or the same one reloaded: what the old one logged no longer applies,
-      // and what was picked in it is gone.
+      // A new document, or a reload: the old one's errors and pick no longer apply.
       inspector.stop();
       this.#state = { ...this.#state, errors: [] };
       navigated(url);
@@ -364,18 +340,17 @@ export class PreviewController {
   }
 
   /**
-   * An HTTP error with nothing in it renders as a white page, and no load
-   * fails, so the status is reported as the error instead. A server that is
-   * not the app, such as a storage emulator, answers like that.
+   * An HTTP error with an empty body renders white and fails no load, so the status is reported
+   * instead. A server that is not the app, such as a storage emulator, answers like that.
    */
   async #reportEmptyErrorPage(contents: Electron.WebContents): Promise<void> {
     const answered = this.#status;
     if (!answered || answered.code < 400) return;
-    // An isolated world, so the page's own scripts cannot change the answer.
+    // Isolated, so the page's own scripts cannot change the answer.
     const empty: unknown = await contents
       .executeJavaScriptInIsolatedWorld(emptyCheckWorld, [{ code: emptyDocument }])
       .catch(() => false);
-    // A load that started meanwhile, a reload included, decides for itself.
+    // A load that started meanwhile decides for itself.
     const current =
       this.#view?.webContents === contents && this.#status === answered && !contents.isLoading();
     if (empty !== true || !current) return;
@@ -400,7 +375,7 @@ export class PreviewController {
     this.#view = undefined;
     this.#inspector?.stop();
     this.#inspector = undefined;
-    // The window is already destroyed when this runs from its 'closed' event.
+    // Already destroyed when this runs from the window's 'closed' event.
     if (!this.#window.isDestroyed()) this.#window.contentView.removeChildView(view);
     if (!view.webContents.isDestroyed()) view.webContents.close();
   }
