@@ -55,6 +55,7 @@ export class TerminalHost {
     { readonly find: ResumeIdFinder; triedAt: number }
   >();
   readonly #listeners = new Set<() => void>();
+  readonly #ending = new Set<Promise<boolean>>();
   readonly #options: TerminalHostOptions;
 
   constructor(options: TerminalHostOptions) {
@@ -130,19 +131,27 @@ export class TerminalHost {
     this.#emitChange();
   }
 
-  /** Settles once everything the session started has ended. */
-  close(id: TerminalSessionId): Promise<void> {
+  /** True once everything the session started has ended; see `TerminalSession.end`. */
+  close(id: TerminalSessionId): Promise<boolean> {
     const session = this.#sessions.get(id);
-    if (!session && !this.#past.has(id)) return Promise.resolve();
+    if (!session && !this.#past.has(id)) return Promise.resolve(true);
     this.#sessions.delete(id);
     this.#past.delete(id);
     this.#unidentified.delete(id);
-    const ended = session?.end(closeGraceMs) ?? Promise.resolve();
+    const ended = session ? this.#end(session, closeGraceMs) : Promise.resolve(true);
     this.#storedSignatures.delete(id);
     this.#write((store) => {
       store.delete(id);
     });
     this.#emitChange();
+    return ended;
+  }
+
+  /** Tracked, so a quit right after a close still waits for it. */
+  #end(session: TerminalSession, graceMs: number): Promise<boolean> {
+    const ended = session.end(graceMs);
+    this.#ending.add(ended);
+    void ended.finally(() => this.#ending.delete(ended));
     return ended;
   }
 
@@ -161,7 +170,7 @@ export class TerminalHost {
     // Forgotten first: an agent that clears its records on hangup must not empty what was stored.
     this.#sessions.clear();
     this.#listeners.clear();
-    await Promise.all(sessions.map((session) => session.end(graceMs)));
+    await Promise.all([...sessions.map((session) => this.#end(session, graceMs)), ...this.#ending]);
   }
 
   /** The first id found is kept for good. */

@@ -152,7 +152,14 @@ export function stillLive(pids: readonly number[]): number[] {
 }
 
 function procfsTable(): TableRow[] {
-  return readdirSync('/proc').flatMap((entry) => {
+  let entries: string[];
+  try {
+    entries = readdirSync('/proc');
+  } catch {
+    // Out of file descriptors, say: the hangup still goes out.
+    return [];
+  }
+  return entries.flatMap((entry) => {
     if (!/^\d+$/.test(entry)) return [];
     try {
       const [state, ppid, group, session] = statFields(readFileSync(`/proc/${entry}/stat`, 'utf8'));
