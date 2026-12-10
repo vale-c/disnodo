@@ -3,12 +3,10 @@ import { Kbd } from './Kbd';
 import styles from './Button.module.css';
 
 interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
-  /** `primary` for the one action a view exists for; `secondary` otherwise. */
   readonly variant?: 'primary' | 'secondary' | 'quiet' | 'danger';
   readonly shortcut?: string | undefined;
 }
 
-/** A labelled action, optionally with its shortcut. */
 export function Button({
   variant = 'secondary',
   shortcut,

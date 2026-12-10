@@ -16,7 +16,6 @@ export interface RowMenus {
   readonly dismiss: () => void;
 }
 
-/** Which sidebar row has its menu open, one at a time. The keyboard goes back the moment it ends. */
 export function useRowMenu(onFocusLost: () => void): RowMenus {
   const [open, setOpen] = useState<Open>();
   // Two rows can report before the next render.
@@ -35,7 +34,7 @@ export function useRowMenu(onFocusLost: () => void): RowMenus {
     };
     if (ending !== 'focus-left') giveBack();
     if (ending === 'done') return;
-    // The press goes on to take the keyboard, and it may have gone nowhere: once settled, take it back.
+    // The press may leave the keyboard on the body; take it back once settled.
     requestAnimationFrame(() => {
       if (document.activeElement === document.body) giveBack();
     });

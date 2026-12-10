@@ -5,7 +5,6 @@ import { useStored } from '../useStored';
 import type { Place } from './docket';
 import type { WorkspaceRow } from './workspace-row';
 
-/** A finished turn, error or ended session is news once; a blocked request or failed service stays. */
 export function clearsOnView(need: Need): boolean {
   return need.sessionId !== undefined && needKinds[need.kind].level !== 'blocked';
 }
@@ -47,7 +46,6 @@ function looking(): boolean {
   return document.visibilityState === 'visible' && document.hasFocus();
 }
 
-/** Keys of needs the developer has seen; they last across relaunches. */
 export function useSeen(
   rows: ReadonlyMap<WorkspaceId, WorkspaceRow>,
   here: Place | undefined,

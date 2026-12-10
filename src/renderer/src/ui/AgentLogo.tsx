@@ -2,10 +2,7 @@ import type { ReactNode } from 'react';
 import type { AgentId } from '@shared/agents';
 import styles from './AgentLogo.module.css';
 
-/*
- * Marks from LobeHub Icons (MIT, github.com/lobehub/lobe-icons). An agent with no published mark
- * gets its initial on a quiet tile, so every agent has a face of the same size.
- */
+/* Marks from LobeHub Icons (MIT, github.com/lobehub/lobe-icons). */
 const marks: Partial<Record<AgentId, ReactNode>> = {
   antigravity: (
     <g>

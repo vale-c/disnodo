@@ -12,7 +12,7 @@ interface PastSessionNoteProps {
   readonly children: ReactNode;
 }
 
-/** Stands in for a past session's terminal. No control takes focus, so a key typed on arrival closes nothing. */
+/** No control takes focus, so a key typed on arrival closes nothing. */
 export function PastSessionNote({ session, onClose, onResume, children }: PastSessionNoteProps) {
   const needs = sortNeeds(sessionNeeds(session));
   const heading = useRef<HTMLHeadingElement>(null);

@@ -20,7 +20,6 @@ export interface ServiceState {
   readonly text: string;
 }
 
-/** The one phase-to-glyph-and-words mapping, shared by sidebar and run pane. */
 export function serviceState(environment: EnvironmentState): ServiceState {
   switch (environment.phase) {
     case 'idle':

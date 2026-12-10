@@ -5,7 +5,7 @@ import type { Selection } from './selection';
 export interface Landing {
   readonly selection: Selection;
   readonly sessionId?: TerminalSessionId;
-  /** The run pane shows the service's output, for a request that has no session. */
+  /** Show the service output in the run pane. */
   readonly output?: true;
 }
 
