@@ -1,6 +1,6 @@
 import { ChevronRight } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import type { SettingsChange } from '../../../preload/api';
+import type { SettingsChange } from '@shared/ipc';
 import {
   agentName,
   agentProvider,

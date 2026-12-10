@@ -1,7 +1,7 @@
 import { Dialog } from '@base-ui/react/dialog';
 import { Minus, Plus, X } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import type { SettingsChange } from '../../../preload/api';
+import type { SettingsChange } from '@shared/ipc';
 import type { EditorChoice, EditorId } from '@shared/editor';
 import type { Settings, Theme } from '@shared/settings';
 import type { AgentId, AgentInfo } from '@shared/agents';

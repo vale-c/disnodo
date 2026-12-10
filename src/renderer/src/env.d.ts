@@ -1,4 +1,4 @@
-import type { DisnodoApi } from '../../preload/api';
+import type { DisnodoApi } from '@shared/ipc';
 
 declare global {
   const __DISNODO_BUILD__: { readonly version: string; readonly commit: string };

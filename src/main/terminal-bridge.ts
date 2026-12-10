@@ -2,9 +2,8 @@ import type { WebContents } from 'electron';
 import { z } from 'zod';
 import type { CreateTerminalOptions, TerminalHost } from '../core/terminal/terminal-host';
 import type { TerminalAttachment, TerminalSink } from '../core/terminal/terminal-session';
-import { channels } from '@shared/ipc';
+import { ipc } from '@shared/ipc';
 import type {
-  AgentDelivery,
   TerminalEvent,
   TerminalSessionId,
   TerminalServer,
@@ -21,34 +20,31 @@ const sessionId = z.uuid().transform((id) => id as TerminalSessionId);
 const size = z.object({ cols: z.number().int().positive(), rows: z.number().int().positive() });
 const workspaceId = z.uuid().transform((id) => id as WorkspaceId);
 const schemas = {
-  create: z.object({
-    workspaceId,
-    size,
-    agent: z.enum(agentIds).optional(),
-    prompt: z.string().min(1).max(32_000).optional(),
-    resume: sessionId.optional(),
-    // Installs by the command Disnodo keeps for the agent: never text from the window.
-    install: z.enum(agentIds).optional(),
-  }),
-  session: z.object({ id: sessionId }),
-  servers: z.object({ workspaceId }),
-  rename: z.object({ id: sessionId, name: z.string().max(4_096) }),
-  input: z.object({
-    id: sessionId,
-    // A large paste arrives as one message.
-    data: z.string().max(8 * 1024 * 1024),
-    /** One character per byte, e.g. legacy mouse reports, rather than text. */
-    binary: z.boolean(),
-  }),
-  resize: z.object({ id: sessionId, size }),
-  sendToAgent: z.object({ id: sessionId, text: z.string().max(200_000) }),
-  followUp: z.object({
-    id: sessionId,
-    text: z.string().min(1).max(32_000),
-    after: z.number().nonnegative().nullable(),
-  }),
-  ack: z.object({ id: sessionId, chars: z.number().int().nonnegative() }),
-  none: z.undefined(),
+  create: z.tuple([
+    z.object({
+      workspaceId,
+      size,
+      agent: z.enum(agentIds).optional(),
+      prompt: z.string().min(1).max(32_000).optional(),
+      resume: sessionId.optional(),
+      // Installs by the command Disnodo keeps for the agent: never text from the window.
+      install: z.enum(agentIds).optional(),
+    }),
+  ]),
+  session: z.tuple([sessionId]),
+  servers: z.tuple([workspaceId]),
+  rename: z.tuple([sessionId, z.string().max(4_096)]),
+  // A large paste arrives as one message.
+  input: z.tuple([sessionId, z.string().max(8 * 1024 * 1024)]),
+  resize: z.tuple([sessionId, size]),
+  sendToAgent: z.tuple([sessionId, z.string().max(200_000)]),
+  followUp: z.tuple([
+    sessionId,
+    z.string().min(1).max(32_000),
+    z.number().nonnegative().nullable(),
+  ]),
+  ack: z.tuple([sessionId, z.number().int().nonnegative()]),
+  none: z.tuple([]),
 };
 
 export type TerminalLauncher = (request: {
@@ -110,7 +106,7 @@ export function registerTerminalBridge(
 
   // A second press must not start the agent twice.
   const resuming = new Set<string>();
-  router.handle(channels.terminalCreate, schemas.create, ({ resume, ...request }) =>
+  router.handle(ipc.terminal.create, schemas.create, ([{ resume, ...request }]) =>
     attempt(async () => {
       if (request.install !== undefined && (request.agent !== undefined || resume !== undefined))
         throw new Error('An install runs on its own.');
@@ -146,8 +142,8 @@ export function registerTerminalBridge(
       return info;
     }),
   );
-  router.handle(channels.terminalList, schemas.none, () => host.list());
-  router.handle(channels.terminalServers, schemas.servers, async ({ workspaceId }) => {
+  router.handle(ipc.terminal.list, schemas.none, () => host.list());
+  router.handle(ipc.terminal.servers, schemas.servers, async ([workspaceId]) => {
     const running = host
       .list()
       .filter(
@@ -167,27 +163,30 @@ export function registerTerminalBridge(
     );
     return found.flat().sort((a, b) => a.port - b.port);
   });
-  router.handle(channels.terminalAttach, schemas.session, ({ id }, contents) => {
+  router.handle(ipc.terminal.attach, schemas.session, ([id], contents) => {
     const byId = attachmentsFor(contents);
     byId.get(id)?.detach();
     byId.set(id, new StreamingAttachment(id, contents, (sink) => requireSession(id).attach(sink)));
   });
-  router.handle(channels.terminalDetach, schemas.session, ({ id }, contents) => {
+  router.handle(ipc.terminal.detach, schemas.session, ([id], contents) => {
     const byId = attachments.get(contents);
     byId?.get(id)?.detach();
     byId?.delete(id);
   });
-  router.on(channels.terminalInput, schemas.input, ({ id, data, binary }) => {
-    host.get(id)?.write(binary ? Buffer.from(data, 'latin1') : data);
+  router.on(ipc.terminal.input, schemas.input, ([id, data]) => {
+    host.get(id)?.write(data);
+  });
+  router.on(ipc.terminal.inputBinary, schemas.input, ([id, data]) => {
+    host.get(id)?.write(Buffer.from(data, 'latin1'));
   });
   router.handle(
-    channels.terminalSendToAgent,
+    ipc.terminal.sendToAgent,
     schemas.sendToAgent,
-    ({ id, text }): Promise<AgentDelivery> =>
-      host.get(id)?.sendToAgent(text) ?? Promise.resolve({ sent: false, reason: 'missing' }),
+    ([id, text]) =>
+      host.get(id)?.sendToAgent(text) ?? ({ sent: false, reason: 'missing' } as const),
   );
   // Checked here, not in the window, which cannot see an agent that left its shell.
-  router.handle(channels.terminalFollowUp, schemas.followUp, ({ id, text, after }) =>
+  router.handle(ipc.terminal.followUp, schemas.followUp, ([id, text, after]) =>
     attempt(async () => {
       const session = host.get(id);
       if (!session) throw new Error('The agent has ended, so nothing is sent.');
@@ -204,16 +203,16 @@ export function registerTerminalBridge(
       return gate.turn;
     }),
   );
-  router.on(channels.terminalResize, schemas.resize, ({ id, size }) => {
+  router.on(ipc.terminal.resize, schemas.resize, ([id, size]) => {
     host.get(id)?.resize(size);
   });
-  router.on(channels.terminalAck, schemas.ack, ({ id, chars }, contents) => {
+  router.on(ipc.terminal.ack, schemas.ack, ([id, chars], contents) => {
     attachments.get(contents)?.get(id)?.ack(chars);
   });
-  router.handle(channels.terminalKill, schemas.session, ({ id }) => {
+  router.handle(ipc.terminal.kill, schemas.session, ([id]) => {
     requireSession(id).kill();
   });
-  router.handle(channels.terminalClose, schemas.session, async ({ id }, contents) => {
+  router.handle(ipc.terminal.close, schemas.session, async ([id], contents) => {
     const job = await host.get(id)?.foregroundJob();
     if (job !== undefined && !(await confirmEnding(contents, { kind: 'close-terminal', job }))) {
       return false;
@@ -221,14 +220,13 @@ export function registerTerminalBridge(
     void close(id);
     return true;
   });
-
-  router.handle(channels.terminalRename, schemas.rename, ({ id, name }) => {
+  router.handle(ipc.terminal.rename, schemas.rename, ([id, name]) => {
     host.rename(id, name);
   });
 
   host.onChange(
     coalesce(50, () => {
-      broadcast(channels.terminalChanged);
+      broadcast(ipc.terminal.onChanged);
     }),
   );
   return { close };
@@ -289,6 +287,6 @@ class StreamingAttachment {
   }
 
   #send(event: TerminalEvent): void {
-    if (!this.#detached) send(this.#contents, channels.terminalEvent, event);
+    if (!this.#detached) send(this.#contents, ipc.terminal.onEvent, event);
   }
 }
