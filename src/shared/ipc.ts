@@ -181,7 +181,6 @@ export const ipc = {
     get: invoke<[], Settings>('settings:get'),
     set: invoke<[change: SettingsChange], CommandResult<Settings>>('settings:set'),
   },
-  toggleDevTools: invoke('app:toggle-dev-tools'),
   /** In the default browser; anything but http and https is refused in words for the user. */
   openLink: invoke<[address: string], CommandResult>('app:open-link'),
   /** A shortcut pressed while a native view had focus. */
