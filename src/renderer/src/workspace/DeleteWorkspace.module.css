@@ -92,10 +92,3 @@
     background: oklch(0 0 0 / 0.45);
   }
 }
-
-@media (prefers-reduced-motion: reduce) {
-  .popup,
-  .backdrop {
-    transition: none;
-  }
-}

@@ -6,10 +6,7 @@ interface Output {
   readonly text: string;
 }
 
-/**
- * A workspace's setup and service output as raw text, following it as it
- * grows. Like the runtime, it keeps only the last `outputLimit` characters.
- */
+/** A workspace's setup and service output, following it as it grows. */
 export function useWorkspaceOutput(id: WorkspaceId | undefined): string {
   const [output, setOutput] = useState<Output>();
 
@@ -33,13 +30,13 @@ export function useWorkspaceOutput(id: WorkspaceId | undefined): string {
         const slice = await api.output(id, end);
         if (!current) return;
         if (slice.end < end) {
-          // A new environment replaced the one this text came from.
+          // A new environment replaced this one.
           end = 0;
           text = '';
           again = true;
           continue;
         }
-        // When older text was dropped, the slice starts after what was read.
+        // Older text was dropped: the slice starts after what was read.
         text = (slice.start === end ? text + slice.text : slice.text).slice(-outputLimit);
         end = slice.end;
       } while (again);

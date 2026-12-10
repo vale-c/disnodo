@@ -9,11 +9,7 @@ export interface WorkspaceCatalog {
   readonly workspaces: readonly WorkspaceInfo[];
 }
 
-/**
- * Projects and workspaces, re-queried whenever the runtime reports a change.
- * `refresh` resolves once the catalog includes everything done before it, so
- * a new workspace can be selected without a frame where it is missing.
- */
+/** `refresh` resolves once the catalog includes everything done before it. */
 export function useWorkspaces(): {
   readonly catalog: WorkspaceCatalog | undefined;
   readonly refresh: () => Promise<WorkspaceCatalog>;
@@ -47,7 +43,6 @@ export function useWorkspaces(): {
   return { catalog, refresh };
 }
 
-/** Agents found on the login shell's PATH. `refresh` looks again, after one was installed. */
 export function useAgents(): {
   readonly agents: readonly AgentInfo[];
   readonly refresh: () => void;
@@ -69,10 +64,6 @@ export function useAgents(): {
   return { agents, refresh };
 }
 
-/**
- * Editors found on the login shell's PATH and the one chosen. `refresh` reads them again, after
- * something here changed the choice.
- */
 export function useEditors(): {
   readonly editors: EditorChoice;
   readonly refresh: () => Promise<void>;

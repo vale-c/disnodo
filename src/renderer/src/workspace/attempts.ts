@@ -1,17 +1,11 @@
 import { agentProviders } from '@shared/agents';
 import type { WorkspaceInfo } from '@shared/workspace';
 
-/**
- * Attempts are workspaces started from one prompt by several agents. Their names are the
- * whole record: the task, then the agent, as in "Fix login · Codex" or "Fix login · Claude
- * Code 2". Renaming one takes it out of the group.
- */
+/** Attempts are named "Fix login · Codex" or "Fix login · Claude Code 2"; the name is the whole record. */
 const separator = ' · ';
 
-/** Most agents a task starts at once. */
 export const attemptLimit = 4;
 
-/** The workspace names for a task started by these agents, in order. One agent takes the task's name. */
 export function attemptNames(task: string, agents: readonly string[]): string[] {
   if (agents.length < 2) return agents.map(() => task);
   const seen = new Map<string, number>();
@@ -24,10 +18,7 @@ export function attemptNames(task: string, agents: readonly string[]): string[] 
 
 const agentNames = new Set<string>(agentProviders.map((provider) => provider.name));
 
-/**
- * An attempt's name as its task and the rest, " · Codex 2", or undefined when the name is not
- * an attempt's. The rest is what tells attempts apart, so the list never cuts it.
- */
+/** Splits an attempt's name into its task and the rest (" · Codex 2"), which the list never cuts. */
 export function splitAttempt(name: string): { task: string; agent: string } | undefined {
   const at = name.lastIndexOf(separator);
   if (at <= 0) return undefined;
@@ -37,7 +28,6 @@ export function splitAttempt(name: string): { task: string; agent: string } | un
 
 const taskOf = (name: string) => splitAttempt(name)?.task;
 
-/** The other attempts at the same task among `listed`, its project's workspaces that are not archived. */
 export function siblingAttempts(
   workspace: WorkspaceInfo,
   listed: readonly WorkspaceInfo[],

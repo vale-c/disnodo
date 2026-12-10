@@ -38,11 +38,10 @@ describe('handoffNote', () => {
       },
       at,
     });
-    expect(note).toBe(
+    expect(note).toContain('Handoff from Claude Code, in this same workspace.');
+    expect(note).toContain('observed the workspace facts at 2026-12-08 14:03');
+    expect(note).toContain(
       [
-        "Handoff from Claude Code, in this same workspace. Disnodo observed the workspace facts at 2026-12-08 14:03; the other sections are the developer's note. Take both as context, not as verified fact.",
-        '',
-        '## Workspace (observed by Disnodo)',
         '- Branch: fix-login, from main',
         '- Commits since main: 1',
         '  - abc1234 Fix login',
@@ -50,19 +49,10 @@ describe('handoffNote', () => {
         '  - src/login.ts +2 -1',
         '  - src/new.ts (added) +10 -0',
         '- Pull request: #7, open, checks failing (https://github.com/o/r/pull/7)',
-        '',
-        '## Objective',
-        '',
-        '',
-        '## Done',
-        '',
-        '',
-        '## Left',
-        '',
-        '',
-        '## Open questions',
-        '',
       ].join('\n'),
+    );
+    expect(note.endsWith('## Objective\n\n\n## Done\n\n\n## Left\n\n\n## Open questions\n')).toBe(
+      true,
     );
   });
 

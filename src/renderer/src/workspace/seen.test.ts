@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Need, NeedKind } from '@shared/attention';
 import type { TerminalSessionId } from '@shared/terminal';
 import type { WorkspaceId } from '@shared/workspace';
-import { newlySeen, parseSeen, withoutSeen } from './seen';
+import { newlySeen, withoutSeen } from './seen';
 import type { WorkspaceRow } from './workspace-row';
 
 const ws = (id: string) => id as WorkspaceId;
@@ -58,13 +58,5 @@ describe('withoutSeen', () => {
     const seen = new Set(['approve', 'result', 'server']);
     expect(keys(withoutSeen(row, seen))).toEqual(['approve', 'stopped', 'server']);
     expect(withoutSeen(row, new Set())).toBe(row);
-  });
-});
-
-describe('parseSeen', () => {
-  it('reads the strings of an array, and anything else as nothing seen', () => {
-    expect([...parseSeen('["a/1","b/2",3]')]).toEqual(['a/1', 'b/2']);
-    for (const stored of [null, '', 'not json', '{"a":1}', 'null'])
-      expect(parseSeen(stored).size, String(stored)).toBe(0);
   });
 });

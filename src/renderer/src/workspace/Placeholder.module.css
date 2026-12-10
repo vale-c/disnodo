@@ -8,13 +8,6 @@
   padding: 14vh var(--space-5) var(--space-5);
 }
 
-.welcome {
-  height: 100%;
-  overflow-y: auto;
-  background: var(--surface-work);
-}
-
-/* A view that can outgrow its pane. */
 .scroll {
   height: 100%;
   overflow-y: auto;
@@ -65,7 +58,6 @@
   margin-top: var(--space-1);
 }
 
-/* Said above the start choices where they follow something else. */
 .startLabel {
   margin: var(--space-3) 0 calc(-1 * var(--space-1));
   color: var(--text-tertiary);
@@ -81,7 +73,6 @@
   list-style: none;
 }
 
-/* A fact that wraps stays beside its word, not under it. */
 .need {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);
@@ -90,18 +81,12 @@
   text-wrap: pretty;
 }
 
-/* The same level colours the sidebar gives a need's word and fact. */
 .needWord {
   font-weight: 600;
 }
 
 .needWord[data-level='ready'] {
   color: var(--text-primary);
-}
-
-.needWord[data-level='claim'] {
-  color: var(--text-tertiary);
-  font-weight: 400;
 }
 
 .needFact {
@@ -111,105 +96,6 @@
 
 .needFact[data-source='reported'] {
   font-style: italic;
-}
-
-.error {
-  margin: 0;
-  color: var(--state-danger);
-  overflow-wrap: anywhere;
-}
-
-.nameInput {
-  width: 100%;
-  min-height: 34px;
-  max-height: 40vh;
-  /* Grows with the task, a line at a time. */
-  field-sizing: content;
-  resize: none;
-  padding: 5px var(--space-3);
-  line-height: var(--leading-loose);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-md);
-  background: var(--surface-raised);
-  color: var(--text-primary);
-  font: inherit;
-  font-size: var(--text-lg);
-  user-select: text;
-}
-
-.nameInput::placeholder {
-  color: var(--text-tertiary);
-}
-
-.nameInput:focus-visible {
-  border-color: var(--focus-ring);
-  outline: 1px solid var(--focus-ring);
-  outline-offset: 0;
-}
-
-.plan {
-  display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
-  gap: var(--space-1) var(--space-4);
-  margin: 0;
-}
-
-.plan dt {
-  color: var(--text-tertiary);
-}
-
-.plan dd {
-  margin: 0;
-  overflow-wrap: anywhere;
-  color: var(--text-secondary);
-}
-
-.mono {
-  color: var(--text-primary);
-  font-family: var(--font-mono);
-  font-size: var(--text-sm);
-  user-select: text;
-}
-
-.from {
-  color: var(--text-tertiary);
-}
-
-/* The agent that starts on the task, chosen like a tab: one of a few, always visible. */
-.agents {
-  display: flex;
-  gap: 2px;
-  padding: 2px;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
-  background: var(--surface-base);
-}
-
-.agent {
-  position: relative;
-  padding: 2px var(--space-3);
-  border-radius: calc(var(--radius-md) - 2px);
-  color: var(--text-secondary);
-  font-size: var(--text-sm);
-  line-height: var(--leading-normal);
-  cursor: default;
-}
-
-.agent input {
-  position: absolute;
-  inset: 0;
-  margin: 0;
-  opacity: 0;
-}
-
-.agent:has(input:checked) {
-  background: var(--surface-raised);
-  color: var(--text-primary);
-  box-shadow: 0 0 0 1px var(--border-strong);
-}
-
-.agent:has(input:focus-visible) {
-  outline: 1px solid var(--focus-ring);
 }
 
 .moreIcon {

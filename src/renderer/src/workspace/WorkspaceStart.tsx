@@ -13,10 +13,6 @@ interface WorkspaceStartProps {
   readonly onForget: () => void;
 }
 
-/**
- * The centre of a workspace with no session open: what it is, and how to
- * start working in it, or why it cannot be worked in and the way out.
- */
 export function WorkspaceStart(props: WorkspaceStartProps) {
   const { workspace } = props;
   return (
@@ -30,11 +26,7 @@ export function WorkspaceStart(props: WorkspaceStartProps) {
   );
 }
 
-/**
- * What the workspace offers as it is: the ways to start a session, or why it
- * cannot run one and the way out. `startLabel` is shown above the start
- * choices where something else on screen could be taken for their subject.
- */
+/** `startLabel` names the subject of the start choices where something else on screen could be mistaken for it. */
 export function WorkspaceNext({
   workspace,
   agents,

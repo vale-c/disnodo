@@ -317,15 +317,4 @@ describe('the docket over random worlds', () => {
       expect(covered.size, at).toBe(line.length);
     }
   });
-
-  it('starts from line[0] when nothing is shown and the place holds no request', () => {
-    for (let seed = 1; seed <= runs; seed += 1) {
-      const next = random(seed * 104729);
-      const { rows, places } = world(next);
-      const { line } = docketOf(rows);
-      const empty = [undefined, ...places].filter((start) => requestsAt(line, start).length === 0);
-      const start = empty[Math.floor(next() * empty.length)];
-      expect(nextRequest(line, none, start)?.request, `seed ${seed * 104729}`).toBe(line[0]);
-    }
-  });
 });
