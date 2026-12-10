@@ -1,6 +1,6 @@
 import { realpath, stat } from 'node:fs/promises';
 import { basename } from 'node:path';
-import { git, parseWorktreeList } from '../git/git';
+import { git, listWorktrees } from '../git/git';
 import type { CheckoutState } from '@shared/workspace';
 import { WorkspaceError } from './errors';
 
@@ -33,8 +33,7 @@ export async function resolveRepository(
     throw new WorkspaceError(`${folder} is not inside a Git repository`, { cause: error });
   }
   if (bare === 'true') throw new WorkspaceError(`${folder} is a bare repository, with no checkout`);
-  // The first entry is always the main worktree.
-  const [first] = parseWorktreeList(await run(['worktree', 'list', '--porcelain', '-z']));
+  const [first] = await listWorktrees(folder, env);
   if (!first) throw new WorkspaceError(`${folder} has no main worktree`);
   const root = await realpath(first.path);
   try {
@@ -68,11 +67,9 @@ export async function observeCheckouts(
   paths: readonly string[],
   env: NodeJS.ProcessEnv,
 ): Promise<Map<string, CheckoutState>> {
-  const output = await git(['worktree', 'list', '--porcelain', '-z'], {
-    cwd: projectRoot,
-    env,
-  });
-  const byPath = new Map(parseWorktreeList(output).map((entry) => [entry.path, entry]));
+  const byPath = new Map(
+    (await listWorktrees(projectRoot, env)).map((entry) => [entry.path, entry]),
+  );
   const states = new Map<string, CheckoutState>();
   for (const path of paths) {
     const entry = byPath.get(await realpath(path).catch(() => path));

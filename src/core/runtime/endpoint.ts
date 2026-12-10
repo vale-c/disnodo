@@ -16,6 +16,7 @@ import { createConnection, createServer, type Server, type Socket } from 'node:n
 import { tmpdir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import { z } from 'zod';
+import { exists, statFields } from '../process/inspect';
 import { protocolVersion, type RuntimeIdentity } from './protocol';
 
 /**
@@ -168,7 +169,7 @@ export function removeIdentity(path: string): void {
 /** The runtime that wrote `path`, if that process still runs. */
 export function readIdentity(path: string): RuntimeIdentity | undefined {
   const parsed = identityFile(path);
-  if (!parsed || !isRunning(parsed.pid)) return undefined;
+  if (!parsed || !exists(parsed.pid)) return undefined;
   const ticks = startTicks(parsed.pid);
   if (ticks !== undefined && parsed.ticks !== undefined && ticks !== parsed.ticks) return undefined;
   if (ticks === undefined && !looksLikeRuntime(parsed.pid)) return undefined;
@@ -229,21 +230,10 @@ export function otherRuntimes(dir: string): RuntimeIdentity[] {
 /** When the process started, in clock ticks since boot, where procfs shows it. */
 function startTicks(pid: number): number | undefined {
   try {
-    const stat = readFileSync(`/proc/${pid}/stat`, 'utf8');
-    // The fields after the parenthesized command name; start time is the 20th of them.
-    const value = Number(stat.slice(stat.lastIndexOf(')') + 2).split(' ')[19]);
+    const value = Number(statFields(readFileSync(`/proc/${pid}/stat`, 'utf8'))[19]);
     return Number.isFinite(value) ? value : undefined;
   } catch {
     return undefined;
-  }
-}
-
-function isRunning(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code === 'EPERM';
   }
 }
 

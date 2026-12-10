@@ -24,7 +24,7 @@ const psTimeoutMs = 1_000;
 export function launchArguments(pid: number, useProcfs = procfs): LaunchRead {
   if (!useProcfs) {
     const read = ps(pid);
-    if (read === undefined) return alive(pid) ? 'unreadable' : 'exited';
+    if (read === undefined) return exists(pid) ? 'unreadable' : 'exited';
     // macOS ps shows "(name)" when it could not read the arguments, mid-exec say.
     return /^\(.*\)$/.test(read.command) ? 'unreadable' : { command: read.command };
   }
@@ -43,9 +43,7 @@ export function launchArguments(pid: number, useProcfs = procfs): LaunchRead {
 export function processStat(pid: number, useProcfs = procfs): ProcessStat | undefined {
   if (!useProcfs) return ps(pid)?.stat;
   try {
-    const stat = readFileSync(`/proc/${pid}/stat`, 'utf8');
-    // The fields after the parenthesized command: state ppid pgrp session tty_nr tpgid ...
-    const fields = stat.slice(stat.lastIndexOf(')') + 2).split(' ');
+    const fields = statFields(readFileSync(`/proc/${pid}/stat`, 'utf8'));
     return { ppid: Number(fields[1]), pgrp: Number(fields[2]), tpgid: Number(fields[5]) };
   } catch {
     return undefined;
@@ -117,11 +115,20 @@ export function liveGroupMembers(pgid: number): number | undefined {
   }
 }
 
-function alive(pid: number): boolean {
+/** Whether a process (or, given `-pgid`, a process group) exists; EPERM means it exists but is not ours. */
+export function exists(pid: number): boolean {
   try {
     process.kill(pid, 0);
     return true;
   } catch (error) {
-    return !(error instanceof Error && 'code' in error && error.code === 'ESRCH');
+    return (error as NodeJS.ErrnoException).code === 'EPERM';
   }
+}
+
+/**
+ * The /proc/<pid>/stat fields after the command name, which is parenthesized and may contain
+ * anything, spaces included: state ppid pgrp session tty_nr tpgid ...
+ */
+export function statFields(stat: string): string[] {
+  return stat.slice(stat.lastIndexOf(')') + 2).split(' ');
 }
