@@ -9,7 +9,7 @@ import {
   waitForPreview,
 } from './preview-helpers';
 import { processesMentioning } from './processes';
-import { typeInTerminal, waitForTerminal } from './ui';
+import { openDockTab, typeInTerminal, waitForTerminal } from './ui';
 import { launchWorkspace, nodeCommand, viteCommand } from './workspace';
 
 const launchPreview = (mode = 'development') =>
@@ -132,7 +132,7 @@ test('a server started in the workspace is offered, any local one loads from the
       ),
     );
     const [, port] = await waitForTerminal(page, /listening on (\d+)/);
-    await page.getByRole('tab', { name: /^Browser/ }).click();
+    await openDockTab(page, 'Browser');
     const servers = page.getByRole('region', { name: 'Servers in this workspace' });
     const server = servers.getByRole('button', { name: new RegExp(`localhost:${port}`) });
     await expect(server).toBeVisible({ timeout: 10_000 });

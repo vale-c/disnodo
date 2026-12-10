@@ -121,7 +121,7 @@ test('a folder becomes a running workspace through the window, and stops, archiv
   expect(workspace?.environment).toEqual({ phase: 'idle' });
   const worktree = worktreeOf(launched, project!, workspace!);
 
-  await expect(run(page).getByRole('list', { name: 'Open' })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Show dock/ })).toBeVisible();
   await service(page).getByRole('button', { name: 'Run service' }).click();
   await expect(runSetup(page)).toContainText('Nothing runs until you approve it.');
   const created = Date.now();
@@ -129,7 +129,12 @@ test('a folder becomes a running workspace through the window, and stops, archiv
   await expect(runSetup(page)).toHaveCount(0);
   const port = await waitForPage(page, 'Fix login');
   await expect(service(page)).toContainText(`localhost:${port}`);
-  await expect(run(page).getByRole('list', { name: 'Open' })).toBeVisible();
+  // Run opened the dock on the Browser.
+  await expect(page.getByRole('button', { name: /^Show dock/ })).toBeHidden();
+  await expect(run(page).getByRole('tab', { name: /^Browser/ })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
   await waitForPreview(page);
   test
     .info()

@@ -1,12 +1,14 @@
 import { expect, type ElectronApplication, type Page } from '@playwright/test';
 import type { PreviewState } from '../src/shared/preview';
+import { openDockTab } from './ui';
 
 /** The preview loads only once it has a place on screen, so this shows its tab first. */
 export async function waitForPreview(page: Page): Promise<PreviewState> {
   const tab = page.getByRole('tab', { name: /^Browser/ });
-  // The panel can render a moment after the workspace does.
-  await tab.waitFor();
-  if ((await tab.getAttribute('aria-selected')) !== 'true') await showPreviewTab(page);
+  // The panel can render a moment after the workspace does, and the dock may be closed.
+  await tab.waitFor({ state: 'attached' });
+  const closed = await page.getByRole('button', { name: /^Show dock/ }).isVisible();
+  if (closed || (await tab.getAttribute('aria-selected')) !== 'true') await showPreviewTab(page);
   let state: PreviewState | null = null;
   await expect
     .poll(
@@ -21,9 +23,7 @@ export async function waitForPreview(page: Page): Promise<PreviewState> {
 }
 
 export async function showPreviewTab(page: Page): Promise<void> {
-  const tab = page.getByRole('tab', { name: /^Browser/ });
-  await tab.click();
-  await expect(tab).toHaveAttribute('aria-selected', 'true');
+  await openDockTab(page, 'Browser');
 }
 
 export function evaluateInPreview<T>(app: ElectronApplication, source: string): Promise<T> {
