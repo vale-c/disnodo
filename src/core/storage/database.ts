@@ -75,6 +75,8 @@ const migrations: readonly string[] = [
    DELETE FROM preferences WHERE key = 'persistent-sessions';`,
   // Delegation was removed; its rows and index go with its table.
   `DROP TABLE IF EXISTS delegations;`,
+  // A workspace's ports are computed from its ID now, so the leases go.
+  `DROP TABLE IF EXISTS port_leases;`,
 ];
 
 export const schemaVersion = migrations.length;

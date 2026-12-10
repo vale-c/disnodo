@@ -506,8 +506,8 @@ function EnvironmentDetail({
             {!recipe.run
               ? 'The recipe has no run command, so nothing serves a page.'
               : workspace.prepared || !recipe.setup
-                ? `Starts the service on port ${port}.`
-                : `Runs setup first, then starts the service on port ${port}.`}
+                ? `Starts the service, usually on port ${port}.`
+                : `Runs setup first, then starts the service, usually on port ${port}.`}
           </p>
         </Notice>
       );
@@ -563,14 +563,6 @@ function EnvironmentDetail({
                 : `The service exited with ${describeExit(environment.exit)}.`}
             </p>
           )}
-        </Notice>
-      );
-    case 'port-conflict':
-      return (
-        <Notice actions={startButton('Run')}>
-          <p className={styles.detail}>
-            Another program is using {portList(environment.ports)}. Stop it, then run again.
-          </p>
         </Notice>
       );
     case 'ports-still-bound':

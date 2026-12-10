@@ -27,9 +27,6 @@ afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
 
-/** Clear of the default leases and of the other suites' ranges. */
-const firstPort = 24_000 + Math.floor(Math.random() * 90) * 20;
-
 type Overrides = Partial<Omit<WorkspaceManagerOptions, 'db'>>;
 
 async function setUp(database = ':memory:', overrides: Overrides = {}) {
@@ -44,7 +41,6 @@ function open(fixture: Fixture, database: string, overrides: Overrides = {}) {
     db,
     workspacesRoot: join(fixture.root, 'workspaces'),
     environment: Promise.resolve(gitEnv),
-    leases: { firstPort, blockSize: 4, blockCount: 40 },
     ...overrides,
   });
   cleanups.push(async () => {
@@ -163,7 +159,7 @@ describe('forgetting a project', { timeout: 40_000 }, () => {
     db.prepare(`SELECT COUNT(*) AS rows FROM ${table}`).get()?.['rows'];
 
   it('keeps a project that has workspaces while its folder is there', async () => {
-    const { db, fixture, manager } = await setUp();
+    const { fixture, manager } = await setUp();
     const project = await manager.addProject(fixture.project);
     const created = await manager.createWorkspace(project.id, { name: 'here' });
     let ran = false;
@@ -175,7 +171,6 @@ describe('forgetting a project', { timeout: 40_000 }, () => {
     expect(ran).toBe(false);
     expect((await manager.projects()).map((info) => info.gone)).toEqual([false]);
     expect((await manager.workspaces()).map((info) => info.id)).toEqual([created.id]);
-    expect(count(db, 'port_leases')).toBe(1);
     await manager.archive(created.id);
   });
 
@@ -257,9 +252,6 @@ describe('forgetting a project', { timeout: 40_000 }, () => {
 
     expect((await manager.projects()).map((info) => info.id)).toEqual([stays.id]);
     expect((await manager.workspaces()).map((info) => info.id)).toEqual([staying.id]);
-    expect(db.prepare('SELECT workspace_id FROM port_leases').all()).toEqual([
-      { workspace_id: staying.id },
-    ]);
     expect(db.prepare('SELECT project_id FROM recipe_approvals').all()).toEqual([
       { project_id: stays.id },
     ]);
@@ -396,9 +388,6 @@ describe('workspaces', { timeout: 40_000 }, () => {
     const names = (await manager.workspaces()).map((info) => info.name);
     expect(names).toEqual(['twin', 'Twin', 'Login']);
     expect(existsSync(join(fixture.root, 'workspaces/project/taken'))).toBe(false);
-    const next = await manager.createWorkspace(project.id, { name: 'next' });
-    const twin = (await manager.workspaces()).find((info) => info.name === 'twin')!;
-    expect(next.ports[0]).toBe(twin.ports[0]! + 12);
   });
 
   it('replaces only a made-up name with a better title, and a rename makes a name chosen', async () => {
@@ -471,7 +460,7 @@ describe('workspaces', { timeout: 40_000 }, () => {
 
     await manager.shutdown();
     const { manager: relaunched } = open(fixture, database);
-    await relaunched.reconcile();
+    await relaunched.refresh();
     const restored = await workspace(relaunched, created.id);
     expect(restored).toMatchObject({
       name: 'keep',
@@ -551,7 +540,7 @@ describe('workspaces', { timeout: 40_000 }, () => {
 
     const hidden = join(fixture.root, 'hidden-git');
     await rename(join(fixture.project, '.git'), hidden);
-    await relaunched.reconcile();
+    await relaunched.refresh();
     expect((await workspace(relaunched, created.id)).checkout).toEqual({ kind: 'unknown' });
     await rename(hidden, join(fixture.project, '.git'));
     await relaunched.refresh();
@@ -741,7 +730,7 @@ PATH='${path}' exec git "$@"
 
     await manager.shutdown();
     const { manager: relaunched } = open(fixture, database);
-    await relaunched.reconcile();
+    await relaunched.refresh();
     expect(await names(relaunched)).toEqual(['three', 'Auth work', 'two', 'four']);
     expect(await workspace(relaunched, one.id)).toMatchObject({ branch: 'one', archived: true });
   });
@@ -758,7 +747,7 @@ PATH='${path}' exec git "$@"
     expect(ran).toBe(false);
   });
 
-  it('deletes a clean worktree with its ignored files, keeps the branch and frees the lease', async () => {
+  it('deletes a clean worktree with its ignored files and keeps the branch', async () => {
     const { fixture, manager, project } = await approvedProject();
     const created = await manager.createWorkspace(project.id, { name: 'done' });
     await waitFor(manager, created.id, { phase: 'running' });
@@ -769,9 +758,6 @@ PATH='${path}' exec git "$@"
     expect(await manager.workspaces()).toEqual([]);
     expect(await git(['branch', '--list', 'done'], { cwd: fixture.project, env: gitEnv })).toMatch(
       /done/,
-    );
-    expect((await manager.createWorkspace(project.id, { name: 'next' })).ports).toEqual(
-      created.ports,
     );
   });
 
@@ -922,8 +908,6 @@ describe('a workspace on a branch that exists', { timeout: 40_000 }, () => {
     expect(existsSync(folder('main-again'))).toBe(false);
     expect(existsSync(folder('second'))).toBe(false);
     expect(await refs()).toBe(before);
-    const next = await manager.createWorkspace(project.id, { name: 'next' });
-    expect(next.ports[0]).toBe(first.ports[0]! + 4);
   });
 
   it('leaves nothing behind and keeps the branch when the creation fails', async () => {
@@ -953,7 +937,6 @@ describe('a workspace on a branch that exists', { timeout: 40_000 }, () => {
       name: 'Other',
       branch: { kind: 'existing', name: 'feature/login' },
     });
-    expect(created.ports[0]).toBe(firstPort);
     expect(created.path).toBe(folder('feature-login-2'));
     expect(await readFile(join(folder('feature-login'), 'keep.txt'), 'utf8')).toBe('mine\n');
   });

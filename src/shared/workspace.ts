@@ -78,7 +78,6 @@ export type EnvironmentState =
       readonly exit: ProcessExit;
       readonly missing?: MissingTool;
     }
-  | { readonly phase: 'port-conflict'; readonly since: number; readonly ports: readonly number[] }
   | {
       readonly phase: 'ports-still-bound';
       readonly since: number;
@@ -141,7 +140,7 @@ export interface WorkspaceInfo {
   readonly displayPath: string;
   readonly archived: boolean;
   readonly checkout: CheckoutState;
-  /** The first is its PORT. */
+  /** The first is its PORT: the block its service holds, or else the one Run tries first. */
   readonly ports: readonly number[];
   readonly prepared: boolean;
   readonly environment: EnvironmentState;

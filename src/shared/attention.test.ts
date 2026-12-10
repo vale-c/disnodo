@@ -129,11 +129,6 @@ describe('sessionNeeds and environmentNeeds', () => {
     ['service exit 1', needsOf(exited(1, null)), [['server', 'exit 1']]],
     ['service killed', needsOf(exited(null, 'SIGKILL')), [['server', 'signal SIGKILL']]],
     [
-      'ports in use',
-      needsOf({ phase: 'port-conflict', since: 0, ports: [41000] }),
-      [['server', 'ports in use']],
-    ],
-    [
       'ports held',
       needsOf({ phase: 'ports-still-bound', since: 0, ports: [41000] }),
       [['server', 'ports held']],
@@ -255,8 +250,7 @@ describe('a need names when it arose and which request it is', () => {
     const phases: readonly [EnvironmentState, string][] = [
       [{ phase: 'setup-failed', since: 11, exit: null }, 'setup-failed/11'],
       [{ phase: 'exited', since: 12, exit: { code: 1, signal: null } }, 'exited/12'],
-      [{ phase: 'port-conflict', since: 13, ports: [1] }, 'port-conflict/13'],
-      [{ phase: 'ports-still-bound', since: 14, ports: [1] }, 'ports-still-bound/14'],
+      [{ phase: 'ports-still-bound', since: 13, ports: [1] }, 'ports-still-bound/13'],
     ];
     for (const [environment, tail] of phases) {
       const [need] = needsOf(environment);

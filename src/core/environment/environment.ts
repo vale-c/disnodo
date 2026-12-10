@@ -3,16 +3,16 @@ import { explainMissingTool, type MissingTool } from '@shared/missing-tool';
 import { outputLimit, type EnvironmentState, type OutputSlice } from '@shared/workspace';
 import { OwnedProcess, type ProcessExit } from '../process/owned-process';
 import { copyApprovedFiles, type CopyReport } from './files';
-import type { PortLease } from './leases';
 import { commandNotFound, missingTool, notFoundCommand } from './missing';
 import { ownedListeners, type Listener } from './listeners';
-import { busyPorts } from './ports';
+import { busyPorts, preferredPorts, type PortBlocks, type PortClaim } from './ports';
 import type { ApprovedRecipe } from './recipe';
 
 export interface EnvironmentSpec {
+  readonly workspaceId: string;
   readonly projectRoot: string;
   readonly workspaceRoot: string;
-  readonly lease: PortLease;
+  readonly portBlocks: PortBlocks;
   readonly baseEnv: Readonly<Record<string, string>>;
   readonly onSetupReady?: (recipe: ApprovedRecipe) => void;
   readonly onChange?: () => void;
@@ -28,7 +28,8 @@ export type SetupResult =
 
 export type StartResult =
   | { readonly kind: 'started' | 'already-running' | 'no-run-command' }
-  | { readonly kind: 'port-conflict'; readonly ports: readonly number[] }
+  /** Run never walks around what the last run left behind. */
+  | { readonly kind: 'ports-still-bound'; readonly ports: readonly number[] }
   | { readonly kind: 'not-prepared'; readonly setup: SetupResult };
 
 export type StopResult =
@@ -46,6 +47,8 @@ export class WorkspaceEnvironment {
   readonly #spec: EnvironmentSpec;
   #state: EnvironmentState = { phase: 'idle' };
   #service: OwnedProcess | undefined;
+  /** Held from Run until a stop finds its ports free, so what a run leaves behind is never walked around. */
+  #block: PortClaim | undefined;
   readonly #stopped = new WeakSet<OwnedProcess>();
   readonly #seenPorts = new Set<number>();
   #lifecycle: Promise<unknown> = Promise.resolve();
@@ -63,6 +66,11 @@ export class WorkspaceEnvironment {
 
   get service(): OwnedProcess | undefined {
     return this.#service?.exit === undefined ? this.#service : undefined;
+  }
+
+  /** The first is PORT: the block the service holds, or else the one Run tries first. */
+  get ports(): readonly number[] {
+    return this.#block?.ports ?? preferredPorts(this.#spec.workspaceId);
   }
 
   output(since = 0): OutputSlice {
@@ -171,18 +179,15 @@ export class WorkspaceEnvironment {
 
   async #start(recipe: ApprovedRecipe): Promise<StartResult> {
     if (this.service) return { kind: 'already-running' };
-    const { workspaceRoot, lease } = this.#spec;
+    const { workspaceId, workspaceRoot, portBlocks } = this.#spec;
     if (!recipe.run) return { kind: 'no-run-command' };
     // A service that exited on its own may have left processes in its group.
     await this.#service?.stop();
-    const busy = await busyPorts(lease.ports);
-    if (busy.length > 0) {
-      this.#setState({
-        phase: 'port-conflict',
-        since: this.#heldSince('port-conflict'),
-        ports: busy,
-      });
-      return { kind: 'port-conflict', ports: busy };
+    if (this.#block) {
+      const busy = await busyPorts(this.#block.ports);
+      if (busy.length > 0) return this.#stillBound(busy);
+    } else {
+      this.#block = await portBlocks.claim(workspaceId);
     }
     this.#append(`\n$ ${recipe.run}\n`);
     const service = await OwnedProcess.start({
@@ -226,7 +231,7 @@ export class WorkspaceEnvironment {
 
   /** The best answer stands in for up to `portWaitMs`, since a service may ignore PORT; output cuts a wait short. */
   async #findPage(service: OwnedProcess): Promise<void> {
-    const leased = this.#spec.lease.ports;
+    const block = this.ports;
     let wait = 150;
     let printed = new AbortController();
     let giveUpAt = Infinity;
@@ -242,19 +247,19 @@ export class WorkspaceEnvironment {
       while (looking()) {
         const listeners = await ownedListeners(service.group).catch(() => []);
         for (const listener of listeners) {
-          if (!leased.includes(listener.port)) this.#seenPorts.add(listener.port);
+          if (!block.includes(listener.port)) this.#seenPorts.add(listener.port);
         }
         // Asked all at once, so a socket that never answers delays no other.
         const candidates = listeners.filter(
           (listener) =>
             Date.now() - (notPages.get(listener.port) ?? -Infinity) >= notPageRetryMs &&
-            (rank(listener.port, true, leased) ?? Infinity) < shownRank,
+            (rank(listener.port, true, block) ?? Infinity) < shownRank,
         );
         const answers = await Promise.all(candidates.map(probe));
         for (const answer of answers) {
           if (answer && !answer.page) notPages.set(answer.listener.port, Date.now());
         }
-        const best = bestAnswer(answers, leased);
+        const best = bestAnswer(answers, block);
         const state = this.#state;
         if (
           best &&
@@ -282,6 +287,7 @@ export class WorkspaceEnvironment {
   async #stop(): Promise<StopResult> {
     const service = this.#service;
     if (!service) {
+      this.#release();
       this.#setState({ phase: 'idle' });
       return { kind: 'stopped', escalated: false };
     }
@@ -289,17 +295,11 @@ export class WorkspaceEnvironment {
     if (service.exit === undefined) this.#setState({ phase: 'stopping' });
     const { escalated } = await service.stop();
     this.#keepSeenPorts(await busyPorts([...this.#seenPorts]));
-    const busy = await busyPorts([...this.#spec.lease.ports, ...this.#seenPorts]);
+    const busy = await busyPorts([...this.ports, ...this.#seenPorts]);
     // Forgotten only once its ports are free, so a repeated stop keeps reporting what holds them.
-    if (busy.length > 0) {
-      this.#setState({
-        phase: 'ports-still-bound',
-        since: this.#heldSince('ports-still-bound'),
-        ports: busy,
-      });
-      return { kind: 'ports-still-bound', ports: busy };
-    }
+    if (busy.length > 0) return this.#stillBound(busy);
     this.#service = undefined;
+    this.#release();
     this.#setState({ phase: 'idle' });
     return { kind: 'stopped', escalated };
   }
@@ -323,8 +323,15 @@ export class WorkspaceEnvironment {
     this.#spec.onChange?.();
   }
 
-  #heldSince(phase: 'port-conflict' | 'ports-still-bound'): number {
-    return this.#state.phase === phase ? this.#state.since : Date.now();
+  #stillBound(ports: number[]): { kind: 'ports-still-bound'; ports: number[] } {
+    const since = this.#state.phase === 'ports-still-bound' ? this.#state.since : Date.now();
+    this.#setState({ phase: 'ports-still-bound', since, ports });
+    return { kind: 'ports-still-bound', ports };
+  }
+
+  #release(): void {
+    this.#block?.release();
+    this.#block = undefined;
   }
 
   #append(text: string): void {
@@ -350,14 +357,8 @@ export class WorkspaceEnvironment {
   }
 
   #env(): Record<string, string> {
-    const { baseEnv, lease } = this.#spec;
-    const [first = 0] = lease.ports;
-    return {
-      ...baseEnv,
-      PORT: String(first),
-      DISNODO_PORT_BASE: String(first),
-      DISNODO_PORT_COUNT: String(lease.ports.length),
-    };
+    const [port = 0] = this.ports;
+    return { ...this.#spec.baseEnv, PORT: String(port) };
   }
 }
 
@@ -369,21 +370,21 @@ interface Answer {
 
 const notPage = 1_000;
 
-/** Lowest ranks best: pages, PORT, the rest of the lease, then others. A non-page off the lease is a helper (debugger, emulator). */
-function rank(port: number, page: boolean, leased: readonly number[]): number | undefined {
-  const index = leased.indexOf(port);
+/** Lowest ranks best: pages, PORT, the rest of the block, then others. A non-page off the block is a helper (debugger, emulator). */
+function rank(port: number, page: boolean, block: readonly number[]): number | undefined {
+  const index = block.indexOf(port);
   if (!page && index === -1) return undefined;
-  return (page ? 0 : notPage) + (index === -1 ? leased.length : index);
+  return (page ? 0 : notPage) + (index === -1 ? block.length : index);
 }
 
 function bestAnswer(
   answers: readonly (Answer | null)[],
-  leased: readonly number[],
+  block: readonly number[],
 ): { readonly answer: Answer; readonly rank: number } | null {
   let best: { answer: Answer; rank: number } | null = null;
   for (const answer of answers) {
     if (!answer) continue;
-    const ranked = rank(answer.listener.port, answer.page, leased);
+    const ranked = rank(answer.listener.port, answer.page, block);
     if (ranked === undefined) continue;
     if (
       !best ||
