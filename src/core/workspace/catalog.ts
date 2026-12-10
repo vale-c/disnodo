@@ -4,7 +4,6 @@ import { inTransaction } from '../storage/database';
 
 export interface ProjectRecord {
   readonly id: ProjectId;
-  /** Real path of the repository's main worktree. */
   readonly root: string;
   readonly name: string;
   readonly createdAt: number;
@@ -15,7 +14,6 @@ export interface WorkspaceRecord {
   readonly projectId: ProjectId;
   readonly name: string;
   readonly branch: string;
-  /** Real path of the workspace's worktree. */
   readonly path: string;
   readonly baseCommit: string;
   readonly createdAt: number;
@@ -25,10 +23,8 @@ export interface WorkspaceRecord {
 
 type Row = Record<string, SQLOutputValue>;
 
-/** SQLite's extended result code for a UNIQUE constraint failure. */
 const sqliteConstraintUnique = 2067;
 
-/** Durable projects and workspaces. Rows are parsed here; callers get typed records. */
 export class Catalog {
   readonly #db: DatabaseSync;
 
@@ -45,7 +41,7 @@ export class Catalog {
     return row && toProject(row);
   }
 
-  /** Adds the project, or returns the one already recorded for `root`. */
+  /** Returns the one already recorded for `root`, if any. */
   addProject(project: ProjectRecord): ProjectRecord {
     this.#db
       .prepare(
@@ -57,12 +53,10 @@ export class Catalog {
     return toProject(row);
   }
 
-  /** Forgets the project's own record. Its workspaces must be gone already. */
   deleteProject(id: ProjectId): void {
     this.#db.prepare('DELETE FROM projects WHERE id = ?').run(id);
   }
 
-  /** Every workspace, each project's in the order the user gave them. */
   workspaces(): WorkspaceRecord[] {
     return this.#db.prepare(`SELECT * FROM workspaces ORDER BY ${inOrder}`).all().map(toWorkspace);
   }
@@ -72,10 +66,7 @@ export class Catalog {
     return row && toWorkspace(row);
   }
 
-  /**
-   * Inserts the record after its project's other workspaces, or returns false when its name,
-   * branch or path is taken.
-   */
+  /** Appended after the project's others; false when its name, branch or path is taken. */
   insertWorkspace(workspace: WorkspaceRecord): boolean {
     return unlessTaken(() => {
       this.#db
@@ -100,17 +91,14 @@ export class Catalog {
     });
   }
 
-  /** Changes the name, or returns false when another workspace of the project has it. */
+  /** False when another workspace of the project has the name. */
   renameWorkspace(id: WorkspaceId, name: string): boolean {
     return unlessTaken(() => {
       this.#db.prepare('UPDATE workspaces SET name = ? WHERE id = ?').run(name, id);
     });
   }
 
-  /**
-   * Moves the workspace past the nearest workspace of its project that is not archived, towards
-   * the start or the end. Returns false when there is none that way.
-   */
+  /** Moves past the nearest unarchived workspace of its project; false when there is none that way. */
   moveWorkspace(id: WorkspaceId, towards: 'start' | 'end'): boolean {
     return inTransaction(this.#db, () => {
       const moved = this.workspace(id);
@@ -127,14 +115,13 @@ export class Catalog {
       if (!mover || !other) return false;
       order[from] = other;
       order[to] = mover;
-      // Every place is written, so places that were ever equal come out distinct.
+      // Every place is rewritten, so equal places come out distinct.
       const place = this.#db.prepare('UPDATE workspaces SET position = ? WHERE id = ?');
       for (const [position, row] of order.entries()) place.run(position, text(row, 'id'));
       return true;
     });
   }
 
-  /** Forgets the record; nothing on disk changes. */
   deleteWorkspace(id: WorkspaceId): void {
     this.#db.prepare('DELETE FROM workspaces WHERE id = ?').run(id);
   }
@@ -150,10 +137,8 @@ export class Catalog {
   }
 }
 
-/** A project's workspaces in the user's order. Creation order settles places that are equal. */
 const inOrder = 'project_id, position, created_at, id';
 
-/** Runs a write, or returns false when a UNIQUE constraint refuses it. */
 function unlessTaken(write: () => void): boolean {
   try {
     write();
