@@ -115,12 +115,6 @@ for (const theme of ['light', 'dark'] as const) {
       await expect(page.getByText('style.css').first()).toBeVisible({ timeout: 15_000 });
       await page.waitForTimeout(1000);
       await capture(app, page, join(outputDir, `changes-${theme}.png`));
-
-      await page.keyboard.press(process.platform === 'darwin' ? 'Meta+k' : 'Control+Shift+p');
-      await page.getByRole('dialog').waitFor();
-      await page.waitForTimeout(500);
-      await capture(app, page, join(outputDir, `palette-${theme}.png`));
-      await page.keyboard.press('Escape');
     } finally {
       await launched.close();
       await rm(home, { recursive: true, force: true });
