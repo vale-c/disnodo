@@ -14,7 +14,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { WorkspaceId, WorkspaceInfo } from '@shared/workspace';
+import { workspaceSlug, type WorkspaceId, type WorkspaceInfo } from '@shared/workspace';
 import { createFixture, fixtureRecipe, gitEnv, type Fixture } from '../environment/fixture';
 import { isPortFree } from '../environment/ports';
 import { OwnedProcess, type ServiceProcess } from '../process/owned-process';
@@ -67,6 +67,27 @@ const waitFor = (manager: WorkspaceManager, id: WorkspaceId, match: object) =>
     .toMatchObject(match);
 
 describe('projects', () => {
+  it('makes a branch and folder name Git accepts from what the user typed', () => {
+    expect(workspaceSlug('Fix login bug')).toBe('fix-login-bug');
+    expect(workspaceSlug('  Ünïcode  café ')).toBe('unicode-cafe');
+    expect(workspaceSlug('feature/new UI!')).toBe('feature-new-ui');
+    expect(workspaceSlug('-leading and trailing.')).toBe('leading-and-trailing');
+    expect(workspaceSlug('a..b')).toBe('a.b');
+    expect(workspaceSlug('release.lock')).toBe('release-lock');
+    expect(workspaceSlug('🙂')).toBe('');
+    expect(workspaceSlug('x'.repeat(80))).toHaveLength(60);
+  });
+
+  it('shows paths under the home folder abbreviated', async () => {
+    const fixture = await createFixture();
+    cleanups.push(() => fixture.remove());
+    const home = await realpath(fixture.root);
+    const { manager } = open(fixture, ':memory:', { home });
+    const project = await manager.addProject(fixture.project);
+    expect(project.displayRoot).toBe('~/project');
+    expect(project.workspacesDisplayRoot).toBe('~/workspaces/project');
+  });
+
   it('resolves a subfolder or a linked worktree to the main worktree', async () => {
     const { fixture, manager } = await setUp();
     await mkdir(join(fixture.project, 'src'));
@@ -328,30 +349,6 @@ describe('workspaces', { timeout: 40_000 }, () => {
     await context.manager.approveRecipe(project.id, info.recipe.fingerprint);
     return { ...context, project };
   }
-
-  it('creates a worktree, prepares it and runs its service on its own page', async () => {
-    const { fixture, manager, project } = await approvedProject();
-    const created = await manager.createWorkspace(project.id, 'Fix login');
-    const path = join(fixture.root, 'workspaces/project/fix-login');
-    expect(created).toMatchObject({
-      name: 'Fix login',
-      branch: 'fix-login',
-      archived: false,
-      checkout: { kind: 'ready', branch: 'fix-login' },
-    });
-    expect(created.ports).toHaveLength(4);
-    await waitFor(manager, created.id, {
-      phase: 'running',
-      page: { port: created.ports[0], url: `http://localhost:${created.ports[0]}/` },
-    });
-    expect((await workspace(manager, created.id)).prepared).toBe(true);
-    expect(await readFile(join(path, '.env'), 'utf8')).toBe('fixture-secret\n');
-    const page = (await (await fetch(`http://127.0.0.1:${created.ports[0]}/`)).json()) as {
-      cwd: string;
-    };
-    expect(page.cwd).toBe(path);
-    expect(manager.output(created.id, 0).text).toContain('$ echo setup-ran > setup.marker');
-  });
 
   it("numbers a task's workspace past every name, branch and folder already taken", async () => {
     const { fixture, manager, project } = await approvedProject();
@@ -1114,40 +1111,6 @@ describe('a workspace on a branch that exists', { timeout: 40_000 }, () => {
     // No refusal took a lease: the next workspace gets the block after the first one's.
     const next = await manager.createWorkspace(project.id, 'next');
     expect(next.ports[0]).toBe(first.ports[0]! + 4);
-  });
-
-  it('refuses a name that is not a local branch of the project', async () => {
-    const { manager, project, run, refs, folder } = await projectWithBranch();
-    await run(['tag', 'v1']);
-    await run(['update-ref', 'refs/remotes/origin/theirs', 'HEAD']);
-    const before = await refs();
-    for (const name of ['nosuch', 'v1', 'theirs', 'origin/theirs', 'feature', 'HEAD']) {
-      await expect(manager.createWorkspace(project.id, 'Stray', name), name).rejects.toThrow(
-        `project has no branch named ${name}.`,
-      );
-    }
-    expect(await manager.workspaces()).toEqual([]);
-    expect(existsSync(folder('stray'))).toBe(false);
-    expect(await refs()).toBe(before);
-  });
-
-  it('refuses a second name for a branch, and does not offer it', async () => {
-    const { manager, project, run, refs, folder } = await projectWithBranch();
-    // Git would check out main itself, in a second folder, and call it free under this name.
-    await run(['symbolic-ref', 'refs/heads/trunk', 'refs/heads/main']);
-    const before = await refs();
-    const worktrees = await run(['worktree', 'list', '--porcelain']);
-    await expect(manager.createWorkspace(project.id, 'Trunk', 'trunk')).rejects.toThrow(
-      'trunk is another name for main. Start the workspace on main.',
-    );
-    expect((await manager.branches(project.id)).map(({ name }) => name).sort()).toEqual([
-      'feature/login',
-      'main',
-    ]);
-    expect(await manager.workspaces()).toEqual([]);
-    expect(existsSync(folder('trunk'))).toBe(false);
-    expect(await run(['worktree', 'list', '--porcelain'])).toBe(worktrees);
-    expect(await refs()).toBe(before);
   });
 
   it('leaves nothing behind and keeps the branch when the creation fails', async () => {

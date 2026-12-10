@@ -4,21 +4,11 @@ import { git, listWorktrees } from '../git/git';
 import type { CheckoutState } from '@shared/workspace';
 import { WorkspaceError } from './errors';
 
-export interface RepositoryRoot {
-  /** Real path of the main worktree. */
-  readonly root: string;
-  readonly name: string;
-}
-
-/**
- * Resolves any folder inside a repository, including a linked worktree, to
- * the repository's main worktree. Bare repositories and repositories without
- * a commit are refused: there is nothing to branch a workspace from.
- */
+/** Resolves a folder inside a repository, or a linked worktree, to its main worktree. */
 export async function resolveRepository(
   folder: string,
   env: NodeJS.ProcessEnv,
-): Promise<RepositoryRoot> {
+): Promise<{ root: string; name: string }> {
   const run = (args: readonly string[], cwd = folder) => git(args, { cwd, env });
   try {
     if (!(await stat(folder)).isDirectory()) throw new WorkspaceError(`${folder} is not a folder`);
@@ -46,7 +36,6 @@ export async function resolveRepository(
   return { root, name: basename(root) || root };
 }
 
-/** The branch the main worktree has checked out, or its short commit when detached. */
 export async function currentBase(root: string, env: NodeJS.ProcessEnv): Promise<string> {
   const options = { cwd: root, env };
   try {
@@ -56,12 +45,7 @@ export async function currentBase(root: string, env: NodeJS.ProcessEnv): Promise
   }
 }
 
-/**
- * Each workspace path's checkout, as the project's worktree list and the
- * filesystem report it. Git locks a worktree as "initializing" until its
- * add completes, so a creation that died midway shows as incomplete. Git
- * lists real paths, so a path through a symlink is matched by its own.
- */
+/** Git locks a worktree as "initializing" until its add completes, so a creation that died midway is incomplete. */
 export async function observeCheckouts(
   projectRoot: string,
   paths: readonly string[],
@@ -72,6 +56,7 @@ export async function observeCheckouts(
   );
   const states = new Map<string, CheckoutState>();
   for (const path of paths) {
+    // Git lists real paths.
     const entry = byPath.get(await realpath(path).catch(() => path));
     const exists = await isDirectory(path);
     if (!entry || entry.prunable) {
