@@ -313,7 +313,6 @@ export function defaultShell(
   env: NodeJS.ProcessEnv,
   platform: NodeJS.Platform,
 ): { file: string; args: string[] } {
-  if (platform === 'win32') return { file: env['COMSPEC'] ?? 'powershell.exe', args: [] };
   const file = env['SHELL'] ?? (platform === 'darwin' ? '/bin/zsh' : '/bin/bash');
   // GUI apps on macOS do not inherit the profile's environment otherwise.
   return { file, args: platform === 'darwin' ? ['-l'] : [] };

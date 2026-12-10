@@ -110,8 +110,6 @@ export function registerTerminalBridge(
     attempt(async () => {
       if (request.install !== undefined && (request.agent !== undefined || resume !== undefined))
         throw new Error('An install runs on its own.');
-      if (request.install !== undefined && process.platform === 'win32')
-        throw new Error('Installing agents from Disnodo works on macOS and Linux only.');
       if (resume === undefined) return await host.create(await launch(request));
       const past = host.list().find(({ id }) => id === resume);
       if (

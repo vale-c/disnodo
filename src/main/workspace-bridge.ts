@@ -347,10 +347,7 @@ export function registerWorkspaceBridge(router: IpcRouter, options: WorkspaceBri
   router.handle(ipc.workspaces.diagnoseAgents, schemas.diagnose, ([again = false]) => {
     if (again) diagnosis = undefined;
     diagnosis ??= (again ? options.rereadEnvironment() : options.environment()).then(
-      async (env) => ({
-        providers: await diagnoseProviders(env),
-        delegation: process.platform !== 'win32',
-      }),
+      async (env) => ({ providers: await diagnoseProviders(env) }),
     );
     return diagnosis;
   });

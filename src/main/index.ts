@@ -71,7 +71,7 @@ function openMainWindow(
     minHeight: 480,
     show: false,
     title: 'Disnodo',
-    // macOS and Windows take the icon from the packaged app; Linux takes it from the window.
+    // macOS takes the icon from the packaged app; Linux takes it from the window.
     ...(process.platform === 'linux' ? { icon } : {}),
     autoHideMenuBar: true,
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#16171a' : '#f2f3f6',
@@ -172,13 +172,11 @@ if (!app.requestSingleInstanceLock()) {
 
   // Tools installed through shell profiles resolve as in the user's terminal.
   const readEnvironment = () =>
-    process.platform === 'win32'
-      ? Promise.resolve(process.env)
-      : loginShellEnvironment({
-          shell: defaultShell(process.env, process.platform).file,
-          base: process.env,
-          nodePath: process.execPath,
-        });
+    loginShellEnvironment({
+      shell: defaultShell(process.env, process.platform).file,
+      base: process.env,
+      nodePath: process.execPath,
+    });
   let environment = readEnvironment();
   let terminals: TerminalHost | undefined;
   let manager: WorkspaceManager | undefined;
@@ -299,9 +297,7 @@ if (!app.requestSingleInstanceLock()) {
         cwd,
         size,
         baseEnv,
-        ...(delegation && {
-          env: delegation.envFor({ workspaceId, sessionId: id, succeeds }, baseEnv['PATH']),
-        }),
+        env: delegation.envFor({ workspaceId, sessionId: id, succeeds }, baseEnv['PATH']),
         ...(agent === undefined
           ? {}
           : {
@@ -327,30 +323,26 @@ if (!app.requestSingleInstanceLock()) {
             }),
       };
     };
-    // Windows sockets are named pipes.
-    const delegation =
-      process.platform === 'win32'
-        ? undefined
-        : new Delegation({
-            dir: app.getPath('userData'),
-            cliPath: join(import.meta.dirname, 'cli.js'),
-            host,
-            manager: workspaces,
-            store: new KeptDelegations(db),
-            launch,
-            defaultAgent: () => {
-              const chosen = preferences.get('agent');
-              // A retired agent no longer starts, so its old choice falls back too.
-              return chosen !== undefined && isAgentId(chosen) && !agentProvider(chosen).retired
-                ? chosen
-                : 'claude';
-            },
-          });
-    void delegation?.start().catch((error: unknown) => {
+    const delegation = new Delegation({
+      dir: app.getPath('userData'),
+      cliPath: join(import.meta.dirname, 'cli.js'),
+      host,
+      manager: workspaces,
+      store: new KeptDelegations(db),
+      launch,
+      defaultAgent: () => {
+        const chosen = preferences.get('agent');
+        // A retired agent no longer starts, so its old choice falls back too.
+        return chosen !== undefined && isAgentId(chosen) && !agentProvider(chosen).retired
+          ? chosen
+          : 'claude';
+      },
+    });
+    void delegation.start().catch((error: unknown) => {
       console.error('[delegation] the control socket did not open', error);
     });
     app.on('will-quit', () => {
-      delegation?.dispose();
+      delegation.dispose();
     });
     const terminalBridge = registerTerminalBridge(router, host, launch);
     registerWorkspaceBridge(router, {
