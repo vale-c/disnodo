@@ -18,16 +18,10 @@ type Load =
 interface PullRequestFeedbackProps {
   readonly workspaceId: WorkspaceId;
   readonly kind: Feedback['kind'];
-  /** The state word the popover opens from, such as "checks fail". */
   readonly label: string;
-  /** Gives the text to the workspace's agent; false when no agent can take it. */
   readonly onSend: (text: string, subject: string) => Promise<boolean>;
 }
 
-/**
- * A pull request's state word that opens to what the agent would get: the failed checks with
- * the ends of their logs, or the review comments nobody resolved. Send hands it over.
- */
 export function PullRequestFeedback({
   workspaceId,
   kind,
@@ -37,7 +31,7 @@ export function PullRequestFeedback({
   const api = window.disnodo.workspaces;
   const [open, setOpen] = useState(false);
   const [load, setLoad] = useState<Load>({ phase: 'loading' });
-  // Each opening reads afresh; a read an earlier opening started is dropped.
+  // A read an earlier opening started is dropped.
   const reads = useRef(0);
 
   const read = async () => {

@@ -15,16 +15,13 @@ interface ChangesViewProps {
   readonly state: ChangesState;
   readonly diffStyle: DiffStyle;
   readonly review: Review;
-  /** A file to scroll to, open, once its diff is on screen. */
   readonly reveal?: string | undefined;
   readonly onRevealed?: () => void;
-  /** Sends the review to the workspace's agent; false when there is no agent to take it. */
   readonly onSend: (text: string) => Promise<boolean>;
-  /** Puts a file back as it is on the base branch; answers Git's error when it could not. */
+  /** Answers Git's error when the file could not be put back. */
   readonly onDiscard: (path: string) => Promise<string | undefined>;
 }
 
-/** The workspace's work against its base branch: a list of files, then each file's diff. */
 export function ChangesView(props: ChangesViewProps) {
   const { state } = props;
   if (state.kind === 'loading') return <div className={styles.empty} />;
@@ -47,7 +44,6 @@ export function ChangesView(props: ChangesViewProps) {
   return <Changes {...props} changes={changes} />;
 }
 
-/** Lines a comment is being written on. */
 interface Draft {
   readonly path: string;
   readonly side: Side;
@@ -66,7 +62,6 @@ function Changes({
   onSend,
   onDiscard,
 }: ChangesViewProps & { readonly changes: WorkspaceChanges }) {
-  /** The file whose discard is being asked about, and Git's refusal if it came. */
   const [discarding, setDiscarding] = useState<{ path: string; error?: string }>();
   const [draft, setDraft] = useState<Draft>();
   const { palette } = usePalette();
@@ -86,14 +81,14 @@ function Changes({
   }, [diffs]);
   const comments = review.comments;
 
-  // A file asked for from elsewhere opens, even a reviewed one, and comes into view.
+  // A file asked for from elsewhere opens, even a reviewed one.
   const [revealed, setRevealed] = useState<string>();
   if (reveal !== revealed) {
     setRevealed(reveal);
     if (reveal) {
       setCollapsed((previous) => {
         const next = new Set(previous);
-        // A reviewed file is folded unless the set names it; any other, unless the set does.
+        // `collapsed` inverts for a reviewed file: it is folded unless named.
         if (review.isReviewed(reveal, signatures.get(reveal) ?? '')) next.add(reveal);
         else next.delete(reveal);
         return next;
@@ -147,7 +142,6 @@ function Changes({
           </Button>
         </div>
       )}
-      {/* One file's diff header already names it; the index earns its place from two. */}
       {changes.files.length > 1 && (
         <ul className={styles.files} aria-label="Changed files">
           {changes.files.map((file) => (
@@ -179,7 +173,6 @@ function Changes({
         const diff = diffs.get(file.path);
         const fileSignature = signatures.get(file.path) ?? '';
         const reviewed = review.isReviewed(file.path, fileSignature);
-        // A reviewed file folds away until it changes again or is opened.
         const open = reviewed ? collapsed.has(file.path) : !collapsed.has(file.path);
         return (
           <section
@@ -417,7 +410,6 @@ function DraftNote({
   );
 }
 
-/** What discarding a file loses and what it keeps, in a sentence. */
 function discardQuestion(file: ChangedFile, base: string): string {
   const lines = [
     file.additions ? `${file.additions} added` : '',

@@ -16,7 +16,6 @@ import styles from './FilesView.module.css';
 
 type TextContent = Extract<FileContent, { kind: 'text' }>;
 
-/** The file on disk: its text and the version a save must still find there. */
 interface OnDisk {
   readonly text: string;
   readonly version: string;
@@ -25,7 +24,6 @@ interface OnDisk {
 interface FileEditorProps {
   readonly workspaceId: WorkspaceId;
   readonly path: string;
-  /** The file as last read from disk; it moves on when an agent writes it. */
   readonly content: TextContent;
   readonly status: ChangedFile['status'] | undefined;
   readonly onBack: () => void;
@@ -35,34 +33,24 @@ interface FileEditorProps {
 const saveLabel = platform === 'darwin' ? '⌘S' : 'Ctrl+S';
 const api = window.disnodo.workspaces;
 
-/**
- * One file, editable. Saving is explicit and conditional: it writes only over the version the
- * edits began from. While there are no edits, an agent's writes show as they land; once there
- * are, a write on disk stops the save and asks which text to keep.
- */
+/** A save writes only over the version the edits began from; a newer one on disk asks which to keep. */
 export default function FileEditor(props: FileEditorProps) {
   const { workspaceId, path, content } = props;
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView>(undefined);
-  /** What the edits start from; a save compares against it. */
   const base = useRef<OnDisk>(undefined);
-  /**
-   * Versions a save replaced. A read that began before the save may still return one, so it is
-   * ignored until a read returns the saved version; after that the same bytes are a real write.
-   */
+  // A read that began before a save may still return the version the save replaced.
   const replaced = useRef(new Set<string>());
   const saving = useRef(false);
   const [unsaved, setUnsaved] = useState(false);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string>();
-  /** The disk's text, when it moved on under unsaved edits. */
   const [conflict, setConflict] = useState<OnDisk>();
   const conflictRef = useRef<OnDisk>(undefined);
   const readOnly = content.readOnly;
   const handlers = useRef<EditorHandlers>({ save: () => false, back: () => false });
 
   const textOf = (editor: EditorView) => editor.state.sliceDoc();
-  /** Keeps the unsaved state, and the draft that outlives this editor, in step with the text. */
   const remember = (text: string) => {
     const from = base.current;
     if (!from) return;
@@ -89,7 +77,6 @@ export default function FileEditor(props: FileEditorProps) {
         return;
       }
       if (result.value.kind === 'conflict') {
-        // Someone else wrote the file first: show what is there now and let the developer choose.
         const fresh = await api.readFile(workspaceId, path);
         if (fresh.ok && fresh.value.kind === 'text') {
           setConflict({ text: fresh.value.text, version: fresh.value.version });
@@ -100,7 +87,7 @@ export default function FileEditor(props: FileEditorProps) {
       }
       replaced.current.add(from.version);
       moveBase({ text, version: result.value.version });
-      // A read that landed during the save may have shown this very version as someone else's.
+      // A read during the save may have shown this version as someone else's.
       const saved = result.value.version;
       setConflict((shown) => (shown?.version === saved ? undefined : shown));
       remember(textOf(editor));
@@ -109,7 +96,6 @@ export default function FileEditor(props: FileEditorProps) {
       setBusy(false);
     }
   };
-  // The editor's keys call the latest handlers, which close over this render.
   useLayoutEffect(() => {
     conflictRef.current = conflict;
     handlers.current = {
@@ -156,15 +142,13 @@ export default function FileEditor(props: FileEditorProps) {
     });
     return () => {
       current = false;
-      // The draft is already kept, so leaving loses nothing.
       editor.destroy();
       view.current = undefined;
     };
-    // The editor is made once per file; later reads arrive through the effect below.
+    // Made once per file; later reads arrive through the effect below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // A new read of the disk: follow it when there are no edits, or hold it beside them.
   useEffect(() => {
     const editor = view.current;
     const from = base.current;
@@ -180,7 +164,6 @@ export default function FileEditor(props: FileEditorProps) {
     const disk = { text: content.text, version: content.version };
     const text = textOf(editor);
     if (text === disk.text) {
-      // The disk already says what the editor does.
       moveBase(disk);
       setConflict(undefined);
       remember(text);
@@ -208,7 +191,6 @@ export default function FileEditor(props: FileEditorProps) {
   const keepMine = () => {
     const editor = view.current;
     if (!editor || !conflict) return;
-    // The next save overwrites what is on disk now, by the developer's choice.
     moveBase(conflict);
     setConflict(undefined);
     remember(textOf(editor));
@@ -278,9 +260,9 @@ export default function FileEditor(props: FileEditorProps) {
   );
 }
 
-/** Replaces only the lines that differ, outside undo, so the cursor and scroll stay put. */
+/** Replaces only the differing lines, outside undo, so the cursor and scroll stay put. */
 function replaceQuietly(editor: EditorView, next: string): void {
-  // Compared line by line, so the file's own line ending never enters the comparison.
+  // The file's own line ending never enters the comparison.
   const now = editor.state.doc.toString();
   const target = next.replaceAll('\r\n', '\n');
   let start = 0;
@@ -294,7 +276,7 @@ function replaceQuietly(editor: EditorView, next: string): void {
     changes: {
       from: start,
       to: now.length - end,
-      // Lines, not a string, so the editor keeps its own line ending whatever it is.
+      // Lines, so the editor keeps its own line ending.
       insert: Text.of(target.slice(start, target.length - end).split('\n')),
     },
     annotations: Transaction.addToHistory.of(false),

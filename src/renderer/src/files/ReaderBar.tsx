@@ -7,20 +7,27 @@ import styles from './FilesView.module.css';
 export const nameOf = (path: string) => path.slice(path.lastIndexOf('/') + 1);
 export const folderOf = (path: string) => path.slice(0, path.lastIndexOf('/') + 1);
 
+export function UnsavedDot() {
+  return (
+    <span
+      className={styles.unsaved}
+      role="img"
+      aria-label="Unsaved changes"
+      title="Unsaved changes"
+    />
+  );
+}
+
 interface ReaderBarProps {
   readonly path: string;
   readonly status: ChangedFile['status'] | undefined;
-  /** Edits to the file that are not saved. */
   readonly unsaved?: boolean;
-  /** Takes the keyboard when nothing else in the file view can. */
   readonly autoFocus?: boolean;
   readonly onBack: () => void;
   readonly onShowChange: (path: string) => void;
-  /** The file's own controls, before View change. */
   readonly children?: ReactNode;
 }
 
-/** The open file's row: the way back, its path, and what can be done with it. */
 export function ReaderBar(props: ReaderBarProps) {
   const { path, status } = props;
   return (
@@ -41,14 +48,7 @@ export function ReaderBar(props: ReaderBarProps) {
       <span className={styles.path} title={path}>
         <span className={styles.pathFolder}>{folderOf(path)}</span>
         <span className={styles.pathName}>{nameOf(path)}</span>
-        {props.unsaved && (
-          <span
-            className={styles.unsaved}
-            role="img"
-            aria-label="Unsaved changes"
-            title="Unsaved changes"
-          />
-        )}
+        {props.unsaved && <UnsavedDot />}
       </span>
       {props.children}
       {status && (
