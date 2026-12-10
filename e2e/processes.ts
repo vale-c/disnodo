@@ -57,10 +57,7 @@ export const runtimePid = (userDataDir: string) =>
     }
   ).pid;
 
-/**
- * Ends what a test left of this folder's runtime. SIGTERM first, so a packaged runtime unmounts
- * its AppImage copy instead of leaving the mount stale.
- */
+/** SIGTERM first, so a packaged runtime unmounts its AppImage copy instead of leaving the mount stale. */
 export async function killRuntimes(userDataDir: string): Promise<void> {
   const signal = (name: NodeJS.Signals) => {
     for (const pid of runtimesFor(userDataDir)) {
