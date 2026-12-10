@@ -17,7 +17,7 @@ interface TerminalPaneProps {
   readonly seen: ReadonlySet<string>;
   readonly context: string | undefined;
   readonly focusRequest: number;
-  readonly docket: Pick<Docket, 'blocked' | 'ready'>;
+  readonly docket: Docket;
   readonly onNext: () => void;
   readonly onFocusTerminal: () => void;
   readonly onOpenLink: (address: string) => void;

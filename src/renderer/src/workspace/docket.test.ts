@@ -4,6 +4,7 @@ import type { TerminalSessionId } from '@shared/terminal';
 import type { ProjectId, WorkspaceId, WorkspaceInfo } from '@shared/workspace';
 import {
   atPlace,
+  docketCount,
   docketOf,
   nextRequest,
   requestsAt,
@@ -91,18 +92,19 @@ describe('docketOf', () => {
     ]);
     expect(line.map(({ key, workspaceId }) => [key, workspaceId])).toEqual([['a1', 'a']]);
   });
+});
 
-  it('counts blocked and ready requests', () => {
-    const docket = docketOf([
-      row('a', need('a1', 'approve', 1, 's1'), need('a2', 'result', 2, 's1')),
-      row('b', need('b2', 'server', 4)),
-    ]);
-    expect(docket.line).toHaveLength(3);
-    expect([docket.blocked, docket.ready]).toEqual([1, 2]);
-  });
-
-  it('is empty for no rows', () => {
-    expect(docketOf([])).toEqual({ line: [], blocked: 0, ready: 0 });
+describe('docketCount', () => {
+  it('counts every request at the level of the most urgent', () => {
+    const count = (...rows: DocketRow[]) => docketCount(docketOf(rows));
+    expect(
+      count(row('a', need('a1', 'result', 1, 's1')), row('b', need('b1', 'approve', 9))),
+    ).toEqual({ level: 'blocked', count: 2 });
+    expect(count(row('a', need('a1', 'result', 1, 's1'), need('a2', 'error', 2, 's1')))).toEqual({
+      level: 'ready',
+      count: 2,
+    });
+    expect(count()).toBeUndefined();
   });
 });
 
