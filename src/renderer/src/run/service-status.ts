@@ -73,7 +73,6 @@ export function recipeNeedsReview(recipe: ProjectInfo['recipe'] | undefined): bo
   return recipe?.kind === 'invalid' || (recipe?.kind === 'unapproved' && recipe.changed);
 }
 
-/** Whole seconds since `since`, ticking while it is set. */
 export function useElapsed(since: number | undefined): number {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
