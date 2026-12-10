@@ -19,6 +19,8 @@ const maxOutputBacklog = 4 * 1024 * 1024;
 
 const skippedNotice = '\n[Disnodo skipped output it could not show in time]\n';
 const finalOutputBytes = 16 * 1024;
+/** A connection that has not said hello by then is dropped. */
+const helloMs = 5_000;
 
 interface HostedService {
   readonly id: string;
@@ -122,6 +124,9 @@ export class RuntimeServer {
       socket.end();
       socket.destroy();
     };
+    const helloTimer = setTimeout(() => {
+      if (!controller) socket.destroy();
+    }, helloMs);
     socket.on(
       'data',
       lineReader(
@@ -166,6 +171,7 @@ export class RuntimeServer {
     );
     socket.on('error', () => undefined);
     socket.on('close', () => {
+      clearTimeout(helloTimer);
       if (controller && this.#controller === controller) {
         controller.detachAll();
         this.#controller = undefined;
