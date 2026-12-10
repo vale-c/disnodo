@@ -18,7 +18,6 @@ import { originOf } from '@shared/origin';
 import type { CommandResult } from '@shared/ipc';
 import { localAddress, type PreviewState, type ViewportFrame } from '@shared/preview';
 import type {
-  ChangedFile,
   ChangeSummary,
   EnvironmentState,
   ProjectInfo,
@@ -104,13 +103,12 @@ export function RunPane(props: RunPaneProps) {
   const showsPage = browsing && view === 'page' && tab === 'preview';
   const changes = useChanges(tab !== 'preview' ? workspace.id : undefined);
   const review = useReview(workspace.id);
-  const changed = useMemo(() => {
-    const byPath = new Map<string, ChangedFile['status']>();
-    if (changes.kind === 'ready') {
-      for (const file of changes.changes.files) byPath.set(file.path, file.status);
-    }
-    return byPath;
-  }, [changes]);
+  const current = changes.kind === 'ready' ? changes.value : undefined;
+  const summary = current ?? props.changeSummary;
+  const changed = useMemo(
+    () => new Map(current?.files.map((file) => [file.path, file.status] as const)),
+    [current],
+  );
   const pageErrors = showsPage ? (preview?.errors ?? []) : [];
   const inspect = showsPage ? (preview?.inspect ?? off) : off;
   const inspectable = showsPage && !preview?.error;
@@ -161,8 +159,6 @@ export function RunPane(props: RunPaneProps) {
     reviewing: recipeNeedsAttention,
     elapsed,
   });
-  const fileCount =
-    changes.kind === 'ready' ? changes.changes.fileCount : props.changeSummary?.fileCount;
   const service = serviceState(environment).glyph;
   const previewGlyph = recipeNeedsAttention
     ? 'attention'
@@ -220,8 +216,8 @@ export function RunPane(props: RunPaneProps) {
               }}
             >
               {tabTitles[each]}
-              {each === 'changes' && fileCount !== undefined && fileCount > 0 && (
-                <span className={styles.count}>{fileCount}</span>
+              {each === 'changes' && summary && summary.fileCount > 0 && (
+                <span className={styles.count}>{summary.fileCount}</span>
               )}
               {each === 'preview' && previewGlyph && (
                 <Glyph state={previewGlyph} label={status.label} />
@@ -230,14 +226,11 @@ export function RunPane(props: RunPaneProps) {
           ))}
         </div>
         <span className={styles.spacer} />
-        {tab === 'changes' && changes.kind === 'ready' && changes.changes.fileCount > 0 && (
+        {tab === 'changes' && current && current.fileCount > 0 && (
           <>
             <span className={styles.changeSummary}>
-              <LineCounts
-                additions={changes.changes.additions}
-                deletions={changes.changes.deletions}
-              />
-              <span className={styles.against}>vs {changes.changes.base}</span>
+              <LineCounts additions={current.additions} deletions={current.deletions} />
+              <span className={styles.against}>vs {current.base}</span>
             </span>
             <IconButton
               label={props.diffStyle === 'unified' ? 'Show side by side' : 'Show unified'}
@@ -261,7 +254,7 @@ export function RunPane(props: RunPaneProps) {
       {tab === undefined && (
         <DockLauncher
           workspace={workspace}
-          changes={changes.kind === 'ready' ? changes.changes : props.changeSummary}
+          changes={summary}
           browser={status}
           terminal={props.terminalLine}
           onOpen={props.onTabChange}

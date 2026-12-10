@@ -1,5 +1,6 @@
 import { Popover } from '@base-ui/react/popover';
 import { useRef, useState } from 'react';
+import type { CommandResult } from '@shared/ipc';
 import type { PullRequestFailures, PullRequestReview, WorkspaceId } from '@shared/workspace';
 import { Button } from '../ui/Button';
 import { formatFailures, formatPullRequestReview } from './review';
@@ -37,23 +38,11 @@ export function PullRequestFeedback({
   const read = async () => {
     const at = ++reads.current;
     setLoad({ phase: 'loading' });
-    if (kind === 'failures') {
-      const result = await api.pullRequestFailures(workspaceId);
-      if (at !== reads.current) return;
-      setLoad(
-        result.ok
-          ? { phase: 'ready', feedback: { kind, value: result.value } }
-          : { phase: 'failed', error: result.error },
-      );
-    } else {
-      const result = await api.pullRequestReview(workspaceId);
-      if (at !== reads.current) return;
-      setLoad(
-        result.ok
-          ? { phase: 'ready', feedback: { kind, value: result.value } }
-          : { phase: 'failed', error: result.error },
-      );
-    }
+    const next =
+      kind === 'failures'
+        ? loaded(await api.pullRequestFailures(workspaceId), (value) => ({ kind, value }))
+        : loaded(await api.pullRequestReview(workspaceId), (value) => ({ kind, value }));
+    if (at === reads.current) setLoad(next);
   };
 
   const feedback = load.phase === 'ready' ? load.feedback : null;
@@ -162,6 +151,12 @@ export function PullRequestFeedback({
       </Popover.Portal>
     </Popover.Root>
   );
+}
+
+function loaded<T>(result: CommandResult<T>, feedback: (value: T) => Feedback): Load {
+  return result.ok
+    ? { phase: 'ready', feedback: feedback(result.value) }
+    : { phase: 'failed', error: result.error };
 }
 
 function title(kind: Feedback['kind'], load: Load, count: number): string {
