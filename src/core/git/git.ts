@@ -117,15 +117,20 @@ export class AlreadyExists extends Error {
 interface LocalBranch {
   readonly name: string;
   readonly commit: string;
+  /** Committer date of its commit, in epoch milliseconds. */
+  readonly date: number;
   readonly worktree: string | undefined;
   /** Set when this name is a symbolic ref to another branch. */
   readonly aliasOf: string | undefined;
 }
 
 const heads = 'refs/heads/';
+const remotes = 'refs/remotes/';
 
-async function readBranches(
+/** Newest commit first; `pattern` is a ref or a folder of refs under `prefix`. */
+async function readRefs(
   repository: string,
+  prefix: string,
   pattern: string,
   options: Omit<GitOptions, 'cwd'>,
   limit?: number,
@@ -136,28 +141,36 @@ async function readBranches(
       '--sort=-committerdate',
       ...(limit === undefined ? [] : [`--count=${String(limit)}`]),
       // NUL separators: a worktree's path may hold any other character.
-      '--format=%(refname)%00%(objectname)%00%(worktreepath)%00%(symref)%00',
+      '--format=%(refname)%00%(objectname)%00%(committerdate:unix)%00%(worktreepath)%00%(symref)%00',
       pattern,
     ],
     { ...options, cwd: repository },
   );
   const fields = output.split('\0');
   const branches: LocalBranch[] = [];
-  for (let index = 0; index + 3 < fields.length; index += 4) {
+  for (let index = 0; index + 4 < fields.length; index += 5) {
     // Git's newline after each record lands before the next name.
     const ref = (fields[index] ?? '').replace(/^\n/, '');
-    const worktree = fields[index + 2];
-    const symref = fields[index + 3];
-    if (!ref.startsWith(heads)) continue;
+    const worktree = fields[index + 3];
+    const symref = fields[index + 4];
+    if (!ref.startsWith(prefix)) continue;
     branches.push({
-      name: ref.slice(heads.length),
+      name: ref.slice(prefix.length),
       commit: fields[index + 1] ?? '',
+      date: Number(fields[index + 2] ?? 0) * 1000,
       worktree: worktree === '' ? undefined : worktree,
       aliasOf: symref === '' ? undefined : symref,
     });
   }
   return branches;
 }
+
+const readBranches = (
+  repository: string,
+  pattern: string,
+  options: Omit<GitOptions, 'cwd'>,
+  limit?: number,
+) => readRefs(repository, heads, pattern, options, limit);
 
 export async function listBranches(
   repository: string,
@@ -166,6 +179,32 @@ export async function listBranches(
   const { limit, ...gitOptions } = options;
   const read = await readBranches(repository, 'refs/heads', gitOptions, limit);
   return read.filter((branch) => branch.aliasOf === undefined);
+}
+
+export interface RemoteBranch {
+  /** With its remote: `origin/fix`. */
+  readonly name: string;
+  readonly remote: string;
+  readonly commit: string;
+  readonly date: number;
+}
+
+/** What `git fetch` last saw; this never fetches. Skips `origin/HEAD`. */
+export async function listRemoteBranches(
+  repository: string,
+  options: Omit<GitOptions, 'cwd'> & { readonly limit?: number } = {},
+): Promise<RemoteBranch[]> {
+  const { limit, ...gitOptions } = options;
+  const names = (await git(['remote'], { ...gitOptions, cwd: repository }))
+    .split('\n')
+    .filter(Boolean)
+    // Longest first, so a remote named `a/b` wins over `a`.
+    .sort((a, b) => b.length - a.length);
+  const read = await readRefs(repository, remotes, 'refs/remotes', gitOptions, limit);
+  return read.flatMap(({ name, commit, date, aliasOf }) => {
+    const remote = names.find((each) => name.startsWith(`${each}/`));
+    return aliasOf === undefined && remote !== undefined ? [{ name, remote, commit, date }] : [];
+  });
 }
 
 export const branchName = (ref: string): string =>

@@ -617,6 +617,7 @@ describe('kept sessions', () => {
       createdAt: 2,
       archivedAt: null,
       setupFingerprint: null,
+      named: true,
     });
     return new KeptSessions(db);
   }

@@ -450,13 +450,19 @@ describe('local branches', { timeout: 30_000 }, () => {
     await run(['branch', 'latest', later.trim()]);
     const commitOf = async (name: string) => (await run(['rev-parse', name])).trim();
     const listed = await listBranches(fixture.project, { env: gitEnv });
-    const latest = { name: 'latest', commit: later.trim(), worktree: undefined };
+    const latest = {
+      name: 'latest',
+      commit: later.trim(),
+      date: Date.parse('2035-01-01T00:00:00Z'),
+      worktree: undefined,
+    };
     expect(listed[0]).toEqual(latest);
+    const at = expect.any(Number) as number;
     expect([...listed].sort((a, b) => a.name.localeCompare(b.name))).toEqual([
-      { name: 'busy', commit: await commitOf('busy'), worktree: elsewhere },
+      { name: 'busy', commit: await commitOf('busy'), date: at, worktree: elsewhere },
       latest,
-      { name: 'main', commit: await commitOf('main'), worktree: fixture.project },
-      { name: 'victim', commit: await commitOf('victim'), worktree: undefined },
+      { name: 'main', commit: await commitOf('main'), date: at, worktree: fixture.project },
+      { name: 'victim', commit: await commitOf('victim'), date: at, worktree: undefined },
     ]);
     expect(await listBranches(fixture.project, { env: gitEnv, limit: 1 })).toEqual([latest]);
   });

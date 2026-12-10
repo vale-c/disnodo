@@ -68,6 +68,8 @@ const migrations: readonly string[] = [
      succeeds TEXT,
      created_at INTEGER NOT NULL
    );`,
+  // 0 while the name is one Disnodo made up. Existing names count as chosen, so none is replaced.
+  `ALTER TABLE workspaces ADD COLUMN named INTEGER NOT NULL DEFAULT 1;`,
 ];
 
 export const schemaVersion = migrations.length;

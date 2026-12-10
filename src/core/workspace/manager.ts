@@ -28,6 +28,7 @@ import {
   type FileContent,
   type FileSave,
   type WorkspaceInfo,
+  type WorkspaceRequest,
   type PullRequestFailures,
   type PullRequestReview,
   type ShipState,
@@ -67,6 +68,7 @@ import {
   findBranch,
   git,
   listBranches,
+  listRemoteBranches,
   listWorktrees,
   type WorktreeEntry,
 } from '../git/git';
@@ -94,6 +96,11 @@ export interface WorkspaceManagerOptions {
 const rename = 'Give the workspace another name.';
 const branchLimit = 500;
 const numberedLimit = 20;
+
+type Part = 'name' | 'branch' | 'folder';
+
+const numberedSlug = (slug: string, count: number) =>
+  count === 0 ? slug : `${slug.slice(0, 50).replace(/[-.]+$/, '')}-${String(count + 1)}`;
 
 type Closing = 'archived' | 'forgotten' | 'deleted';
 
@@ -303,13 +310,31 @@ export class WorkspaceManager {
     const project = this.#project(projectId);
     if (await isGone(project.root)) throw new WorkspaceError(this.#goneMessage(project));
     const env = await this.#gitEnv;
-    const listed = await listBranches(project.root, { env, limit: branchLimit });
-    const holderOf = await this.#holders(project, env);
-    return listed.map(({ name, commit, worktree }) => ({
-      name,
-      commit: commit.slice(0, 7),
-      holder: worktree === undefined ? null : holderOf(worktree),
-    }));
+    const [listed, remote, holderOf] = await Promise.all([
+      listBranches(project.root, { env, limit: branchLimit }),
+      listRemoteBranches(project.root, { env, limit: branchLimit }),
+      this.#holders(project, env),
+    ]);
+    const local = new Set(listed.map((branch) => branch.name));
+    return [
+      ...listed.map(({ name, commit, date, worktree }) => ({
+        name,
+        commit: commit.slice(0, 7),
+        date,
+        holder: worktree === undefined ? null : holderOf(worktree),
+        remote: null,
+      })),
+      // One with a local branch of its name is reached through that branch.
+      ...remote
+        .filter((branch) => !local.has(branch.name.slice(branch.remote.length + 1)))
+        .map(({ name, commit, date, remote: from }) => ({
+          name,
+          commit: commit.slice(0, 7),
+          date,
+          holder: null,
+          remote: from,
+        })),
+    ];
   }
 
   async #holders(
@@ -356,79 +381,89 @@ export class WorkspaceManager {
     return branch.commit;
   }
 
-  #takenMessage(project: ProjectRecord, record: WorkspaceRecord, existing: boolean): string {
+  #clash(record: WorkspaceRecord): Part {
     const others = this.#catalog.workspaces();
     const siblings = others.filter((other) => other.projectId === record.projectId);
-    const onBranch = siblings.find((other) => other.branch === record.branch);
-    const inFolder = others.find((other) => other.path === record.path);
-    const folder = displayPath(record.path, this.#options.home);
-    const folderTaken = `${inFolder?.name ?? 'Another workspace'} has the folder ${folder}. ${rename}`;
-    if (!existing) {
-      // A renamed workspace keeps its branch and folder, so its name no longer says it holds them.
-      const renamed = (other: WorkspaceRecord) => workspaceSlug(other.name) !== record.branch;
-      if (onBranch && renamed(onBranch)) {
-        return `${onBranch.name} already uses the branch ${record.branch} in ${project.name}. ${rename}`;
-      }
-      if (!onBranch && inFolder && renamed(inFolder)) return folderTaken;
-      return `A workspace named ${record.branch} already exists in ${project.name}. ${rename}`;
-    }
-    if (siblings.some((other) => other.name === record.name)) {
-      return `${nameRefusals.taken(project.name, record.name)} ${rename}`;
-    }
-    if (onBranch) {
-      const checkout = this.#checkouts.get(onBranch.id);
-      const wayOut =
-        checkout && isForgettable(checkout)
-          ? `Its folder is gone. ${forgetting({ name: onBranch.name, archived: onBranch.archivedAt !== null })} to free the branch.`
-          : 'Choose another branch.';
-      return `${onBranch.name} was created on the branch ${record.branch}, and a branch has one workspace. ${wayOut}`;
-    }
-    return folderTaken;
+    if (siblings.some((other) => other.name === record.name)) return 'name';
+    if (siblings.some((other) => other.branch === record.branch)) return 'branch';
+    return 'folder';
   }
 
-  /** A failed step undoes the steps before it. `base` is a commit as `cwd`'s checkout names it. */
+  #takenMessage(project: ProjectRecord, record: WorkspaceRecord, part: Part, existing: boolean) {
+    if (part === 'name') return `${nameRefusals.taken(project.name, record.name)} ${rename}`;
+    const onBranch = this.#catalog
+      .workspaces()
+      .find((other) => other.projectId === record.projectId && other.branch === record.branch);
+    if (!onBranch) return `${record.branch} is taken in ${project.name}. Choose another branch.`;
+    const checkout = this.#checkouts.get(onBranch.id);
+    const wayOut =
+      existing && checkout && isForgettable(checkout)
+        ? `Its folder is gone. ${forgetting({ name: onBranch.name, archived: onBranch.archivedAt !== null })} to free the branch.`
+        : existing
+          ? 'Choose another branch.'
+          : 'Choose another branch name.';
+    return `${onBranch.name} was created on the branch ${record.branch}, and a branch has one workspace. ${wayOut}`;
+  }
+
+  /**
+   * A failed step undoes the steps before it. A name, branch or folder Disnodo made up is numbered
+   * past taken ones; one the user chose is used exactly or refused. The folder follows the branch.
+   */
   async createWorkspace(
     projectId: ProjectId,
-    name: string,
-    existing?: string,
-    base?: { readonly ref: string; readonly cwd: string },
-    numbered = false,
+    request: WorkspaceRequest,
+    /** Where a new branch's `from` is read; the project's checkout by default. */
+    cwd?: string,
   ): Promise<WorkspaceInfo> {
     const project = this.#project(projectId);
-    const trimmed = name.trim();
-    if (!workspaceSlug(trimmed)) {
+    const name = request.name.trim();
+    const named = request.named ?? true;
+    const choice = request.branch ?? { kind: 'new' };
+    if (name === '') throw new WorkspaceError(nameRefusals.empty);
+    const chosenBranch = choice.name;
+    const madeUpBranch = workspaceSlug(name);
+    if (chosenBranch === undefined && !madeUpBranch) {
       throw new WorkspaceError('A workspace name needs at least one letter or digit.');
     }
     if (await isGone(project.root)) throw new WorkspaceError(this.#goneMessage(project));
     const env = await this.#gitEnv;
-    const baseCommit =
-      existing === undefined
-        ? await this.#commit(base?.ref ?? 'HEAD', base?.cwd ?? project.root, env)
-        : await this.#freeBranch(project, existing, env);
-    const attempts = numbered && existing === undefined ? numberedLimit : 1;
-    const baseSlug = workspaceSlug(trimmed);
-    for (let index = 0; index < attempts; index++) {
-      const last = index === attempts - 1;
-      const each =
-        index === 0 ? trimmed : `${trimmed.slice(0, workspaceNameLimit - 4)} ${index + 1}`;
-      const slug =
-        index === 0 ? baseSlug : `${baseSlug.slice(0, 50).replace(/[-.]+$/, '')}-${index + 1}`;
+    const existing = choice.kind === 'existing';
+    const baseCommit = existing
+      ? await this.#freeBranch(project, choice.name, env)
+      : await this.#commit(choice.from ?? 'HEAD', cwd ?? project.root, env);
+    const fixed: Record<Part, boolean> = {
+      name: named,
+      branch: chosenBranch !== undefined,
+      folder: false,
+    };
+    const counts: Record<Part, number> = { name: 0, branch: 0, folder: 0 };
+    for (let tries = 0; tries < numberedLimit; tries++) {
+      const branch = chosenBranch ?? numberedSlug(madeUpBranch, counts.branch);
+      const folder = numberedSlug(workspaceSlug(branch) || 'workspace', counts.folder);
       const record: WorkspaceRecord = {
         id: randomUUID() as WorkspaceId,
         projectId,
-        name: each,
-        branch: existing ?? slug,
-        path: join(this.#options.workspacesRoot, project.name, slug),
+        name:
+          counts.name === 0
+            ? name
+            : `${name.slice(0, workspaceNameLimit - 4)} ${String(counts.name + 1)}`,
+        branch,
+        path: join(this.#options.workspacesRoot, project.name, folder),
         baseCommit,
         createdAt: Date.now(),
         archivedAt: null,
         setupFingerprint: null,
+        named,
       };
       // The project may have been forgotten while Git was asked for its commit.
       this.#project(projectId);
       if (!this.#catalog.insertWorkspace(record)) {
-        if (!last) continue;
-        throw new WorkspaceError(this.#takenMessage(project, record, existing !== undefined));
+        const part = this.#clash(record);
+        if (fixed[part]) {
+          throw new WorkspaceError(this.#takenMessage(project, record, part, existing));
+        }
+        counts[part]++;
+        continue;
       }
       this.#creating.add(record.id);
       try {
@@ -437,7 +472,7 @@ export class WorkspaceManager {
           project.root,
           record.path,
           record.branch,
-          existing === undefined ? { base: baseCommit, env } : { existing: true, env },
+          existing ? { existing: true, env } : { base: baseCommit, env },
         );
         this.#checkouts.set(record.id, { kind: 'ready', branch: record.branch });
       } catch (error) {
@@ -445,12 +480,16 @@ export class WorkspaceManager {
         this.#catalog.deleteWorkspace(record.id);
         const message = errorMessage(error);
         if (!(error instanceof AlreadyExists)) throw new WorkspaceError(message, { cause: error });
-        if (!last) continue;
-        const wayOut =
-          error.taken === 'free-branch'
-            ? 'Give the workspace another name, or start it on that branch.'
-            : rename;
-        throw new WorkspaceError(`${message}. ${wayOut}`, { cause: error });
+        const part = error.taken === 'folder' ? 'folder' : 'branch';
+        if (fixed[part]) {
+          const wayOut =
+            error.taken === 'free-branch'
+              ? 'Check that branch out instead, or choose another name.'
+              : 'Choose another branch name.';
+          throw new WorkspaceError(`${message}. ${wayOut}`, { cause: error });
+        }
+        counts[part]++;
+        continue;
       } finally {
         this.#creating.delete(record.id);
       }
@@ -460,18 +499,25 @@ export class WorkspaceManager {
       });
       return this.#workspaceInfo(record, null);
     }
-    throw new Error('unreachable: the last name either returns or throws');
+    throw new WorkspaceError(`No free name was found for ${name}. ${rename}`);
   }
 
   rename(id: WorkspaceId, name: string): void {
     const record = this.#record(id);
     const trimmed = name.trim();
-    if (trimmed === record.name) return;
+    if (trimmed === record.name && record.named) return;
     if (trimmed === '') throw new WorkspaceError(nameRefusals.empty);
     if (!this.#catalog.renameWorkspace(id, trimmed)) {
       throw new WorkspaceError(nameRefusals.taken(this.#project(record.projectId).name, trimmed));
     }
     this.#emitChange();
+  }
+
+  /** A better title for a name Disnodo made up; a chosen or taken name stays. */
+  retitle(id: WorkspaceId, title: string): void {
+    const trimmed = title.trim().slice(0, workspaceNameLimit);
+    if (trimmed === '') return;
+    if (this.#catalog.retitleWorkspace(id, trimmed)) this.#emitChange();
   }
 
   move(id: WorkspaceId, towards: 'start' | 'end'): void {

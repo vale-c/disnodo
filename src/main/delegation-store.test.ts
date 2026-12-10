@@ -29,6 +29,7 @@ describe('KeptDelegations', () => {
                ('other', 'p', 'other', 'other', '/repo/c', 'x', 3);
       DROP TABLE delegation_tokens;
       DROP TABLE delegations;
+      ALTER TABLE workspaces DROP COLUMN named;
       PRAGMA user_version = 5;
     `);
     db.close();

@@ -93,9 +93,27 @@ export interface BranchHolder {
 }
 
 export interface BranchInfo {
+  /** For a remote-tracking branch, with its remote: `origin/fix`. */
   readonly name: string;
   readonly commit: string;
+  /** Of its last commit, in epoch milliseconds. */
+  readonly date: number;
   readonly holder: BranchHolder | null;
+  /** Set for a remote-tracking branch with no local branch of its name. */
+  readonly remote: string | null;
+}
+
+/** `from` names a commit to branch from, the project's checkout when absent. */
+export type BranchChoice =
+  | { readonly kind: 'new'; readonly name?: string | undefined; readonly from?: string | undefined }
+  | { readonly kind: 'existing'; readonly name: string };
+
+export interface WorkspaceRequest {
+  readonly name: string;
+  /** False when Disnodo made the name up: it is numbered past taken names, and a better title may replace it. */
+  readonly named?: boolean | undefined;
+  /** A new branch named after the workspace when absent. */
+  readonly branch?: BranchChoice | undefined;
 }
 
 export const forgetting = (workspace: { readonly name: string; readonly archived: boolean }) =>
