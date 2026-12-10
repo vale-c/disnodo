@@ -50,7 +50,7 @@ export interface RowActions {
   readonly workspace: (workspace: WorkspaceInfo) => readonly RowAction<WorkspaceAction>[];
   readonly session: (
     session: TerminalSessionInfo,
-  ) => readonly RowAction<'rename' | 'followUp' | 'handoff' | 'close'>[];
+  ) => readonly RowAction<'rename' | 'handoff' | 'close'>[];
 }
 
 export interface RowRename {

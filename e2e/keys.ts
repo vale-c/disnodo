@@ -7,7 +7,6 @@ export const chords = {
   newTerminal: `${app}+T`,
   newTask: `${app}+N`,
   closeTerminal: `${app}+w`,
-  followUp: `${app}+Enter`,
   palette: mac ? 'Meta+k' : 'Control+Shift+p',
 };
 

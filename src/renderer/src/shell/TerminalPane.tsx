@@ -30,7 +30,6 @@ interface TerminalPaneProps {
   readonly onShowSidebar: () => void;
   readonly onShowPreview: () => void;
   readonly children: ReactNode;
-  readonly footer?: ReactNode;
 }
 
 export function TerminalPane({
@@ -51,7 +50,6 @@ export function TerminalPane({
   onShowSidebar,
   onShowPreview,
   children,
-  footer,
 }: TerminalPaneProps) {
   const active = sessions.find((session) => session.id === activeId);
   const activeLine = active && sessionLine(active, seen);
@@ -124,7 +122,6 @@ export function TerminalPane({
         ))}
         {!(active && hasScreen(active)) && children}
       </div>
-      {footer}
     </section>
   );
 }
