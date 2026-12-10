@@ -73,11 +73,7 @@ import {
   type WorktreeEntry,
 } from '../git/git';
 import { childEnvironment } from '../process/environment';
-import {
-  startLocalService,
-  type ServiceProcess,
-  type ServiceStarter,
-} from '../process/owned-process';
+import type { ServiceProcess, ServiceStarter } from '../process/owned-process';
 import { inTransaction } from '../storage/database';
 import { Catalog, type ProjectRecord, type WorkspaceRecord } from './catalog';
 import { WorkspaceError } from './errors';
@@ -89,8 +85,8 @@ export interface WorkspaceManagerOptions {
   readonly environment: Promise<NodeJS.ProcessEnv>;
   readonly leases?: LeaseOptions;
   readonly home?: string;
-  /** Asked at each start; defaults to in-app. */
-  readonly startService?: () => ServiceStarter;
+  /** The session runtime's, or in tests one that runs services here. */
+  readonly startService: ServiceStarter;
 }
 
 const rename = 'Give the workspace another name.';
@@ -851,13 +847,13 @@ export class WorkspaceManager {
     return record.path;
   }
 
-  /** Without `stopAll`, services the persistent runtime keeps running are left running. */
+  /** Without `stopAll`, services keep running in the runtime; only setups stop. */
   async shutdown({ stopAll = true }: { stopAll?: boolean } = {}): Promise<void> {
     const kept = [...this.#kept.entries()];
     this.#kept.clear();
     if (stopAll) await Promise.allSettled(kept.map(([id, entry]) => this.#stopKept(id, entry)));
     const environments = [...this.#environments.values()].filter(
-      (environment) => stopAll || !environment.service?.persistent,
+      (environment) => stopAll || !environment.service,
     );
     this.#changeListeners.clear();
     this.#outputListeners.clear();
@@ -965,7 +961,7 @@ export class WorkspaceManager {
       workspaceRoot: record.path,
       lease,
       baseEnv,
-      startService: (spec) => (this.#options.startService?.() ?? startLocalService)(id, spec),
+      startService: (spec) => this.#options.startService(id, spec),
       onSetupReady: (recipe) => {
         this.#catalog.setSetupFingerprint(id, setupFingerprintOf(recipe));
         this.#emitChange();

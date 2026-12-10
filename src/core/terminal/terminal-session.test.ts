@@ -6,6 +6,7 @@ import type { ProgramRecord } from '@shared/terminal';
 import type { WorkspaceId } from '@shared/workspace';
 import { TerminalHost } from './terminal-host';
 import { ProgramStatus } from './program-status';
+import { spawnHere } from './test-spawner';
 
 const procfs = vi.hoisted(() => ({ failing: false }));
 
@@ -58,7 +59,7 @@ describe('ProgramStatus', () => {
 
 describe('terminal queries', () => {
   it('are left to the attached window', async () => {
-    const host = new TerminalHost({ baseEnv: process.env, platform: 'linux' });
+    const host = new TerminalHost({ baseEnv: process.env, platform: 'linux', spawner: spawnHere });
     try {
       const { id } = await host.create({
         workspaceId: 'test-workspace' as WorkspaceId,
@@ -97,7 +98,11 @@ describe('an agent session whose launch cannot be read for a while', () => {
     });
 
   it('does not take the agent for ended when a prompt mark drops its records', async () => {
-    const host = new TerminalHost({ baseEnv: { ...process.env, PS1: '$ ' }, platform: 'linux' });
+    const host = new TerminalHost({
+      baseEnv: { ...process.env, PS1: '$ ' },
+      platform: 'linux',
+      spawner: spawnHere,
+    });
     try {
       await agentSession(
         host,
@@ -119,7 +124,11 @@ describe('an agent session whose launch cannot be read for a while', () => {
   });
 
   it('still credits the agent once the read works again', async () => {
-    const host = new TerminalHost({ baseEnv: { ...process.env, PS1: '$ ' }, platform: 'linux' });
+    const host = new TerminalHost({
+      baseEnv: { ...process.env, PS1: '$ ' },
+      platform: 'linux',
+      spawner: spawnHere,
+    });
     try {
       procfs.failing = true;
       await agentSession(

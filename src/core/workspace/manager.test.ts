@@ -46,6 +46,7 @@ function open(fixture: Fixture, database: string, overrides: Overrides = {}) {
     workspacesRoot: join(fixture.root, 'workspaces'),
     environment: Promise.resolve(gitEnv),
     leases: { firstPort, blockSize: 4, blockCount: 40 },
+    startService: (_workspaceId, spec) => OwnedProcess.start(spec),
     ...overrides,
   });
   cleanups.push(async () => {
@@ -932,7 +933,6 @@ describe('services the session runtime kept', { timeout: 40_000 }, () => {
     const real = await kept();
     let refuse = true;
     const service: ServiceProcess = {
-      persistent: true,
       group: real.group,
       exited: real.exited,
       get exit() {
@@ -963,7 +963,6 @@ describe('services the session runtime kept', { timeout: 40_000 }, () => {
     let fail!: (error: Error) => void;
     let first = true;
     const service: ServiceProcess = {
-      persistent: true,
       group: real.group,
       exited: real.exited,
       get exit() {
@@ -1001,7 +1000,6 @@ describe('services the session runtime kept', { timeout: 40_000 }, () => {
     let fail!: (error: Error) => void;
     let first = true;
     const service: ServiceProcess = {
-      persistent: true,
       group: real.group,
       exited: real.exited,
       get exit() {

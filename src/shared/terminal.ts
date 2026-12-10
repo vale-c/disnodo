@@ -73,8 +73,6 @@ export interface TerminalSessionInfo {
   readonly endedAt?: number;
   /** Least recent first. */
   readonly programs: readonly ProgramRecord[];
-  /** Lives in the session runtime and outlives Disnodo. */
-  readonly persistent?: true;
 }
 
 /** `reset` always comes first. */

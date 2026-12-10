@@ -13,6 +13,7 @@ import { Catalog } from '../workspace/catalog';
 import { KeptSessions, type KeptSessionStore, type PastSessionInfo } from './kept-sessions';
 import { type CreateTerminalOptions, TerminalHost, terminalEnvironment } from './terminal-host';
 import type { HostedSession, TerminalSink } from './terminal-session';
+import { spawnHere } from './test-spawner';
 
 const workspaceId = 'test-workspace' as WorkspaceId;
 const size = { cols: 80, rows: 24 };
@@ -24,6 +25,7 @@ function createHost(options: { readonly keptSessions?: KeptSessionStore } = {}):
   const created = new TerminalHost({
     baseEnv: { ...process.env, PS1: '$ ' },
     platform: 'linux',
+    spawner: spawnHere,
     ...options,
   });
   hosts.push(created);

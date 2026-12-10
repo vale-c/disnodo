@@ -1,4 +1,6 @@
 import { readFileSync, readlinkSync } from 'node:fs';
+import { rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import { chords } from './keys';
 import { killApp, quitApp, sameState, type LaunchedApp } from './launch';
@@ -18,7 +20,7 @@ test.skip(process.platform !== 'linux', '/proc is read to check processes.');
 
 const keepSessions = async ({ window: page }: LaunchedApp, on = true) => {
   expect(
-    await page.evaluate((value) => window.disnodo.settings.set({ persistentSessions: value }), on),
+    await page.evaluate((value) => window.disnodo.settings.set({ keepRunning: value }), on),
   ).toMatchObject({ ok: true });
 };
 
@@ -38,7 +40,6 @@ test('sessions survive a crash and a quit, answer terminal queries meanwhile, an
   try {
     const first = await runs.launch();
     const page = first.window;
-    await keepSessions(first);
     const project = await addProject(first, repo.root);
     await createWorkspace(page, project, 'Kept work');
     await showWorkspace(page, 'Kept work');
@@ -46,6 +47,8 @@ test('sessions survive a crash and a quit, answer terminal queries meanwhile, an
     await openTerminal(page);
     await typeInTerminal(page, 'echo "first-$$"');
     await waitForTerminal(page, /first-\d+/);
+    // Turned on while a session runs: it covers that session too.
+    await keepSessions(first);
     await page.keyboard.press(chords.newTerminal);
     await expect.poll(async () => (await keptShells(page)).length).toBe(2);
     await expect.poll(() => terminalText(page)).toMatch(/^bash-[\d.]+\$\s*$/);
@@ -189,6 +192,56 @@ test('a recipe service keeps running through a quit, and dies with its runtime',
   } finally {
     await runs.dispose();
     for (const pid of processesMentioning(marker)) process.kill(pid, 'SIGKILL');
+    await repo.remove();
+  }
+});
+
+test('with the setting off, a crash ends every session and the runtime', async () => {
+  const repo = await createRepo();
+  const runs = sameState();
+  try {
+    const run = await runs.launch();
+    const project = await addProject(run, repo.root);
+    await createWorkspace(run.window, project, 'Work');
+    await showWorkspace(run.window, 'Work');
+    await openTerminal(run.window);
+    await expect.poll(async () => (await keptShells(run.window)).length).toBe(1);
+    const [shell] = await keptShells(run.window);
+    const runtime = runtimePid(run.userDataDir);
+    await killApp(run);
+    await expect.poll(() => isProcessAlive(shell!.pid)).toBe(false);
+    await expect.poll(() => isProcessAlive(runtime)).toBe(false);
+  } finally {
+    await runs.dispose();
+    await repo.remove();
+  }
+});
+
+test('a runtime that cannot start says why, and starts on the next try', async () => {
+  const repo = await createRepo();
+  const runs = sameState();
+  try {
+    const run = await runs.launch();
+    const project = await addProject(run, repo.root);
+    const workspace = await createWorkspace(run.window, project, 'Work');
+    // A file where the runtime's folder goes.
+    const folder = join(run.userDataDir, 'runtime');
+    await rm(folder, { recursive: true, force: true });
+    await writeFile(folder, '');
+    const create = () =>
+      run.window.evaluate(
+        (id) => window.disnodo.terminal.create({ workspaceId: id, size: { cols: 80, rows: 24 } }),
+        workspace.id,
+      );
+    expect(await create()).toMatchObject({
+      ok: false,
+      error: expect.stringMatching(/could not start the process that runs terminals/),
+    });
+    await rm(folder);
+    expect(await create()).toMatchObject({ ok: true });
+    await quitApp(run, { stopAll: true });
+  } finally {
+    await runs.dispose();
     await repo.remove();
   }
 });
