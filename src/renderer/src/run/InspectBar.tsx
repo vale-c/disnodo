@@ -10,10 +10,11 @@ import styles from './InspectBar.module.css';
 interface InspectBarProps {
   readonly state: Exclude<InspectState, { kind: 'off' }>;
   readonly viewport: Viewport;
+  readonly sendLabel: string;
   readonly onSend: (text: string) => Promise<boolean>;
 }
 
-export function InspectBar({ state, viewport, onSend }: InspectBarProps) {
+export function InspectBar({ state, viewport, sendLabel, onSend }: InspectBarProps) {
   const api = window.disnodo.preview;
   const [note, setNote] = useState('');
   const [error, setError] = useState<string>();
@@ -127,10 +128,12 @@ export function InspectBar({ state, viewport, onSend }: InspectBarProps) {
           <Button
             variant="primary"
             shortcut="↵"
+            truncate
+            title={sendLabel}
             disabled={!note.trim() || sending}
             onClick={() => void send()}
           >
-            Send to agent
+            {sendLabel}
           </Button>
         </div>
       </div>

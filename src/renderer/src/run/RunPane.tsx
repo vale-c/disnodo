@@ -12,8 +12,7 @@ import { useReview } from '../changes/review';
 import { ShipBar } from '../changes/ShipBar';
 import { useChanges } from '../changes/useChanges';
 import { FilesView } from '../files/FilesView';
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { exitedCleanly } from '@shared/attention';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { originOf } from '@shared/origin';
 import type { CommandResult } from '@shared/ipc';
 import { localAddress, type PreviewState, type ViewportFrame } from '@shared/preview';
@@ -21,9 +20,9 @@ import type {
   ChangeSummary,
   EnvironmentState,
   ProjectInfo,
-  RecipeDraft,
   WorkspaceInfo,
 } from '@shared/workspace';
+import type { AgentFeedback } from '../terminal/useAgentFeedback';
 import { shortcutLabel } from '../platform';
 import { Button } from '../ui/Button';
 import { Glyph } from '../ui/Glyph';
@@ -34,18 +33,16 @@ import { useWorkspaceOutput } from '../workspace/useWorkspaceOutput';
 import { serviceState } from '../workspace/workspace-row';
 import { AddressBar } from './AddressBar';
 import { InspectBar, InspectProblem } from './InspectBar';
-import type { MissingTool } from '@shared/missing-tool';
-import { MissingToolNote, missingFor } from './MissingToolNote';
+import { EnvironmentDetail, RunNotice } from './EnvironmentDetail';
 import { OutputView } from './OutputView';
 import { PageErrors } from './PageErrors';
 import { PreviewSurface, type Overlay } from './PreviewSurface';
 import { isRunning, recipeNeedsReview, toolbarStatus, useElapsed } from './service-status';
 import { TerminalServers, useTerminalServers } from './TerminalServers';
-import { panelTabs, tabTitles, type PanelTab } from './dock';
+import { panelTabs, tabTitles, type PanelTab, type RunView } from './dock';
 import { useViewport, ViewportMenu } from './ViewportMenu';
 import styles from './RunPane.module.css';
 
-export type RunView = 'page' | 'output';
 interface RunPaneProps {
   readonly project: ProjectInfo | undefined;
   readonly workspace: WorkspaceInfo;
@@ -65,15 +62,13 @@ interface RunPaneProps {
   readonly onAddressFocused: () => void;
   /** Each increment starts inspecting once the page shows. */
   readonly inspectRequest: number;
-  /** Resolves false when no agent can take the text; `subject` names it in the notice. */
-  readonly onSendToAgent: (text: string, subject?: string) => Promise<boolean>;
+  readonly feedback: AgentFeedback;
   readonly onFinish: (action: 'archive' | 'delete') => void;
 }
 
-const pageHintAfterSeconds = 15;
-
 export function RunPane(props: RunPaneProps) {
-  const { project, workspace, preview, view } = props;
+  const { project, workspace, preview, view, feedback } = props;
+  const sendLabel = `Send to ${feedback.recipient ?? 'agent'}`;
   const api = window.disnodo.workspaces;
   const environment = workspace.environment;
   const output = useWorkspaceOutput(workspace.id);
@@ -282,7 +277,8 @@ export function RunPane(props: RunPaneProps) {
             <PageErrors
               url={preview?.url ?? preview?.target ?? ''}
               errors={pageErrors}
-              onSend={(text) => props.onSendToAgent(text, 'the page’s errors')}
+              sendLabel={sendLabel}
+              onSend={(text) => feedback.send(text, 'the page’s errors')}
               onOpenChange={setErrorsOpen}
             />
           )}
@@ -333,7 +329,8 @@ export function RunPane(props: RunPaneProps) {
             onRevealed={() => {
               setReveal(undefined);
             }}
-            onSend={(text) => props.onSendToAgent(text)}
+            sendLabel={sendLabel}
+            onSend={feedback.send}
             onDiscard={async (path) => {
               const result = await api.discardFile(workspace.id, path);
               return result.ok ? undefined : result.error;
@@ -378,7 +375,8 @@ export function RunPane(props: RunPaneProps) {
               <InspectBar
                 state={inspect}
                 viewport={viewport}
-                onSend={(text) => props.onSendToAgent(text, 'the element')}
+                sendLabel={sendLabel}
+                onSend={(text) => feedback.send(text, 'the element')}
               />
             )}
           </>
@@ -392,7 +390,7 @@ export function RunPane(props: RunPaneProps) {
               }}
             />
             {!project ? null : !running && !approved ? (
-              <Notice
+              <RunNotice
                 actions={
                   <Button onClick={recipeNeedsAttention ? props.onEditRun : props.onRun}>
                     {recipeNeedsAttention ? 'Review' : 'Run'}
@@ -413,7 +411,7 @@ export function RunPane(props: RunPaneProps) {
                       ? `Type a server’s address in the bar above, or run this task’s own copy of ${project.name}.`
                       : `You can also type another address above, or run this task’s own copy of ${project.name}.`}
                 </p>
-              </Notice>
+              </RunNotice>
             ) : (
               <>
                 <EnvironmentDetail
@@ -440,165 +438,3 @@ export function RunPane(props: RunPaneProps) {
 }
 
 const off = { kind: 'off' } as const;
-
-interface EnvironmentDetailProps {
-  readonly project: ProjectInfo;
-  readonly workspace: WorkspaceInfo;
-  readonly elapsed: number;
-  readonly waiting: boolean;
-  readonly onStart: () => void;
-  readonly onSetup: () => void;
-  readonly onEditRun: () => void;
-}
-
-function EnvironmentDetail({
-  project,
-  workspace,
-  elapsed,
-  waiting,
-  onStart,
-  onSetup,
-  onEditRun,
-}: EnvironmentDetailProps) {
-  const environment = workspace.environment;
-  const recipe = project.recipe.kind === 'approved' ? project.recipe.recipe : undefined;
-  const port = workspace.ports[0];
-  const edit = (
-    <Button variant="quiet" disabled={waiting} onClick={onEditRun}>
-      Edit how it runs
-    </Button>
-  );
-  const startButton = (label: string) => (
-    <Button variant="primary" disabled={waiting} onClick={onStart}>
-      {label}
-    </Button>
-  );
-
-  switch (environment.phase) {
-    case 'idle': {
-      if (!recipe) return null;
-      const missing = missingFor(project.missingPackageManager, recipe);
-      return (
-        <Notice
-          actions={
-            <>
-              {recipe.run
-                ? startButton('Run')
-                : !workspace.prepared &&
-                  recipe.setup && (
-                    <Button variant="primary" disabled={waiting} onClick={onSetup}>
-                      Run setup
-                    </Button>
-                  )}
-              {edit}
-            </>
-          }
-        >
-          <RecipeSummary recipe={recipe} />
-          {missing && <MissingToolNote tool={missing} />}
-          <p className={styles.detail}>
-            {!recipe.run
-              ? 'The recipe has no run command, so nothing serves a page.'
-              : workspace.prepared || !recipe.setup
-                ? `Starts the service, usually on port ${port}.`
-                : `Runs setup first, then starts the service, usually on port ${port}.`}
-          </p>
-        </Notice>
-      );
-    }
-    case 'setting-up':
-    case 'stopping':
-      return null;
-    case 'setup-failed':
-      return (
-        <Notice
-          actions={
-            <>
-              {startButton('Retry')}
-              {edit}
-            </>
-          }
-        >
-          {environment.missing ? (
-            <MissingToolNote tool={explained(environment.missing, project)} />
-          ) : (
-            <p className={styles.detail}>
-              {environment.exit
-                ? `Setup exited with ${describeExit(environment.exit)}.`
-                : 'Setup could not copy the recipe’s files.'}
-            </p>
-          )}
-        </Notice>
-      );
-    case 'running':
-      return !environment.page && elapsed >= pageHintAfterSeconds ? (
-        <Notice>
-          <p className={styles.detail}>
-            No process this service started answers HTTP yet. The page appears as soon as one does.
-          </p>
-        </Notice>
-      ) : null;
-    case 'exited':
-      return (
-        <Notice
-          actions={
-            <>
-              {startButton('Run again')}
-              {edit}
-            </>
-          }
-        >
-          {environment.missing ? (
-            <MissingToolNote tool={explained(environment.missing, project)} />
-          ) : (
-            <p className={styles.detail}>
-              {exitedCleanly(environment.exit)
-                ? 'The service exited.'
-                : `The service exited with ${describeExit(environment.exit)}.`}
-            </p>
-          )}
-        </Notice>
-      );
-  }
-}
-
-function Notice({
-  children,
-  actions,
-}: {
-  readonly children: ReactNode;
-  readonly actions?: ReactNode;
-}) {
-  return (
-    <div className={styles.status}>
-      {children}
-      {actions && <div className={styles.actions}>{actions}</div>}
-    </div>
-  );
-}
-
-function explained(missing: MissingTool, project: ProjectInfo): MissingTool {
-  const known = project.missingPackageManager;
-  return known?.command === missing.command ? known : missing;
-}
-
-function RecipeSummary({ recipe }: { readonly recipe: RecipeDraft }) {
-  return (
-    <dl className={styles.summary}>
-      <dt>Setup</dt>
-      <dd>{recipe.setup || <span className={styles.none}>none</span>}</dd>
-      <dt>Run</dt>
-      <dd>{recipe.run || <span className={styles.none}>none</span>}</dd>
-      {recipe.files.length > 0 && (
-        <>
-          <dt>Files</dt>
-          <dd>{recipe.files.join(', ')}</dd>
-        </>
-      )}
-    </dl>
-  );
-}
-
-function describeExit(exit: { code: number | null; signal: string | null }): string {
-  return exit.signal ?? `code ${exit.code ?? 'unknown'}`;
-}

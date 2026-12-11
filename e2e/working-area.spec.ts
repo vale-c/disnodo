@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { chords, slotChord } from './keys';
-import { listSessions, openDockTab, openTerminal, terminalText, typeInTerminal } from './ui';
+import { listSessions, openDockTab, openTerminal, rowOf, terminalText, typeInTerminal } from './ui';
 import { createWorkspace, launchWorkspace } from './workspace';
 
 test('a solo agent gains a session list when a shell opens, and both stay in the working area', async () => {
@@ -53,8 +53,10 @@ test('a solo agent gains a session list when a shell opens, and both stay in the
     const second = await createWorkspace(page, launched.project, 'Check another task');
     await page.getByText(second.name, { exact: true }).click();
     await openTerminal(page);
+    await expect(dock).toHaveCount(0);
 
     await page.keyboard.press(slotChord(1));
+    await expect(dock.getByRole('tab', { name: 'Files' })).toHaveAttribute('aria-selected', 'true');
     await expect(input).toBeFocused();
     await expect.poll(() => terminalText(page)).toContain('shell-retained');
     await page.keyboard.press(chords.closeTerminal);
@@ -66,19 +68,26 @@ test('a solo agent gains a session list when a shell opens, and both stay in the
   }
 });
 
-test('a saved Terminal dock tab falls back to Changes without creating a shell', async () => {
+test('the legacy dock follows the task it was open on at upgrade', async () => {
   const launched = await launchWorkspace({}, { session: false });
   try {
     const { window: page, workspace } = launched;
+    const other = await createWorkspace(page, launched.project, 'Check another task');
+    await rowOf(page, workspace.name).click();
     await page.evaluate((id) => {
+      localStorage.removeItem('disnodo:task-docks');
       localStorage.setItem('disnodo:dock-tabs', JSON.stringify({ [id]: 'terminal' }));
+      localStorage.setItem('disnodo:dock', 'true');
     }, workspace.id);
     await page.reload();
-    await page.getByRole('button', { name: /^Show dock/ }).click();
-    await expect(page.getByRole('tab', { name: /^Changes/ })).toHaveAttribute(
-      'aria-selected',
-      'true',
-    );
+    const changes = page.getByRole('tab', { name: /^Changes/ });
+    await expect(changes).toHaveAttribute('aria-selected', 'true');
+
+    await rowOf(page, other.name).click();
+    await page.reload();
+    await expect(page.getByRole('button', { name: /^Show dock/ })).toBeVisible();
+    await rowOf(page, workspace.name).click();
+    await expect(changes).toHaveAttribute('aria-selected', 'true');
     await expect.poll(() => listSessions(page)).toHaveLength(0);
   } finally {
     await launched.close();
