@@ -73,16 +73,14 @@ describe('workspaceRow', () => {
       activity: '',
       service: '',
     });
-    const held = workspace({ environment: { phase: 'ports-still-bound', since: 0, ports: [1] } });
-    expect(summary(workspaceRow(held, []))).toMatchObject({ needs: ['server'], service: '' });
     const setup = workspace({ environment: { phase: 'setup-failed', since: 0, exit: exit(1) } });
     expect(summary(workspaceRow(setup, []))).toMatchObject({ needs: ['setup'], service: '' });
   });
 
   it('orders needs by kind across sessions, blocked before ready, and ignores programs that are not the agent', () => {
     const own = agent(byAgent({ id: '', state: 'done' }), byAgent({ id: 'x', state: 'blocked' }));
-    const held = workspace({ environment: { phase: 'ports-still-bound', since: 0, ports: [1] } });
-    expect(summary(workspaceRow(held, [own]))).toMatchObject({
+    const failed = workspace({ environment: { phase: 'exited', since: 0, exit: exit(1) } });
+    expect(summary(workspaceRow(failed, [own]))).toMatchObject({
       needs: ['input', 'server', 'result'],
     });
 

@@ -409,7 +409,7 @@ describe('workspace environments', { timeout: 30_000 }, () => {
     expect(await environment.stop()).toEqual({ kind: 'stopped', escalated: false });
   });
 
-  it('clears the page the moment the service exits on its own', async () => {
+  it('clears the page when the service exits and skips occupied ports when run again', async () => {
     const context = await setUp();
     const { environment } = await environmentFor(context, 'workspace-a');
     const recipe = await approved(context);
@@ -434,9 +434,14 @@ describe('workspace environments', { timeout: 30_000 }, () => {
     );
     expect(states).not.toContain('idle');
     expect(environment.output().text).toContain('Ended by SIGKILL');
-    expect(await environment.stop()).toEqual({ kind: 'stopped', escalated: false });
-    expect(environment.state).toEqual({ phase: 'idle' });
+
+    const taken = environment.ports[1]!;
+    const other = await listen(taken);
+    cleanups.push(() => new Promise((resolve) => other.close(resolve)));
     expect(await environment.start(recipe)).toEqual({ kind: 'started' });
+    expect(environment.ports).not.toContain(taken);
+    await fetchService(environment.ports[0]!);
+    expect(other.listening).toBe(true);
   });
 
   it('keeps a bounded output log that readers follow by offset', async () => {
@@ -449,69 +454,6 @@ describe('workspace environments', { timeout: 30_000 }, () => {
     const tail = environment.output(all.end - 'second\n'.length);
     expect(tail).toEqual({ start: all.end - 7, end: all.end, text: 'second\n' });
     expect(environment.output(all.end + 100)).toEqual({ start: all.end, end: all.end, text: '' });
-  });
-
-  it('keeps reporting ports a stopped service left bound until they are free, runs nowhere else meanwhile, and forgets its page port', async () => {
-    const context = await setUp({
-      ...fixtureRecipe,
-      run: `"${process.execPath}" escape.mjs; sleep 30`,
-    });
-    const { environment, workspaceRoot } = await environmentFor(context, 'workspace-a');
-    const elsewhere = await findFreePort();
-    // The server escapes into its own session, still holding the service's output open.
-    await writeFile(
-      join(workspaceRoot, 'escape.mjs'),
-      `import { spawn } from 'node:child_process';
-       import { createServer } from 'node:http';
-       import { writeFileSync } from 'node:fs';
-       createServer((q, s) => s.end('app')).listen(${elsewhere}, '127.0.0.1');
-       const server = spawn(process.execPath, ['server.mjs'], {
-         detached: true,
-         stdio: ['ignore', 'inherit', 'inherit'],
-       });
-       writeFileSync('escaped.pid', String(server.pid));
-       server.unref();`,
-    );
-    const recipe = await approved(context);
-    expect(await environment.setup(recipe)).toMatchObject({ kind: 'ready' });
-    expect(await environment.start(recipe)).toEqual({ kind: 'started' });
-    const [port = 0] = environment.ports;
-    await fetchService(port);
-    await expect
-      .poll(() => environment.state, { timeout: 10_000 })
-      .toMatchObject({ phase: 'running', page: { port: elsewhere } });
-    const escaped = Number(await readFile(join(workspaceRoot, 'escaped.pid'), 'utf8'));
-    const killEscaped = () => {
-      if (isAlive(escaped)) process.kill(escaped, 'SIGTERM');
-    };
-    cleanups.push(killEscaped);
-
-    const stillBound = { kind: 'ports-still-bound', ports: [port] };
-    expect(await environment.stop()).toEqual(stillBound);
-    const held = environment.state;
-    await delay(600);
-    expect(environment.state).toEqual({
-      phase: 'ports-still-bound',
-      since: aTimestamp,
-      ports: [port],
-    });
-    expect(environment.state).toEqual(held);
-    expect(await environment.stop()).toEqual(stillBound);
-    expect(environment.state).toEqual(held);
-    // What the service left behind is reported, never run around or stopped.
-    expect(await environment.start(recipe)).toEqual(stillBound);
-    expect(environment.state).toEqual(held);
-    expect(environment.service).toBeUndefined();
-    expect(environment.ports[0]).toBe(port);
-    expect(isAlive(escaped)).toBe(true);
-    expect(await environment.stop()).toEqual(stillBound);
-
-    killEscaped();
-    const deadline = Date.now() + 5_000;
-    while (!(await isPortFree(port)) && Date.now() < deadline) await delay(25);
-    const other = await listen(elsewhere);
-    cleanups.push(() => new Promise((resolve) => other.close(resolve)));
-    expect(await environment.stop()).toEqual({ kind: 'stopped', escalated: false });
   });
 
   it('preserves staged, unstaged, untracked and ignored files across setup, start and stop', async () => {

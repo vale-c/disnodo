@@ -38,8 +38,6 @@ export function serviceState(environment: EnvironmentState): ServiceState {
       return exitedCleanly(environment.exit)
         ? { glyph: 'idle', text: 'exited' }
         : { glyph: 'failure', text: exitText(environment.exit) };
-    case 'ports-still-bound':
-      return { glyph: 'failure', text: 'ports held' };
   }
 }
 
