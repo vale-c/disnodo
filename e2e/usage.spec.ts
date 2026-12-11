@@ -18,6 +18,8 @@ const codex = nodeShim(`
     if (method === 'initialized') return;
     const quota = {
       limitId: 'codex',
+      spendControlReached: true,
+      rateLimitReachedType: null,
       primary: { usedPercent: 92, windowDurationMins: 300, resetsAt: ${reset} },
       secondary: { usedPercent: 37, windowDurationMins: 10080, resetsAt: ${reset + 172800} },
     };
@@ -26,6 +28,41 @@ const codex = nodeShim(`
       'account/rateLimits/read': { ordinaryUsageAllowed: true, rateLimits: quota, rateLimitsByLimitId: { codex: quota } },
       'account/usage/read': { summary: { lifetimeTokens: 14900532 }, dailyUsageBuckets: [{ startDate: '2026-12-10', tokens: 229051 }] },
     }[method];
+    console.log(JSON.stringify({ id, result }));
+  });
+`);
+
+const claude = nodeShim(`
+  require('node:readline').createInterface({ input: process.stdin }).on('line', (line) => {
+    const { request_id, request } = JSON.parse(line);
+    if (!request || !['initialize', 'get_usage'].includes(request.subtype)) process.exit(1);
+    const response = request.subtype === 'initialize' ? {} : {
+      rate_limits_available: true,
+      rate_limits: {
+        five_hour: { utilization: 20, resets_at: null },
+        seven_day: { utilization: 99, utilization_precise: 99.6, resets_at: new Date(${reset} * 1000).toISOString() },
+        model_scoped: [
+          { display_name: 'Fable', utilization: 100, utilization_precise: 99.9, resets_at: new Date(${reset} * 1000).toISOString() }
+        ]
+      }
+    };
+    console.log(JSON.stringify({ type: 'control_response', response: { request_id, subtype: 'success', response } }));
+  });
+`);
+
+const grok = nodeShim(`
+  require('node:readline').createInterface({ input: process.stdin }).on('line', (line) => {
+    const { id, method } = JSON.parse(line);
+    if (!['initialize', '_x.ai/billing'].includes(method)) process.exit(1);
+    const result = method === 'initialize' ? { protocolVersion: 1 } : {
+      config: {
+        currentPeriod: { type: 'USAGE_PERIOD_TYPE_WEEKLY', end: new Date(${reset} * 1000).toISOString() },
+        monthlyLimit: { val: 5000 },
+        used: { val: 500 },
+        onDemandUsed: { val: 0 },
+        prepaidBalance: { val: 1000 }
+      }
+    };
     console.log(JSON.stringify({ id, result }));
   });
 `);
@@ -47,7 +84,10 @@ const agy = nodeShim(`
 `);
 
 test('compares account quota without treating tokens or disabled windows as allowance', async () => {
-  const launched = await launchWorkspace({}, { agents: { commands: { codex, agy } } });
+  const launched = await launchWorkspace(
+    {},
+    { agents: { commands: { codex, claude, agy, grok } } },
+  );
   const { window } = launched;
   try {
     const button = window.getByRole('button', { name: 'Usage', exact: true });
@@ -56,6 +96,7 @@ test('compares account quota without treating tokens or disabled windows as allo
     const codexRow = dialog.getByRole('region', { name: 'Codex' });
     await expect(codexRow.getByText('8% left')).toHaveCount(1);
     await expect(codexRow.getByText('63% left')).toBeVisible();
+    await expect(codexRow.getByText('Blocked', { exact: true })).toHaveCount(0);
     const exact = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
     await expect(codexRow.getByText(/Resets in/).first()).toHaveAttribute(
       'title',
@@ -66,6 +107,21 @@ test('compares account quota without treating tokens or disabled windows as allo
     await expect(google.getByText('0% left', { exact: true })).toBeVisible();
     await expect(google.getByText('98% left')).toHaveCount(0);
     await expect(google.getByText('Unavailable', { exact: true })).toBeVisible();
+
+    const claudeRow = dialog.getByRole('region', { name: 'Claude Code' });
+    await expect(claudeRow.getByText('80% left', { exact: true })).toBeVisible();
+    await expect(claudeRow.getByText(/0[.,]4% left/)).toBeVisible();
+    await expect(claudeRow.getByText('Fable', { exact: true })).toBeVisible();
+    await expect(claudeRow.getByText('0% left', { exact: true })).toBeVisible();
+
+    const grokRow = dialog.getByRole('region', { name: 'Grok Build' });
+    await expect(grokRow.getByText('Unavailable', { exact: true })).toBeVisible();
+    await expect(grokRow.getByText(/Resets in/)).toBeVisible();
+    await expect(grokRow.getByText('90% left')).toHaveCount(0);
+    await grokRow.getByText('Credit activity and source').click();
+    await expect(grokRow.getByText('On-demand usage', { exact: true })).toBeVisible();
+    await expect(grokRow.getByText('Prepaid balance', { exact: true })).toBeVisible();
+    await grokRow.getByText('Credit activity and source').click();
 
     const tokens = codexRow.getByText('Account token activity and source');
     const lifetime = codexRow.getByText('Lifetime tokens', { exact: true });
