@@ -32,14 +32,11 @@ export interface LaunchSpec {
   readonly name?: string | undefined;
   readonly agent?: AgentId | undefined;
   readonly resumeId?: string | undefined;
-  readonly paste?: string | undefined;
   /** A reopened session keeps its place and the name it was given. */
   readonly createdAt?: number | undefined;
   readonly givenName?: string | undefined;
 }
 
-const pasteQuietMs = 1_000;
-const pasteGiveUpMs = 20_000;
 const submitDelayMs = 120;
 /** Between fork and exec a process still shows its parent's arguments. */
 const launchCheckMs = 1_000;
@@ -105,9 +102,7 @@ export class TerminalSession {
   #launchEnded = false;
   #launchWatch: NodeJS.Timeout | undefined;
   #info: TerminalSessionInfo;
-  #lastOutput: number | undefined;
   #mirrorUnacked = 0;
-  #pasteWatch: NodeJS.Timeout | undefined;
   #submitTimer: NodeJS.Timeout | undefined;
   #paused = false;
   #disposed = false;
@@ -177,7 +172,6 @@ export class TerminalSession {
         this.#reportSource();
       }, launchCheckMs);
     }
-    if (spec.paste) this.#pasteWhenSettled(spec.paste);
 
     // With no window attached, nobody else answers the program's terminal queries.
     this.#mirror.onData((reply) => {
@@ -398,7 +392,6 @@ export class TerminalSession {
     this.#disposed = true;
     clearTimeout(this.#notifyTimer);
     clearInterval(this.#launchWatch);
-    clearInterval(this.#pasteWatch);
     clearTimeout(this.#submitTimer);
     this.#programStatus.dispose();
     this.#attached.clear();
@@ -407,7 +400,6 @@ export class TerminalSession {
 
   #receive(chunk: string): void {
     if (this.#disposed) return;
-    this.#lastOutput = Date.now();
     // Before any consumer sees the chunk, so the reply wins the race (see ProgramStatusProbes).
     this.#programStatus.scan(chunk);
     this.#mirrorUnacked += chunk.length;
@@ -425,20 +417,6 @@ export class TerminalSession {
   #deliver(attached: Attached, chunk: string): void {
     attached.unacked += chunk.length;
     attached.sink.data(chunk);
-  }
-
-  #pasteWhenSettled(text: string): void {
-    const started = Date.now();
-    this.#pasteWatch = setInterval(() => {
-      const now = Date.now();
-      if (this.#info.status.kind !== 'running' || now - started > pasteGiveUpMs) {
-        clearInterval(this.#pasteWatch);
-      } else if (this.#lastOutput !== undefined && now - this.#lastOutput >= pasteQuietMs) {
-        clearInterval(this.#pasteWatch);
-        // An agent that failed to start leaves its shell, which must not get the prompt.
-        void this.sendToAgent(text);
-      }
-    }, 200);
   }
 
   #exited(exit: TerminalExit): void {

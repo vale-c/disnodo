@@ -24,7 +24,7 @@ Start a task, let any agent work on it in a real terminal, look at the running a
 ## What it does
 
 - **A task in one step.** Write a prompt, pick an agent and a branch, and Disnodo creates the task and starts the agent. A project can come from a local folder, a Git URL, `owner/repo` or a new repository.
-- **Any agent, natively.** Claude Code, Codex, Antigravity, Grok Build, OpenCode, Copilot and more run as their own programs in a real terminal. Conversations with Claude Code, Codex, Grok Build, Qwen Code and Copilot reopen after a quit.
+- **Built-in agents.** Launch Claude Code, Codex, Antigravity (`agy`) and Grok Build from Disnodo. Conversations with Claude Code, Codex and Grok Build reopen after a quit. Run any other CLI from the task terminal.
 - **Attention without watching.** Claude Code and Codex report whether they are working, waiting for you or done, and the task names what the agent wants. <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>J</kbd> jumps to the next request.
 - **Review beside the work.** The dock has live diffs that you can comment on and send back as a review, a file tree with a quick editor, a local browser with element inspection and console errors, and a second terminal. You can commit, push and open a pull request without leaving the window.
 - **Run the app.** Disnodo suggests how a project installs and runs, runs nothing until you approve it, and previews the page the task's own server serves.

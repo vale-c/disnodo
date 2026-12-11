@@ -26,7 +26,6 @@ export interface CreateTerminalOptions {
   readonly resumeId?: string | undefined;
   /** Undefined until exactly one unclaimed session started `since` matches. */
   readonly findResumeId?: ResumeIdFinder | undefined;
-  readonly paste?: string | undefined;
   readonly createdAt?: number | undefined;
   readonly givenName?: string | undefined;
   readonly baseEnv?: NodeJS.ProcessEnv;
@@ -83,7 +82,6 @@ export class TerminalHost {
         name: command.name,
         agent: options.agent,
         resumeId: options.resumeId,
-        paste: options.paste,
         createdAt: options.createdAt,
         givenName: options.givenName,
         cwd: options.cwd,

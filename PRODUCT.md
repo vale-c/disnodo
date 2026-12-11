@@ -51,7 +51,7 @@ On 2026-12-10, five features were removed because no one used them: agent-to-age
 1. **Daily use.** The owner works a full week in Disnodo and keeps a friction log. No new features land during that week. The log, not this list, decides what comes next.
 2. **Integration reliability.** Run a smoke test against the real agent CLIs. macOS arm64 is checked by hand in issue #63 and is not supported yet.
 3. **UX refinement** from the friction log. Then set speed budgets for cold start, task switching and terminal echo.
-4. **Provider coverage.** Native status for Antigravity, OpenCode and Grok Build. Resume for Antigravity and OpenCode.
+4. **Provider coverage.** Native status for Antigravity and Grok Build. Resume for Antigravity.
 5. **Distribution.** Signed builds with in-app updates.
 
 After that, the next architectural direction is remote tasks over the system `ssh`, with strict host verification and no stored credentials. Windows waits for demand.
