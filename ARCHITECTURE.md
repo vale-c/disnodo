@@ -69,7 +69,7 @@ The `kept_sessions` table stores what a session still owes the developer: a fini
 
 `src/shared/agents.ts` is the one table of agent CLIs. It lists Claude Code, Codex, Antigravity (`agy`) and Grok Build. The IPC schemas and settings derive from the table. The task terminal can run any CLI. Disnodo runs each CLI natively. It passes the CLI's own full-access switch unless the developer chooses **Ask first**, and it stores only the reference that it needs to resume. Disnodo types text only into an agent that it launched.
 
-**Hand off to…** reads saved messages from the selected Claude Code or Codex session by its provider ID. The developer can edit the excerpt before sending it as the first prompt of a new agent session in the same task and worktree.
+**Hand off to…** reads saved messages from the selected Claude Code, Codex, or Grok Build session by its provider ID. The developer can edit the excerpt before sending it as the first prompt of a new agent session in the same task and worktree.
 
 An agent reopens only when it can resume exactly one conversation by ID and fails visibly if that conversation is gone. Claude Code and Grok Build start under an ID that Disnodo gives them. Codex takes no ID at start, so Disnodo reads the ID back from Codex's session files once the conversation begins. Antigravity currently has launch support. Saved sessions from removed providers remain visible as stopped records with their titles and results. Their original rows, preferences and provider-owned transcripts stay on disk.
 
