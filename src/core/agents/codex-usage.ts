@@ -3,6 +3,7 @@ import type {
   AccountQuota,
   AccountTokenActivity,
   QuotaGroup,
+  QuotaRestriction,
   QuotaWindow,
   UnavailableQuota,
 } from '@shared/usage';
@@ -23,7 +24,6 @@ const bucketShape = z.object({
   primary: windowShape,
   secondary: windowShape,
   rateLimitReachedType: label,
-  spendControlReached: z.boolean().nullish().catch(undefined),
 });
 const quotaShape = z.object({
   rateLimits: z.unknown().optional(),
@@ -40,7 +40,7 @@ export function parseCodexQuota(value: unknown): AccountQuota {
   const add = (raw: unknown, fallbackId: string) => {
     const bucket = bucketShape.safeParse(raw);
     if (!bucket.success) return;
-    const { limitId, limitName, rateLimitReachedType, spendControlReached } = bucket.data;
+    const { limitId, limitName } = bucket.data;
     const id = limitId ?? fallbackId;
     if (groups.has(id)) return;
     const windows = (['primary', 'secondary'] as const).flatMap((key): QuotaWindow[] => {
@@ -56,26 +56,46 @@ export function parseCodexQuota(value: unknown): AccountQuota {
         },
       ];
     });
-    const blocked = spendControlReached === true || typeof rateLimitReachedType === 'string';
-    if (windows.length > 0 || blocked) {
+    if (windows.length > 0) {
       groups.set(id, {
         id,
         name: limitName ?? (id === 'codex' ? 'Included quota' : id),
         windows,
-        ...(blocked && { blocked }),
       });
     }
   };
   for (const [id, bucket] of Object.entries(rateLimitsByLimitId ?? {})) add(bucket, id);
   add(rateLimits, 'codex');
-  const ordinaryUsageBlocked = ordinaryUsageAllowed === false;
-  return groups.size > 0 || ordinaryUsageBlocked
+  const restriction =
+    ordinaryUsageAllowed === false
+      ? quotaRestriction(rateLimits ?? rateLimitsByLimitId?.['codex'])
+      : undefined;
+  return groups.size > 0 || restriction
     ? {
         kind: 'available',
         groups: [...groups.values()],
-        ...(ordinaryUsageBlocked && { ordinaryUsageBlocked }),
+        ...(restriction && { restriction }),
       }
     : { kind: 'unavailable', reason: rateLimits === undefined ? 'failed' : 'no-quota' };
+}
+
+function quotaRestriction(includedQuota: unknown): QuotaRestriction {
+  switch (bucketShape.safeParse(includedQuota).data?.rateLimitReachedType) {
+    case 'rate_limit_reached':
+      return 'included-quota-exhausted';
+    case 'workspace_owner_credits_depleted':
+      return 'workspace-credits-depleted';
+    case 'workspace_member_credits_depleted':
+      return 'workspace-member-credits-depleted';
+    case 'workspace_owner_usage_limit_reached':
+      return 'workspace-spend-cap';
+    case 'workspace_member_usage_limit_reached':
+      return 'workspace-member-spend-cap';
+    case null:
+    case undefined:
+    default:
+      return 'included-usage-unavailable';
+  }
 }
 
 function windowName(mins: number | null | undefined, key: 'primary' | 'secondary'): string {

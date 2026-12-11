@@ -30,6 +30,12 @@
 .description,
 .hint {
   color: var(--text-secondary);
+}
+
+.status,
+.description,
+.hint,
+.restriction {
   font-size: var(--text-sm);
 }
 
@@ -69,9 +75,6 @@
 }
 
 .group h3 {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
   margin-bottom: var(--space-1);
   color: var(--text-secondary);
   font-size: var(--text-sm);
@@ -113,7 +116,7 @@
 }
 
 .reading[data-low='true'],
-.blocked {
+.restriction {
   color: var(--state-attention);
 }
 
@@ -123,7 +126,7 @@
 }
 
 .hint,
-.blocked {
+.restriction {
   margin: var(--space-1) 0 0;
 }
 

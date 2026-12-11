@@ -6,7 +6,6 @@ export type UnavailableQuota =
 export interface QuotaGroup {
   readonly id: string;
   readonly name: string;
-  readonly blocked?: true;
   readonly windows: readonly QuotaWindow[];
 }
 
@@ -19,11 +18,19 @@ export type QuotaWindow = {
   | { readonly kind: 'disabled' | 'unknown' }
 );
 
+export type QuotaRestriction =
+  | 'included-quota-exhausted'
+  | 'workspace-credits-depleted'
+  | 'workspace-member-credits-depleted'
+  | 'workspace-spend-cap'
+  | 'workspace-member-spend-cap'
+  | 'included-usage-unavailable';
+
 export type AccountQuota =
   | {
       readonly kind: 'available';
       readonly groups: readonly QuotaGroup[];
-      readonly ordinaryUsageBlocked?: true;
+      readonly restriction?: QuotaRestriction;
     }
   | { readonly kind: 'unavailable'; readonly reason: UnavailableQuota };
 
