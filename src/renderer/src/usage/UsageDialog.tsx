@@ -5,6 +5,7 @@ import { agentName, type AgentId } from '@shared/agents';
 import type {
   AccountTokenActivity,
   AgentUsage,
+  QuotaRestriction,
   QuotaWindow,
   UnavailableQuota,
 } from '@shared/usage';
@@ -38,6 +39,15 @@ const quotaMessage: Record<Exclude<UnavailableQuota, 'native-only'>, string> = {
   'no-quota': 'The CLI did not report plan limits for this account.',
   'timed-out': 'The CLI took too long to respond.',
   failed: 'Could not read plan limits.',
+};
+
+const restrictionMessage: Record<QuotaRestriction, string> = {
+  'included-quota-exhausted': 'Included quota exhausted.',
+  'workspace-credits-depleted': 'Workspace credits depleted.',
+  'workspace-member-credits-depleted': 'Workspace credits depleted. Ask an owner to add credits.',
+  'workspace-spend-cap': 'Workspace spend cap reached.',
+  'workspace-member-spend-cap': 'Workspace spend cap reached. Ask an owner to raise it.',
+  'included-usage-unavailable': 'Included usage unavailable.',
 };
 
 export function UsageDialog({
@@ -167,15 +177,12 @@ function Provider({ usage, now }: { readonly usage: AgentUsage; readonly now: nu
       </div>
       {quota.kind === 'available' ? (
         <>
-          {quota.ordinaryUsageBlocked && <p className={styles.blocked}>Included usage blocked</p>}
+          {quota.restriction && (
+            <p className={styles.restriction}>{restrictionMessage[quota.restriction]}</p>
+          )}
           {quota.groups.map((group) => (
             <div className={styles.group} key={group.id}>
-              {(group.id !== 'codex' || quota.groups.length > 1 || group.blocked) && (
-                <h3>
-                  {group.name}
-                  {group.blocked && <span className={styles.blocked}>Blocked</span>}
-                </h3>
-              )}
+              {(group.id !== 'codex' || quota.groups.length > 1) && <h3>{group.name}</h3>}
               {group.windows.map((window) => (
                 <WindowRow key={window.id} window={window} now={now} />
               ))}
