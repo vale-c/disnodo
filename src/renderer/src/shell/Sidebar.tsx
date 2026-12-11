@@ -93,7 +93,7 @@ function menuOf({ menus }: SidebarProps, row: string) {
 
 export function Sidebar(props: SidebarProps) {
   const { projects, workspaces, rows, onAddProject, onOpenPalette } = props;
-  const paletteShortcut = shortcutLabel('palette.toggle');
+  const shortcut = shortcutLabel('palette.toggle');
   const order = slotOrder(projects, workspaces);
   const item = (workspace: WorkspaceInfo, slot: SlotNumber | undefined) => {
     const row = rows.get(workspace.id);
@@ -108,6 +108,9 @@ export function Sidebar(props: SidebarProps) {
     <aside className={`${styles.sidebar} panel-card`}>
       <header className={styles.header}>
         <h2 className={styles.headerTitle}>Projects</h2>
+        <IconButton label="Search tasks and commands" shortcut={shortcut} onClick={onOpenPalette}>
+          <Search />
+        </IconButton>
         <IconButton label="Add project" onClick={onAddProject}>
           <FolderPlus />
         </IconButton>
@@ -161,9 +164,6 @@ export function Sidebar(props: SidebarProps) {
       </nav>
 
       <footer className={styles.footer}>
-        <IconButton label="Commands" shortcut={paletteShortcut} onClick={onOpenPalette}>
-          <Search />
-        </IconButton>
         <IconButton
           label="Settings"
           shortcut={shortcutLabel('settings.open')}
