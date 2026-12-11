@@ -17,6 +17,7 @@ import {
   type ProjectInfo,
   type WorkspaceId,
 } from '@shared/workspace';
+import { archiveWorkspace } from './archive-workspace';
 import { openInBrowser } from './browser';
 import { confirmEnding } from './confirmation';
 import { attempt, broadcast, coalesce, type IpcRouter } from './ipc';
@@ -95,19 +96,11 @@ export function registerWorkspaceBridge(router: IpcRouter, options: WorkspaceBri
 
   const mayEndJobsIn = async (
     ids: readonly WorkspaceId[],
-    ending: { kind: 'archive' | 'forget'; name: string },
+    name: string,
     contents: WebContents,
   ): Promise<boolean> => {
     const jobs = await terminals.runningJobs((session) => ids.includes(session.workspaceId));
-    return jobs.length === 0 || confirmEnding(contents, { ...ending, jobs });
-  };
-  const mayEndJobsOf = async (
-    id: WorkspaceId,
-    kind: 'archive' | 'forget',
-    contents: WebContents,
-  ): Promise<boolean> => {
-    const name = (await manager.workspaces()).find((info) => info.id === id)?.name ?? '';
-    return mayEndJobsIn([id], { kind, name }, contents);
+    return jobs.length === 0 || confirmEnding(contents, { kind: 'forget', name, jobs });
   };
 
   /** True once everything the workspace's terminals started has ended. */
@@ -161,7 +154,7 @@ export function registerWorkspaceBridge(router: IpcRouter, options: WorkspaceBri
       const name = (await manager.projects()).find((info) => info.id === id)?.name ?? '';
       const own = (await manager.workspaces()).filter((info) => info.projectId === id);
       const ids = own.map((info) => info.id);
-      if (!(await mayEndJobsIn(ids, { kind: 'forget', name }, contents))) return null;
+      if (!(await mayEndJobsIn(ids, name, contents))) return null;
       return manager.forgetProject(id, (workspaces) => {
         for (const workspace of workspaces) void closeSessionsOf(workspace);
       });
@@ -191,17 +184,7 @@ export function registerWorkspaceBridge(router: IpcRouter, options: WorkspaceBri
     attempt(() => manager.stop(id).then(() => undefined)),
   );
   router.handle(ipc.workspaces.archive, schemas.workspace, ([id], contents) =>
-    attempt(async () => {
-      if (!(await mayEndJobsOf(id, 'archive', contents))) return false;
-      // End the task's terminals and keep their conversations for restore.
-      for (const session of terminals.list()) {
-        if (session.workspaceId === id && terminals.get(session.id)) {
-          void terminalBridge.endKeeping(session.id);
-        }
-      }
-      await manager.archive(id);
-      return true;
-    }),
+    attempt(() => archiveWorkspace(id, contents, options)),
   );
   router.handle(ipc.workspaces.restore, schemas.workspace, ([id]) =>
     attempt(() => {
@@ -210,7 +193,8 @@ export function registerWorkspaceBridge(router: IpcRouter, options: WorkspaceBri
   );
   router.handle(ipc.workspaces.forget, schemas.workspace, ([id], contents) =>
     attempt(async () => {
-      if (!(await mayEndJobsOf(id, 'forget', contents))) return;
+      const name = (await manager.workspaces()).find((info) => info.id === id)?.name ?? '';
+      if (!(await mayEndJobsIn([id], name, contents))) return;
       // Sessions end before the record goes, so none can write for a workspace that is gone.
       await manager.forget(id, () => {
         void closeSessionsOf(id);

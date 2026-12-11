@@ -67,7 +67,7 @@ test('a background command needs confirmation, and an idle shell archives withou
     await waitForTerminal(page, /SHELL_IDLE/);
     await answerConfirmations(app, 1);
     await archive.click();
-    await expect(page.getByRole('button', { name: 'Restore task' })).toBeVisible();
+    await expect(page.getByRole('status')).toContainText('Archived Fixture work');
     expect(await askedConfirmations(app)).toEqual([]);
   } finally {
     await launched.close();

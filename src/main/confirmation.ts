@@ -59,10 +59,14 @@ export async function confirmEnding(
       ? [`Your edits to ${listOf(unsaved)} were not saved and will be lost.`]
       : []),
   ];
+  const archiveDetail =
+    jobs.length > 1
+      ? `Running work will stop, including ${listOf(jobs)}. Task files and saved conversations will be preserved.`
+      : 'Running work will stop. Task files and saved conversations will be preserved.';
   const { response } = await messageBox(contents, {
     type: 'warning',
     message,
-    detail: details.join('\n\n'),
+    detail: ending.kind === 'archive' ? archiveDetail : details.join('\n\n'),
     buttons: [button, 'Cancel'],
     defaultId: 1,
     cancelId: 1,

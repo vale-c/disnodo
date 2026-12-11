@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, realpathSync } from 'node:fs';
 import { chmod, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import type { ProjectInfo, WorkspaceInfo } from '../src/shared/workspace';
@@ -108,8 +108,7 @@ test('a folder becomes a running workspace through the window, and stops, archiv
   await name.fill('Fix login');
   const form = page.getByRole('form', { name: 'New task' });
   const [project] = await projects(page);
-  // macOS's temporary folder is a symlink; the app shows the real path.
-  expect(project?.displayRoot).toBe(realpathSync(repo.root));
+  expect(project?.displayRoot.replace(/^~\//, `${homedir()}/`)).toBe(realpathSync(repo.root));
   await expect(form).toContainText('New branch from main');
   await expect(form).not.toContainText('Starts the service.');
   await expect(run(page)).toHaveCount(0);

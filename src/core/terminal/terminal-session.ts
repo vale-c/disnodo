@@ -18,8 +18,16 @@ import {
 } from '@shared/terminal';
 import { enableUnicode11 } from '@shared/unicode-widths';
 import type { WorkspaceId } from '@shared/workspace';
-import type { AgentId } from '@shared/agents';
-import { exists, launchArguments, processStat, startedBy, stillLive } from '../process/inspect';
+import { agentName, type AgentId } from '@shared/agents';
+import {
+  exists,
+  foregroundGroup,
+  launchArguments,
+  processGroupsAbove,
+  processStat,
+  startedBy,
+  stillLive,
+} from '../process/inspect';
 import { decideSource, type ForegroundJob, ProgramStatus } from './program-status';
 import { programTitle } from './program-title';
 
@@ -221,6 +229,13 @@ export class TerminalSession {
     return Promise.resolve(agentOwns ? undefined : job?.name);
   }
 
+  async jobEndingOnArchive(): Promise<string | undefined> {
+    const agent = this.#info.agent;
+    if (agent !== undefined && (await this.agentRunning())) return agentName(agent);
+    const foreground = await this.foregroundJob();
+    return foreground ?? (this.#shellJobs().length > 0 ? 'a background command' : undefined);
+  }
+
   #foreground(): ForegroundJob | undefined {
     if (this.#info.status.kind !== 'running') return undefined;
     const name = this.#pty.process;
@@ -351,14 +366,10 @@ export class TerminalSession {
    * after `graceMs`. False when something outlived even that, such as a process run as root.
    */
   async end(graceMs: number): Promise<boolean> {
-    const shell = this.#pty.pid;
-    // A gone shell's pid may be another process's by now, though never while its jobs still live.
-    const found = () =>
-      this.#running() || !exists(shell) ? startedBy(shell).filter((pid) => pid !== shell) : [];
     const ending = new Set<number>();
     // Before the hangup: an agent that dies orphans the commands it ran in sessions of their own.
     const terminate = () => {
-      for (const pid of found()) {
+      for (const pid of this.#shellJobs()) {
         if (ending.has(pid)) continue;
         ending.add(pid);
         signal([pid], 'SIGTERM');
@@ -375,11 +386,17 @@ export class TerminalSession {
     }
     if (left()) {
       if (this.#running()) this.#pty.kill('SIGKILL');
-      signal([...ending, ...found()], 'SIGKILL');
+      signal([...ending, ...this.#shellJobs()], 'SIGKILL');
       await settlesWithin(this.#ended, 1_000);
     }
     this.dispose();
     return !left();
+  }
+
+  #shellJobs(): number[] {
+    const shell = this.#pty.pid;
+    // An exited shell's PID may now belong to an unrelated process.
+    return this.#running() || !exists(shell) ? startedBy(shell).filter((pid) => pid !== shell) : [];
   }
 
   #running(): boolean {
@@ -500,25 +517,6 @@ class PrivateModes {
       }
     }
   }
-}
-
-function foregroundGroup(pid: number): number | undefined {
-  const tpgid = processStat(pid)?.tpgid;
-  return tpgid !== undefined && Number.isInteger(tpgid) && tpgid > 0 ? tpgid : undefined;
-}
-
-function processGroupsAbove(leader: number, top: number): number[] | undefined {
-  let stat = processStat(leader);
-  if (stat === undefined) return undefined;
-  const groups: number[] = [];
-  // Bounded in case of a cycle through reused PIDs.
-  for (let depth = 0; depth < 64; depth++) {
-    if (stat.ppid === top || stat.ppid <= 1) break;
-    stat = processStat(stat.ppid);
-    if (stat === undefined) break;
-    groups.push(stat.pgrp);
-  }
-  return groups;
 }
 
 /** Without ESC or control keys, pasted text from a page or another agent cannot end a bracketed paste or press keys. */
