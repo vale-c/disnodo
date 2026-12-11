@@ -4,6 +4,7 @@ import { FileDiff } from '@pierre/diffs/react';
 import { ChevronRight } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '../ui/Button';
+import { DraftNote } from './DraftNote';
 import { formatReview, signature, type Review, type ReviewComment, type Side } from './review';
 import type { ChangedFile, WorkspaceChanges } from '@shared/workspace';
 import type { Loaded } from '../files/useFiles';
@@ -17,6 +18,7 @@ interface ChangesViewProps {
   readonly review: Review;
   readonly reveal?: string | undefined;
   readonly onRevealed?: () => void;
+  readonly sendLabel: string;
   readonly onSend: (text: string) => Promise<boolean>;
   /** Answers Git's error, if any. */
   readonly onDiscard: (path: string) => Promise<string | undefined>;
@@ -59,6 +61,7 @@ function Changes({
   review,
   reveal,
   onRevealed,
+  sendLabel,
   onSend,
   onDiscard,
 }: ChangesViewProps & { readonly changes: WorkspaceChanges }) {
@@ -137,8 +140,8 @@ function Changes({
           <Button variant="quiet" onClick={review.clear}>
             Discard
           </Button>
-          <Button variant="primary" onClick={() => void send()}>
-            Send to agent
+          <Button variant="primary" truncate title={sendLabel} onClick={() => void send()}>
+            {sendLabel}
           </Button>
         </div>
       )}
@@ -272,6 +275,7 @@ function Changes({
                     ) : (
                       <DraftNote
                         draft={note.draft}
+                        sendLabel={sendLabel}
                         onCancel={() => {
                           setDraft(undefined);
                         }}
@@ -342,70 +346,6 @@ function CommentNote({
       >
         Delete
       </button>
-    </div>
-  );
-}
-
-function DraftNote({
-  draft,
-  onCancel,
-  onSave,
-}: {
-  draft: Draft;
-  onCancel: () => void;
-  onSave: (text: string, andSend: boolean) => void;
-}) {
-  const [text, setText] = useState('');
-  const lines =
-    draft.start === draft.end ? `line ${draft.start}` : `lines ${draft.start}–${draft.end}`;
-  const save = (andSend: boolean) => {
-    if (text.trim()) onSave(text.trim(), andSend);
-  };
-  return (
-    <div className={styles.commentBox} data-kind="draft">
-      <textarea
-        className={styles.noteInput}
-        aria-label={`Comment on ${lines}`}
-        placeholder={`Comment on ${lines} for the agent`}
-        value={text}
-        autoFocus
-        rows={2}
-        onChange={(event) => {
-          setText(event.target.value);
-        }}
-        onKeyDown={(event) => {
-          if (event.key === 'Escape') {
-            event.preventDefault();
-            onCancel();
-          } else if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
-            event.preventDefault();
-            save(event.shiftKey);
-          }
-        }}
-      />
-      <div className={styles.noteActions}>
-        <Button variant="quiet" shortcut="Esc" onClick={onCancel}>
-          Cancel
-        </Button>
-        <Button
-          disabled={!text.trim()}
-          onClick={() => {
-            save(true);
-          }}
-        >
-          Send now
-        </Button>
-        <Button
-          variant="primary"
-          shortcut="Ctrl+Enter"
-          disabled={!text.trim()}
-          onClick={() => {
-            save(false);
-          }}
-        >
-          Add comment
-        </Button>
-      </div>
     </div>
   );
 }

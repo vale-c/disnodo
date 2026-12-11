@@ -23,6 +23,17 @@
   gap: 6px;
 }
 
+.button[data-truncate] {
+  flex-shrink: 1;
+  min-width: 0;
+}
+
+.button[data-truncate] > span:first-child {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .button[data-variant='primary'] {
   border-color: var(--text-primary);
   background: var(--text-primary);
