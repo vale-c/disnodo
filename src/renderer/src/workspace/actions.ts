@@ -1,4 +1,4 @@
-import { editorIds, editorNames, type EditorChoice, type EditorId } from '@shared/editor';
+import { editorNames, type EditorAvailability, type EditorId } from '@shared/editor';
 import { isForgettable, type ProjectInfo, type WorkspaceInfo } from '@shared/workspace';
 
 export const workspaceActionTitles = {
@@ -20,33 +20,26 @@ export const workspaceActionTitles = {
 } as const;
 
 type NamedAction = keyof typeof workspaceActionTitles;
-export type EditorAction = `open-in:${EditorId}`;
+type EditorAction =
+  | { id: 'open-editor'; title: string; editor: EditorId }
+  | { id: 'pick-editor'; title: string; options: readonly EditorId[] };
 export type WorkspaceAction = NamedAction | EditorAction;
+export type WorkspaceActionId = NamedAction | EditorAction['id'];
 
 const workspaceActionOrder = Object.keys(workspaceActionTitles) as NamedAction[];
 
-const editorActions = new Map(
-  editorIds.map((id): [WorkspaceAction, EditorId] => [`open-in:${id}`, id]),
-);
-
-export function editorOf(action: WorkspaceAction): EditorId | undefined {
-  return editorActions.get(action);
-}
-
-export function isEditorAction(action: WorkspaceAction): action is EditorAction {
-  return editorActions.has(action);
-}
-
-export function workspaceActionTitle(action: WorkspaceAction): string {
-  if (!isEditorAction(action)) return workspaceActionTitles[action];
-  const editor = editorOf(action);
-  return editor ? `Open in ${editorNames[editor]}` : '';
-}
-
-export const noEditors: EditorChoice = { found: [], chosen: null };
-
-function offeredEditors({ found, chosen }: EditorChoice): EditorId[] {
-  return chosen === null ? found.map(({ id }) => id) : [chosen];
+function editorActions({ found, preferred }: EditorAvailability): EditorAction[] {
+  const editor = preferred ?? (found.length === 1 ? found[0] : undefined);
+  const actions: EditorAction[] = [];
+  if (editor) actions.push({ id: 'open-editor', title: `Open in ${editorNames[editor]}`, editor });
+  if (found.length > 1) {
+    actions.push({
+      id: 'pick-editor',
+      title: editor ? 'Open in another editor…' : 'Open in editor…',
+      options: found.filter((id) => id !== editor),
+    });
+  }
+  return actions;
 }
 
 /** `listed` is the project's unarchived workspaces in sidebar order. */
@@ -54,7 +47,7 @@ export function workspaceActions(
   workspace: WorkspaceInfo,
   project: ProjectInfo | undefined,
   listed: readonly WorkspaceInfo[],
-  editors: EditorChoice = noEditors,
+  editors: EditorAvailability = { found: [], preferred: null },
 ): WorkspaceAction[] {
   const place = listed.findIndex((other) => other.id === workspace.id);
   const hasFolder = workspace.checkout.kind === 'ready';
@@ -84,17 +77,8 @@ export function workspaceActions(
   return workspaceActionOrder
     .filter((action) => offered[action])
     .flatMap((action): WorkspaceAction[] =>
-      action === 'reveal'
-        ? [action, ...offeredEditors(editors).map((editor): EditorAction => `open-in:${editor}`)]
-        : [action],
+      action === 'reveal' ? [action, ...editorActions(editors)] : [action],
     );
-}
-
-export function editorChoices({ found, chosen }: EditorChoice): { id: EditorId; title: string }[] {
-  if (chosen === null) return [];
-  return found
-    .filter(({ id }) => id !== chosen)
-    .map(({ id, name }) => ({ id, title: `Use ${name} as the editor` }));
 }
 
 export const projectActionTitles = { forget: 'Forget project' } as const;

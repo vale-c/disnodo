@@ -1,5 +1,5 @@
 import type { AgentId, AgentInfo, ProviderReport } from './agents';
-import type { EditorChoice, EditorId } from './editor';
+import type { EditorAvailability, EditorId } from './editor';
 import type { CommandId, Platform } from './keymap';
 import type { PreviewBounds, PreviewState, Viewport } from './preview';
 import type { NotifySettings, Settings, Theme } from './settings';
@@ -165,7 +165,7 @@ export const ipc = {
     move: invoke<[id: WorkspaceId, towards: 'start' | 'end'], CommandResult>('workspace:move'),
     reveal: invoke<[id: WorkspaceId], CommandResult>('workspace:reveal'),
     openPage: invoke<[id: WorkspaceId], CommandResult>('workspace:open-page'),
-    /** The editor becomes the choice. */
+    /** A successful launch remembers the editor. */
     openInEditor: invoke<[id: WorkspaceId, editor: EditorId], CommandResult>(
       'workspace:open-in-editor',
     ),
@@ -173,8 +173,7 @@ export const ipc = {
     agents: invoke<[], AgentInfo[]>('agent:list'),
     /** `again` reads the login shell's PATH afresh, for an agent installed since. */
     diagnoseAgents: invoke<[again?: boolean | undefined], ProviderReport>('agent:diagnose'),
-    editors: invoke<[], EditorChoice>('editor:list'),
-    chooseEditor: invoke<[editor: EditorId], CommandResult>('editor:choose'),
+    editors: invoke<[], EditorAvailability>('editor:list'),
     onChanged: push('workspace:changed'),
     onOutput: push<WorkspaceId>('workspace:output-changed'),
   },

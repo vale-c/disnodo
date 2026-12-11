@@ -2,7 +2,6 @@ import { Dialog } from '@base-ui/react/dialog';
 import { Minus, Plus, X } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { SettingsChange } from '@shared/ipc';
-import type { EditorChoice, EditorId } from '@shared/editor';
 import type { Settings, Theme } from '@shared/settings';
 import type { AgentId, AgentInfo } from '@shared/agents';
 import {
@@ -31,8 +30,6 @@ interface SettingsDialogProps {
   /** Absent while no workspace can hold a terminal. */
   readonly onInstall?: ((agent: AgentId) => void) | undefined;
   readonly onAgentsChanged: () => void;
-  readonly editors: EditorChoice;
-  readonly onChooseEditor: (editor: EditorId) => void;
 }
 
 const themeNames: Record<Theme, string> = { system: 'System', light: 'Light', dark: 'Dark' };
@@ -42,7 +39,7 @@ const buildName = __DISNODO_BUILD__.version.endsWith(__DISNODO_BUILD__.commit)
   : `${__DISNODO_BUILD__.version} (${__DISNODO_BUILD__.commit})`;
 
 export function SettingsDialog(props: SettingsDialogProps) {
-  const { settings, agents, editors } = props;
+  const { settings, agents } = props;
   const defaultAgent = settings.agent ?? agents[0]?.id ?? null;
   return (
     <Dialog.Root
@@ -109,32 +106,6 @@ export function SettingsDialog(props: SettingsDialogProps) {
                   value={settings.notify.finishes}
                   onChange={(finishes) => void props.onChange({ notify: { finishes } })}
                 />
-              </Row>
-            </Section>
-            <Section title="Editor">
-              <Row
-                label="Open tasks in"
-                hint={
-                  editors.found.length === 0
-                    ? 'No editor found on your login shell’s PATH.'
-                    : 'Used by Open in editor.'
-                }
-              >
-                {editors.found.length > 0 && (
-                  <Select<EditorId | 'ask'>
-                    label="Editor"
-                    value={editors.chosen ?? 'ask'}
-                    options={[
-                      ...(editors.chosen === null
-                        ? [{ value: 'ask' as const, label: 'Ask each time' }]
-                        : []),
-                      ...editors.found.map((editor) => ({ value: editor.id, label: editor.name })),
-                    ]}
-                    onChange={(editor) => {
-                      if (editor !== 'ask') props.onChooseEditor(editor);
-                    }}
-                  />
-                )}
               </Row>
             </Section>
             <Section title="About">

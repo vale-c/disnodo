@@ -18,13 +18,7 @@ export type EditorId = keyof typeof editorNames;
 
 export const editorIds = Object.keys(editorNames) as [EditorId, ...EditorId[]];
 
-export interface EditorInfo {
-  readonly id: EditorId;
-  readonly name: string;
-}
-
-export interface EditorChoice {
-  readonly found: readonly EditorInfo[];
-  /** Null also when the chosen one is gone. */
-  readonly chosen: EditorId | null;
+export interface EditorAvailability {
+  readonly found: readonly EditorId[];
+  readonly preferred: EditorId | null;
 }
