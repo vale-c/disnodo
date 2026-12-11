@@ -5,7 +5,8 @@ import { BrowserWindow, app, dialog, nativeTheme } from 'electron';
 import { z } from 'zod';
 import { agentCommand, agentLaunch, installLaunch } from '../core/agents/agents';
 import { findCodexSession } from '../core/agents/codex-sessions';
-import { agentProvider } from '@shared/agents';
+import { handoffNote } from '../core/agents/handoff';
+import { agentName, agentProvider } from '@shared/agents';
 import { agentWords, applyTheme, registerSettingsBridge } from './settings-bridge';
 import { loginShellEnvironment } from '../core/process/shell-environment';
 import { openDatabase } from '../core/storage/database';
@@ -13,6 +14,7 @@ import { Preferences } from '../core/storage/preferences';
 import { KeptSessions } from '../core/terminal/kept-sessions';
 import { defaultShell, TerminalHost } from '../core/terminal/terminal-host';
 import { WorkspaceManager } from '../core/workspace/manager';
+import { WorkspaceError } from '../core/workspace/errors';
 import { ipc } from '@shared/ipc';
 import { originOf } from '@shared/origin';
 import type { TerminalSessionId } from '@shared/terminal';
@@ -207,11 +209,16 @@ if (!app.requestSingleInstanceLock()) {
       size,
       agent,
       prompt,
+      handoffFrom,
       resume,
       install,
     }) => {
-      const cwd = workspaces.checkoutPath(workspaceId);
       const baseEnv = await environment;
+      const command = agent === undefined ? undefined : await agentCommand(baseEnv, agent);
+      if (agent !== undefined && handoffFrom !== undefined && command === null) {
+        throw new WorkspaceError(`${agentName(agent)} is no longer available.`);
+      }
+      const cwd = workspaces.checkoutPath(workspaceId);
       const shell = defaultShell(baseEnv, process.platform);
       // An agent that takes its session id from us starts under one, to be resumed by it.
       const assigns = agent !== undefined && agentProvider(agent).resume?.assign !== undefined;
@@ -232,7 +239,7 @@ if (!app.requestSingleInstanceLock()) {
           ? {}
           : {
               command: agentLaunch(agent, shell, {
-                command: (await agentCommand(baseEnv, agent)) ?? undefined,
+                command: command ?? undefined,
                 extra: agentWords(preferences, agent),
                 prompt,
                 sessionId,
@@ -253,7 +260,10 @@ if (!app.requestSingleInstanceLock()) {
             }),
       };
     };
-    const terminalBridge = registerTerminalBridge(router, host, launch);
+    const terminalBridge = registerTerminalBridge(router, host, launch, async (source) => {
+      workspaces.checkoutPath(source.workspaceId);
+      return handoffNote(source, await environment);
+    });
     registerWorkspaceBridge(router, {
       manager: workspaces,
       terminals: host,

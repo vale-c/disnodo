@@ -11,7 +11,9 @@ import type {
 } from '@shared/terminal';
 import type { WorkspaceId } from '@shared/workspace';
 import { agentIds, canResume, type AgentId } from '@shared/agents';
+import { handoffLimit, hasHandoffSource, type HandoffSource } from '@shared/handoff';
 import { sessionListeners } from '../core/environment/listeners';
+import { WorkspaceError } from '../core/workspace/errors';
 import { confirmEnding } from './confirmation';
 import { attempt, broadcast, coalesce, send, type IpcRouter } from './ipc';
 
@@ -26,6 +28,7 @@ const schemas = {
       agent: z.enum(agentIds).optional(),
       prompt: z.string().min(1).max(32_000).optional(),
       resume: sessionId.optional(),
+      handoffFrom: sessionId.optional(),
       // Installs by the command Disnodo keeps for the agent: never text from the window.
       install: z.enum(agentIds).optional(),
     }),
@@ -47,6 +50,7 @@ export type TerminalLauncher = (request: {
   readonly agent?: AgentId | undefined;
   readonly prompt?: string | undefined;
   readonly install?: AgentId | undefined;
+  readonly handoffFrom?: TerminalSessionId | undefined;
   /** `session` is the past record whose place the new one takes; `id` is the agent's own. */
   readonly resume?: { readonly session: TerminalSessionId; readonly id: string } | undefined;
 }) => Promise<CreateTerminalOptions>;
@@ -63,6 +67,7 @@ export function registerTerminalBridge(
   router: IpcRouter,
   host: TerminalHost,
   launch: TerminalLauncher,
+  readHandoff: (source: HandoffSource) => Promise<string | null>,
 ): TerminalBridge {
   const attachments = new Map<WebContents, Map<TerminalSessionId, StreamingAttachment>>();
 
@@ -106,12 +111,39 @@ export function registerTerminalBridge(
 
   // A second press must not start the agent twice.
   const reopening = new Set<string>();
+  const findSession = (id: TerminalSessionId) => host.list().find((session) => session.id === id);
+  router.handle(ipc.terminal.handoffNote, schemas.session, ([id]) =>
+    attempt(async () => {
+      const source = findSession(id);
+      if (!hasHandoffSource(source))
+        throw new WorkspaceError('This conversation cannot be handed off.');
+      const note = await readHandoff(source);
+      if (!note) throw new WorkspaceError('No saved messages were found for this conversation.');
+      return note;
+    }),
+  );
   router.handle(ipc.terminal.create, schemas.create, ([{ resume, ...request }]) =>
     attempt(async () => {
+      if (request.handoffFrom !== undefined) {
+        const source = findSession(request.handoffFrom);
+        if (
+          !hasHandoffSource(source) ||
+          source.workspaceId !== request.workspaceId ||
+          request.agent === undefined ||
+          request.agent === source.agent ||
+          resume !== undefined ||
+          request.install !== undefined ||
+          !request.prompt?.trim() ||
+          request.prompt.length > handoffLimit ||
+          request.prompt.includes('\0')
+        ) {
+          throw new WorkspaceError('This handoff cannot be started.');
+        }
+      }
       if (request.install !== undefined && (request.agent !== undefined || resume !== undefined))
         throw new Error('An install runs on its own.');
       if (resume === undefined) return host.create(await launch(request));
-      const before = host.list().find(({ id }) => id === resume);
+      const before = findSession(resume);
       if (
         reopening.has(resume) ||
         before === undefined ||

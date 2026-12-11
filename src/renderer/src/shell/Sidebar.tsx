@@ -18,7 +18,7 @@ import { Glyph } from '../ui/Glyph';
 import { IconButton } from '../ui/IconButton';
 import { RenameField } from '../ui/RenameField';
 import { RowMenu, type RowAction } from '../ui/RowMenu';
-import type { WorkspaceAction } from '../workspace/actions';
+import type { SessionAction, WorkspaceAction } from '../workspace/actions';
 import type { Selection } from '../workspace/selection';
 import { slotOf, slotOrder } from '../workspace/slots';
 import { needMarks, topNeed, type WorkspaceRow } from '../workspace/workspace-row';
@@ -50,7 +50,7 @@ interface SidebarProps {
 export interface RowActions {
   readonly project: (project: ProjectInfo) => readonly RowAction<'new-workspace' | 'forget'>[];
   readonly workspace: (workspace: WorkspaceInfo) => readonly RowAction<WorkspaceAction>[];
-  readonly session: (session: TerminalSessionInfo) => readonly RowAction<'rename' | 'close'>[];
+  readonly session: (session: TerminalSessionInfo) => readonly RowAction<SessionAction>[];
 }
 
 export interface RowRename {
@@ -207,7 +207,7 @@ function WorkspaceItem(
   const selected = selection?.kind === 'workspace' && selection.id === workspace.id;
   const actions = [
     ...props.actions.workspace(workspace),
-    ...(only ? props.actions.session(only).filter((action) => action.id === 'close') : []),
+    ...(only ? props.actions.session(only).filter(({ id }) => id !== 'rename') : []),
   ];
   const archive = pick(actions, 'archive');
   const needs = row.kind === 'usable' ? row.needs : [];
