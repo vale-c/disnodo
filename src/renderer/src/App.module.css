@@ -61,9 +61,3 @@
   flex: 1;
   min-width: 0;
 }
-
-.dockEmpty {
-  display: grid;
-  flex: 1;
-  place-items: center;
-}

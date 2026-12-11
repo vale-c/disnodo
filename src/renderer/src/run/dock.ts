@@ -1,9 +1,8 @@
-export type PanelTab = 'changes' | 'files' | 'preview' | 'terminal';
-export const panelTabs: readonly PanelTab[] = ['changes', 'files', 'preview', 'terminal'];
+export const panelTabs = ['changes', 'files', 'preview'] as const;
+export type PanelTab = (typeof panelTabs)[number];
 
 export const tabTitles: Record<PanelTab, string> = {
   changes: 'Changes',
   files: 'Files',
   preview: 'Browser',
-  terminal: 'Terminal',
 };
