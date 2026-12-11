@@ -132,7 +132,10 @@ const response = z.object({
 
 function failureFor(error: { code: number; message: string }): UnavailableQuota {
   if (error.code === -32601) return 'unsupported';
-  if (error.code === -32600 && /(?:codex account|chatgpt) authentication required/i.test(error.message)) {
+  if (
+    error.code === -32600 &&
+    /(?:codex account|chatgpt) authentication required/i.test(error.message)
+  ) {
     return 'sign-in';
   }
   return 'failed';
