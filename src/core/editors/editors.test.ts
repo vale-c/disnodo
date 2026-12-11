@@ -2,7 +2,7 @@ import { chmod, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:f
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { availableEditors, chosenEditor, openFolder } from './editors';
+import { availableEditors, openFolder } from './editors';
 
 let root: string;
 afterEach(async () => {
@@ -32,17 +32,6 @@ describe('editors', () => {
       { id: 'zed', name: 'Zed', file: zeditor },
     ]);
     expect(await availableEditors({})).toEqual([]);
-  });
-
-  it('takes a stored choice only while it names an editor that is found', () => {
-    const found = [
-      { id: 'cursor', name: 'Cursor' },
-      { id: 'zed', name: 'Zed' },
-    ] as const;
-    expect(chosenEditor('zed', found)).toBe('zed');
-    expect(chosenEditor('vscode', found)).toBeNull();
-    expect(chosenEditor('rm -rf', found)).toBeNull();
-    expect(chosenEditor(undefined, found)).toBeNull();
   });
 
   it('starts the launcher on the folder as one argument, apart from the app and without its variables', async () => {

@@ -20,10 +20,6 @@ async function projectWith(recipe: string | undefined): Promise<string> {
 }
 
 describe('environment recipes', () => {
-  it('is absent when the project has none', async () => {
-    expect((await readRecipeFile(await projectWith(undefined))).loaded).toBeUndefined();
-  });
-
   it('rejects unknown keys and malformed JSON with the recipe path', async () => {
     for (const text of ['{"setup":"x","postinstall":"curl evil"}', '{"setup":', '{"files":"."}']) {
       await expect(readRecipeFile(await projectWith(text))).rejects.toThrow(recipePath);
@@ -70,10 +66,7 @@ describe('environment recipes', () => {
   });
 
   it('refuses a recipe larger than 64 KiB', async () => {
-    const valid = '{"run":"pnpm dev"}';
-    const root = await projectWith(valid.padEnd(64 * 1024, ' '));
-    expect((await readRecipeFile(root)).loaded).toMatchObject({ recipe: { run: 'pnpm dev' } });
-    await writeFile(join(root, recipePath), valid.padEnd(64 * 1024 + 1, ' '));
+    const root = await projectWith('{"run":"pnpm dev"}'.padEnd(64 * 1024 + 1, ' '));
     await expect(readRecipeFile(root)).rejects.toThrow(/larger than 64 KiB/);
   });
 

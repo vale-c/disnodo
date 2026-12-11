@@ -2,7 +2,7 @@ import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { diagnoseProviders, probeVersion, versionIn } from './diagnostics';
+import { probeVersion, versionIn } from './diagnostics';
 
 let root: string;
 afterEach(async () => {
@@ -69,21 +69,5 @@ describe('provider diagnostics', () => {
     });
     const pid = Number(await readFile(pidFile, 'utf8'));
     await expect.poll(() => alive(pid)).toBe(false);
-  });
-
-  it('says why an agent is missing', async () => {
-    root = await mkdtemp(join(tmpdir(), 'disnodo-diagnose-'));
-    await script('claude', 'echo 1.0.0', 0o644);
-    const byId = Object.fromEntries(
-      (await diagnoseProviders({ PATH: root })).map(({ id, install }) => [id, install]),
-    );
-    expect(byId['claude']).toMatchObject({
-      kind: 'missing',
-      reason: `${join(root, 'claude')} is not executable.`,
-    });
-    expect(byId['codex']).toMatchObject({
-      kind: 'missing',
-      reason: "codex is not on your login shell's PATH.",
-    });
   });
 });

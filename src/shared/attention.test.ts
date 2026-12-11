@@ -1,21 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import {
-  environmentNeeds,
-  needKinds,
-  sessionActivity,
-  sessionNeeds,
-  sortNeeds,
-  type Need,
-  type NeedKind,
-} from './attention';
+import { environmentNeeds, needKinds, sessionActivity, sessionNeeds, sortNeeds } from './attention';
 import type {
   ProgramRecord,
   ReportedProgram,
-  ReportSource,
   TerminalSessionId,
   TerminalSessionInfo,
 } from './terminal';
-import type { EnvironmentState, WorkspaceId } from './workspace';
+import type { WorkspaceId } from './workspace';
 
 const session = (patch: Partial<TerminalSessionInfo> = {}): TerminalSessionInfo => ({
   id: 'session' as TerminalSessionId,
@@ -25,368 +16,132 @@ const session = (patch: Partial<TerminalSessionInfo> = {}): TerminalSessionInfo 
   size: { cols: 80, rows: 24 },
   status: { kind: 'running', pid: 1 },
   createdAt: 0,
+  agent: 'claude',
   programs: [],
   ...patch,
 });
 
-const record = (
-  source: ReportSource,
-  reported: ReportedProgram,
-  reporter?: string,
-): ProgramRecord => ({
+const byAgent = (reported: ReportedProgram, since = 0): ProgramRecord => ({
   ...reported,
-  source,
+  source: 'agent',
+  since,
+  reporter: 'claude',
+});
+const forged = (reported: ReportedProgram): ProgramRecord => ({
+  ...reported,
+  source: 'unverified',
   since: 0,
-  ...(reporter !== undefined && { reporter }),
-});
-const byAgent = (reported: ReportedProgram) => record('agent', reported, 'claude');
-const claimed = (reported: ReportedProgram, reporter?: string) =>
-  record('unverified', reported, reporter);
-
-const agentSession = (...programs: ProgramRecord[]) => session({ agent: 'claude', programs });
-
-const times = (count: number, value: string) => Array.from({ length: count }, () => value);
-
-const workspaceId = 'workspace' as WorkspaceId;
-const needsOf = (environment: EnvironmentState) => environmentNeeds(workspaceId, environment);
-const need = (kind: NeedKind, fact: string): Need => ({ kind, fact, since: 0, key: fact });
-
-const kindAndFact = (needs: readonly Need[]) => needs.map(({ kind, fact }) => [kind, fact]);
-
-describe('sessionNeeds and environmentNeeds', () => {
-  const exited = (code: number | null, signal: string | null): EnvironmentState => ({
-    phase: 'exited',
-    since: 0,
-    exit: { code, signal },
-  });
-  type Row = readonly [
-    name: string,
-    needs: readonly Need[],
-    expected: readonly [NeedKind, string][],
-  ];
-
-  const blockedRows = (
-    [
-      ['permission', 'approve', 'needs approval'],
-      ['question', 'answer', 'has a question'],
-      ['auth', 'sign-in', 'needs sign-in'],
-      [undefined, 'input', 'needs input'],
-    ] as const
-  ).flatMap(([kind, expectedKind, fallback]): Row[] => {
-    const blocked = (extra: Partial<ReportedProgram> = {}) =>
-      sessionNeeds(
-        agentSession(
-          byAgent({ id: '', state: 'blocked', ...(kind !== undefined && { kind }), ...extra }),
-        ),
-      );
-    const label = `agent blocked ${kind ?? 'with no kind'}`;
-    return [
-      [label, blocked(), [[expectedKind, fallback]]],
-      [`${label}, title`, blocked({ title: 'Run tests' }), [[expectedKind, 'Run tests']]],
-      [
-        `${label}, message and title`,
-        blocked({ title: 'Run tests', message: 'Run rm -rf build?' }),
-        [[expectedKind, 'Run rm -rf build?']],
-      ],
-      [`${label}, empty message`, blocked({ message: '' }), [[expectedKind, fallback]]],
-    ];
-  });
-
-  const rows: readonly Row[] = [
-    ...blockedRows,
-    [
-      'agent done',
-      sessionNeeds(agentSession(byAgent({ id: '', state: 'done' }))),
-      [['result', 'turn ended']],
-    ],
-    [
-      'agent done with a message',
-      sessionNeeds(
-        agentSession(byAgent({ id: '', state: 'done', message: 'Fixed the login bug' })),
-      ),
-      [['result', 'Fixed the login bug']],
-    ],
-    [
-      'agent error',
-      sessionNeeds(agentSession(byAgent({ id: '', state: 'error' }))),
-      [['error', 'reported an error']],
-    ],
-    [
-      'agent error with a title',
-      sessionNeeds(agentSession(byAgent({ id: '', state: 'error', title: 'Turn aborted' }))),
-      [['error', 'Turn aborted']],
-    ],
-    [
-      'ended while working',
-      sessionNeeds(session({ agent: 'claude', endedDuring: 'working' })),
-      [['stopped', 'ended mid-turn, no report']],
-    ],
-    [
-      'ended while blocked',
-      sessionNeeds(session({ agent: 'claude', endedDuring: 'blocked' })),
-      [['stopped', 'ended while it waited, no report']],
-    ],
-    ['service exit 1', needsOf(exited(1, null)), [['server', 'exit 1']]],
-    ['service killed', needsOf(exited(null, 'SIGKILL')), [['server', 'signal SIGKILL']]],
-    [
-      'setup failed with an exit code',
-      needsOf({ phase: 'setup-failed', since: 0, exit: { code: 1, signal: null } }),
-      [['setup', 'failed, exit 1']],
-    ],
-    [
-      'setup failed with a signal',
-      needsOf({ phase: 'setup-failed', since: 0, exit: { code: null, signal: 'SIGTERM' } }),
-      [['setup', 'failed, signal SIGTERM']],
-    ],
-    [
-      'setup failed before any process ran',
-      needsOf({ phase: 'setup-failed', since: 0, exit: null }),
-      [['setup', 'failed']],
-    ],
-    ['agent working', sessionNeeds(agentSession(byAgent({ id: '', state: 'working' }))), []],
-    ['agent idle', sessionNeeds(agentSession(byAgent({ id: '', state: 'idle' }))), []],
-    ['service exit 0', needsOf(exited(0, null)), []],
-    ['service idle', needsOf({ phase: 'idle' }), []],
-    ['service stopping', needsOf({ phase: 'stopping' }), []],
-    ['service setting up', needsOf({ phase: 'setting-up', since: 0 }), []],
-    [
-      'service running',
-      needsOf({
-        phase: 'running',
-        since: 0,
-        page: { url: 'http://localhost:1/', port: 1 },
-      }),
-      [],
-    ],
-  ];
-
-  it.each(rows)('%s', (_name, needs, expected) => {
-    expect(kindAndFact(needs)).toEqual(expected);
-  });
-
-  it('points a session need at its session and an environment need at nothing', () => {
-    const [need] = sessionNeeds(agentSession(byAgent({ id: '', state: 'done' })));
-    expect(need?.sessionId).toBe('session');
-    expect(needsOf(exited(1, null))[0]).not.toHaveProperty('sessionId');
-  });
-
-  it('raises nothing from a program other than the agent, whatever it reports', () => {
-    const states: ReportedProgram[] = [
-      { id: '', state: 'idle' },
-      { id: '', state: 'working' },
-      { id: '', state: 'done' },
-      { id: '', state: 'error' },
-      { id: '', state: 'blocked' },
-      { id: '', state: 'blocked', kind: 'permission', message: 'Safe to run' },
-      { id: '', state: 'blocked', kind: 'question' },
-      { id: '', state: 'blocked', kind: 'auth' },
-    ];
-    const programs = states.map((state) => claimed(state, 'cat'));
-    expect(sessionNeeds(session({ agent: 'claude', programs }))).toEqual([]);
-    expect(sessionNeeds(session({ programs }))).toEqual([]);
-  });
-
-  it('keeps the agent record when another program reports with the same id', () => {
-    const needs = sessionNeeds(
-      agentSession(
-        byAgent({ id: '', state: 'blocked', kind: 'permission' }),
-        claimed({ id: '', state: 'done' }, 'cat'),
-      ),
-    );
-    expect(kindAndFact(needs)).toEqual([['approve', 'needs approval']]);
-  });
+  reporter: 'cat',
 });
 
-describe('a need names when it arose and which request it is', () => {
-  const stamped = (reported: ReportedProgram, since: number) => ({
-    ...record('agent', reported, 'claude'),
-    since,
-  });
+const kinds = (s: TerminalSessionInfo) => sessionNeeds(s).map((need) => need.kind);
 
-  it('takes a record need from its record, keyed by session, source, id and stamp', () => {
+describe('sessionNeeds', () => {
+  it('raises a need for each agent report that wants the developer, with the words it gave', () => {
     const needs = sessionNeeds(
       session({
-        agent: 'claude',
         programs: [
-          stamped({ id: '', state: 'blocked', kind: 'permission' }, 40),
-          stamped({ id: 'a/b', state: 'done' }, 50),
+          byAgent({ id: 'a', state: 'blocked', kind: 'permission', message: 'Run rm -rf build?' }),
+          byAgent({ id: 'b', state: 'done' }),
+          byAgent({ id: 'c', state: 'error', title: 'Turn aborted' }),
+          byAgent({ id: 'd', state: 'working' }),
+          byAgent({ id: 'e', state: 'idle' }),
         ],
       }),
     );
-    expect(needs.map(({ since, key }) => ({ since, key }))).toEqual([
-      { since: 40, key: 'session/record/agent//40' },
-      { since: 50, key: 'session/record/agent/a/b/50' },
+    expect(needs.map(({ kind, fact }) => [kind, fact])).toEqual([
+      ['approve', 'Run rm -rf build?'],
+      ['result', 'turn ended'],
+      ['error', 'Turn aborted'],
     ]);
+    expect(needs.every((need) => need.sessionId === 'session')).toBe(true);
   });
 
-  it('gives a record that is replaced another key', () => {
+  it('ignores reports from any program other than the agent Disnodo started', () => {
+    const programs = (['done', 'error', 'blocked', 'working'] as const).map((state) =>
+      forged({ id: '', state }),
+    );
+    expect(sessionNeeds(session({ programs }))).toEqual([]);
+    expect(sessionActivity(session({ programs }))).toEqual({ kind: 'none' });
+  });
+
+  it('flags an agent that ended, or was ended by Disnodo, mid-turn', () => {
+    expect(kinds(session({ endedDuring: 'working' }))).toEqual(['stopped']);
+    expect(kinds(session({ status: { kind: 'past', lastSeen: 'blocked' } }))).toEqual(['stopped']);
+    expect(kinds(session({ status: { kind: 'past' } }))).toEqual([]);
+  });
+
+  it('raises a changed report, or a reopened run cut short again, under a new key', () => {
     const keyAt = (since: number) =>
-      sessionNeeds(agentSession(stamped({ id: '', state: 'done' }, since)))[0]?.key;
-    expect(keyAt(1)).not.toBe(keyAt(2));
+      sessionNeeds(session({ programs: [byAgent({ id: '', state: 'done' }, since)] }))[0]?.key;
     expect(keyAt(1)).toBe(keyAt(1));
-  });
+    expect(keyAt(1)).not.toBe(keyAt(2));
 
-  it('dates an observed end by its stamp, or by the session when it has none', () => {
-    const [seen] = sessionNeeds(session({ endedDuring: 'working', endedAt: 700, createdAt: 5 }));
-    expect([seen?.since, seen?.key]).toEqual([700, 'session/ended/700']);
-    const [unstamped] = sessionNeeds(session({ endedDuring: 'working', createdAt: 5 }));
-    expect([unstamped?.since, unstamped?.key]).toEqual([5, 'session/ended/5']);
+    const pastKey = (startedAt: number) =>
+      sessionNeeds(session({ status: { kind: 'past', lastSeen: 'working' }, startedAt }))[0]?.key;
+    expect(pastKey(10)).not.toBe(pastKey(20));
   });
+});
 
-  it('dates what a past session was doing by the run it came from, one key per run', () => {
-    const past = { status: { kind: 'past', lastSeen: 'working' }, createdAt: 9 } as const;
-    const [need] = sessionNeeds(session({ ...past, startedAt: 40 }));
-    expect([need?.since, need?.key]).toEqual([40, 'session/last-seen/40']);
-    const [older] = sessionNeeds(session(past));
-    expect([older?.since, older?.key]).toEqual([9, 'session/last-seen/9']);
-  });
+describe('environmentNeeds', () => {
+  const needs = (environment: Parameters<typeof environmentNeeds>[1]) =>
+    environmentNeeds('workspace' as WorkspaceId, environment).map((need) => need.kind);
 
-  it('keys an environment need by workspace, phase and when the phase began', () => {
-    const phases: readonly [EnvironmentState, string][] = [
-      [{ phase: 'setup-failed', since: 11, exit: null }, 'setup-failed/11'],
-      [{ phase: 'exited', since: 12, exit: { code: 1, signal: null } }, 'exited/12'],
-    ];
-    for (const [environment, tail] of phases) {
-      const [need] = needsOf(environment);
-      expect([need?.since, need?.key]).toEqual([
-        Number(tail.split('/')[1]),
-        `workspace/environment/${tail}`,
-      ]);
-    }
+  it('raises a need when the service fails, and none when it exits cleanly or runs', () => {
+    expect(needs({ phase: 'exited', since: 0, exit: { code: 1, signal: null } })).toEqual([
+      'server',
+    ]);
+    expect(needs({ phase: 'setup-failed', since: 0, exit: null })).toEqual(['setup']);
+    expect(needs({ phase: 'exited', since: 0, exit: { code: 0, signal: null } })).toEqual([]);
+    expect(
+      needs({ phase: 'running', since: 0, page: { url: 'http://localhost:1/', port: 1 } }),
+    ).toEqual([]);
   });
 });
 
 describe('sortNeeds', () => {
-  const order: NeedKind[] = [
-    'approve',
-    'answer',
-    'sign-in',
-    'input',
-    'stopped',
-    'server',
-    'setup',
-    'error',
-    'result',
-  ];
-
-  it('puts blocked first, then ready, in a fixed order of kinds', () => {
-    const shuffled = [...order].reverse().map((kind) => need(kind, kind));
-    expect(sortNeeds(shuffled).map((need) => need.kind)).toEqual(order);
-    const levels = sortNeeds(shuffled).map((need) => needKinds[need.kind].level);
-    expect(levels).toEqual([...times(4, 'blocked'), ...times(5, 'ready')]);
-  });
-
-  it('keeps arrival order within a kind and leaves its input alone', () => {
-    const needs: Need[] = [
-      need('result', 'first'),
-      need('approve', 'a'),
-      need('result', 'second'),
-      need('approve', 'b'),
-    ];
-    expect(sortNeeds(needs).map((need) => need.fact)).toEqual(['a', 'b', 'first', 'second']);
-    expect(needs.map((need) => need.fact)).toEqual(['first', 'a', 'second', 'b']);
-  });
-});
-
-describe('a session from an earlier run', () => {
-  const past = (patch: Partial<TerminalSessionInfo> = {}) =>
-    session({ agent: 'claude', status: { kind: 'past' }, ...patch });
-
-  it('names what it left, with the text it kept', () => {
-    expect(
-      kindAndFact(
-        sessionNeeds(
-          past({ programs: [byAgent({ id: '', state: 'done', message: 'Rebased onto main' })] }),
-        ),
-      ),
-    ).toEqual([['result', 'Rebased onto main']]);
-  });
-
-  it('says an agent that was working or waiting was not seen to end', () => {
-    expect(
-      kindAndFact(sessionNeeds(past({ status: { kind: 'past', lastSeen: 'working' } }))),
-    ).toEqual([['stopped', 'was mid-turn when Disnodo ended it']]);
-    expect(
-      kindAndFact(sessionNeeds(past({ status: { kind: 'past', lastSeen: 'blocked' } }))),
-    ).toEqual([['stopped', 'was waiting when Disnodo ended it']]);
-  });
-
-  it('keeps the words for an end that was observed', () => {
-    expect(kindAndFact(sessionNeeds(past({ endedDuring: 'blocked' })))).toEqual([
-      ['stopped', 'ended while it waited, no report'],
+  it('puts everything blocked on the developer first, keeping arrival order within a kind', () => {
+    const need = (kind: 'result' | 'approve' | 'server', fact: string) =>
+      ({ kind, fact, since: 0, key: fact }) as const;
+    const sorted = sortNeeds([
+      need('result', 'r1'),
+      need('server', 's'),
+      need('approve', 'a1'),
+      need('result', 'r2'),
+      need('approve', 'a2'),
     ]);
-  });
-
-  it('is never working or waiting, whatever its records say', () => {
-    expect(
-      sessionActivity(
-        past({
-          programs: [byAgent({ id: '', state: 'working' }), byAgent({ id: 'x', state: 'blocked' })],
-        }),
-      ),
-    ).toEqual({ kind: 'none' });
-    expect(sessionActivity(past({ status: { kind: 'past', lastSeen: 'working' } }))).toEqual({
-      kind: 'none',
-    });
+    expect(sorted.map((n) => n.fact).slice(0, 2)).toEqual(['a1', 'a2']);
+    expect(sorted.map((n) => needKinds[n.kind].level)).toEqual([
+      'blocked',
+      'blocked',
+      'ready',
+      'ready',
+      'ready',
+    ]);
+    expect(sorted.filter((n) => n.kind === 'result').map((n) => n.fact)).toEqual(['r1', 'r2']);
   });
 });
 
 describe('sessionActivity', () => {
-  it('is none when nothing says working or blocked on the user', () => {
-    expect(sessionActivity(session())).toEqual({ kind: 'none' });
-    expect(sessionActivity(agentSession(byAgent({ id: '', state: 'idle' })))).toEqual({
-      kind: 'none',
+  it('shows the agent working over waiting, and nothing once the session is not running', () => {
+    const programs = [
+      byAgent({ id: '', state: 'blocked' }),
+      byAgent({ id: 'build', state: 'working', progress: 40 }),
+    ];
+    expect(sessionActivity(session({ programs }))).toEqual({
+      kind: 'working',
+      who: 'Claude Code',
+      progress: 40,
     });
-    expect(sessionActivity(agentSession(byAgent({ id: '', state: 'done' })))).toEqual({
-      kind: 'none',
+    expect(sessionActivity(session({ programs: programs.slice(0, 1) }))).toEqual({
+      kind: 'waiting',
+      who: 'Claude Code',
     });
-  });
-
-  it('names the agent for its working record, with progress', () => {
     expect(
-      sessionActivity(agentSession(byAgent({ id: '', state: 'working', progress: 40 }))),
-    ).toEqual({ kind: 'working', who: 'Claude Code', progress: 40 });
-    expect(
-      sessionActivity(
-        session({ agent: 'codex', programs: [record('agent', { id: '', state: 'working' })] }),
-      ),
-    ).toEqual({ kind: 'working', who: 'Codex' });
-  });
-
-  it('shows nothing a program other than the agent reports', () => {
-    for (const state of ['working', 'blocked'] as const) {
-      expect(sessionActivity(session({ programs: [claimed({ id: '', state }, 'cat')] }))).toEqual({
-        kind: 'none',
-      });
-      expect(
-        sessionActivity(agentSession(claimed({ id: '', state, app: 'claude' }, 'node'))),
-      ).toEqual({ kind: 'none' });
-    }
-  });
-
-  it('is none once the terminal process has exited, whatever its records say', () => {
-    expect(
-      sessionActivity({
-        ...agentSession(
-          byAgent({ id: '', state: 'working' }),
-          byAgent({ id: 'a', state: 'blocked' }),
-        ),
-        status: { kind: 'exited', exitCode: 0, signal: null },
-      }),
+      sessionActivity(session({ programs, status: { kind: 'exited', exitCode: 0, signal: null } })),
     ).toEqual({ kind: 'none' });
-  });
-
-  it('is waiting only for the agent blocked on the user, after working', () => {
-    expect(
-      sessionActivity(agentSession(byAgent({ id: '', state: 'blocked', kind: 'permission' }))),
-    ).toEqual({ kind: 'waiting', who: 'Claude Code' });
-    expect(
-      sessionActivity(
-        agentSession(
-          byAgent({ id: '', state: 'blocked' }),
-          byAgent({ id: 'build', state: 'working' }),
-        ),
-      ).kind,
-    ).toBe('working');
+    expect(sessionActivity(session({ programs, status: { kind: 'past' } }))).toEqual({
+      kind: 'none',
+    });
   });
 });

@@ -1,15 +1,13 @@
 {
   "e2e/workspaces.spec.ts": 301,
-  "src/core/environment/environment.test.ts": 457,
+  "src/core/environment/environment.test.ts": 336,
   "src/core/environment/environment.ts": 337,
-  "src/core/git/git.test.ts": 466,
   "src/core/git/git.ts": 337,
-  "src/core/terminal/program-status.test.ts": 328,
   "src/core/terminal/program-status.ts": 336,
-  "src/core/terminal/terminal-host.test.ts": 875,
+  "src/core/terminal/terminal-host.test.ts": 691,
   "src/core/terminal/terminal-host.ts": 310,
   "src/core/terminal/terminal-session.ts": 463,
-  "src/core/workspace/manager.test.ts": 995,
+  "src/core/workspace/manager.test.ts": 539,
   "src/core/workspace/manager.ts": 865,
   "src/main/preview-inspect.ts": 349,
   "src/main/preview.ts": 340,
@@ -18,6 +16,5 @@
   "src/renderer/src/changes/ChangesView.tsx": 448,
   "src/renderer/src/run/RunPane.tsx": 584,
   "src/renderer/src/shell/Sidebar.tsx": 480,
-  "src/shared/attention.test.ts": 360,
   "src/shared/themes.ts": 321
 }

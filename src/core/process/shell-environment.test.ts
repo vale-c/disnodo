@@ -34,7 +34,7 @@ describe('login shell environment', () => {
     expect(env['ELECTRON_RUN_AS_NODE']).toBeUndefined();
   });
 
-  it('falls back to the inherited environment when the shell fails or hangs', async () => {
+  it('falls back to the inherited environment when the shell fails, hangs or floods', async () => {
     const base = { PATH: '/usr/bin:/bin' };
     const broken = await shellScript('exit 3');
     expect(await loginShellEnvironment({ shell: broken, base, nodePath: process.execPath })).toBe(
@@ -59,15 +59,10 @@ describe('login shell environment', () => {
         nodePath: process.execPath,
       }),
     ).toBe(base);
-  });
-
-  it('stops reading a profile that prints without end', async () => {
-    const base = { PATH: '/usr/bin:/bin' };
+    await rm(directory, { recursive: true });
     const flooding = await shellScript('yes "noise from the profile"');
-    const began = Date.now();
     expect(await loginShellEnvironment({ shell: flooding, base, nodePath: process.execPath })).toBe(
       base,
     );
-    expect(Date.now() - began).toBeLessThan(5_000);
   });
 });

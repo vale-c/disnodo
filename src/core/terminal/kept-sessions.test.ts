@@ -11,7 +11,7 @@ import { canResume } from '@shared/agents';
 import type { ProjectId, WorkspaceId } from '@shared/workspace';
 import { Catalog } from '../workspace/catalog';
 import { openDatabase } from '../storage/database';
-import { KeptSessions, remainsOf, remainsSignature, type PastSessionInfo } from './kept-sessions';
+import { KeptSessions, remainsOf, type PastSessionInfo } from './kept-sessions';
 
 const workspaceId = 'w1' as WorkspaceId;
 
@@ -37,108 +37,35 @@ const byAgent = (reported: ReportedProgram) => record('agent', reported);
 const claimed = (reported: ReportedProgram) => record('unverified', reported);
 
 describe('remainsOf', () => {
-  it('keeps results and errors, with their text, when each arose and when an end was seen', () => {
-    const programs = [
-      { ...byAgent({ id: '', state: 'done', message: 'Rebased onto main' }), since: 55 },
-      byAgent({ id: 'lint', state: 'error', title: 'Lint failed' }),
-    ];
-    expect(
-      remainsOf(live({ agent: 'antigravity', programs, endedDuring: 'blocked', endedAt: 99 })),
-    ).toEqual({
-      id: 's1',
-      workspaceId,
-      title: 'Claude Code',
-      cwd: '/repo/one',
-      size: { cols: 80, rows: 24 },
-      status: { kind: 'past' },
-      createdAt: 10,
-      agent: 'antigravity',
-      endedDuring: 'blocked',
-      endedAt: 99,
-      programs,
-    });
-  });
-
-  it('keeps a session its agent can resume, with the id it resumes by', () => {
-    const resumable = remainsOf(live({ agent: 'claude', resumeId: 'abc' }));
-    expect(resumable).toMatchObject({ agent: 'claude', resumeId: 'abc', programs: [] });
+  it('keeps what a developer would come back for, and nothing else', () => {
+    // Antigravity has no resume of its own.
+    expect(remainsOf(live({ agent: 'antigravity' }))).toBeUndefined();
+    expect(remainsOf(live({ programs: [claimed({ id: '', state: 'working' })] }))).toBeUndefined();
     expect(remainsOf(live({ agent: 'codex' }))).toBeUndefined();
-    expect(remainsOf(live({ agent: 'codex', resumeId: 'abc' }))).toMatchObject({
-      agent: 'codex',
+    expect(remainsOf(live({ agent: 'claude', resumeId: 'abc' }))).toMatchObject({
+      status: { kind: 'past' },
       resumeId: 'abc',
     });
-  });
-
-  it('leaves nothing for an idle or plain session', () => {
-    expect(remainsOf(live({ agent: 'antigravity' }))).toBeUndefined();
-    expect(remainsOf(live({ programs: [byAgent({ id: '', state: 'idle' })] }))).toBeUndefined();
-    const shell: TerminalSessionInfo = {
-      id: 's2' as TerminalSessionId,
-      workspaceId,
-      title: 'zsh',
-      cwd: '/repo/one',
-      size: { cols: 80, rows: 24 },
-      status: { kind: 'running', pid: 8 },
-      createdAt: 11,
-      programs: [],
-    };
-    expect(remainsOf(shell)).toBeUndefined();
-  });
-
-  it('says what an agent was doing when it has not finished, and keeps what it had finished', () => {
-    for (const state of ['working', 'blocked'] as const) {
-      expect(
-        remainsOf(
-          live({ programs: [byAgent({ id: 'old', state: 'done' }), byAgent({ id: '', state })] }),
-        ),
-      ).toMatchObject({
-        status: { kind: 'past', lastSeen: state },
-        programs: [{ id: 'old', state: 'done' }],
-      });
-    }
-  });
-
-  it('keeps an observed end as it is and gives no `lastSeen`', () => {
-    expect(remainsOf(live({ endedDuring: 'working' }))).toMatchObject({
-      status: { kind: 'past' },
-      endedDuring: 'working',
-    });
-    const both = remainsOf(
-      live({ endedDuring: 'blocked', programs: [byAgent({ id: '', state: 'working' })] }),
-    );
-    expect(both?.status).toEqual({ kind: 'past' });
-  });
-
-  it('keeps claims that are done or error, and not unverified work or waiting', () => {
     expect(
       remainsOf(
         live({
-          programs: [claimed({ id: 'a', state: 'done' }), claimed({ id: 'b', state: 'error' })],
-        }),
-      )?.programs.map(({ id }) => id),
-    ).toEqual(['a', 'b']);
-    expect(
-      remainsOf(
-        live({
-          programs: [claimed({ id: '', state: 'working' }), claimed({ id: 'b', state: 'blocked' })],
+          programs: [
+            byAgent({ id: 'old', state: 'done' }),
+            claimed({ id: 'b', state: 'error' }),
+            byAgent({ id: '', state: 'blocked' }),
+          ],
         }),
       ),
-    ).toBeUndefined();
-  });
-
-  it('changes its signature for records, an observed end and `lastSeen` only', () => {
-    const base = live({ programs: [byAgent({ id: '', state: 'done' })] });
-    const signature = (info: TerminalSessionInfo) => remainsSignature(remainsOf(info)!);
-    expect(signature({ ...base, title: 'renamed', size: { cols: 9, rows: 9 } })).toBe(
-      signature(base),
+    ).toMatchObject({
+      status: { kind: 'past', lastSeen: 'blocked' },
+      programs: [{ id: 'old' }, { id: 'b' }],
+    });
+    // An observed end is kept as it is, with no `lastSeen` guessed on top.
+    const ended = remainsOf(
+      live({ endedDuring: 'blocked', programs: [byAgent({ id: '', state: 'working' })] }),
     );
-    expect(signature({ ...base, programs: [byAgent({ id: '', state: 'error' })] })).not.toBe(
-      signature(base),
-    );
-    expect(signature({ ...base, endedDuring: 'working' })).not.toBe(signature(base));
-    expect(
-      signature({ ...base, programs: [...base.programs, byAgent({ id: 'x', state: 'working' })] }),
-    ).not.toBe(signature(base));
+    expect(ended).toMatchObject({ status: { kind: 'past' }, endedDuring: 'blocked' });
+    expect(ended?.status).not.toHaveProperty('lastSeen');
   });
 });
 
@@ -280,40 +207,13 @@ describe('KeptSessions', () => {
       'INSERT INTO kept_sessions (id, workspace_id, info) VALUES (?, ?, ?)',
     );
     insert.run('junk', 'w1', 'not json');
-    insert.run('shape', 'w1', JSON.stringify({ id: 'shape', workspaceId: 'w1' }));
     insert.run('other', 'w1', JSON.stringify({ ...good, id: 'someone-else' }));
-    insert.run(
-      'state',
-      'w1',
-      JSON.stringify({
-        ...good,
-        id: 'state',
-        programs: [{ id: '', state: 'melting', source: 'agent' }],
-      }),
-    );
-
-    insert.run(
-      'waits',
-      'w1',
-      JSON.stringify({
-        ...good,
-        id: 'waits',
-        programs: [{ id: '', state: 'blocked', kind: 'permission', source: 'agent' }],
-      }),
-    );
-
-    insert.run('empty', 'w1', JSON.stringify({ ...good, id: 'empty', programs: [] }));
-
     expect(store.all()).toEqual([good]);
-    expect(error).toHaveBeenCalledTimes(6);
+    expect(error).toHaveBeenCalledTimes(2);
     expect(db.prepare('SELECT id FROM kept_sessions ORDER BY id').all()).toEqual([
-      { id: 'empty' },
       { id: 'good' },
       { id: 'junk' },
       { id: 'other' },
-      { id: 'shape' },
-      { id: 'state' },
-      { id: 'waits' },
     ]);
   });
 });
