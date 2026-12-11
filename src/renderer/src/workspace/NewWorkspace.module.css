@@ -23,7 +23,7 @@
 
 .input {
   width: 100%;
-  min-height: 44px;
+  min-height: 88px;
   max-height: 40vh;
   field-sizing: content;
   resize: none;
@@ -35,10 +35,6 @@
   font-size: var(--text-lg);
   line-height: var(--leading-loose);
   user-select: text;
-}
-
-.input[aria-label='Task name'] {
-  min-height: 88px;
 }
 
 .input:focus-visible {
