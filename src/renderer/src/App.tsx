@@ -34,7 +34,6 @@ import { RunPane, type RunView } from './run/RunPane';
 import { CommandPalette, type PaletteCommand } from './shell/CommandPalette';
 import { Sidebar, type RowActions } from './shell/Sidebar';
 import { TerminalPane } from './shell/TerminalPane';
-import { TerminalView } from './terminal/TerminalView';
 import { useRename, type RenameTarget } from './shell/useRename';
 import { useRowMenu } from './shell/useRowMenu';
 import { Welcome } from './shell/Welcome';
@@ -68,7 +67,7 @@ import { useAttending } from './workspace/useAttending';
 import { sessionArrivals, useDesktopNotifications } from './workspace/notify';
 import { useSeen, withoutSeen } from './workspace/seen';
 import { useTaskTitles } from './workspace/useTaskTitles';
-import { initialSize, useSessionActions } from './workspace/useSessionActions';
+import { useSessionActions } from './workspace/useSessionActions';
 import { useAgents, useEditors, useWorkspaces } from './workspace/useWorkspaces';
 import { workspaceRow } from './workspace/workspace-row';
 import { WorkspaceNext, WorkspaceStart } from './workspace/WorkspaceStart';
@@ -133,13 +132,6 @@ export function App() {
     'disnodo:active-sessions',
     {},
   );
-  const [dockedSessions, setDockedSessions] = useStored<SessionMap>(
-    localStorage,
-    'disnodo:docked-sessions',
-    {},
-  );
-  const [dockFocus, setDockFocus] = useState(0);
-  const [dockFocusOnShow, setDockFocusOnShow] = useState(false);
   const [trail, setTrail] = useState(noTrail);
   const [runView, setRunView] = useState<RunView>('page');
   const [dockTabs, setDockTabs] = useStored<Readonly<Record<string, PanelTab>>>(
@@ -197,12 +189,9 @@ export function App() {
   const workspaceSessions = workspace
     ? allSessions.filter((session) => session.workspaceId === workspace.id)
     : [];
-  const docked = new Set(Object.values(dockedSessions).filter((id) => id !== undefined));
-  const dockedSession =
-    workspace && workspaceSessions.find((session) => session.id === dockedSessions[workspace.id]);
-  const centreSessions = workspaceSessions.filter((session) => !docked.has(session.id));
+  const multipleSessions = workspaceSessions.length > 1;
   const remembered = workspace && activeSessions[workspace.id];
-  const activeSession = sessionToShow(centreSessions, remembered ?? undefined);
+  const activeSession = sessionToShow(workspaceSessions, remembered ?? undefined);
   const activeId = activeSession?.id;
   const previousId = previousOf(trail, workspace?.id);
   const previous = workspaces.find((candidate) => candidate.id === previousId);
@@ -216,11 +205,6 @@ export function App() {
     setDockTabs((now) => ({ ...now, [id]: tab }));
     wantDock(true);
   };
-  const toggleDockTab = (tab: PanelTab) => {
-    if (dockTab === tab && dockShown) wantDock(false);
-    else showDockTab(tab);
-  };
-
   const shownWorkspace = workspace?.id ?? null;
   useEffect(() => {
     api.preview.show(shownWorkspace);
@@ -263,6 +247,14 @@ export function App() {
   const focusTerminal = () => {
     setFocusRequest((request) => request + 1);
   };
+  const hideDock = () => {
+    wantDock(false);
+    focusTerminal();
+  };
+  const toggleDockTab = (tab: PanelTab) => {
+    if (dockTab === tab && dockShown) hideDock();
+    else showDockTab(tab);
+  };
   const rowMenus = useRowMenu(focusTerminal);
   const renaming = useRename(focusTerminal);
 
@@ -286,13 +278,6 @@ export function App() {
   const selectSession = (id: TerminalSessionId) => {
     const owner = allSessions.find((session) => session.id === id)?.workspaceId;
     if (!owner) return;
-    if (docked.has(id)) {
-      if (owner !== workspace?.id) choose({ kind: 'workspace', id: owner });
-      showDockTab('terminal', owner);
-      setDockFocusOnShow(true);
-      setDockFocus((request) => request + 1);
-      return;
-    }
     setActiveSessions((now) => ({ ...now, [owner]: id }));
     if (owner !== workspace?.id) choose({ kind: 'workspace', id: owner });
     focusTerminal();
@@ -372,21 +357,6 @@ export function App() {
     focusTerminal();
   };
 
-  /** Only `focus` moves the keyboard. */
-  const openDockTerminal = async (focus: boolean) => {
-    if (!usable) return;
-    showDockTab('terminal');
-    setDockFocusOnShow(focus);
-    if (!dockedSession || !hasScreen(dockedSession)) {
-      const info = await attempt(
-        api.terminal.create({ workspaceId: workspace.id, size: initialSize }),
-      );
-      if (!info) return;
-      setDockedSessions((now) => ({ ...now, [info.workspaceId]: info.id }));
-    }
-    if (focus) setDockFocus((request) => request + 1);
-  };
-
   const runningAgents = workspaceSessions.filter(
     (session) => session.agent !== undefined && session.status.kind === 'running',
   );
@@ -443,9 +413,10 @@ export function App() {
   };
 
   const cycle = (step: 1 | -1) => {
-    const index = centreSessions.findIndex((session) => session.id === activeId);
+    const index = workspaceSessions.findIndex((session) => session.id === activeId);
     if (index === -1) return;
-    const next = centreSessions[(index + step + centreSessions.length) % centreSessions.length];
+    const next =
+      workspaceSessions[(index + step + workspaceSessions.length) % workspaceSessions.length];
     if (next) selectSession(next.id);
   };
 
@@ -740,14 +711,14 @@ export function App() {
     },
     'terminal.next': {
       title: 'Next terminal',
-      offered: workspaceSessions.length,
+      offered: multipleSessions,
       run: () => {
         cycle(1);
       },
     },
     'terminal.previous': {
       title: 'Previous terminal',
-      offered: workspaceSessions.length,
+      offered: multipleSessions,
       run: () => {
         cycle(-1);
       },
@@ -775,7 +746,7 @@ export function App() {
       offered: true,
       run: () => {
         if (!usable) return;
-        if (dockShown) wantDock(false);
+        if (dockShown) hideDock();
         else showDockTab(dockTab);
       },
     },
@@ -981,9 +952,6 @@ export function App() {
     ...contextual('Show browser', usable, () => {
       toggleDockTab('preview');
     }),
-    ...contextual('Show terminal in dock', usable, () => {
-      void openDockTerminal(true);
-    }),
     ...contextual('Open an address in the browser', usable, () => {
       showDockTab('preview');
       setFocusAddress(true);
@@ -1018,7 +986,7 @@ export function App() {
           },
         };
       }),
-    ...workspaceSessions.map((session) => ({
+    ...(multipleSessions ? workspaceSessions : []).map((session) => ({
       id: `terminal:${session.id}`,
       title: `Terminal: ${session.title}`,
       run: () => {
@@ -1110,7 +1078,6 @@ export function App() {
             seen={seen}
             selection={selection}
             activeSessionId={activeId}
-            dockedSessionIds={docked}
             onSelectWorkspace={selectWorkspace}
             onSelectSession={selectSession}
             actions={rowActions}
@@ -1132,12 +1099,12 @@ export function App() {
         <Separator className={styles.separator} />
         <Panel id="terminal-panel" style={panelStyle} minSize={280}>
           <TerminalPane
-            sessions={allSessions.filter((session) => !docked.has(session.id))}
+            sessions={allSessions}
             activeId={activeId}
             context={workspace?.name ?? project?.name}
+            sessionContext={multipleSessions ? activeSession?.title : undefined}
             focusRequest={focusRequest}
             docket={attending.docket}
-            seen={seen}
             onNext={attending.next}
             onFocusTerminal={focusTerminal}
             onOpenLink={(address) => void openLink(address)}
@@ -1292,32 +1259,7 @@ export function App() {
               view={runView}
               onViewChange={setRunView}
               tab={dockTab}
-              onTabChange={(tab) => {
-                if (tab === 'terminal') void openDockTerminal(false);
-                else showDockTab(tab);
-              }}
-              terminal={
-                dockedSession && hasScreen(dockedSession) ? (
-                  <TerminalView
-                    key={dockedSession.id}
-                    sessionId={dockedSession.id}
-                    shown={dockShown}
-                    focusRequest={dockFocus}
-                    focusOnShow={dockFocusOnShow}
-                    onOpenLink={(address) => void openLink(address)}
-                  />
-                ) : (
-                  <div className={styles.dockEmpty}>
-                    <Button
-                      onClick={() => {
-                        void openDockTerminal(true);
-                      }}
-                    >
-                      Open a terminal
-                    </Button>
-                  </div>
-                )
-              }
+              onTabChange={showDockTab}
               changeSummary={changeSummaries[workspace.id]}
               focusAddress={focusAddress}
               onAddressFocused={clearFocusAddress}
@@ -1344,9 +1286,7 @@ export function App() {
               onFinish={(action) => {
                 void actOn(workspace, action);
               }}
-              onCollapse={() => {
-                wantDock(false);
-              }}
+              onCollapse={hideDock}
             />
           )}
         </Panel>

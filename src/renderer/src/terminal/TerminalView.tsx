@@ -16,7 +16,6 @@ interface TerminalViewProps {
   readonly sessionId: TerminalSessionId;
   readonly shown: boolean;
   readonly focusRequest: number;
-  readonly focusOnShow?: boolean;
   readonly onOpenLink: (address: string) => void;
   readonly agent?: AgentId | undefined;
   /** Starts the agent again on its own conversation once it has ended. */
@@ -68,8 +67,7 @@ function readTheme(): ITheme {
 
 /** Output goes straight into xterm and is acknowledged once parsed, never through React state. */
 export function TerminalView(props: TerminalViewProps) {
-  const { sessionId, shown, focusRequest, focusOnShow = true, onOpenLink, agent, onReopen } = props;
-  const mountedRequest = useRef(focusRequest);
+  const { sessionId, shown, focusRequest, onOpenLink, agent, onReopen } = props;
   const containerRef = useRef<HTMLDivElement>(null);
   const terminalRef = useRef<Terminal | null>(null);
   const [exit, setExit] = useState<TerminalExit | null>(null);
@@ -219,10 +217,8 @@ export function TerminalView(props: TerminalViewProps) {
   }, [shown]);
 
   useEffect(() => {
-    if (shown && (focusOnShow || focusRequest !== mountedRequest.current)) {
-      terminalRef.current?.focus();
-    }
-  }, [shown, focusRequest, focusOnShow]);
+    if (shown) terminalRef.current?.focus();
+  }, [shown, focusRequest]);
 
   return (
     <div className={styles.root} hidden={!shown}>

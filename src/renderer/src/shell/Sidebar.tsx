@@ -36,7 +36,6 @@ interface SidebarProps {
   readonly seen: ReadonlySet<string>;
   readonly selection: Selection | undefined;
   readonly activeSessionId: TerminalSessionId | undefined;
-  readonly dockedSessionIds: ReadonlySet<TerminalSessionId>;
   readonly onSelectWorkspace: (id: WorkspaceId) => void;
   readonly onSelectSession: (id: TerminalSessionId) => void;
   readonly actions: RowActions;
@@ -149,7 +148,7 @@ export function Sidebar(props: SidebarProps) {
                 {active.map((workspace) => item(workspace, slotOf(order, workspace.id)))}
                 {drafting && (
                   <li className={styles.item} data-active>
-                    <span className={styles.itemButton} data-draft data-rows="one">
+                    <span className={styles.itemButton} data-draft data-task>
                       <span className={styles.lead}>
                         <Glyph state="unknown" />
                       </span>
@@ -215,7 +214,13 @@ function WorkspaceItem(
   const field = renameField(props, { kind: 'workspace', id: workspace.id }, workspace.name);
   const content = (
     <WorkspaceRowContent
-      title={field ?? <span className={styles.itemTitle}>{workspace.name}</span>}
+      title={
+        field ?? (
+          <span className={styles.itemTitle} title={workspace.name}>
+            {workspace.name}
+          </span>
+        )
+      }
       row={row}
       needs={needs}
       agent={only?.agent}
@@ -226,7 +231,7 @@ function WorkspaceItem(
   const rowState = {
     'data-archived': workspace.archived || undefined,
     'data-needs': row.kind === 'usable' ? (top ? topNeed(top).level : 'none') : undefined,
-    'data-rows': hasDetail(row, needs) ? 'two' : 'one',
+    'data-task': true,
     'data-slot': slot,
   };
 
@@ -275,9 +280,6 @@ function WorkspaceItem(
           {own.map((session) => {
             const line = sessionLine(session, seen);
             const active = session.id === activeSessionId;
-            const status = line.text === 'running' ? undefined : line.text;
-            const where = props.dockedSessionIds.has(session.id) ? 'in dock' : undefined;
-            const note = [status, where].filter(Boolean).join(' · ');
             const sessionActions = props.actions.session(session);
             const close = pick(sessionActions, 'close');
             const sessionField = renameField(
@@ -289,7 +291,7 @@ function WorkspaceItem(
               <>
                 <Glyph state={line.glyph} label={line.text} />
                 {sessionField ?? <span className={styles.itemTitle}>{session.title}</span>}
-                {note && <span className={styles.itemStatus}>{note}</span>}
+                {line.text !== 'running' && <span className={styles.itemStatus}>{line.text}</span>}
               </>
             );
             return (
@@ -373,39 +375,45 @@ function WorkspaceRowContent({
       );
     case 'usable': {
       const [top, ...others] = needs;
+      const changed = change !== undefined && change.fileCount > 0;
+      const hasMeta = changed || Boolean(top) || Boolean(pullRequest) || Boolean(agent);
+      const meta = hasMeta && (
+        <span className={styles.meta}>
+          {top && <NeedMarks needs={needs} />}
+          {changed && (
+            <span
+              className={styles.changes}
+              title={`${change.fileCount} ${change.fileCount === 1 ? 'file' : 'files'} changed`}
+            >
+              {change.additions > 0 && <span data-kind="added">+{change.additions}</span>}
+              {change.deletions > 0 && <span data-kind="deleted">−{change.deletions}</span>}
+              {change.additions === 0 && change.deletions === 0 && `${change.fileCount}f`}
+            </span>
+          )}
+          {pullRequest && <PullRequestMark pr={pullRequest} />}
+          {agent && (
+            <span className={styles.agent} role="img" aria-label={agentName(agent)}>
+              <AgentLogo agent={agent} />
+            </span>
+          )}
+        </span>
+      );
       return (
         <>
           <span className={styles.lead}>
             <Glyph state={row.lead.glyph} label={row.lead.label} />
           </span>
           {title}
-          <span className={styles.meta}>
-            {top && <NeedMarks needs={needs} />}
-            {change && change.fileCount > 0 && (
-              <span
-                className={styles.changes}
-                title={`${change.fileCount} ${change.fileCount === 1 ? 'file' : 'files'} changed`}
-              >
-                {change.additions > 0 && <span data-kind="added">+{change.additions}</span>}
-                {change.deletions > 0 && <span data-kind="deleted">−{change.deletions}</span>}
-                {change.additions === 0 && change.deletions === 0 && `${change.fileCount}f`}
-              </span>
-            )}
-            {pullRequest && <PullRequestMark pr={pullRequest} />}
-            {agent && (
-              <span className={styles.agent} role="img" aria-label={agentName(agent)}>
-                <AgentLogo agent={agent} />
-              </span>
-            )}
-          </span>
-          {hasDetail(row, needs) && (
+          {(hasMeta || row.activity.text !== '' || row.serviceText !== '') && (
             <span className={styles.detail}>
               {top ? (
                 <TopNeed need={top} />
               ) : (
-                <span className={styles.fact} data-source={row.activity.source}>
-                  {row.activity.text}
-                </span>
+                row.activity.text && (
+                  <span className={styles.fact} data-source={row.activity.source}>
+                    {row.activity.text}
+                  </span>
+                )
               )}
               {(others.length > 0 || row.serviceText) && (
                 <span className={styles.tail}>
@@ -419,23 +427,12 @@ function WorkspaceRowContent({
                   {row.serviceText && <span className={styles.service}>{row.serviceText}</span>}
                 </span>
               )}
+              {meta}
             </span>
           )}
         </>
       );
     }
-  }
-}
-
-/** Whether the row has a second line to show: what it needs, what it is doing, its service. */
-function hasDetail(row: WorkspaceRow, needs: readonly Need[]): boolean {
-  switch (row.kind) {
-    case 'archived':
-      return false;
-    case 'unavailable':
-      return row.text !== '';
-    case 'usable':
-      return needs.length > 0 || row.activity.text !== '' || row.serviceText !== '';
   }
 }
 

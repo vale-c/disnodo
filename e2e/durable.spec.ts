@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { createAgentShim } from './agent-shim';
 import { burst, chords } from './keys';
-import { killApp, quitApp, sameState, type LaunchedApp } from './launch';
+import { answerConfirmations, killApp, quitApp, sameState, type LaunchedApp } from './launch';
 import { processesMentioning } from './processes';
 import { listSessions, reading, rowOf, startSession, tree, typeInTerminal } from './ui';
 import { addProject, createRepo, createWorkspace } from './workspace';
@@ -90,7 +90,7 @@ const ended = {
 } as const;
 
 /** A note's Close deletes its record for good, so an Enter behind a slot key or the palette must not reach it. */
-async function noKeyClosesANote(page: Page): Promise<void> {
+async function noKeyClosesANote({ app, window: page }: LaunchedApp): Promise<void> {
   const allKept = async (where: string) => {
     await expect(
       page.getByRole('region', { name: 'Terminal' }).getByRole('button', { name: 'Close' }),
@@ -112,7 +112,8 @@ async function noKeyClosesANote(page: Page): Promise<void> {
   await expect(rowOf(page, 'Approval')).toHaveAttribute('aria-current', 'true');
   await allKept('palette, then Enter');
 
-  // Archive keeps it too, to reopen once the workspace is restored.
+  // Enter can reopen the session, in which case archiving asks before stopping it.
+  await answerConfirmations(app, 0);
   await tree(page).getByRole('button', { name: 'Archive Result two', exact: true }).click();
   await expect(rowOf(page, 'Result two')).toBeHidden();
   expect(await listSessions(page)).toHaveLength(seedNames.length);
@@ -134,7 +135,7 @@ for (const how of ['quit', 'kill'] as const) {
       const run = await runs.launch();
       await expectKept(run.window, seedNames, 'after the relaunch');
       await expect(rowOf(run.window, 'Approval')).not.toContainText('stripe');
-      if (how === 'quit') await noKeyClosesANote(run.window);
+      if (how === 'quit') await noKeyClosesANote(run);
       await run.close();
     } finally {
       await runs.dispose();

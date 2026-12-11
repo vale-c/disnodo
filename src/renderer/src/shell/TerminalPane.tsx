@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import type { TerminalSessionId, TerminalSessionInfo } from '@shared/terminal';
 import { shortcutLabel } from '../platform';
 import { docketCount, type Docket } from '../workspace/docket';
-import { hasScreen, sessionLine } from '../terminal/session-state';
+import { hasScreen } from '../terminal/session-state';
 import { TerminalView } from '../terminal/TerminalView';
 import { Glyph } from '../ui/Glyph';
 import { IconButton } from '../ui/IconButton';
@@ -14,8 +14,8 @@ interface TerminalPaneProps {
   /** Every session, so each keeps its screen while another workspace shows. */
   readonly sessions: readonly TerminalSessionInfo[];
   readonly activeId: TerminalSessionId | undefined;
-  readonly seen: ReadonlySet<string>;
   readonly context: string | undefined;
+  readonly sessionContext: string | undefined;
   readonly focusRequest: number;
   readonly docket: Docket;
   readonly onNext: () => void;
@@ -38,9 +38,9 @@ export function TerminalPane({
   sessions,
   activeId,
   context,
+  sessionContext,
   focusRequest,
   docket,
-  seen,
   onNext,
   onFocusTerminal,
   onOpenLink,
@@ -55,7 +55,6 @@ export function TerminalPane({
   children,
 }: TerminalPaneProps) {
   const active = sessions.find((session) => session.id === activeId);
-  const activeLine = active && sessionLine(active, seen);
   const count = docketCount(docket);
   const press = (action: () => void) => () => {
     action();
@@ -74,12 +73,15 @@ export function TerminalPane({
             <PanelLeftOpen />
           </IconButton>
         )}
-        {context && <span className={styles.context}>{context}</span>}
-        {active && activeLine && (
-          <>
-            <Glyph state={activeLine.glyph} label={activeLine.text} />
-            <span className={styles.title}>{active.title}</span>
-          </>
+        {sidebarCollapsed && context && (
+          <span className={styles.context} title={context}>
+            {context}
+          </span>
+        )}
+        {sidebarCollapsed && sessionContext && (
+          <span className={styles.title} title={sessionContext}>
+            {sessionContext}
+          </span>
         )}
         <span className={styles.spacer} />
         {count && (

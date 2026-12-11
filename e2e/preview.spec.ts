@@ -64,7 +64,7 @@ test('the preview shows the running page with no privileges', async () => {
 });
 
 test('an empty error page says what answered instead of showing white', async () => {
-  const server = `require('http').createServer((q, s) => { s.statusCode = 403; s.end(); }).listen(process.env.PORT, '127.0.0.1')`;
+  const server = `require('http').createServer((q, s) => { s.statusCode = 403; s.end(); }).listen(process.env.PORT, '127.0.0.1', () => console.log('fixture service is listening'))`;
   const launched = await launchWorkspace(
     {},
     {
@@ -79,6 +79,9 @@ test('an empty error page says what answered instead of showing white', async ()
       timeout: 30_000,
     });
     await alert.getByRole('button', { name: 'Show logs' }).click();
+    await expect(launched.window.getByRole('log', { name: 'Output' })).toContainText(
+      'fixture service is listening',
+    );
     await expect(launched.window.getByRole('button', { name: 'Show page' })).toBeVisible();
   } finally {
     await launched.close();

@@ -67,7 +67,6 @@ interface RunPaneProps {
   readonly inspectRequest: number;
   /** Resolves false when no agent can take the text; `subject` names it in the notice. */
   readonly onSendToAgent: (text: string, subject?: string) => Promise<boolean>;
-  readonly terminal: ReactNode;
   readonly onFinish: (action: 'archive' | 'delete') => void;
 }
 
@@ -342,7 +341,6 @@ export function RunPane(props: RunPaneProps) {
           />
         </>
       )}
-      {tab === 'terminal' && <div className={styles.terminal}>{props.terminal}</div>}
       {tab === 'files' && (
         <FilesView
           workspaceId={workspace.id}

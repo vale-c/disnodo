@@ -23,12 +23,12 @@ Disnodo should be calm, compact and fast, made for long daily use rather than a 
 
 ## Layout
 
-The one default layout has the sidebar of projects and tasks, the terminal, and the dock beside the terminal. The dock has the **Changes**, **Files**, **Browser** and **Terminal** tabs.
+The default layout has a sidebar of projects and tasks, a working area for agent conversations and shells, and a dock for inspecting and verifying work. The dock has **Changes**, **Files** and **Browser** tabs. Browser also shows the task service’s logs.
 
 - The dock starts closed. It opens only on the developer's action: its button, a tab's command, or **Run**, which opens it on **Browser**.
 - The dock opens on the tab it last showed. Otherwise it opens on **Browser** while a page runs, and on **Changes** when no page runs.
 - While the dock is closed, its button in the terminal header shows the number of changed files, and a dot while a page runs.
-- A task with one terminal is one sidebar row, with its agent's logo. Child rows appear when the task has two or more terminals.
+- Task names have their own line in the sidebar. A task with one session is one row. Child rows appear when the task has two or more sessions.
 - The task's service has one control in the terminal header. It shows **Run**, then where the service runs, with **Stop**.
 - Restoring a task brings back its conversations, stopped, and the dock tab it last showed. It never implies that an agent survived.
 
