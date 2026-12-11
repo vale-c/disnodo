@@ -64,7 +64,6 @@ export default tseslint.config(
       '.claude/',
       '.agents/',
       '.codex/',
-      '.gemini/',
       '.impeccable/',
     ],
   },

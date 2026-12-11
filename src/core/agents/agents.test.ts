@@ -35,17 +35,13 @@ describe('agents', () => {
 
   const shell = { file: '/bin/zsh', args: ['-l'] };
   const reopen = `; exec '/bin/zsh' '-l'`;
-  const line = (...args: Parameters<typeof agentLaunch>) =>
-    agentLaunch(...args).command.args.at(-2);
+  const line = (...args: Parameters<typeof agentLaunch>) => agentLaunch(...args).args.at(-2);
 
   it('starts the agent in an interactive shell that becomes a shell again when it exits', () => {
     expect(agentLaunch('claude', shell)).toEqual({
-      command: {
-        file: '/bin/zsh',
-        args: ['-l', '-i', '-c', `claude${reopen}`, 'disnodo-agent'],
-        name: 'Claude Code',
-      },
-      paste: undefined,
+      file: '/bin/zsh',
+      args: ['-l', '-i', '-c', `claude${reopen}`, 'disnodo-agent'],
+      name: 'Claude Code',
     });
   });
 
@@ -56,19 +52,9 @@ describe('agents', () => {
     expect(line('codex', shell, { extra, prompt })).toBe(
       `codex '--no-daemon' '--model' 'x' ${quoted}${reopen}`,
     );
-    expect(line('qwen', shell, { extra, prompt })).toBe(
-      `qwen '--model' 'x' '-i' ${quoted}${reopen}`,
+    expect(line('antigravity', shell, { extra, prompt })).toBe(
+      `agy '--model' 'x' '--prompt-interactive' ${quoted}${reopen}`,
     );
-    expect(line('opencode', shell, { extra, prompt })).toBe(
-      `opencode '--standalone' '--model' 'x' '--prompt' ${quoted}${reopen}`,
-    );
-    expect(line('kiro', shell, { extra, prompt })).toBe(
-      `kiro-cli 'chat' '--model' 'x' ${quoted}${reopen}`,
-    );
-    expect(agentLaunch('aider', shell, { extra, prompt })).toMatchObject({
-      command: { args: ['-l', '-i', '-c', `aider '--model' 'x'${reopen}`, 'disnodo-agent'] },
-      paste: prompt,
-    });
     expect(line('codex', shell, { prompt: '--help' })).toBe(
       `codex '--no-daemon' ' --help'${reopen}`,
     );
@@ -101,21 +87,7 @@ describe('agents', () => {
     expect(line('grok', shell, { sessionId: id, resume: true })).toBe(
       `grok '--resume' '${id}'; exit`,
     );
-    expect(line('qwen', shell, { prompt: 'go', sessionId: id })).toBe(
-      `qwen '--session-id' '${id}' '-i' 'go'${reopen}`,
-    );
-    expect(line('qwen', shell, { sessionId: id, resume: true })).toBe(
-      `qwen '--resume' '${id}'; exit`,
-    );
-    expect(line('copilot', shell, { prompt: 'go', sessionId: id })).toBe(
-      `copilot '--session-id' '${id}' '-i' 'go'${reopen}`,
-    );
-    expect(line('copilot', shell, { sessionId: id, resume: true })).toBe(
-      `copilot '--resume=${id}'; exit`,
-    );
-    // Aider keeps no conversation ids.
-    expect(canResume({ agent: 'aider', resumeId: id })).toBe(false);
-    expect(line('aider', shell, { sessionId: id })).toBe(`aider${reopen}`);
+    expect(canResume({ agent: 'antigravity', resumeId: id })).toBe(false);
   });
 });
 
@@ -146,14 +118,13 @@ describe('launchWords', () => {
       '-c',
       'service_tier=fast',
     ]);
-    expect(launchWords('amp', { access: 'ask', fast: true })).toEqual(['--fast']);
     expect(launchWords('grok', { access: 'ask', fast: true })).toEqual([]);
   });
 
   it('adds nothing for ask, for an unknown level, or for a word a shell would read', () => {
     expect(launchWords('claude', { access: 'ask', effort: 'ultra' })).toEqual([]);
     expect(launchWords('claude', { access: 'ask', model: 'opus; rm -rf ~' })).toEqual([]);
-    expect(launchWords('amp', { access: 'full', model: 'x' })).toEqual([]);
+    expect(launchWords('grok', { access: 'ask', model: 'x' })).toEqual([]);
   });
 });
 
@@ -161,10 +132,10 @@ describe('installLaunch', () => {
   const shell = { file: '/bin/bash', args: [] };
 
   it("runs the agent's own install command, then stays a shell", () => {
-    const { args, name } = installLaunch('qwen', shell);
-    expect(name).toBe('Install Qwen Code');
+    const { args, name } = installLaunch('antigravity', shell);
+    expect(name).toBe('Install Antigravity');
     expect(args.at(-2)).toMatch(
-      /^npm install -g @qwen-code\/qwen-code; printf '%s' '.*'; exec '\/bin\/bash'$/s,
+      /^curl -fsSL https:\/\/antigravity\.google\/cli\/install\.sh \| bash; printf '%s' '.*'; exec '\/bin\/bash'$/s,
     );
     expect(args.at(-1)).toBe('disnodo-install');
   });

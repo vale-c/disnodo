@@ -48,7 +48,7 @@ function readSettings(preferences: Preferences): Settings {
   const agent = preferences.get('agent');
   return {
     theme: readTheme(preferences),
-    // One a newer version stored reads as none.
+    // An unsupported saved default reads as none.
     agent: isAgentId(agent) ? agent : null,
     appearance: readJson(preferences, 'appearance', parseAppearance),
     notify: readJson(preferences, 'notify', parseNotify),
@@ -72,7 +72,7 @@ const storedLaunch = z.object({
 
 /** Flags in the developer's own arguments that choose how the agent asks for approval. */
 const ownAccess =
-  /^(-a|-s|--ask-for-approval|--sandbox|--full-auto|--approval-mode|--permission-mode|--yolo|--force|--auto|--always-approve|--allow-all[\w-]*|--trust-all-tools|--dangerously-[\w-]+)(=|$)/;
+  /^(-a|-s|--ask-for-approval|--sandbox|--full-auto|--approval-mode|--permission-mode|--always-approve|--dangerously-[\w-]+)(=|$)/;
 
 function readLaunch(preferences: Preferences, id: AgentId): LaunchChoices {
   const stored = preferences.get(`agent-launch:${id}`);

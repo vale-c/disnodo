@@ -48,7 +48,7 @@ export function StartChoices({ agents, onStart, label }: StartChoicesProps) {
               onStart(agent.id);
             }}
           >
-            <AgentLogo agent={agent.id} name={agent.name} />
+            <AgentLogo agent={agent.id} />
             {agent.name}
           </Button>
         ))}
@@ -69,7 +69,7 @@ export function StartChoices({ agents, onStart, label }: StartChoicesProps) {
                         onStart(agent.id);
                       }}
                     >
-                      <AgentLogo agent={agent.id} name={agent.name} />
+                      <AgentLogo agent={agent.id} />
                       {agent.name}
                     </Menu.Item>
                   ))}

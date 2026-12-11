@@ -14,7 +14,7 @@ export async function agentCommand(env: NodeJS.ProcessEnv, id: AgentId): Promise
 export async function availableAgents(env: NodeJS.ProcessEnv): Promise<AgentInfo[]> {
   const found = await Promise.all(
     agentProviders.map(async (provider): Promise<AgentInfo | null> => {
-      if ('retired' in provider || !(await agentCommand(env, provider.id))) return null;
+      if (!(await agentCommand(env, provider.id))) return null;
       const models =
         provider.id === 'codex'
           ? await codexModels(env['CODEX_HOME'] ?? join(homedir(), '.codex'))
@@ -32,7 +32,7 @@ const installMarker = 'disnodo-install';
 export function installLaunch(
   id: AgentId,
   shell: { readonly file: string; readonly args: readonly string[] },
-): AgentLaunch['command'] {
+): AgentCommand {
   const provider = agentProvider(id);
   if (!provider.install) throw new Error(`Disnodo has no install command for ${provider.name}.`);
   const reopen = [shell.file, ...shell.args].map(shellQuote).join(' ');
@@ -51,10 +51,10 @@ export function installLaunch(
   };
 }
 
-export interface AgentLaunch {
-  readonly command: { readonly file: string; readonly args: string[]; readonly name: string };
-  /** Pasted once the agent is ready, when its command line cannot take it. */
-  readonly paste: string | undefined;
+interface AgentCommand {
+  readonly file: string;
+  readonly args: string[];
+  readonly name: string;
 }
 
 /** Through the user's interactive shell, for their aliases and PATH. */
@@ -68,7 +68,7 @@ export function agentLaunch(
     readonly sessionId?: string | undefined;
     readonly resume?: boolean;
   } = {},
-): AgentLaunch {
+): AgentCommand {
   const provider = agentProvider(id);
   const { sessionId, resume = false } = options;
   const prompt = resume ? undefined : options.prompt;
@@ -79,12 +79,11 @@ export function agentLaunch(
       : ((resume ? provider.resume?.words(sessionId) : provider.resume?.assign?.(sessionId)) ?? []);
   // A leading dash would read as an option.
   const word = prompt?.startsWith('-') ? ` ${prompt}` : prompt;
-  const promptWords =
-    !word || provider.prompt.kind === 'none'
-      ? []
-      : provider.prompt.kind === 'flag'
-        ? [provider.prompt.flag, word]
-        : [word];
+  const promptWords = !word
+    ? []
+    : provider.prompt.kind === 'flag'
+      ? [provider.prompt.flag, word]
+      : [word];
   // A resume that fails must not leave a shell in the agent's place: the session ends instead.
   const after = resume ? 'exit' : `exec ${[shell.file, ...shell.args].map(shellQuote).join(' ')}`;
   const line = [
@@ -94,11 +93,8 @@ export function agentLaunch(
     ),
   ].join(' ');
   return {
-    command: {
-      file: shell.file,
-      args: [...shell.args, '-i', '-c', `${line}; ${after}`, launchMarker],
-      name: provider.name,
-    },
-    paste: prompt && provider.prompt.kind === 'none' ? prompt : undefined,
+    file: shell.file,
+    args: [...shell.args, '-i', '-c', `${line}; ${after}`, launchMarker],
+    name: provider.name,
   };
 }

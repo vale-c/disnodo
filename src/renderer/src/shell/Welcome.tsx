@@ -67,7 +67,7 @@ export function Welcome({ notice, agents, onOpenFolder, onClone, onCreate }: Wel
             <>
               <span className={styles.logos} aria-hidden>
                 {shown.map((agent) => (
-                  <AgentLogo key={agent.id} agent={agent.id} name={agent.name} />
+                  <AgentLogo key={agent.id} agent={agent.id} />
                 ))}
               </span>
               Ready with {named.map((agent) => agent.name).join(agents.length > 2 ? ', ' : ' and ')}

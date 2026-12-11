@@ -394,7 +394,7 @@ function WorkspaceRowContent({
             {pullRequest && <PullRequestMark pr={pullRequest} />}
             {agent && (
               <span className={styles.agent} role="img" aria-label={agentName(agent)}>
-                <AgentLogo agent={agent} name={agentName(agent)} />
+                <AgentLogo agent={agent} />
               </span>
             )}
           </span>

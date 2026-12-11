@@ -1,8 +1,5 @@
 export type InitialPrompt =
-  | { readonly kind: 'positional' }
-  | { readonly kind: 'flag'; readonly flag: string }
-  /** Disnodo pastes it once the program is ready. */
-  | { readonly kind: 'none' };
+  { readonly kind: 'positional' } | { readonly kind: 'flag'; readonly flag: string };
 
 export interface AgentProvider {
   readonly id: string;
@@ -16,7 +13,6 @@ export interface AgentProvider {
   readonly resume?: SessionResume;
   readonly fullAccess?: readonly string[];
   readonly install?: string;
-  readonly retired?: string;
   /** `choices` are offered when the CLI lists none. */
   readonly model?: {
     readonly words: (model: string) => readonly string[];
@@ -74,7 +70,6 @@ export interface SessionResume {
 }
 
 const positional = { kind: 'positional' } as const;
-const none = { kind: 'none' } as const;
 const flag = (name: string) => ({ kind: 'flag', flag: name }) as const;
 
 /** Flags checked against each CLI's help on 2026-12-08. */
@@ -144,15 +139,7 @@ export const agentProviders = [
     },
     install: 'curl -fsSL https://antigravity.google/cli/install.sh | bash',
   },
-  {
-    id: 'gemini',
-    name: 'Gemini CLI',
-    commands: ['gemini'],
-    prompt: flag('-i'),
-    integration: 'basic',
-    fullAccess: ['--yolo'],
-    retired: 'Gemini CLI is now Antigravity, Google’s terminal agent.',
-  },
+  // Use `grok` because other CLIs also install a command named `agent`.
   {
     id: 'grok',
     name: 'Grok Build',
@@ -164,114 +151,6 @@ export const agentProviders = [
       words: (id) => ['--resume', id],
     },
     fullAccess: ['--always-approve'],
-  },
-  // Not `agent`: Grok installs a command by that name too.
-  {
-    id: 'cursor',
-    name: 'Cursor Agent',
-    commands: ['cursor-agent'],
-    prompt: positional,
-    integration: 'basic',
-    fullAccess: ['--force'],
-    retired: 'Cursor is now Grok Build, and its terminal agent is part of grok.',
-  },
-  {
-    id: 'opencode',
-    name: 'OpenCode',
-    commands: ['opencode'],
-    // Its own server, which ends with the session. The background one it starts by default
-    // outlives the session, and Disnodo's quit with it.
-    leadingArgs: ['--standalone'],
-    prompt: flag('--prompt'),
-    integration: 'basic',
-    fullAccess: ['--auto'],
-    install: 'curl -fsSL https://opencode.ai/install | bash',
-  },
-  {
-    id: 'qwen',
-    name: 'Qwen Code',
-    commands: ['qwen'],
-    prompt: flag('-i'),
-    integration: 'basic',
-    resume: {
-      assign: (id) => ['--session-id', id],
-      words: (id) => ['--resume', id],
-    },
-    fullAccess: ['--yolo'],
-    install: 'npm install -g @qwen-code/qwen-code',
-  },
-  {
-    id: 'copilot',
-    name: 'GitHub Copilot',
-    commands: ['copilot'],
-    prompt: flag('-i'),
-    integration: 'basic',
-    resume: {
-      assign: (id) => ['--session-id', id],
-      // Its --session-id resumes too, but starts a new session where none matches.
-      words: (id) => [`--resume=${id}`],
-    },
-    fullAccess: ['--allow-all'],
-    install: 'curl -fsSL https://gh.io/copilot-install | bash',
-  },
-  {
-    id: 'droid',
-    name: 'Droid',
-    commands: ['droid'],
-    prompt: positional,
-    integration: 'basic',
-    install: 'curl -fsSL https://app.factory.ai/cli | sh',
-  },
-  {
-    id: 'kiro',
-    name: 'Kiro',
-    commands: ['kiro-cli'],
-    leadingArgs: ['chat'],
-    prompt: positional,
-    integration: 'basic',
-    fullAccess: ['--trust-all-tools'],
-    install: 'curl -fsSL https://cli.kiro.dev/install | bash',
-  },
-  {
-    id: 'amp',
-    name: 'Amp',
-    commands: ['amp'],
-    prompt: none,
-    integration: 'basic',
-    fast: ['--fast'],
-    install: 'curl -fsSL https://ampcode.com/install.sh | bash',
-  },
-  {
-    id: 'hermes',
-    name: 'Hermes',
-    commands: ['hermes'],
-    leadingArgs: ['--tui'],
-    prompt: none,
-    integration: 'basic',
-    fullAccess: ['--yolo'],
-    model: { words: (model) => ['--model', model] },
-    effort: {
-      words: (level) => ['--reasoning', level],
-      levels: ['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'],
-    },
-    install: 'curl -fsSL https://hermes-agent.nousresearch.com/install.sh | bash',
-  },
-  {
-    id: 'aider',
-    name: 'Aider',
-    commands: ['aider'],
-    prompt: none,
-    integration: 'basic',
-    install: 'curl -LsSf https://aider.chat/install.sh | sh',
-  },
-  {
-    id: 'crush',
-    name: 'Crush',
-    commands: ['crush'],
-    prompt: none,
-    integration: 'basic',
-    fullAccess: ['--yolo'],
-    install: 'npm install -g @charmland/crush',
   },
 ] as const satisfies readonly AgentProvider[];
 

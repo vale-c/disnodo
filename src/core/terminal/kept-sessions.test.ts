@@ -7,6 +7,7 @@ import type {
   TerminalSessionId,
   TerminalSessionInfo,
 } from '@shared/terminal';
+import { canResume } from '@shared/agents';
 import type { ProjectId, WorkspaceId } from '@shared/workspace';
 import { Catalog } from '../workspace/catalog';
 import { openDatabase } from '../storage/database';
@@ -22,7 +23,6 @@ const live = (patch: Partial<TerminalSessionInfo> = {}): TerminalSessionInfo => 
   size: { cols: 80, rows: 24 },
   status: { kind: 'running', pid: 7 },
   createdAt: 10,
-  agent: 'aider',
   programs: [],
   ...patch,
 });
@@ -42,7 +42,9 @@ describe('remainsOf', () => {
       { ...byAgent({ id: '', state: 'done', message: 'Rebased onto main' }), since: 55 },
       byAgent({ id: 'lint', state: 'error', title: 'Lint failed' }),
     ];
-    expect(remainsOf(live({ programs, endedDuring: 'blocked', endedAt: 99 }))).toEqual({
+    expect(
+      remainsOf(live({ agent: 'antigravity', programs, endedDuring: 'blocked', endedAt: 99 })),
+    ).toEqual({
       id: 's1',
       workspaceId,
       title: 'Claude Code',
@@ -50,7 +52,7 @@ describe('remainsOf', () => {
       size: { cols: 80, rows: 24 },
       status: { kind: 'past' },
       createdAt: 10,
-      agent: 'aider',
+      agent: 'antigravity',
       endedDuring: 'blocked',
       endedAt: 99,
       programs,
@@ -67,9 +69,8 @@ describe('remainsOf', () => {
     });
   });
 
-  // Aider has no resume of its own.
   it('leaves nothing for an idle or plain session', () => {
-    expect(remainsOf(live())).toBeUndefined();
+    expect(remainsOf(live({ agent: 'antigravity' }))).toBeUndefined();
     expect(remainsOf(live({ programs: [byAgent({ id: '', state: 'idle' })] }))).toBeUndefined();
     const shell: TerminalSessionInfo = {
       id: 's2' as TerminalSessionId,
@@ -228,6 +229,38 @@ describe('KeptSessions', () => {
     const [read] = store.all();
     expect(read?.programs[0]?.since).toBe(0);
     expect(read).not.toHaveProperty('endedAt');
+  });
+
+  it('reads past sessions from removed agents without rewriting their records', () => {
+    const { db, store } = setUp();
+    const past = kept('legacy', {
+      title: 'Release notes',
+      name: 'Release notes',
+      resumeId: 'original-conversation',
+    });
+    const insert = db.prepare(
+      'INSERT INTO kept_sessions (id, workspace_id, info) VALUES (?, ?, ?)',
+    );
+    const rows = [
+      { ...past, agent: 'qwen', programs: [] },
+      { ...past, id: 'legacy-result', agent: 'aider' },
+    ];
+    for (const row of rows) insert.run(row.id, row.workspaceId, JSON.stringify(row));
+
+    const sessions = store.all();
+    expect(sessions).toEqual([
+      { ...past, programs: [] },
+      {
+        ...past,
+        id: 'legacy-result',
+      },
+    ]);
+    expect(sessions.every((session) => session.agent === undefined && !canResume(session))).toBe(
+      true,
+    );
+    expect(db.prepare('SELECT info FROM kept_sessions ORDER BY id').all()).toEqual(
+      rows.map((row) => ({ info: JSON.stringify(row) })),
+    );
   });
 
   it('removes a workspace’s rows when the workspace is deleted', () => {

@@ -141,7 +141,7 @@ export function NewWorkspace({
   const agentOptions: SelectOption<AgentId>[] = agents.map((option) => ({
     value: option.id,
     label: option.name,
-    mark: <AgentLogo agent={option.id} name={option.name} />,
+    mark: <AgentLogo agent={option.id} />,
   }));
   const chosenInfo = agents.find((option) => option.id === agent);
 

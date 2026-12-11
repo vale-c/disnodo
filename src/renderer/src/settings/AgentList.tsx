@@ -151,7 +151,7 @@ function AgentItem(
         aria-controls={bodyId}
         onClick={props.onToggle}
       >
-        <AgentLogo agent={agent.id} name={agent.name} className={styles.logo} />
+        <AgentLogo agent={agent.id} className={styles.logo} />
         <span className={styles.name}>{agent.name}</span>
         {isDefault && <span className={styles.badge}>Default</span>}
         {version && <span className={styles.version}>{version}</span>}
@@ -256,7 +256,7 @@ function MissingItem({
   return (
     <div className={styles.item} role="listitem" data-missing>
       <div className={styles.head}>
-        <AgentLogo agent={provider.id} name={provider.name} className={styles.logo} />
+        <AgentLogo agent={provider.id} className={styles.logo} />
         <span className={styles.name}>{provider.name}</span>
         {command ? (
           <button
