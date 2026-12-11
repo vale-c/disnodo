@@ -8,11 +8,12 @@ import styles from './RunPane.module.css';
 interface PageErrorsProps {
   readonly url: string;
   readonly errors: readonly PreviewError[];
+  readonly sendLabel: string;
   readonly onSend: (text: string) => Promise<boolean>;
   readonly onOpenChange: (open: boolean) => void;
 }
 
-export function PageErrors({ url, errors, onSend, onOpenChange }: PageErrorsProps) {
+export function PageErrors({ url, errors, sendLabel, onSend, onOpenChange }: PageErrorsProps) {
   const [open, setOpen] = useState(false);
   const change = (next: boolean) => {
     setOpen(next);
@@ -56,6 +57,8 @@ export function PageErrors({ url, errors, onSend, onOpenChange }: PageErrorsProp
               </Button>
               <Button
                 variant="primary"
+                truncate
+                title={sendLabel}
                 onClick={() => {
                   void onSend(formatPreviewErrors(url, errors)).then((sent) => {
                     if (!sent) return;
@@ -64,7 +67,7 @@ export function PageErrors({ url, errors, onSend, onOpenChange }: PageErrorsProp
                   });
                 }}
               >
-                Send to agent
+                {sendLabel}
               </Button>
             </div>
           </Popover.Popup>

@@ -10,6 +10,8 @@ import type {
   QuotaWindow,
   UnavailableQuota,
 } from '@shared/usage';
+import { sessionActionTitles } from '../workspace/actions';
+import { Button } from '../ui/Button';
 import { IconButton } from '../ui/IconButton';
 import styles from './UsageDialog.module.css';
 
@@ -58,10 +60,17 @@ const restrictionMessage: Record<QuotaRestriction, string> = {
   'included-usage-unavailable': 'Included usage unavailable.',
 };
 
+interface UsageHandoff {
+  readonly agent: AgentId;
+  readonly run: () => void;
+}
+
 export function UsageDialog({
   open,
   onOpenChange,
+  handoff,
 }: {
+  readonly handoff: UsageHandoff | undefined;
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
 }) {
@@ -71,7 +80,17 @@ export function UsageDialog({
         {open && (
           <>
             <Dialog.Backdrop className={styles.backdrop} />
-            <UsagePopup />
+            <UsagePopup
+              handoff={
+                handoff && {
+                  agent: handoff.agent,
+                  run: () => {
+                    onOpenChange(false);
+                    handoff.run();
+                  },
+                }
+              }
+            />
           </>
         )}
       </Dialog.Portal>
@@ -79,7 +98,7 @@ export function UsageDialog({
   );
 }
 
-function UsagePopup() {
+function UsagePopup({ handoff }: { readonly handoff: UsageHandoff | undefined }) {
   const [results, setResults] = useState<readonly AgentUsage[]>();
   const [state, setState] = useState<'loading' | 'ready' | 'failed'>('loading');
   const [now, setNow] = useState(Date.now);
@@ -151,7 +170,16 @@ function UsagePopup() {
         </Dialog.Description>
         {providerOrder.map((agent) => {
           const result = results?.find((usage) => usage.agent === agent);
-          return result && <Provider key={agent} usage={result} now={now} />;
+          return (
+            result && (
+              <Provider
+                key={agent}
+                usage={result}
+                now={now}
+                onHandoff={handoff?.agent === agent ? handoff.run : undefined}
+              />
+            )
+          );
         })}
         {!results && state === 'failed' && <p className={styles.hint}>Refresh to try again.</p>}
         <details className={styles.billing}>
@@ -169,7 +197,15 @@ function UsagePopup() {
   );
 }
 
-function Provider({ usage, now }: { readonly usage: AgentUsage; readonly now: number }) {
+function Provider({
+  usage,
+  now,
+  onHandoff,
+}: {
+  readonly usage: AgentUsage;
+  readonly now: number;
+  readonly onHandoff: (() => void) | undefined;
+}) {
   const { agent, quota, tokenActivity, creditActivity } = usage;
   const source = help[agent];
   const detailsTitle =
@@ -184,7 +220,14 @@ function Provider({ usage, now }: { readonly usage: AgentUsage; readonly now: nu
       {quota.kind === 'available' ? (
         <>
           {quota.restriction && (
-            <p className={styles.restriction}>{restrictionMessage[quota.restriction]}</p>
+            <div className={styles.restricted}>
+              <p className={styles.restriction}>{restrictionMessage[quota.restriction]}</p>
+              {onHandoff && (
+                <Button variant="quiet" onClick={onHandoff}>
+                  {sessionActionTitles.handoff}
+                </Button>
+              )}
+            </div>
           )}
           {quota.groups.map((group) => (
             <div className={styles.group} key={group.id}>
