@@ -1,9 +1,11 @@
 /* Colours come from the chosen palette: theme.ts paints them onto :root. */
 :root {
-  --font-ui: 'Inter Variable', system-ui, sans-serif;
-  --font-mono:
-    'JetBrains Mono Variable', 'JetBrains Mono', 'SF Mono', Menlo, 'Cascadia Mono', Consolas,
-    'DejaVu Sans Mono', monospace;
+  --font-ui-system: system-ui, sans-serif;
+  --font-mono-system:
+    ui-monospace, 'JetBrains Mono', 'SF Mono', Menlo, 'Cascadia Mono', Consolas, 'DejaVu Sans Mono',
+    'JetBrainsMono Nerd Font', monospace;
+  --font-ui: var(--font-ui-system);
+  --font-mono: var(--font-mono-system);
 
   --ui-size: 13px;
   --mono-size: 13px;

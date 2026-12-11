@@ -37,7 +37,11 @@ export default defineConfig({
     resolve: { alias: { '@shared': shared } },
     plugins: [react()],
     define: { __DISNODO_BUILD__: JSON.stringify(build) },
-    // electron-vite leaves output unminified; the renderer parses it on every launch.
-    build: { minify: true },
+    build: {
+      // electron-vite leaves output unminified; the renderer parses it on every launch.
+      minify: true,
+      // Font URLs must stay on the app origin to pass the renderer's CSP.
+      assetsInlineLimit: (file) => (/\.woff2?$/i.test(file) ? false : undefined),
+    },
   },
 });

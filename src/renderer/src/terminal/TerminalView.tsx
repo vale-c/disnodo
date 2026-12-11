@@ -35,7 +35,7 @@ interface HoveredLink {
 }
 
 const monoFamily = () =>
-  `${getComputedStyle(document.documentElement).getPropertyValue('--font-mono').trim()}, "JetBrainsMono Nerd Font", "SF Mono", Menlo, "Cascadia Mono", Consolas, "DejaVu Sans Mono", monospace`;
+  getComputedStyle(document.documentElement).getPropertyValue('--font-mono').trim();
 
 function readTheme(): ITheme {
   const style = getComputedStyle(document.documentElement);
