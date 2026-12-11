@@ -8,7 +8,7 @@ import type { RowAction } from '../ui/RowMenu';
 import { sessionActionTitles } from './actions';
 import { HandOff } from './HandOff';
 
-export const initialSize = { cols: 80, rows: 24 };
+const initialSize = { cols: 80, rows: 24 };
 
 interface SessionActionsOptions {
   readonly workspace: WorkspaceInfo | undefined;

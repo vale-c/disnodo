@@ -48,7 +48,7 @@ export async function reading(row: Locator, name: string): Promise<string> {
 /** The dock starts closed: this opens it, then shows the tab. */
 export async function openDockTab(
   page: Page,
-  name: 'Changes' | 'Files' | 'Browser' | 'Terminal',
+  name: 'Changes' | 'Files' | 'Browser',
 ): Promise<Locator> {
   const tab = page.getByRole('tab', { name: new RegExp(`^${name}`) });
   // A closed dock's tabs stay in the page; the header's button tells whether it is closed.
