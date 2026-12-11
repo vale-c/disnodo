@@ -12,6 +12,7 @@ import type {
   TerminalSize,
 } from './terminal';
 import type { Appearance } from './themes';
+import type { AgentUsage } from './usage';
 import type {
   BranchInfo,
   WorkspaceRequest,
@@ -180,6 +181,9 @@ export const ipc = {
   settings: {
     get: invoke<[], Settings>('settings:get'),
     set: invoke<[change: SettingsChange], CommandResult<Settings>>('settings:set'),
+  },
+  usage: {
+    read: invoke<[], AgentUsage[]>('usage:read'),
   },
   /** In the default browser; anything but http and https is refused in words for the user. */
   openLink: invoke<[address: string], CommandResult>('app:open-link'),

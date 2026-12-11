@@ -26,11 +26,11 @@ import type { AgentId } from '@shared/agents';
 import styles from './App.module.css';
 import { useLive } from './live';
 import { platform, shortcutLabel } from './platform';
-import type { DiffStyle } from './changes/ChangesView';
 import { useChangeSummaries, usePullRequests } from './changes/useChanges';
 import { panelTabs, type PanelTab } from './run/dock';
 import { RunControl } from './run/RunControl';
 import { RunPane, type RunView } from './run/RunPane';
+import { useDockPreferences } from './run/useDockPreferences';
 import { CommandPalette, type PaletteCommand } from './shell/CommandPalette';
 import { Sidebar, type RowActions } from './shell/Sidebar';
 import { TerminalPane } from './shell/TerminalPane';
@@ -44,6 +44,7 @@ import { useSettings } from './settings/useSettings';
 import { hasScreen, sessionToShow } from './terminal/session-state';
 import { Button } from './ui/Button';
 import type { RowAction } from './ui/RowMenu';
+import { UsageDialog } from './usage/UsageDialog';
 import {
   isProjectForgettable,
   projectActionTitles,
@@ -100,15 +101,16 @@ function movePanel(
 
 const when = <const T,>(condition: unknown, item: T): T[] => (condition ? [item] : []);
 
-/** Stored as the bare word, as earlier builds wrote it. */
-const diffStyleKey = 'disnodo:diff-style';
-
 export function App() {
   const api = window.disnodo;
   const { catalog, refresh } = useWorkspaces();
   const { agents, refresh: refreshAgents } = useAgents();
   const { settings, change: changeSettings } = useSettings();
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [usageOpen, setUsageOpen] = useState(false);
+  const openUsage = () => {
+    setUsageOpen(true);
+  };
   const defaultAgent = agents.find((agent) => agent.id === settings.agent) ?? agents[0];
   const { editors, refresh: refreshEditors } = useEditors();
   const sessions = useLive(
@@ -132,21 +134,9 @@ export function App() {
   );
   const [trail, setTrail] = useState(noTrail);
   const [runView, setRunView] = useState<RunView>('page');
-  const [dockTabs, setDockTabs] = useStored<Readonly<Record<string, PanelTab>>>(
-    localStorage,
-    'disnodo:dock-tabs',
-    {},
-  );
-  // Its own key: a dock left open by earlier builds, which opened it by default, starts closed once.
-  const [dockWanted, wantDock] = useStored(localStorage, 'disnodo:dock', false);
+  const { dockTabs, setDockTabs, dockWanted, wantDock, diffStyle, setDiffStyle } =
+    useDockPreferences();
   const changeSummaries = useChangeSummaries();
-  const [diffStyle, setDiffStyleState] = useState<DiffStyle>(() =>
-    localStorage.getItem(diffStyleKey) === 'split' ? 'split' : 'unified',
-  );
-  const setDiffStyle = useCallback((style: DiffStyle) => {
-    setDiffStyleState(style);
-    localStorage.setItem(diffStyleKey, style);
-  }, []);
   const [runSetupOpen, setRunSetupOpen] = useState(false);
   const [focusAddress, setFocusAddress] = useState(false);
   const [inspectRequest, setInspectRequest] = useState(0);
@@ -828,7 +818,7 @@ export function App() {
   };
 
   const run = (command: CommandId) => {
-    if (handoffDialog) return;
+    if (handoffDialog || usageOpen) return;
     // A command leaves no menu open over what it changes, and no name half edited.
     rowMenus.dismiss();
     renaming.end('done');
@@ -916,6 +906,7 @@ export function App() {
           run(command);
         },
       })),
+    { id: 'usage.open', title: 'Usage', run: openUsage },
     ...contextual(startInBackground, selection?.kind === 'new' && project && hasOtherWork, () => {
       setBackgroundRequest((request) => request + 1);
     }),
@@ -1002,6 +993,7 @@ export function App() {
       }}
     />
   );
+  const usageDialog = <UsageDialog open={usageOpen} onOpenChange={setUsageOpen} />;
 
   if (!catalog) return null;
   if (projects.length === 0) {
@@ -1025,6 +1017,7 @@ export function App() {
         />
         {palette}
         {addDialog}
+        {usageDialog}
       </>
     );
   }
@@ -1076,6 +1069,7 @@ export function App() {
             onOpenSettings={() => {
               setSettingsOpen(true);
             }}
+            onOpenUsage={openUsage}
           />
         </Panel>
         <Separator className={styles.separator} />
@@ -1255,6 +1249,7 @@ export function App() {
                 rowMenus.row ||
                 deleting ||
                 settingsOpen ||
+                usageOpen ||
                 addingProject ||
                 handoffDialog
                   ? 'partial'
@@ -1279,6 +1274,7 @@ export function App() {
         }}
       />
       {addDialog}
+      {usageDialog}
       {handoffDialog}
       <SettingsDialog
         open={settingsOpen}
