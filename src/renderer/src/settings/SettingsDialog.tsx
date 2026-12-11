@@ -4,17 +4,16 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { SettingsChange } from '@shared/ipc';
 import type { Settings, Theme } from '@shared/settings';
 import type { AgentId, AgentInfo } from '@shared/agents';
+import { fontFamilyFor, isFontName, monoFonts, uiFonts } from '@shared/appearance-fonts';
 import {
   accentNames,
-  monoFonts,
   monoSizeRange,
   themeFamilies,
-  uiFonts,
   uiSizeRange,
   type AccentName,
   type Appearance,
 } from '@shared/themes';
-import { useColorScheme } from '../theme';
+import { useColorScheme, useFontFallback } from '../theme';
 import { IconButton } from '../ui/IconButton';
 import { Select } from '../ui/Select';
 import { AgentList } from './AgentList';
@@ -128,6 +127,8 @@ function AppearanceRows({
   onChange: (change: Partial<Appearance>) => void;
 }) {
   const scheme = useColorScheme();
+  const uiFallback = useFontFallback('font-ui');
+  const monoFallback = useFontFallback('font-mono');
   const palette = themeFamilies.find((family) => family.id === appearance.family)?.[scheme];
   return (
     <>
@@ -190,7 +191,10 @@ function AppearanceRows({
           }}
         />
       </Row>
-      <Row label="Interface font">
+      <Row
+        label="Interface font"
+        hint={uiFallback && <span role="status">Using {uiFallback} for standard text.</span>}
+      >
         <div className={styles.fontPair}>
           <FontField
             label="Interface font"
@@ -210,7 +214,16 @@ function AppearanceRows({
           />
         </div>
       </Row>
-      <Row label="Code font" hint="The terminal and diffs.">
+      <Row
+        label="Code font"
+        hint={
+          monoFallback ? (
+            <span role="status">Using {monoFallback} for standard text.</span>
+          ) : (
+            'The terminal, diffs and editor.'
+          )
+        }
+      >
         <div className={styles.fontPair}>
           <FontField
             label="Code font"
@@ -289,7 +302,7 @@ function SizeStepper(props: {
   );
 }
 
-const otherFont = ':other';
+const otherFont = ':other\n';
 
 function FontField(props: {
   label: string;
@@ -299,6 +312,7 @@ function FontField(props: {
 }) {
   const [typing, setTyping] = useState(false);
   const [draft, setDraft] = useState('');
+  const [invalid, setInvalid] = useState(false);
   const field = useRef<HTMLInputElement>(null);
   // Wait for the closing list to hand focus back, or it takes the focus away again.
   useEffect(() => {
@@ -312,29 +326,42 @@ function FontField(props: {
   if (typing) {
     const commit = () => {
       const font = draft.trim();
+      if (font && !isFontName(font)) {
+        setInvalid(true);
+        return;
+      }
       if (font && font !== props.value) props.onChange(font);
       setTyping(false);
     };
     return (
-      <input
-        ref={field}
-        className={styles.input}
-        aria-label={`${props.label}, an installed family`}
-        placeholder="Installed family name"
-        spellCheck={false}
-        value={draft}
-        onChange={(event) => {
-          setDraft(event.target.value);
-        }}
-        onBlur={commit}
-        onKeyDown={(event) => {
-          if (event.key === 'Enter') commit();
-          if (event.key === 'Escape') {
-            event.stopPropagation();
-            setTyping(false);
-          }
-        }}
-      />
+      <div>
+        <input
+          ref={field}
+          className={styles.input}
+          aria-label={`${props.label}, an installed family`}
+          aria-invalid={invalid || undefined}
+          placeholder="Installed family name"
+          spellCheck={false}
+          value={draft}
+          onChange={(event) => {
+            setDraft(event.target.value);
+            setInvalid(false);
+          }}
+          onBlur={commit}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') commit();
+            if (event.key === 'Escape') {
+              event.stopPropagation();
+              setTyping(false);
+            }
+          }}
+        />
+        {invalid && (
+          <div className={styles.hint} role="status">
+            Use 1–80 printable characters.
+          </div>
+        )}
+      </div>
     );
   }
   return (
@@ -343,12 +370,15 @@ function FontField(props: {
       value={props.value}
       options={[
         ...props.fonts.map((font) => ({ value: font.name, label: font.label, font: font.family })),
-        ...(shipped ? [] : [{ value: props.value, label: props.value, font: `'${props.value}'` }]),
+        ...(shipped
+          ? []
+          : [{ value: props.value, label: props.value, font: fontFamilyFor(props.value) }]),
         { value: otherFont, label: 'Other installed font…' },
       ]}
       onChange={(font) => {
         if (font === otherFont) {
           setDraft(shipped ? '' : props.value);
+          setInvalid(false);
           setTyping(true);
         } else props.onChange(font);
       }}
