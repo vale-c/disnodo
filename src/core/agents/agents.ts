@@ -5,8 +5,13 @@ import { codexModels } from './codex-models';
 import { findOnPath, shellQuote } from '../process/path';
 
 export async function agentCommand(env: NodeJS.ProcessEnv, id: AgentId): Promise<string | null> {
+  return (await agentExecutable(env, id))?.command ?? null;
+}
+
+export async function agentExecutable(env: NodeJS.ProcessEnv, id: AgentId) {
   for (const command of agentProvider(id).commands) {
-    if (await findOnPath(env, command)) return command;
+    const path = await findOnPath(env, command);
+    if (path) return { command, path };
   }
   return null;
 }

@@ -27,6 +27,7 @@ import { registerPreviewBridge } from './preview-bridge';
 import { installQuitFlow } from './quit';
 import { applyAppSessionPolicy, applyGlobalWebContentsPolicy } from './security';
 import { registerTerminalBridge, type TerminalLauncher } from './terminal-bridge';
+import { registerUsageBridge } from './usage-bridge';
 import { rememberPlace, savedPlace } from './window-place';
 import { registerWorkspaceBridge } from './workspace-bridge';
 import icon from '../../build/icon.png?asset';
@@ -158,6 +159,7 @@ if (!app.requestSingleInstanceLock()) {
   let environment = readEnvironment();
   let terminals: TerminalHost | undefined;
   let manager: WorkspaceManager | undefined;
+  let stopUsage: (() => Promise<void>) | undefined;
   let unsavedFiles: readonly string[] = [];
   const { guardWindow } = installQuitFlow({
     runningJobs: async () => (await terminals?.runningJobs()) ?? [],
@@ -165,7 +167,7 @@ if (!app.requestSingleInstanceLock()) {
     forgetUnsaved: () => {
       unsavedFiles = [];
     },
-    shutdown: () => Promise.allSettled([terminals?.shutdown(), manager?.shutdown()]),
+    shutdown: () => Promise.allSettled([terminals?.shutdown(), manager?.shutdown(), stopUsage?.()]),
     window: () => mainWindow,
   });
 
@@ -197,6 +199,7 @@ if (!app.requestSingleInstanceLock()) {
     const router = new IpcRouter(rendererOrigin);
     registerAppBridge(router, () => mainWindow);
     registerSettingsBridge(router, preferences);
+    stopUsage = registerUsageBridge(router, () => environment);
     router.on(
       ipc.workspaces.reportUnsaved,
       z.tuple([z.array(z.string().max(4_096)).max(1_000)]),

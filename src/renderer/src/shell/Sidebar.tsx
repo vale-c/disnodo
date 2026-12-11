@@ -1,4 +1,4 @@
-import { Archive, FolderPlus, Plus, Search, Settings, X } from 'lucide-react';
+import { Archive, FolderPlus, Plus, Search, X } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { agentName, type AgentId } from '@shared/agents';
 import { needKinds, type Need } from '@shared/attention';
@@ -23,6 +23,7 @@ import type { Selection } from '../workspace/selection';
 import { slotOf, slotOrder } from '../workspace/slots';
 import { needMarks, topNeed, type WorkspaceRow } from '../workspace/workspace-row';
 import styles from './Sidebar.module.css';
+import { SidebarFooter } from './SidebarFooter';
 import type { RenameEnding, RenameTarget } from './useRename';
 import type { MenuEnding, RowMenus } from './useRowMenu';
 
@@ -44,6 +45,7 @@ interface SidebarProps {
   readonly onAddProject: () => void;
   readonly onOpenPalette: () => void;
   readonly onOpenSettings: () => void;
+  readonly onOpenUsage: () => void;
 }
 
 export interface RowActions {
@@ -163,15 +165,7 @@ export function Sidebar(props: SidebarProps) {
         })}
       </nav>
 
-      <footer className={styles.footer}>
-        <IconButton
-          label="Settings"
-          shortcut={shortcutLabel('settings.open')}
-          onClick={props.onOpenSettings}
-        >
-          <Settings />
-        </IconButton>
-      </footer>
+      <SidebarFooter onOpenSettings={props.onOpenSettings} onOpenUsage={props.onOpenUsage} />
     </aside>
   );
 }
