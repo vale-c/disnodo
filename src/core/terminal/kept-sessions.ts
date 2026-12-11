@@ -1,6 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { z } from 'zod';
-import { agentIds, agentProvider, canResume, type AgentId } from '@shared/agents';
+import { agentProvider, canResume, isAgentId } from '@shared/agents';
 import type { TerminalSessionId, TerminalSessionInfo, TerminalStatus } from '@shared/terminal';
 import type { WorkspaceId } from '@shared/workspace';
 import { finishedRecords, unfinishedAgentState } from './program-status';
@@ -83,7 +83,7 @@ const keptInfo = z
     createdAt: z.number(),
     startedAt: z.number().exactOptional(),
     name: z.string().exactOptional(),
-    agent: z.enum(agentIds).exactOptional(),
+    agent: z.string().exactOptional(),
     resumeId: z.string().max(200).exactOptional(),
     endedDuring: z.enum(['working', 'blocked']).exactOptional(),
     endedAt: z.number().exactOptional(),
@@ -94,9 +94,16 @@ const keptInfo = z
       info.programs.length > 0 ||
       info.endedDuring !== undefined ||
       info.status.lastSeen !== undefined ||
-      resumable(info),
+      // Older records can consist solely of a conversation reference.
+      (info.agent !== undefined &&
+        (!isAgentId(info.agent) || agentProvider(info.agent).resume !== undefined)),
     'leaves nothing',
-  ) satisfies z.ZodType<PastSessionInfo>;
+  )
+  // Keep the original row on disk. Only supported agents get launch and resume controls.
+  .transform(({ agent, ...info }) => ({
+    ...info,
+    ...(isAgentId(agent) && { agent }),
+  })) satisfies z.ZodType<PastSessionInfo>;
 
 export class KeptSessions implements KeptSessionStore {
   readonly #db: DatabaseSync;
@@ -138,9 +145,4 @@ export class KeptSessions implements KeptSessionStore {
   delete(id: TerminalSessionId): void {
     this.#db.prepare('DELETE FROM kept_sessions WHERE id = ?').run(id);
   }
-}
-
-/** Rows from before a Codex session's id was known have none; they offer no Resume. */
-function resumable(info: { readonly agent?: AgentId | undefined }): boolean {
-  return info.agent !== undefined && agentProvider(info.agent).resume !== undefined;
 }

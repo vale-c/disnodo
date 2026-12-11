@@ -8,7 +8,6 @@ pnpm-lock.yaml
 .claude
 .agents
 .codex
-.gemini
 .impeccable
 .audit
 *.md

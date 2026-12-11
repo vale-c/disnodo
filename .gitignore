@@ -4,8 +4,6 @@
 .claude/agents/
 .claude/settings.local.json
 .codex/hooks.json
-.gemini/skills/
-.gemini/settings.json
 
 # Dependencies and build output
 node_modules/

@@ -639,7 +639,7 @@ describe('kept sessions', () => {
     const file = join(folder, 'agent.sh');
     await writeFile(file, script);
     // The marker, as agentLaunch adds it, is what macOS's ps comparison recognises.
-    return launch({ file: '/bin/sh', args: [file, 'disnodo-agent'] }, { agent: 'qwen' });
+    return launch({ file: '/bin/sh', args: [file, 'disnodo-agent'] }, { agent: 'grok' });
   };
   const titles = (count: number) =>
     `for n in ${Array.from({ length: count }, (_, i) => i + 1).join(' ')}; do printf '\\033]0;title '$n'\\007'; sleep 0.06; done`;
@@ -671,7 +671,7 @@ describe('kept sessions', () => {
     size,
     status: { kind: 'past', lastSeen: 'blocked' },
     createdAt: 1,
-    agent: 'qwen',
+    agent: 'grok',
     programs: [{ id: '', state: 'done', message: 'Rebased', source: 'agent', since: 1 }],
   };
 
@@ -791,7 +791,7 @@ describe('kept sessions', () => {
           cwd: tmpdir(),
           size,
           command: { file: '/bin/sh', args: [join(folder, 'agent.sh'), 'disnodo-agent'] },
-          agent: 'qwen',
+          agent: 'grok',
         });
         return host.get(id)!.agentRunning();
       }),

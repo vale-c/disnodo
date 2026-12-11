@@ -231,7 +231,7 @@ if (!app.requestSingleInstanceLock()) {
         ...(agent === undefined
           ? {}
           : {
-              ...agentLaunch(agent, shell, {
+              command: agentLaunch(agent, shell, {
                 command: (await agentCommand(baseEnv, agent)) ?? undefined,
                 extra: agentWords(preferences, agent),
                 prompt,
