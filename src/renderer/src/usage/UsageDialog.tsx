@@ -3,6 +3,7 @@ import { ArrowUpRight, RefreshCw, X } from 'lucide-react';
 import { Fragment, useCallback, useEffect, useState } from 'react';
 import { agentName, type AgentId } from '@shared/agents';
 import type {
+  AccountCreditActivity,
   AccountTokenActivity,
   AgentUsage,
   QuotaRestriction,
@@ -13,6 +14,7 @@ import { IconButton } from '../ui/IconButton';
 import styles from './UsageDialog.module.css';
 
 const number = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
+const currency = new Intl.NumberFormat(undefined, { style: 'currency', currency: 'USD' });
 const fullDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 const shortDate = new Intl.DateTimeFormat(undefined, {
   month: 'short',
@@ -26,13 +28,19 @@ const help: Record<AgentId, { source: string; url: string }> = {
     source: 'agy usage --json',
     url: 'https://antigravity.google/docs/cli/commands/usage/',
   },
-  claude: { source: '/usage', url: 'https://claude.ai/settings/usage' },
-  grok: { source: '/usage', url: 'https://grok.com/help/models-and-usage/usage-limits' },
+  claude: {
+    source: 'Claude Code usage',
+    url: 'https://claude.ai/settings/usage',
+  },
+  grok: {
+    source: 'Grok Build usage',
+    url: 'https://grok.com/help/models-and-usage/usage-limits',
+  },
 };
 
-const providerOrder: readonly AgentId[] = ['codex', 'antigravity', 'claude', 'grok'];
+const providerOrder: readonly AgentId[] = ['codex', 'claude', 'grok', 'antigravity'];
 
-const quotaMessage: Record<Exclude<UnavailableQuota, 'native-only'>, string> = {
+const quotaMessage: Record<UnavailableQuota, string> = {
   'missing-cli': 'CLI not installed.',
   'sign-in': 'Sign in with the provider’s CLI to see plan limits.',
   unsupported: 'This CLI version does not expose plan limits.',
@@ -162,19 +170,17 @@ function UsagePopup() {
 }
 
 function Provider({ usage, now }: { readonly usage: AgentUsage; readonly now: number }) {
-  const { agent, quota, tokenActivity } = usage;
+  const { agent, quota, tokenActivity, creditActivity } = usage;
   const source = help[agent];
-  const nativeOnly = quota.kind === 'unavailable' && quota.reason === 'native-only';
+  const detailsTitle =
+    agent === 'codex'
+      ? 'Account token activity and source'
+      : creditActivity
+        ? 'Credit activity and source'
+        : 'Quota source';
   return (
     <section className={styles.provider} aria-label={agentName(agent)}>
-      <div className={styles.providerHeading}>
-        <h2>{agentName(agent)}</h2>
-        {nativeOnly && (
-          <ExternalLink url={source.url}>
-            {agent === 'grok' ? 'Usage help' : 'Provider usage'}
-          </ExternalLink>
-        )}
-      </div>
+      <h2>{agentName(agent)}</h2>
       {quota.kind === 'available' ? (
         <>
           {quota.restriction && (
@@ -182,7 +188,7 @@ function Provider({ usage, now }: { readonly usage: AgentUsage; readonly now: nu
           )}
           {quota.groups.map((group) => (
             <div className={styles.group} key={group.id}>
-              {(group.id !== 'codex' || quota.groups.length > 1) && <h3>{group.name}</h3>}
+              {(group.id !== agent || quota.groups.length > 1) && <h3>{group.name}</h3>}
               {group.windows.map((window) => (
                 <WindowRow key={window.id} window={window} now={now} />
               ))}
@@ -191,29 +197,26 @@ function Provider({ usage, now }: { readonly usage: AgentUsage; readonly now: nu
         </>
       ) : (
         <p className={styles.hint}>
-          {quota.reason === 'native-only' ? (
+          {agent === 'antigravity' && quota.reason === 'sign-in' ? (
             <>
-              Run <code>{source.source}</code> in the agent terminal.
+              Sign in to the local Antigravity CLI with <code>agy login</code>.
             </>
           ) : (
             quotaMessage[quota.reason]
           )}
         </p>
       )}
-      {!nativeOnly && (
-        <details className={styles.details}>
-          <summary>
-            {agent === 'codex' ? 'Account token activity and source' : 'Quota source'}
-          </summary>
-          {agent === 'codex' &&
-            (tokenActivity ? (
-              <TokenActivity data={tokenActivity} />
-            ) : (
-              <p className={styles.hint}>Account token activity unavailable.</p>
-            ))}
-          <ExternalLink url={source.url}>{source.source}</ExternalLink>
-        </details>
-      )}
+      <details className={styles.details}>
+        <summary>{detailsTitle}</summary>
+        {agent === 'codex' &&
+          (tokenActivity ? (
+            <TokenActivity data={tokenActivity} />
+          ) : (
+            <p className={styles.hint}>Account token activity unavailable.</p>
+          ))}
+        {creditActivity && <CreditActivity data={creditActivity} />}
+        <ExternalLink url={source.url}>{source.source}</ExternalLink>
+      </details>
     </section>
   );
 }
@@ -298,6 +301,25 @@ function TokenActivity({ data }: { readonly data: AccountTokenActivity }) {
         ))}
       </dl>
     </>
+  );
+}
+
+function CreditActivity({ data }: { readonly data: AccountCreditActivity }) {
+  return (
+    <dl className={styles.tokens}>
+      {data.onDemandUsedUsd !== undefined && (
+        <>
+          <dt>On-demand usage</dt>
+          <dd>{currency.format(data.onDemandUsedUsd)}</dd>
+        </>
+      )}
+      {data.prepaidBalanceUsd !== undefined && (
+        <>
+          <dt>Prepaid balance</dt>
+          <dd>{currency.format(data.prepaidBalanceUsd)}</dd>
+        </>
+      )}
+    </dl>
   );
 }
 

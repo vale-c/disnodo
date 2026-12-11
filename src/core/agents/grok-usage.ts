@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { AccountQuota, QuotaWindow } from '@shared/usage';
+import type { AccountQuota, AgentUsage, QuotaWindow } from '@shared/usage';
 import { readUsageMessages, type UsageProcess } from './usage-process';
 
 const timestamp = z.iso.datetime({ offset: true }).nullish().catch(undefined);
@@ -21,13 +21,7 @@ const billing = z.object({
     .nullish(),
 });
 
-interface GrokUsage {
-  readonly quota: AccountQuota;
-  readonly creditActivity?: {
-    readonly onDemandUsedUsd?: number;
-    readonly prepaidBalanceUsd?: number;
-  };
-}
+type GrokUsage = Pick<AgentUsage, 'quota' | 'creditActivity'>;
 
 export function parseGrokUsage(value: unknown): GrokUsage {
   const result = billing.safeParse(value);
