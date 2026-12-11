@@ -37,7 +37,7 @@
   user-select: text;
 }
 
-.input[aria-label='Task'] {
+.input[aria-label='Task name'] {
   min-height: 88px;
 }
 
