@@ -94,8 +94,6 @@ export function environmentNeeds(workspaceId: WorkspaceId, environment: Environm
       return exitedCleanly(environment.exit)
         ? []
         : need('server', exitText(environment.exit), environment.since);
-    case 'ports-still-bound':
-      return need('server', 'ports held', environment.since);
     case 'setup-failed':
       return need(
         'setup',

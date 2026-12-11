@@ -15,7 +15,7 @@ import { join } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import { afterEach, describe, expect, it } from 'vitest';
 import { workspaceSlug, type WorkspaceId, type WorkspaceInfo } from '@shared/workspace';
-import { createFixture, fixtureRecipe, gitEnv, type Fixture } from '../environment/fixture';
+import { createFixture, fixtureRecipe, gitEnv, listen, type Fixture } from '../environment/fixture';
 import { isPortFree } from '../environment/ports';
 import { recipePath } from '../environment/recipe';
 import { git } from '../git/git';
@@ -551,46 +551,34 @@ describe('workspaces', { timeout: 40_000 }, () => {
     expect((await workspace(relaunched, created.id)).checkout).toEqual({ kind: 'missing' });
   });
 
-  it('archives only once nothing the service left behind holds its ports', async () => {
-    const { fixture, manager } = await setUp();
-    // The server gets its own session, out of the service's reach.
-    const escape = `"${process.execPath}" -e "const server = require('child_process').spawn(process.execPath, ['server.mjs'], { detached: true, stdio: 'ignore' }); require('fs').writeFileSync('escaped.pid', String(server.pid)); server.unref()"`;
-    await writeFile(
-      join(fixture.project, recipePath),
-      JSON.stringify({ ...fixtureRecipe, run: `${escape}; sleep 30` }),
-    );
-    const project = await manager.addProject(fixture.project);
-    const [info] = await manager.projects();
-    if (info?.recipe.kind !== 'unapproved') throw new Error('expected an unapproved recipe');
-    await manager.approveRecipe(project.id, info.recipe.fingerprint);
-    const created = await manager.createWorkspace(project.id, { name: 'leaky' });
-    const port = created.ports[0]!;
-    await waitFor(manager, created.id, { phase: 'running' });
-    await expect.poll(() => isPortFree(port), { timeout: 15_000 }).toBe(false);
-    const pid = Number(
-      await readFile(join(fixture.root, 'workspaces/project/leaky/escaped.pid'), 'utf8'),
-    );
-    const killEscaped = () => {
-      try {
-        process.kill(pid, 'SIGTERM');
-      } catch {
-        // Already gone.
-      }
-    };
-    cleanups.push(killEscaped);
+  it('stops, restarts, archives and deletes a task while unrelated listeners keep their ports', async () => {
+    const { manager, project } = await approvedProject();
+    const { id, path } = await manager.createWorkspace(project.id, { name: 'Occupied ports' });
+    await waitFor(manager, id, { phase: 'running', page: { port: expect.any(Number) as number } });
+    const [port, taken] = (await workspace(manager, id)).ports;
+    const foreign = await listen(taken!);
+    cleanups.push(() => new Promise((resolve) => foreign.close(resolve)));
 
-    await expect(manager.archive(created.id)).rejects.toThrow(
-      `Processes the service left behind still hold port ${port}. End them, then archive the task again.`,
-    );
-    expect(await workspace(manager, created.id)).toMatchObject({
-      archived: false,
-      environment: { phase: 'ports-still-bound', ports: [port] },
+    expect(await manager.stop(id)).toEqual({ kind: 'stopped', escalated: false });
+    expect(await isPortFree(port!)).toBe(true);
+    expect(foreign.listening).toBe(true);
+
+    expect(await manager.start(id)).toEqual({ kind: 'started' });
+    await waitFor(manager, id, { phase: 'running', page: { port: expect.any(Number) as number } });
+    const newBlock = (await workspace(manager, id)).ports;
+    expect(newBlock).not.toContain(taken);
+    const another = await listen(newBlock[1]!);
+    cleanups.push(() => new Promise((resolve) => another.close(resolve)));
+
+    await manager.archive(id);
+    expect(await workspace(manager, id)).toMatchObject({
+      archived: true,
+      environment: { phase: 'idle' },
     });
-
-    killEscaped();
-    await expect
-      .poll(async () => manager.archive(created.id).then(() => 'archived', String))
-      .toBe('archived');
+    await manager.remove(id, null);
+    expect(await manager.workspaces()).toEqual([]);
+    expect(existsSync(path)).toBe(false);
+    expect(foreign.listening && another.listening).toBe(true);
   });
 
   it('never leaves a service running when a start overlaps an archive', async () => {

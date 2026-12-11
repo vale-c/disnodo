@@ -25,9 +25,9 @@ These rules never bend. A change to one needs a test at a real boundary that fai
 
 Creating a workspace claims the folder and the branch atomically, adds the worktree, copies the approved untracked files, runs setup and starts the service. A failed creation removes only what it can prove that it made.
 
-Each service gets a block of 10 ports, with `PORT` first. A hash of the workspace's ID picks the first block to try, so nothing is stored and the ports stay the same across launches. When the task has no block, Run walks upward from that one, and wraps around, past each block that another service of this app holds or that has a port in use. The task keeps the block it claims until a Stop finds the block's ports free. A probe cannot reserve a port.
+Each service gets a block of 10 ports, with `PORT` first. A hash of the workspace's ID picks the first block to try. Run walks upward from there and wraps around, skipping blocks that another service of this app holds or that have a port in use. Stop releases the block after the process group ends. Run after an exit cleans up the old group and chooses a block again. A probe cannot reserve a port.
 
-The chart shows the lifecycle of one task's service. A TLA+ model of `src/core/environment/environment.ts` and `src/core/environment/ports.ts` was checked with TLC on 2026-12-10.
+The chart shows the lifecycle of one task's service.
 
 ```mermaid
 stateDiagram-v2
@@ -36,7 +36,6 @@ stateDiagram-v2
   failed: Setup failed
   running: Running
   exited: Exited
-  held: Ports still in use
   [*] --> idle
   idle --> setup: you press Run [setup has not succeeded yet]
   idle --> running: you press Run
@@ -46,14 +45,11 @@ stateDiagram-v2
   failed --> setup: you press Run
   running --> exited: the service exits
   running --> idle: you press Stop
-  running --> held: you press Stop [something still listens on its ports]
   exited --> running: you press Run
-  exited --> held: you press Run [something still listens on its ports]
-  held --> running: you press Run [the ports are free]
-  held --> idle: you press Check again [the ports are free]
+  exited --> idle: you press Stop
 ```
 
-**Ports still in use** means that a port in the task's block is still in use after its service ended. Disnodo assumes that the holder is what the service left behind, reports the ports, and stops nothing. Archive, forget and delete refuse until the ports are free. Disnodo cannot yet tell such a leftover from an unrelated program that started listening on a port in the block later, so it blames that program on the service too (issue #120). The task's block is held in memory only. After a relaunch, Run walks past what an earlier run left behind instead of reporting it.
+An occupied port only affects which block Run chooses. A process that leaves the service's group can keep listening. Stop signals the service's group, and the next Run skips any block that is still in use.
 
 The preview shows a listener that answers HTTP among the ports that the service's own process group holds, `PORT` first. So a page never belongs to another program, and a service that ignores `PORT` still has a preview. Two alternatives were rejected because both can show another program's page: probing only `PORT`, and parsing the URL that a server prints.
 

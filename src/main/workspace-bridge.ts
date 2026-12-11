@@ -193,8 +193,7 @@ export function registerWorkspaceBridge(router: IpcRouter, options: WorkspaceBri
   router.handle(ipc.workspaces.archive, schemas.workspace, ([id], contents) =>
     attempt(async () => {
       if (!(await mayEndJobsOf(id, 'archive', contents))) return false;
-      // A server in one of its terminals may hold the workspace's ports, so they end first.
-      // Its conversations stay, to reopen once it is restored.
+      // End the task's terminals and keep their conversations for restore.
       for (const session of terminals.list()) {
         if (session.workspaceId === id && terminals.get(session.id)) {
           void terminalBridge.endKeeping(session.id);
@@ -362,7 +361,6 @@ function outcome(result: StartResult | SetupResult | Refusal): StartOutcome {
       return result.kind;
     case 'started':
     case 'already-running':
-    case 'ports-still-bound':
     case 'not-prepared':
     case 'ready':
     case 'failed':
