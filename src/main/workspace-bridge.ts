@@ -3,7 +3,7 @@ import { z } from 'zod';
 import type { TerminalHost } from '../core/terminal/terminal-host';
 import { availableAgents } from '../core/agents/agents';
 import { diagnoseProviders } from '../core/agents/diagnostics';
-import { availableEditors, chosenEditor, openFolder } from '../core/editors/editors';
+import { availableEditors, editorLauncher, openFolder } from '../core/editors/editors';
 import type { Preferences } from '../core/storage/preferences';
 import { WorkspaceError } from '../core/workspace/errors';
 import type { Refusal, WorkspaceManager } from '../core/workspace/manager';
@@ -48,7 +48,6 @@ const schemas = {
   create: z.tuple([z.string().min(1).max(100)]),
   rename: z.tuple([workspaceId, z.string().max(workspaceNameLimit)]),
   move: z.tuple([workspaceId, z.enum(['start', 'end'])]),
-  editor: z.tuple([editor]),
   openInEditor: z.tuple([workspaceId, editor]),
   newWorkspace: z.tuple([
     projectId,
@@ -275,34 +274,26 @@ export function registerWorkspaceBridge(router: IpcRouter, options: WorkspaceBri
   );
   router.handle(ipc.workspaces.openInEditor, schemas.openInEditor, ([id, editor]) =>
     attempt(async () => {
-      const folder = manager.checkoutPath(id);
       const env = await options.environment();
-      const launcher = (await availableEditors(env)).find((found) => found.id === editor);
-      if (!launcher) throw new WorkspaceError(notFound(editor));
+      const launcher = await editorLauncher(env, editor);
+      const name = editorNames[editor];
+      if (!launcher) throw new WorkspaceError(`${name} is not on the login shell's PATH.`);
+      const folder = manager.checkoutPath(id);
       try {
         await openFolder(launcher, folder, env);
       } catch (error) {
         throw new WorkspaceError(
-          `${launcher.name} did not start: ${error instanceof Error ? error.message : String(error)}`,
+          `${name} did not start: ${error instanceof Error ? error.message : String(error)}`,
         );
       }
       preferences.set('editor', editor);
     }),
   );
   router.handle(ipc.workspaces.editors, schemas.none, async () => {
-    const found = (await availableEditors(await options.environment())).map(({ id, name }) => ({
-      id,
-      name,
-    }));
-    return { found, chosen: chosenEditor(preferences.get('editor'), found) };
+    const found = await availableEditors(await options.environment());
+    const stored = preferences.get('editor');
+    return { found, preferred: found.find((id) => id === stored) ?? null };
   });
-  router.handle(ipc.workspaces.chooseEditor, schemas.editor, ([editor]) =>
-    attempt(async () => {
-      const found = await availableEditors(await options.environment());
-      if (!found.some((other) => other.id === editor)) throw new WorkspaceError(notFound(editor));
-      preferences.set('editor', editor);
-    }),
-  );
   router.handle(ipc.workspaces.output, schemas.output, ([id, since]) => manager.output(id, since));
   router.handle(ipc.workspaces.agents, schemas.none, async () =>
     availableAgents(await options.environment()),
@@ -330,10 +321,6 @@ export function registerWorkspaceBridge(router: IpcRouter, options: WorkspaceBri
     grown.add(id);
     announceOutput();
   });
-}
-
-function notFound(editor: keyof typeof editorNames): string {
-  return `${editorNames[editor]} is not on the login shell's PATH.`;
 }
 
 /** Reasons the workspace's state cannot show; everything else it shows itself. */

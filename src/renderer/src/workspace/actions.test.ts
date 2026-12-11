@@ -42,8 +42,11 @@ describe('workspaceActions', () => {
         workspace({ ...patch, environment: serving }),
         project('pnpm dev'),
         [],
+        { found: ['vscode', 'zed'], preferred: 'vscode' },
       );
-      expect(offered.filter((action) => runs.includes(action))).toEqual([]);
+      expect(
+        offered.filter((action) => typeof action !== 'string' || runs.includes(action)),
+      ).toEqual([]);
     }
     // Forget drops only the record of a folder seen gone; delete only a folder that is there.
     expect(workspaceActions(workspace({ checkout: { kind: 'missing' } }), undefined, [])).toEqual(

@@ -2,7 +2,7 @@ import { chmod, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:f
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { availableEditors, openFolder } from './editors';
+import { availableEditors, editorLauncher, openFolder } from './editors';
 
 let root: string;
 afterEach(async () => {
@@ -21,16 +21,15 @@ describe('editors', () => {
     root = await mkdtemp(join(tmpdir(), 'disnodo-editors-'));
     const [first, second] = [join(root, 'a'), join(root, 'b')];
     await Promise.all([mkdir(first), mkdir(second)]);
-    const cursor = await launcher(second, 'cursor');
+    await launcher(second, 'cursor');
     const zeditor = await launcher(second, 'zeditor');
     await launcher(first, 'zed');
     await writeFile(join(first, 'code'), '');
     await mkdir(join(first, 'subl'));
 
-    expect(await availableEditors({ PATH: `${first}:${second}` })).toEqual([
-      { id: 'cursor', name: 'Cursor', file: cursor },
-      { id: 'zed', name: 'Zed', file: zeditor },
-    ]);
+    const env = { PATH: `${first}:${second}` };
+    expect(await availableEditors(env)).toEqual(['cursor', 'zed']);
+    expect(await editorLauncher(env, 'zed')).toBe(zeditor);
     expect(await availableEditors({})).toEqual([]);
   });
 
@@ -45,7 +44,7 @@ describe('editors', () => {
       `group=$(ps -o pgid= -p $$ | tr -d ' '); [ "$group" = "$$" ] && own=leads || own=follows
 { printf '%s\\n' "$#" "$1" "$PWD" "\${ELECTRON_RUN_AS_NODE-unset}" "$KEPT" "$own"; } > '${record}.part' && mv '${record}.part' '${record}'`,
     );
-    await openFolder({ id: 'vscode', name: 'VS Code', file }, folder, {
+    await openFolder(file, folder, {
       PATH: process.env['PATH'],
       ELECTRON_RUN_AS_NODE: '1',
       KEPT: 'kept',
@@ -57,8 +56,6 @@ describe('editors', () => {
 
   it('fails when the launcher cannot start', async () => {
     root = await mkdtemp(join(tmpdir(), 'disnodo-editors-'));
-    await expect(
-      openFolder({ id: 'vscode', name: 'VS Code', file: join(root, 'missing') }, root, {}),
-    ).rejects.toThrow(/ENOENT/);
+    await expect(openFolder(join(root, 'missing'), root, {})).rejects.toThrow(/ENOENT/);
   });
 });

@@ -18,7 +18,7 @@ import { Glyph } from '../ui/Glyph';
 import { IconButton } from '../ui/IconButton';
 import { RenameField } from '../ui/RenameField';
 import { RowMenu, type RowAction } from '../ui/RowMenu';
-import type { SessionAction, WorkspaceAction } from '../workspace/actions';
+import type { SessionAction, WorkspaceActionId } from '../workspace/actions';
 import type { Selection } from '../workspace/selection';
 import { slotOf, slotOrder } from '../workspace/slots';
 import { needMarks, topNeed, type WorkspaceRow } from '../workspace/workspace-row';
@@ -48,7 +48,7 @@ interface SidebarProps {
 
 export interface RowActions {
   readonly project: (project: ProjectInfo) => readonly RowAction<'new-workspace' | 'forget'>[];
-  readonly workspace: (workspace: WorkspaceInfo) => readonly RowAction<WorkspaceAction>[];
+  readonly workspace: (workspace: WorkspaceInfo) => readonly RowAction<WorkspaceActionId>[];
   readonly session: (session: TerminalSessionInfo) => readonly RowAction<SessionAction>[];
 }
 

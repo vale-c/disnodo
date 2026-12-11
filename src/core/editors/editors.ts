@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { editorNames, type EditorId, type EditorInfo } from '@shared/editor';
+import { editorIds, type EditorId } from '@shared/editor';
 import { childEnvironment } from '../process/environment';
 import { findOnPath } from '../process/path';
 
@@ -19,38 +19,33 @@ const editorCommands: Readonly<Record<EditorId, readonly string[]>> = {
   rustrover: ['rustrover'],
 };
 
-export interface FoundEditor extends EditorInfo {
-  readonly file: string;
-}
-
-export async function availableEditors(env: NodeJS.ProcessEnv): Promise<FoundEditor[]> {
-  const found: FoundEditor[] = [];
-  for (const [id, commands] of Object.entries(editorCommands) as [EditorId, string[]][]) {
-    for (const command of commands) {
-      const file = await findOnPath(env, command);
-      if (!file) continue;
-      found.push({ id, name: editorNames[id], file });
-      break;
-    }
+export async function availableEditors(env: NodeJS.ProcessEnv): Promise<EditorId[]> {
+  const found: EditorId[] = [];
+  for (const id of editorIds) {
+    if (await editorLauncher(env, id)) found.push(id);
   }
   return found;
 }
 
-export function chosenEditor(
-  stored: string | undefined,
-  found: readonly EditorInfo[],
-): EditorId | null {
-  return found.find((editor) => editor.id === stored)?.id ?? null;
+export async function editorLauncher(
+  env: NodeJS.ProcessEnv,
+  id: EditorId,
+): Promise<string | undefined> {
+  for (const command of editorCommands[id]) {
+    const file = await findOnPath(env, command);
+    if (file) return file;
+  }
+  return undefined;
 }
 
 /** Starts the user's own editor, which outlives the app. No shell, and an absolute folder so it cannot read as an option. */
 export function openFolder(
-  editor: FoundEditor,
+  launcher: string,
   folder: string,
   env: NodeJS.ProcessEnv,
 ): Promise<void> {
   return new Promise((resolve, reject) => {
-    const child = spawn(editor.file, [folder], {
+    const child = spawn(launcher, [folder], {
       cwd: folder,
       env: childEnvironment(env),
       detached: true,

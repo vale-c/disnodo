@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
-import type { EditorChoice } from '@shared/editor';
+import type { EditorAvailability } from '@shared/editor';
 import type { ProjectInfo, WorkspaceInfo } from '@shared/workspace';
 import type { AgentInfo } from '@shared/agents';
-import { noEditors } from './actions';
 
 export interface WorkspaceCatalog {
   readonly projects: readonly ProjectInfo[];
@@ -64,15 +63,29 @@ export function useAgents(): {
 }
 
 export function useEditors(): {
-  readonly editors: EditorChoice;
+  readonly editors: EditorAvailability;
   readonly refresh: () => Promise<void>;
 } {
-  const [editors, setEditors] = useState(noEditors);
-  const [refresh] = useState(() => async () => {
-    setEditors(await window.disnodo.workspaces.editors());
+  const [editors, setEditors] = useState<EditorAvailability>({ found: [], preferred: null });
+  const [refresh] = useState(() => {
+    let generation = 0;
+    return async () => {
+      const request = ++generation;
+      try {
+        const found = await window.disnodo.workspaces.editors();
+        if (request === generation) setEditors(found);
+      } catch (error) {
+        console.error('[editors] could not refresh', error);
+      }
+    };
   });
   useEffect(() => {
-    void refresh();
+    const update = () => void refresh();
+    window.addEventListener('focus', update);
+    update();
+    return () => {
+      window.removeEventListener('focus', update);
+    };
   }, [refresh]);
   return { editors, refresh };
 }
