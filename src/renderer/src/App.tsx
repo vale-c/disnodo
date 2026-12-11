@@ -1101,7 +1101,7 @@ export function App() {
           <TerminalPane
             sessions={allSessions}
             activeId={activeId}
-            context={workspace?.name ?? project?.name}
+            context={workspace?.name}
             sessionContext={multipleSessions ? activeSession?.title : undefined}
             focusRequest={focusRequest}
             docket={attending.docket}
@@ -1172,6 +1172,8 @@ export function App() {
               <NewWorkspace
                 key={project.id}
                 project={project}
+                projects={projects}
+                onProjectChange={newWorkspace}
                 workspaces={workspaces.filter((each) => each.projectId === project.id)}
                 onGoTo={visitWorkspace}
                 agents={agents}
@@ -1182,14 +1184,7 @@ export function App() {
                 onAbandonedFailure={creationFailed}
                 onBackground={hasOtherWork ? leaveForm : undefined}
                 backgroundRequest={backgroundRequest}
-                onCancel={
-                  hasOtherWork
-                    ? () => {
-                        const fallback = resolveSelection(undefined, projects, workspaces);
-                        if (fallback) choose(fallback);
-                      }
-                    : undefined
-                }
+                onCancel={hasOtherWork ? leaveForm : undefined}
               />
             ) : (
               workspace && (

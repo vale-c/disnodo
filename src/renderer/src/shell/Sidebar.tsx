@@ -92,7 +92,7 @@ function menuOf({ menus }: SidebarProps, row: string) {
 }
 
 export function Sidebar(props: SidebarProps) {
-  const { projects, workspaces, rows, selection, onAddProject, onOpenPalette } = props;
+  const { projects, workspaces, rows, onAddProject, onOpenPalette } = props;
   const paletteShortcut = shortcutLabel('palette.toggle');
   const order = slotOrder(projects, workspaces);
   const item = (workspace: WorkspaceInfo, slot: SlotNumber | undefined) => {
@@ -119,7 +119,6 @@ export function Sidebar(props: SidebarProps) {
           const archived = workspaces.filter(
             (workspace) => workspace.projectId === project.id && workspace.archived,
           );
-          const drafting = selection?.kind === 'new' && selection.projectId === project.id;
           const actions = props.actions.project(project);
           const add = pick(actions, 'new-workspace');
           return (
@@ -137,7 +136,6 @@ export function Sidebar(props: SidebarProps) {
                   <IconButton
                     className={styles.projectAction}
                     label={`New task in ${project.name}`}
-                    shortcut={shortcutLabel('workspace.new')}
                     onClick={add.run}
                   >
                     <Plus />
@@ -146,16 +144,6 @@ export function Sidebar(props: SidebarProps) {
               </RowMenu>
               <ul className={styles.list}>
                 {active.map((workspace) => item(workspace, slotOf(order, workspace.id)))}
-                {drafting && (
-                  <li className={styles.item} data-active>
-                    <span className={styles.itemButton} data-draft data-task>
-                      <span className={styles.lead}>
-                        <Glyph state="unknown" />
-                      </span>
-                      <span className={styles.itemTitle}>New task</span>
-                    </span>
-                  </li>
-                )}
               </ul>
               {archived.length > 0 && (
                 <details className={styles.archived}>

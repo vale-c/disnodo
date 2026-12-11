@@ -361,7 +361,9 @@ function Summary(props: DestinationPickerProps): ReactNode {
       <>
         <GitBranch aria-hidden />
         {prefix}
-        Check out <span className={styles.mono}>{destination.branch}</span>
+        <span className={styles.summary}>
+          Check out <span className={styles.mono}>{destination.branch}</span>
+        </span>
       </>
     );
   }
@@ -369,14 +371,17 @@ function Summary(props: DestinationPickerProps): ReactNode {
     <>
       <GitBranchPlus aria-hidden />
       {prefix}
-      {label ? 'new branch' : 'New branch'}
-      {destination.branch && (
-        <>
-          {' '}
-          <span className={styles.mono}>{destination.branch}</span>
-        </>
-      )}{' '}
-      from {destination.from ?? base}
+      <span className={styles.summary}>
+        {label ? 'new branch' : 'New branch'}
+        {destination.branch && (
+          <>
+            {' '}
+            <span className={styles.mono}>{destination.branch}</span>
+          </>
+        )}
+        {' from '}
+        <span className={styles.mono}>{destination.from ?? base}</span>
+      </span>
     </>
   );
 }
