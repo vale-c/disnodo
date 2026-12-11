@@ -43,6 +43,25 @@ export function processStat(pid: number, useProcfs = procfs): ProcessStat | unde
   }
 }
 
+export function foregroundGroup(pid: number): number | undefined {
+  const tpgid = processStat(pid)?.tpgid;
+  return tpgid !== undefined && Number.isInteger(tpgid) && tpgid > 0 ? tpgid : undefined;
+}
+
+export function processGroupsAbove(leader: number, top: number): number[] | undefined {
+  let stat = processStat(leader);
+  if (stat === undefined) return undefined;
+  const groups: number[] = [];
+  // Bounded in case of a cycle through reused PIDs.
+  for (let depth = 0; depth < 64; depth++) {
+    if (stat.ppid === top || stat.ppid <= 1) break;
+    stat = processStat(stat.ppid);
+    if (stat === undefined) break;
+    groups.push(stat.pgrp);
+  }
+  return groups;
+}
+
 /** A report reads one process several times in a row. */
 const psCacheMs = 200;
 const psCache = new Map<number, { readonly at: number; readonly read: PsRead | undefined }>();
