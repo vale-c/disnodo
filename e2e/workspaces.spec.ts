@@ -100,7 +100,7 @@ test('a folder becomes a running workspace through the window, and stops, archiv
 
   // Agents found on this machine's PATH would make the form a task's.
   if ((await page.evaluate(() => window.disnodo.workspaces.agents())).length > 0) {
-    await choose(page, 'Agent', 'No agent');
+    await choose(page, 'Agent', 'Choose an agent later');
   }
   const name = page.getByRole('textbox', { name: 'Task name' });
   await expect(name).toBeFocused();

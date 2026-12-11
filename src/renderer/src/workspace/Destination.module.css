@@ -1,5 +1,6 @@
 .trigger {
   display: inline-flex;
+  align-self: flex-start;
   align-items: center;
   gap: 6px;
   min-width: 0;
@@ -62,6 +63,12 @@
 
 .trigger .mono {
   color: var(--text-secondary);
+}
+
+.summary {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .name {
