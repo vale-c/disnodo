@@ -24,6 +24,9 @@ export async function handoffNote(
   const cwd = await realpath(source.cwd).catch(() => source.cwd);
   const paths = new Set([source.cwd, cwd]);
   const home = env['HOME'] ?? homedir();
+  if (agent === 'grok') {
+    return grokNote(resolve(cwd, env['GROK_HOME'] ?? resolve(home, '.grok')), id, paths);
+  }
   const codex = agent === 'codex';
   const root = resolve(
     cwd,
@@ -59,11 +62,54 @@ export async function handoffNote(
   return null;
 }
 
+async function grokNote(root: string, id: string, paths: ReadonlySet<string>) {
+  let sessionDir: string | undefined;
+  for await (const entry of glob(`sessions/*/${id}`, { cwd: root, withFileTypes: true })) {
+    if (!entry.isDirectory()) continue;
+    const dir = resolve(entry.parentPath, entry.name);
+    const info = object((await readSummary(resolve(dir, 'summary.json')))?.['info']);
+    if (info?.['id'] !== id || typeof info['cwd'] !== 'string' || !paths.has(info['cwd'])) continue;
+    if (sessionDir !== undefined) return null;
+    sessionDir = dir;
+  }
+  if (sessionDir === undefined) return null;
+
+  const history = await readHistory(resolve(sessionDir, 'updates.jsonl'));
+  if (!history) return null;
+  // An unread rewind can invalidate the opening messages of a large transcript.
+  const { messages, omitted } = grokMessages(
+    history.cut ? history.tail : history.head,
+    id,
+    history.cut,
+  );
+  if (messages.length === 0) return null;
+  const agent = agentName('grok');
+  return omitted ? note(agent, [], messages, true) : note(agent, messages, [], false);
+}
+
+function openLocalFile(path: string) {
+  return open(path, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW).catch(
+    () => undefined,
+  );
+}
+
+async function readSummary(path: string) {
+  const file = await openLocalFile(path);
+  if (!file) return undefined;
+  try {
+    const stat = await file.stat();
+    if (!stat.isFile() || stat.size > headBytes) return undefined;
+    const length = stat.size + 1;
+    const { buffer, bytesRead } = await file.read(Buffer.alloc(length), 0, length, 0);
+    if (bytesRead !== stat.size) return undefined;
+    return parseRecord(buffer.subarray(0, bytesRead).toString('utf8'));
+  } finally {
+    await file.close();
+  }
+}
+
 async function readHistory(path: string) {
-  const file = await open(
-    path,
-    constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW,
-  ).catch(() => undefined);
+  const file = await openLocalFile(path);
   if (!file) return undefined;
   try {
     const stat = await file.stat();
@@ -153,6 +199,76 @@ function codexMessage(record: Record<string, unknown> | undefined): Message | un
     return { role: 'Assistant', text: textParts(payload['content'], 'output_text').trim() };
   }
   return undefined;
+}
+
+function grokMessages(lines: string[], id: string, cut: boolean) {
+  const messages: Message[] = [];
+  const promptStarts: number[] = [];
+  let omitted = cut;
+  let previousPrompt: number | null | undefined;
+  let hasPromptIndex = false;
+  let pending: Message | undefined;
+  const finishMessage = () => {
+    if (!pending) return;
+    const text = pending.text.trim();
+    if (text) messages.push({ role: pending.role, text });
+    pending = undefined;
+  };
+  for (const line of lines) {
+    const record = parseRecord(line);
+    if (!record) {
+      if (line.trim()) omitted = true;
+      continue;
+    }
+    const method = record['method'];
+    const acp = method === undefined || method === 'session/update';
+    if (!acp && method !== '_x.ai/session/update') continue;
+    const params = method === undefined ? record : object(record['params']);
+    if (params?.['sessionId'] !== id) continue;
+    const update = object(params['update']);
+    const kind = update?.['sessionUpdate'];
+    const meta = object(update?.['_meta']);
+    const lastPrompt = previousPrompt;
+    previousPrompt = undefined;
+    if (kind === 'rewind_marker' && method === '_x.ai/session/update') {
+      const target = update?.['target_prompt_index'];
+      const start = !omitted && typeof target === 'number' ? promptStarts[target] : undefined;
+      omitted ||= start === undefined;
+      messages.length = start ?? 0;
+      promptStarts.length = start !== undefined && typeof target === 'number' ? target : 0;
+      pending = undefined;
+      continue;
+    }
+    if (kind === 'turn_completed' || kind === 'tool_call' || meta?.['hostTurn'] === true) {
+      finishMessage();
+      continue;
+    }
+    const user = acp && kind === 'user_message_chunk';
+    const interjection = user && meta?.['interjection'] === true;
+    if (user) {
+      const index = meta?.['promptIndex'];
+      previousPrompt = typeof index === 'number' ? index : null;
+      hasPromptIndex ||= previousPrompt !== null;
+      if (previousPrompt !== lastPrompt || interjection) {
+        finishMessage();
+        if (previousPrompt !== null || !hasPromptIndex) promptStarts.push(messages.length);
+      }
+      if (
+        meta?.['hideFromScrollback'] === true ||
+        object(params['_meta'])?.['hideFromScrollback'] === true
+      )
+        continue;
+    }
+    const role = user ? 'Developer' : kind === 'agent_message_chunk' ? 'Assistant' : undefined;
+    const content = object(update?.['content']);
+    const text = interjection ? object(content?.['_meta'])?.['displayText'] : content?.['text'];
+    if (!role || content?.['type'] !== 'text' || typeof text !== 'string') continue;
+    if (pending?.role !== role) finishMessage();
+    pending = { role, text: (pending?.text ?? '') + text };
+    if (interjection) finishMessage();
+  }
+  finishMessage();
+  return { messages, omitted };
 }
 
 function note(agent: string, head: Message[], tail: Message[], cut: boolean): string {
