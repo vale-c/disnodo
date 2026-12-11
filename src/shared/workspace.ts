@@ -77,11 +77,6 @@ export type EnvironmentState =
       readonly since: number;
       readonly exit: ProcessExit;
       readonly missing?: MissingTool;
-    }
-  | {
-      readonly phase: 'ports-still-bound';
-      readonly since: number;
-      readonly ports: readonly number[];
     };
 
 export interface BranchHolder {

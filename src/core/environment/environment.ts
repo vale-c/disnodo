@@ -5,7 +5,7 @@ import { OwnedProcess, type ProcessExit } from '../process/owned-process';
 import { copyApprovedFiles, type CopyReport } from './files';
 import { commandNotFound, missingTool, notFoundCommand } from './missing';
 import { ownedListeners, type Listener } from './listeners';
-import { busyPorts, preferredPorts, type PortBlocks, type PortClaim } from './ports';
+import { preferredPorts, type PortBlocks, type PortClaim } from './ports';
 import type { ApprovedRecipe } from './recipe';
 
 export interface EnvironmentSpec {
@@ -28,14 +28,12 @@ export type SetupResult =
 
 export type StartResult =
   | { readonly kind: 'started' | 'already-running' | 'no-run-command' }
-  /** Run never walks around what the last run left behind. */
-  | { readonly kind: 'ports-still-bound'; readonly ports: readonly number[] }
   | { readonly kind: 'not-prepared'; readonly setup: SetupResult };
 
-export type StopResult =
-  | { readonly kind: 'stopped'; readonly escalated: boolean }
-  /** The service's group is gone but a process that escaped it still holds its ports. */
-  | { readonly kind: 'ports-still-bound'; readonly ports: readonly number[] };
+export interface StopResult {
+  readonly kind: 'stopped';
+  readonly escalated: boolean;
+}
 
 const probeTimeoutMs = 5_000;
 const notPageRetryMs = 10_000;
@@ -47,10 +45,8 @@ export class WorkspaceEnvironment {
   readonly #spec: EnvironmentSpec;
   #state: EnvironmentState = { phase: 'idle' };
   #service: OwnedProcess | undefined;
-  /** Held from Run until a stop finds its ports free, so what a run leaves behind is never walked around. */
   #block: PortClaim | undefined;
   readonly #stopped = new WeakSet<OwnedProcess>();
-  readonly #seenPorts = new Set<number>();
   #lifecycle: Promise<unknown> = Promise.resolve();
   #operation: AbortController | undefined;
   #output = '';
@@ -183,12 +179,8 @@ export class WorkspaceEnvironment {
     if (!recipe.run) return { kind: 'no-run-command' };
     // A service that exited on its own may have left processes in its group.
     await this.#service?.stop();
-    if (this.#block) {
-      const busy = await busyPorts(this.#block.ports);
-      if (busy.length > 0) return this.#stillBound(busy);
-    } else {
-      this.#block = await portBlocks.claim(workspaceId);
-    }
+    this.#release();
+    this.#block = await portBlocks.claim(workspaceId);
     this.#append(`\n$ ${recipe.run}\n`);
     const service = await OwnedProcess.start({
       command: recipe.run,
@@ -201,28 +193,18 @@ export class WorkspaceEnvironment {
 
   #watch(service: OwnedProcess): void {
     this.#service = service;
-    this.#seenPorts.clear();
     service.onOutput((chunk) => {
       this.#append(chunk);
     });
     this.#setState({ phase: 'running', since: Date.now(), page: null });
     void service.exited.then(async (exit) => {
       if (!this.#isCurrent(service)) return;
-      const held = await busyPorts([...this.#seenPorts]);
-      if (!this.#isCurrent(service)) return;
-      this.#keepSeenPorts(held);
       const missing = await this.#reportExit(exit);
       if (!this.#isCurrent(service)) return;
       // At once, so the preview never shows whatever takes the port next.
       this.#setState({ phase: 'exited', since: Date.now(), exit, ...missing });
     });
     void this.#findPage(service);
-  }
-
-  /** Once the group is gone, a seen port nothing holds is no longer the service's. */
-  #keepSeenPorts(held: readonly number[]): void {
-    this.#seenPorts.clear();
-    for (const port of held) this.#seenPorts.add(port);
   }
 
   #isCurrent(service: OwnedProcess): boolean {
@@ -246,9 +228,6 @@ export class WorkspaceEnvironment {
     try {
       while (looking()) {
         const listeners = await ownedListeners(service.group).catch(() => []);
-        for (const listener of listeners) {
-          if (!block.includes(listener.port)) this.#seenPorts.add(listener.port);
-        }
         // Asked all at once, so a socket that never answers delays no other.
         const candidates = listeners.filter(
           (listener) =>
@@ -294,10 +273,6 @@ export class WorkspaceEnvironment {
     this.#stopped.add(service);
     if (service.exit === undefined) this.#setState({ phase: 'stopping' });
     const { escalated } = await service.stop();
-    this.#keepSeenPorts(await busyPorts([...this.#seenPorts]));
-    const busy = await busyPorts([...this.ports, ...this.#seenPorts]);
-    // Forgotten only once its ports are free, so a repeated stop keeps reporting what holds them.
-    if (busy.length > 0) return this.#stillBound(busy);
     this.#service = undefined;
     this.#release();
     this.#setState({ phase: 'idle' });
@@ -321,12 +296,6 @@ export class WorkspaceEnvironment {
   #setState(state: EnvironmentState): void {
     this.#state = state;
     this.#spec.onChange?.();
-  }
-
-  #stillBound(ports: number[]): { kind: 'ports-still-bound'; ports: number[] } {
-    const since = this.#state.phase === 'ports-still-bound' ? this.#state.since : Date.now();
-    this.#setState({ phase: 'ports-still-bound', since, ports });
-    return { kind: 'ports-still-bound', ports };
   }
 
   #release(): void {

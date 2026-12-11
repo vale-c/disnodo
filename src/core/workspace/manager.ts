@@ -239,7 +239,7 @@ export class WorkspaceManager {
     }
     for (const record of records) this.#closing.set(record.id, 'forgotten');
     try {
-      for (const record of records) await this.#stopCompletely(record.id, 'forget the project');
+      for (const record of records) await this.stop(record.id);
       const folders = await Promise.all(
         records.map(async (record) => ((await isGone(record.path)) ? [] : [record.path])),
       );
@@ -519,22 +519,10 @@ export class WorkspaceManager {
     return environment ? environment.stop() : { kind: 'stopped', escalated: false };
   }
 
-  /** For actions that drop the environment, which is what keeps reporting ports held by leftovers. */
-  async #stopCompletely(id: WorkspaceId, retry: string): Promise<StopResult> {
-    const stopped = await this.stop(id);
-    if (stopped.kind === 'ports-still-bound') {
-      const ports = stopped.ports.join(', ');
-      throw new WorkspaceError(
-        `Processes the service left behind still hold port${stopped.ports.length === 1 ? '' : 's'} ${ports}. End them, then ${retry} again.`,
-      );
-    }
-    return stopped;
-  }
-
   async archive(id: WorkspaceId): Promise<StopResult> {
     this.#record(id);
     return this.#closingAs(id, 'archived', async () => {
-      const stopped = await this.#stopCompletely(id, 'archive the task');
+      const stopped = await this.stop(id);
       this.#catalog.setArchived(id, Date.now());
       this.#emitChange();
       return stopped;
@@ -560,7 +548,7 @@ export class WorkspaceManager {
       );
     }
     await this.#closingAs(id, 'forgotten', async () => {
-      await this.#stopCompletely(id, 'forget the task');
+      await this.stop(id);
       beforeRemoval?.();
       this.#environments.delete(id);
       await rmdir(record.path).catch(() => undefined);
@@ -600,9 +588,8 @@ export class WorkspaceManager {
         `${record.name}'s changes moved on since you looked, so nothing was deleted. Look again before deleting it.`,
       );
       if (discard !== null && discard !== seen.fingerprint) throw movedOn;
-      // Terminals end first: a server in one may hold the ports.
       await beforeRemoval?.();
-      await this.#stopCompletely(id, 'delete the task');
+      await this.stop(id);
       this.#environments.delete(id);
       // The stopped programs may have written more since the user looked.
       const { changes, fingerprint } = await this.#changeState(record.path);

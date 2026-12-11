@@ -146,7 +146,6 @@ export function RunPane(props: RunPaneProps) {
     setPending(undefined);
     if (!result.ok) setError(result.error);
   };
-  const stop = () => void act(() => api.stop(workspace.id));
   const setup = () => void act(() => api.setup(workspace.id));
 
   const status = toolbarStatus({
@@ -425,7 +424,6 @@ export function RunPane(props: RunPaneProps) {
                   elapsed={elapsed}
                   waiting={waiting}
                   onStart={props.onRun}
-                  onStop={stop}
                   onSetup={setup}
                   onEditRun={props.onEditRun}
                 />
@@ -451,7 +449,6 @@ interface EnvironmentDetailProps {
   readonly elapsed: number;
   readonly waiting: boolean;
   readonly onStart: () => void;
-  readonly onStop: () => void;
   readonly onSetup: () => void;
   readonly onEditRun: () => void;
 }
@@ -462,7 +459,6 @@ function EnvironmentDetail({
   elapsed,
   waiting,
   onStart,
-  onStop,
   onSetup,
   onEditRun,
 }: EnvironmentDetailProps) {
@@ -565,21 +561,6 @@ function EnvironmentDetail({
           )}
         </Notice>
       );
-    case 'ports-still-bound':
-      return (
-        <Notice
-          actions={
-            <Button disabled={waiting} onClick={onStop}>
-              Check again
-            </Button>
-          }
-        >
-          <p className={styles.detail}>
-            The service stopped, but processes it left behind still hold{' '}
-            {portList(environment.ports)}.
-          </p>
-        </Notice>
-      );
   }
 }
 
@@ -622,8 +603,4 @@ function RecipeSummary({ recipe }: { readonly recipe: RecipeDraft }) {
 
 function describeExit(exit: { code: number | null; signal: string | null }): string {
   return exit.signal ?? `code ${exit.code ?? 'unknown'}`;
-}
-
-function portList(ports: readonly number[]): string {
-  return ports.length === 1 ? `port ${ports[0]}` : `ports ${ports.join(', ')}`;
 }
