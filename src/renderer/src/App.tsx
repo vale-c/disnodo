@@ -2,7 +2,7 @@ import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useSta
 import { Group, Panel, Separator, useDefaultLayout, usePanelRef } from 'react-resizable-panels';
 import type { PanelImperativeHandle } from 'react-resizable-panels';
 import { editorNames, type EditorId } from '@shared/editor';
-import type { CommandResult, CreateTerminalRequest, NotificationTarget } from '@shared/ipc';
+import type { CommandResult, NotificationTarget } from '@shared/ipc';
 import {
   commandForKey,
   isSlotCommand,
@@ -11,7 +11,7 @@ import {
   type AppCommandId,
   type CommandId,
 } from '@shared/keymap';
-import type { AgentDelivery, TerminalSessionId, TerminalSessionInfo } from '@shared/terminal';
+import type { AgentDelivery, TerminalSessionId } from '@shared/terminal';
 import { maxAddressLength } from '@shared/web-address';
 import {
   currentBranch,
@@ -22,7 +22,7 @@ import {
   type WorkspaceId,
   type WorkspaceInfo,
 } from '@shared/workspace';
-import { canResume, type AgentId } from '@shared/agents';
+import type { AgentId } from '@shared/agents';
 import styles from './App.module.css';
 import { useLive } from './live';
 import { platform, shortcutLabel } from './platform';
@@ -68,12 +68,12 @@ import { useAttending } from './workspace/useAttending';
 import { sessionArrivals, useDesktopNotifications } from './workspace/notify';
 import { useSeen, withoutSeen } from './workspace/seen';
 import { useTaskTitles } from './workspace/useTaskTitles';
+import { initialSize, useSessionActions } from './workspace/useSessionActions';
 import { useAgents, useEditors, useWorkspaces } from './workspace/useWorkspaces';
 import { workspaceRow } from './workspace/workspace-row';
 import { WorkspaceNext, WorkspaceStart } from './workspace/WorkspaceStart';
 import { useStored } from './useStored';
 
-const initialSize = { cols: 80, rows: 24 };
 const noticeMs = 8_000;
 /** A notice that only confirms covers the terminal's last lines, so it goes sooner. */
 const confirmationMs = 2_500;
@@ -353,14 +353,18 @@ export function App() {
     return undefined;
   };
 
-  const startSession = async (
-    workspaceId: WorkspaceId,
-    request: Omit<CreateTerminalRequest, 'workspaceId' | 'size'> = {},
-  ) => {
-    const info = await attempt(api.terminal.create({ workspaceId, size: initialSize, ...request }));
-    if (info) setActiveSessions((now) => ({ ...now, [workspaceId]: info.id }));
-    return info?.id;
-  };
+  const { startSession, newSession, reopenOf, handoffActions, handoffDialog } = useSessionActions({
+    workspace: usable ? workspace : undefined,
+    workspaces,
+    agents,
+    attempt,
+    onStarted: ({ id, workspaceId }) => {
+      setActiveSessions((now) => ({ ...now, [workspaceId]: id }));
+    },
+    onFocus: focusTerminal,
+    onSelect: selectWorkspace,
+    onOpenHandOff: rowMenus.dismiss,
+  });
 
   const installAgent = async (agent: AgentId) => {
     if (!usable || !(await startSession(workspace.id, { install: agent }))) return;
@@ -381,21 +385,6 @@ export function App() {
       setDockedSessions((now) => ({ ...now, [info.workspaceId]: info.id }));
     }
     if (focus) setDockFocus((request) => request + 1);
-  };
-
-  /** An agent session that no longer runs starts again in place on its own conversation. */
-  const reopenOf = (session: TerminalSessionInfo) =>
-    usable && session.status.kind !== 'running' && canResume(session)
-      ? () => {
-          void startSession(workspace.id, { resume: session.id }).then((started) => {
-            if (started) focusTerminal();
-          });
-        }
-      : undefined;
-
-  const newSession = async (agent?: AgentId) => {
-    if (!usable) return;
-    if (await startSession(workspace.id, { agent })) focusTerminal();
   };
 
   const runningAgents = workspaceSessions.filter(
@@ -872,6 +861,7 @@ export function App() {
           beginRename({ kind: 'session', id: target.id });
         },
       }),
+      ...handoffActions(target),
       {
         id: 'close',
         title: commands['terminal.close'].title,
@@ -881,6 +871,7 @@ export function App() {
   };
 
   const run = (command: CommandId) => {
+    if (handoffDialog) return;
     // A command leaves no menu open over what it changes, and no name half edited.
     rowMenus.dismiss();
     renaming.end('done');
@@ -979,7 +970,7 @@ export function App() {
       run: act,
     })),
     ...(activeSession ? rowActions.session(activeSession) : [])
-      .filter(({ id }) => id === 'rename')
+      .filter(({ id }) => id === 'rename' || id === 'handoff')
       .map(({ id, title, run: act }) => ({ id: `terminal.${id}`, title, run: act })),
     ...(project ? rowActions.project(project) : [])
       .filter(({ id }) => id === 'forget')
@@ -1344,7 +1335,8 @@ export function App() {
                 rowMenus.row ||
                 deleting ||
                 settingsOpen ||
-                addingProject
+                addingProject ||
+                handoffDialog
                   ? 'partial'
                   : 'none'
               }
@@ -1361,6 +1353,7 @@ export function App() {
       </Group>
       {palette}
       {addDialog}
+      {handoffDialog}
       <SettingsDialog
         open={settingsOpen}
         onClose={() => {
