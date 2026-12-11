@@ -55,15 +55,7 @@
   border-top: 1px solid var(--border-subtle);
 }
 
-.providerHeading {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--space-1) var(--space-3);
-}
-
-.providerHeading h2,
+.provider h2,
 .group h3 {
   margin: 0;
   font-size: var(--text-md);

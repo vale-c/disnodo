@@ -1,7 +1,7 @@
 import type { AgentId } from './agents';
 
 export type UnavailableQuota =
-  'native-only' | 'missing-cli' | 'sign-in' | 'unsupported' | 'no-quota' | 'timed-out' | 'failed';
+  'missing-cli' | 'sign-in' | 'unsupported' | 'no-quota' | 'timed-out' | 'failed';
 
 export interface QuotaGroup {
   readonly id: string;
@@ -39,9 +39,15 @@ export interface AccountTokenActivity {
   readonly lifetimeTokens?: number;
 }
 
+export interface AccountCreditActivity {
+  readonly onDemandUsedUsd?: number;
+  readonly prepaidBalanceUsd?: number;
+}
+
 export interface AgentUsage {
   readonly agent: AgentId;
   readonly checkedAt: number;
   readonly quota: AccountQuota;
   readonly tokenActivity?: AccountTokenActivity;
+  readonly creditActivity?: AccountCreditActivity;
 }
