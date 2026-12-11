@@ -13,7 +13,7 @@ export interface RowMenus {
   readonly row: string | undefined;
   readonly opened: (row: string, caret: Element | null) => void;
   readonly closed: (row: string, ending: MenuEnding) => void;
-  readonly dismiss: () => void;
+  readonly dismiss: () => Element | null | undefined;
 }
 
 export function useRowMenu(onFocusLost: () => void): RowMenus {
@@ -33,11 +33,13 @@ export function useRowMenu(onFocusLost: () => void): RowMenus {
       returnKeyboard(ended.caret, onFocusLost);
     };
     if (ending !== 'focus-left') giveBack();
-    if (ending === 'done') return;
-    // The press may leave the keyboard on the body; take it back once settled.
-    requestAnimationFrame(() => {
-      if (document.activeElement === document.body) giveBack();
-    });
+    if (ending !== 'done') {
+      // The press may leave the keyboard on the body; take it back once settled.
+      requestAnimationFrame(() => {
+        if (document.activeElement === document.body) giveBack();
+      });
+    }
+    return ended.caret;
   };
 
   return {
@@ -49,8 +51,6 @@ export function useRowMenu(onFocusLost: () => void): RowMenus {
     closed: (row, ending) => {
       if (latest.current?.row === row) end(ending);
     },
-    dismiss: () => {
-      end('done');
-    },
+    dismiss: () => end('done'),
   };
 }

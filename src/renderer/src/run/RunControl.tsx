@@ -7,7 +7,7 @@ import type { ProjectInfo, WorkspaceInfo } from '@shared/workspace';
 import { Glyph } from '../ui/Glyph';
 import type { RowAction } from '../ui/RowMenu';
 import menuStyles from '../ui/RowMenu.module.css';
-import { workspaceActionTitle } from '../workspace/actions';
+import { workspaceActionTitles } from '../workspace/actions';
 import { serviceState } from '../workspace/workspace-row';
 import { RecipeForm } from './RecipeForm';
 import { isRunning, recipeNeedsReview, toolbarStatus, useElapsed } from './service-status';
@@ -53,13 +53,13 @@ export function RunControl(props: RunControlProps) {
   const idle = serviceState(environment).glyph === 'idle';
 
   const items: RowAction[] = [];
-  if (!running) items.push({ id: 'run', title: workspaceActionTitle('start'), run: props.onRun });
+  if (!running) items.push({ id: 'run', title: workspaceActionTitles.start, run: props.onRun });
   if (environment.phase === 'running') {
-    items.push({ id: 'restart', title: workspaceActionTitle('restart'), run: props.onRestart });
+    items.push({ id: 'restart', title: workspaceActionTitles.restart, run: props.onRestart });
   }
-  if (running) items.push({ id: 'stop', title: workspaceActionTitle('stop'), run: props.onStop });
+  if (running) items.push({ id: 'stop', title: workspaceActionTitles.stop, run: props.onStop });
   if (page) {
-    items.push({ id: 'open', title: workspaceActionTitle('open-page'), run: props.onOpenPage });
+    items.push({ id: 'open', title: workspaceActionTitles['open-page'], run: props.onOpenPage });
   }
   if (approved?.setup && !running) {
     const title = workspace.prepared ? 'Run setup again' : 'Run setup';
@@ -90,7 +90,7 @@ export function RunControl(props: RunControlProps) {
             ref={main}
             type="button"
             className={styles.main}
-            aria-label={workspaceActionTitle('start')}
+            aria-label={workspaceActionTitles.start}
             onClick={props.onRun}
             title={approved?.run ? `Run ${approved.run}` : `Set up how ${project.name} runs`}
           >
@@ -117,8 +117,8 @@ export function RunControl(props: RunControlProps) {
           <button
             type="button"
             className={styles.part}
-            aria-label={workspaceActionTitle('stop')}
-            title={workspaceActionTitle('stop')}
+            aria-label={workspaceActionTitles.stop}
+            title={workspaceActionTitles.stop}
             disabled={environment.phase === 'stopping'}
             onClick={props.onStop}
           >

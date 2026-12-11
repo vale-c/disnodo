@@ -124,10 +124,6 @@ test('only web addresses leave for the browser, and the window names no command'
       ] as const),
       editor,
     ).rejects.toThrow();
-    await expect(
-      page.evaluate((named) => window.disnodo.workspaces.chooseEditor(named as never), editor),
-      editor,
-    ).rejects.toThrow();
   }
   expect(await page.evaluate((id) => window.disnodo.workspaces.openPage(id), workspace.id)).toEqual(
     { ok: false, error: 'That task is not serving a page.' },

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
 import { Group, Panel, Separator, useDefaultLayout, usePanelRef } from 'react-resizable-panels';
 import type { PanelImperativeHandle } from 'react-resizable-panels';
-import { editorNames, type EditorId } from '@shared/editor';
+import type { EditorId } from '@shared/editor';
 import type { CommandResult, NotificationTarget } from '@shared/ipc';
 import {
   commandForKey,
@@ -36,6 +36,7 @@ import { Sidebar, type RowActions } from './shell/Sidebar';
 import { TerminalPane } from './shell/TerminalPane';
 import { useRename, type RenameTarget } from './shell/useRename';
 import { useRowMenu } from './shell/useRowMenu';
+import { returnKeyboard } from './shell/return-keyboard';
 import { Welcome } from './shell/Welcome';
 import { AddProject } from './shell/AddProject';
 import { SettingsDialog } from './settings/SettingsDialog';
@@ -44,19 +45,16 @@ import { hasScreen, sessionToShow } from './terminal/session-state';
 import { Button } from './ui/Button';
 import type { RowAction } from './ui/RowMenu';
 import {
-  editorChoices,
-  editorOf,
-  isEditorAction,
   isProjectForgettable,
   projectActionTitles,
   sessionActionTitles,
   workspaceActions,
-  workspaceActionTitle,
   workspaceActionTitles,
   type WorkspaceAction,
 } from './workspace/actions';
 import { placeOf, type Landing } from './workspace/attending';
 import { docketRows } from './workspace/docket';
+import { EditorPicker, type EditorPick } from './workspace/EditorPicker';
 import { NewWorkspace, startInBackground, type Task } from './workspace/NewWorkspace';
 import { PastSessionNote } from './workspace/PastSessionNote';
 import { noTrail, previousOf, trailTo } from './workspace/previous';
@@ -158,6 +156,7 @@ export function App() {
   const [notice, setNotice] = useState<Notice>();
   const [focusRequest, setFocusRequest] = useState(0);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [editorPick, setEditorPick] = useState<EditorPick>();
   const [deleting, setDeleting] = useState<{ workspace: WorkspaceInfo; removal: Removal } | null>(
     null,
   );
@@ -550,26 +549,9 @@ export function App() {
   const openLink = (address: string) =>
     attempt(api.openLink(address.slice(0, maxAddressLength + 1)));
 
-  const openInEditor = async (target: WorkspaceInfo, editor: EditorId) => {
-    const result = await api.workspaces.openInEditor(target.id, editor);
-    if (!result.ok) {
-      setNotice({ tone: 'failure', text: result.error });
-      return;
-    }
-    // Said once, when there was another it could have been.
-    if (editors.chosen === null && editors.found.length > 1) {
-      setNotice({
-        tone: 'done',
-        text: `Tasks now open in ${editorNames[editor]}. The palette offers the others.`,
-      });
-    }
-    await refreshEditors();
-  };
-
-  const chooseEditor = async (editor: EditorId) => {
-    const result = await api.workspaces.chooseEditor(editor);
-    if (result.ok) setNotice({ tone: 'done', text: `Tasks now open in ${editorNames[editor]}.` });
-    else setNotice({ tone: 'failure', text: result.error });
+  const openInEditor = async (id: WorkspaceId, editor: EditorId) => {
+    const result = await api.workspaces.openInEditor(id, editor);
+    if (!result.ok) setNotice({ tone: 'failure', text: result.error });
     await refreshEditors();
   };
 
@@ -608,9 +590,12 @@ export function App() {
 
   const actOn = async (target: WorkspaceInfo, action: WorkspaceAction): Promise<void> => {
     const { id, name } = target;
-    if (isEditorAction(action)) {
-      const editor = editorOf(action);
-      if (editor) await openInEditor(target, editor);
+    if (typeof action !== 'string') {
+      if (action.id === 'open-editor') await openInEditor(id, action.editor);
+      else {
+        const returnFocus = rowMenus.dismiss() ?? document.activeElement;
+        setEditorPick({ workspaceId: id, returnFocus, options: action.options });
+      }
       return;
     }
     switch (action) {
@@ -683,7 +668,8 @@ export function App() {
       title: 'Command palette',
       offered: false,
       run: () => {
-        setPaletteOpen((open) => !open);
+        if (editorPick) setEditorPick(undefined);
+        else setPaletteOpen((open) => !open);
       },
     },
     'workspace.new': {
@@ -819,8 +805,8 @@ export function App() {
         order.filter((listed) => listed.projectId === target.projectId),
         editors,
       ).map((action) => ({
-        id: action,
-        title: workspaceActionTitle(action),
+        id: typeof action === 'string' ? action : action.id,
+        title: typeof action === 'string' ? workspaceActionTitles[action] : action.title,
         run: () => void actOn(target, action),
       })),
     session: (target) => [
@@ -846,6 +832,7 @@ export function App() {
     // A command leaves no menu open over what it changes, and no name half edited.
     rowMenus.dismiss();
     renaming.end('done');
+    if (command !== 'palette.toggle') setEditorPick(undefined);
     if (isSlotCommand(command)) {
       const slot = slotOfCommand(command);
       const target = slot && order[slot - 1];
@@ -968,11 +955,6 @@ export function App() {
       },
     ),
     { id: 'project.add', title: 'Add project', run: addProject },
-    ...editorChoices(editors).map(({ id, title }) => ({
-      id: `editor.${id}`,
-      title,
-      run: () => void chooseEditor(id),
-    })),
     ...order
       .filter((candidate) => candidate.id !== workspace?.id)
       .map((candidate) => {
@@ -1268,6 +1250,7 @@ export function App() {
               // A press on the native page reaches no element here, so it could not end a menu.
               overlay={
                 paletteOpen ||
+                editorPick ||
                 runSetupOpen ||
                 rowMenus.row ||
                 deleting ||
@@ -1287,6 +1270,14 @@ export function App() {
         </Panel>
       </Group>
       {palette}
+      <EditorPicker
+        pick={editorPick}
+        onChoose={(id, editor) => void openInEditor(id, editor)}
+        onClose={() => {
+          setEditorPick(undefined);
+          if (editorPick) returnKeyboard(editorPick.returnFocus, focusTerminal);
+        }}
+      />
       {addDialog}
       {handoffDialog}
       <SettingsDialog
@@ -1300,8 +1291,6 @@ export function App() {
         agents={agents}
         onInstall={usable ? (agent) => void installAgent(agent) : undefined}
         onAgentsChanged={refreshAgents}
-        editors={editors}
-        onChooseEditor={(editor) => void chooseEditor(editor)}
       />
       <DeleteWorkspace
         target={deleting}
