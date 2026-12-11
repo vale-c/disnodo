@@ -59,6 +59,7 @@ export const ipc = {
     create: invoke<[request: CreateTerminalRequest], CommandResult<TerminalSessionInfo>>(
       'terminal:create',
     ),
+    handoffNote: invoke<[id: TerminalSessionId], CommandResult<string>>('terminal:handoff-note'),
     list: invoke<[], TerminalSessionInfo[]>('terminal:list'),
     servers: invoke<[workspaceId: WorkspaceId], TerminalServer[]>('terminal:servers'),
     /** The first event is a `reset`. */
@@ -209,6 +210,8 @@ export interface CreateTerminalRequest {
   readonly agent?: AgentId | undefined;
   /** Only with `agent`. */
   readonly prompt?: string | undefined;
+  /** Starts a different agent in the same task as this source. */
+  readonly handoffFrom?: TerminalSessionId | undefined;
   /** The new session replaces it. */
   readonly resume?: TerminalSessionId | undefined;
   /** Never with `agent`. */

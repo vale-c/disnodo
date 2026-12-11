@@ -23,7 +23,7 @@ export function findCodexSession(query: CodexSessionQuery): string | undefined {
   const folders = new Set([query.cwd, realPath(query.cwd)]);
   const found = new Set<string>();
   for (const file of recentRollouts(join(query.home, 'sessions'), query.since)) {
-    const meta = sessionMeta(file);
+    const meta = codexSessionMeta(firstLine(file));
     if (
       meta !== undefined &&
       folders.has(meta.cwd) &&
@@ -79,8 +79,7 @@ function recentRollouts(root: string, since: number): string[] {
   return files;
 }
 
-function sessionMeta(file: string): SessionMeta | undefined {
-  const line = firstLine(file);
+export function codexSessionMeta(line: string | undefined): SessionMeta | undefined {
   if (line === undefined) return undefined;
   let record: unknown;
   try {

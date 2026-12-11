@@ -14,7 +14,7 @@
   "src/main/preview-inspect.ts": 349,
   "src/main/preview.ts": 340,
   "src/main/workspace-bridge.ts": 356,
-  "src/renderer/src/App.tsx": 1299,
+  "src/renderer/src/App.tsx": 1295,
   "src/renderer/src/changes/ChangesView.tsx": 448,
   "src/renderer/src/run/RunPane.tsx": 584,
   "src/renderer/src/shell/Sidebar.tsx": 480,
