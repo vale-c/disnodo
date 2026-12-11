@@ -2,7 +2,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { createAgentShim } from './agent-shim';
-import { answerConfirmations, quitApp, sameState } from './launch';
+import { answerConfirmations, askedConfirmations, quitApp, sameState } from './launch';
 import { listSessions, openTerminal, rowOf, tree, typeInTerminal, waitForTerminal } from './ui';
 import { addProject, createRepo, createWorkspace } from './workspace';
 
@@ -55,10 +55,19 @@ test('a Codex session reopens in place by the id Codex gave it, not the folderâ€
     ]);
 
     // Archive ends it and keeps the conversation; once restored, it reopens in place again.
+    const archive = tree(second.window).getByRole('button', {
+      name: 'Archive Codex work',
+      exact: true,
+    });
+    await answerConfirmations(second.app, 1);
+    await archive.click();
+    await expect
+      .poll(() => askedConfirmations(second.app))
+      .toEqual(['Archive Codex work with Codex running?']);
+    expect((await listSessions(second.window))[0]?.status.kind).toBe('running');
+
     await answerConfirmations(second.app, 0);
-    await tree(second.window)
-      .getByRole('button', { name: 'Archive Codex work', exact: true })
-      .click();
+    await archive.click();
     await expect
       .poll(async () => (await listSessions(second.window)).map((s) => [s.id, s.status.kind]))
       .toEqual([[sessionId, 'past']]);
