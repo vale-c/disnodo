@@ -44,7 +44,7 @@ Disnodo does not build these:
 
 Task isolation keeps work apart. It is not a security sandbox.
 
-On 2026-12-10, five features were removed because no one used them: agent-to-agent delegation through a `disnodo` command, Compare agents, a follow-up queue, handoff to another agent, and loading a pull request's failed checks or review into the agent. Reconsider any item in this section only with evidence from daily use and the owner's approval.
+Agent-to-agent delegation through a `disnodo` command, Compare agents, the follow-up queue and sending pull request checks or review to the agent remain retired. Reconsider them only with evidence from daily use and the owner's approval.
 
 ## Now
 

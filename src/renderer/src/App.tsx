@@ -11,7 +11,7 @@ import {
   type AppCommandId,
   type CommandId,
 } from '@shared/keymap';
-import type { AgentDelivery, TerminalSessionId } from '@shared/terminal';
+import type { TerminalSessionId } from '@shared/terminal';
 import { maxAddressLength } from '@shared/web-address';
 import {
   currentBranch,
@@ -27,9 +27,9 @@ import styles from './App.module.css';
 import { useLive } from './live';
 import { platform, shortcutLabel } from './platform';
 import { useChangeSummaries, usePullRequests } from './changes/useChanges';
-import { panelTabs, type PanelTab } from './run/dock';
+import { panelTabs, type PanelTab, type RunView } from './run/dock';
 import { RunControl } from './run/RunControl';
-import { RunPane, type RunView } from './run/RunPane';
+import { RunPane } from './run/RunPane';
 import { useDockPreferences } from './run/useDockPreferences';
 import { CommandPalette, type PaletteCommand } from './shell/CommandPalette';
 import { Sidebar, type RowActions } from './shell/Sidebar';
@@ -42,6 +42,7 @@ import { AddProject } from './shell/AddProject';
 import { SettingsDialog } from './settings/SettingsDialog';
 import { useSettings } from './settings/useSettings';
 import { hasScreen, sessionToShow } from './terminal/session-state';
+import { useAgentFeedback } from './terminal/useAgentFeedback';
 import { Button } from './ui/Button';
 import type { RowAction } from './ui/RowMenu';
 import { UsageDialog } from './usage/UsageDialog';
@@ -133,9 +134,6 @@ export function App() {
     {},
   );
   const [trail, setTrail] = useState(noTrail);
-  const [runView, setRunView] = useState<RunView>('page');
-  const { dockTabs, setDockTabs, dockWanted, wantDock, diffStyle, setDiffStyle } =
-    useDockPreferences();
   const changeSummaries = useChangeSummaries();
   const [runSetupOpen, setRunSetupOpen] = useState(false);
   const [focusAddress, setFocusAddress] = useState(false);
@@ -185,28 +183,36 @@ export function App() {
   const previousId = previousOf(trail, workspace?.id);
   const previous = workspaces.find((candidate) => candidate.id === previousId);
   const page = workspace?.environment.phase === 'running' ? workspace.environment.page : null;
-  const dockShown = Boolean(usable) && dockWanted;
-  const stored = workspace && dockTabs[workspace.id];
-  // Opening the dock stores the tab it shows, so a page that starts or stops later never swaps it.
-  const dockTab = panelTabs.find((tab) => tab === stored) ?? (page ? 'preview' : 'changes');
-  const showDockTab = (tab: PanelTab, id = workspace?.id) => {
-    if (!id) return;
-    setDockTabs((now) => ({ ...now, [id]: tab }));
-    wantDock(true);
+  const { docks, updateDock, diffStyle, setDiffStyle } = useDockPreferences(
+    workspace?.id,
+    Boolean(catalog),
+  );
+  const taskDock = workspace && docks[workspace.id];
+  const dockShown = Boolean(usable && taskDock?.open);
+  const dockTab = panelTabs.find((tab) => tab === taskDock?.tab) ?? (page ? 'preview' : 'changes');
+  const runView = taskDock?.view ?? 'page';
+  const showDockTab = (tab: PanelTab) => {
+    if (workspace) updateDock(workspace.id, { open: true, tab });
+  };
+  const showBrowser = (view: RunView, id = workspace?.id) => {
+    if (id) updateDock(id, { open: true, tab: 'preview', view });
   };
   const shownWorkspace = workspace?.id ?? null;
   useEffect(() => {
     api.preview.show(shownWorkspace);
   }, [api, shownWorkspace]);
 
-  // The panels mount only once there is a project; the dock is put in place then too.
   const laidOut = projects.length > 0;
-  // The panels remember an open width only since launch; a dock closed before it opens at its default.
   const dockSized = useRef(false);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const dock = previewRef.current;
-    if (dockShown && dock?.isCollapsed() && !dockSized.current) dock.resize(dockSize);
-    else movePanel(dock, dockShown ? 'expand' : 'collapse');
+    if (!dock) return;
+    if (!dockShown) dock.collapse();
+    else if (dockSized.current) dock.expand();
+    else {
+      if (dock.isCollapsed()) dock.resize(dockSize);
+      dockSized.current = true;
+    }
   }, [dockShown, laidOut, previewRef]);
 
   useEffect(() => {
@@ -237,7 +243,7 @@ export function App() {
     setFocusRequest((request) => request + 1);
   };
   const hideDock = () => {
-    wantDock(false);
+    if (workspace) updateDock(workspace.id, { open: false, tab: dockTab });
     focusTerminal();
   };
   const toggleDockTab = (tab: PanelTab) => {
@@ -251,7 +257,6 @@ export function App() {
     // Every way out of a workspace passes here.
     setTrail((current) => trailTo(current, workspace?.id, next));
     setChosen(next);
-    setRunView('page');
     setRunSetupOpen(false);
   };
 
@@ -282,10 +287,7 @@ export function App() {
     if (sessionId !== undefined) selectSession(sessionId);
     else if (target.kind === 'workspace') visitWorkspace(target.id);
     else choose(target);
-    if (output) {
-      setRunView('output');
-      if (target.kind === 'workspace') showDockTab('preview', target.id);
-    }
+    if (output && target.kind === 'workspace') showBrowser('output', target.id);
   };
 
   const reportedRows = new Map(
@@ -346,57 +348,6 @@ export function App() {
     focusTerminal();
   };
 
-  const runningAgents = workspaceSessions.filter(
-    (session) => session.agent !== undefined && session.status.kind === 'running',
-  );
-  /** Into the agent on screen, else the latest running one; main delivers only to one not blocked. */
-  const sending = useRef(false);
-  const sendToAgent = async (text: string, subject = 'the review'): Promise<boolean> => {
-    // A second click while main checks the first send would send twice.
-    if (sending.current) return false;
-    sending.current = true;
-    try {
-      return await deliverToAgent(text, subject);
-    } finally {
-      sending.current = false;
-    }
-  };
-  const deliverToAgent = async (text: string, subject: string): Promise<boolean> => {
-    const target = runningAgents.find((session) => session.id === activeId) ?? runningAgents.at(-1);
-    if (!target) {
-      setNotice({
-        tone: 'failure',
-        text: `No agent is running in this task. Start one, then send ${subject}.`,
-      });
-      return false;
-    }
-    let delivery: AgentDelivery;
-    try {
-      delivery = await api.terminal.sendToAgent(target.id, text);
-    } catch (error) {
-      setNotice({
-        tone: 'failure',
-        text: `${subject[0]?.toUpperCase() ?? ''}${subject.slice(1)} could not be sent: ${error instanceof Error ? error.message : String(error)}`,
-      });
-      return false;
-    }
-    if (!delivery.sent) {
-      setNotice({
-        tone: 'failure',
-        text:
-          delivery.reason === 'blocked'
-            ? `${target.title} is waiting on you (${delivery.need}). Answer it, then send ${subject}.`
-            : `${target.title} is no longer running, so ${subject} was not sent. Start an agent, then send it.`,
-      });
-      selectSession(target.id);
-      return false;
-    }
-    selectSession(target.id);
-    focusTerminal();
-    setNotice({ tone: 'done', text: `Sent ${subject} to ${target.title}.` });
-    return true;
-  };
-
   const closeSession = async (id: TerminalSessionId) => {
     if (!(await api.terminal.close(id))) focusTerminal();
   };
@@ -431,6 +382,10 @@ export function App() {
   });
   const isOnScreen = (id: WorkspaceId | undefined) =>
     onScreen.current?.kind === 'workspace' && onScreen.current.id === id;
+
+  const feedback = useAgentFeedback(workspaceSessions, activeId, setNotice, (target) => {
+    if (isOnScreen(target.workspaceId)) selectSession(target.id);
+  });
 
   const created = async (made: WorkspaceInfo, waited: boolean, task: Task | undefined) => {
     await refresh();
@@ -548,7 +503,7 @@ export function App() {
   // A missing or changed recipe is refused before anything runs; a missing run command only after setup.
   const runService = async (target: WorkspaceInfo): Promise<void> => {
     const outcome = await attempt(api.workspaces.start(target.id));
-    if (outcome === 'started' && isOnScreen(target.id)) showDockTab('preview', target.id);
+    if (outcome === 'started' && isOnScreen(target.id)) showBrowser('page', target.id);
     if (outcome === undefined || outcome === 'started') return;
     if (outcome === 'no-run-command') {
       setNotice({
@@ -564,7 +519,7 @@ export function App() {
   };
 
   const askAgentToSetUpRun = (target: ProjectInfo) => {
-    void sendToAgent(
+    void feedback.send(
       [
         `Set up how this project runs in Disnodo. Write ${target.displayRoot}/.disnodo/environment.json`,
         'in the main checkout, not in this worktree, as JSON with three keys:',
@@ -745,8 +700,7 @@ export function App() {
           return;
         }
         if (!usable || !preview?.target) return;
-        showDockTab('preview');
-        setRunView('page');
+        showBrowser('page');
         setInspectRequest((request) => request + 1);
       },
     },
@@ -931,12 +885,11 @@ export function App() {
       toggleDockTab('preview');
     }),
     ...contextual('Open an address in the browser', usable, () => {
-      showDockTab('preview');
+      showBrowser('page');
       setFocusAddress(true);
     }),
     ...contextual(runView === 'page' ? 'Show logs' : 'Show page', usable && page, () => {
-      setRunView(runView === 'page' ? 'output' : 'page');
-      showDockTab('preview');
+      showBrowser(runView === 'page' ? 'output' : 'page');
     }),
     ...contextual(
       project?.recipe.kind === 'approved' ? 'Edit how it runs' : 'Set up how it runs',
@@ -993,7 +946,14 @@ export function App() {
       }}
     />
   );
-  const usageDialog = <UsageDialog open={usageOpen} onOpenChange={setUsageOpen} />;
+  const handoff = usageOpen && activeSession?.agent && handoffActions(activeSession)[0];
+  const usageDialog = (
+    <UsageDialog
+      open={usageOpen}
+      onOpenChange={setUsageOpen}
+      handoff={handoff ? { agent: activeSession.agent, run: handoff.run } : undefined}
+    />
+  );
 
   if (!catalog) return null;
   if (projects.length === 0) {
@@ -1028,7 +988,12 @@ export function App() {
         id="main"
         className={styles.group}
         defaultLayout={layout.defaultLayout}
-        onLayoutChanged={layout.onLayoutChanged}
+        onLayoutChanged={(sizes, meta) => {
+          layout.onLayoutChanged(sizes, meta);
+          if (!usable || !meta.isUserInteraction) return;
+          const open = (sizes['preview-panel'] ?? 0) > 0;
+          if (open !== dockShown) updateDock(workspace.id, { open, tab: dockTab });
+        }}
       >
         <Panel
           id="sidebar-panel"
@@ -1106,12 +1071,9 @@ export function App() {
                   onRestart={() => void actOn(workspace, 'restart')}
                   onSetup={() => void actOn(workspace, 'setup')}
                   onOpenPage={() => void actOn(workspace, 'open-page')}
-                  onShow={(view) => {
-                    setRunView(view);
-                    showDockTab('preview');
-                  }}
+                  onShow={showBrowser}
                   onAskAgent={
-                    runningAgents.length > 0
+                    feedback.recipient
                       ? () => {
                           askAgentToSetUpRun(project);
                         }
@@ -1209,17 +1171,11 @@ export function App() {
           id="preview-panel"
           style={panelStyle}
           panelRef={previewRef}
-          defaultSize={dockSize}
+          inert={!dockShown}
+          aria-hidden={!dockShown}
+          defaultSize={0}
           minSize={280}
           collapsible
-          onResize={(size) => {
-            // Only a workspace's dock carries the developer's wish; elsewhere it is put away.
-            const open = size.inPixels > 0;
-            if (open) dockSized.current = true;
-            if (!usable || open === dockWanted) return;
-            if (open) showDockTab(dockTab);
-            else wantDock(false);
-          }}
         >
           {usable && (
             <RunPane
@@ -1228,7 +1184,9 @@ export function App() {
               workspace={workspace}
               preview={preview}
               view={runView}
-              onViewChange={setRunView}
+              onViewChange={(view) => {
+                updateDock(workspace.id, { view });
+              }}
               tab={dockTab}
               onTabChange={showDockTab}
               changeSummary={changeSummaries[workspace.id]}
@@ -1255,7 +1213,7 @@ export function App() {
                   ? 'partial'
                   : 'none'
               }
-              onSendToAgent={sendToAgent}
+              feedback={feedback}
               onFinish={(action) => {
                 void actOn(workspace, action);
               }}

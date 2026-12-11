@@ -51,8 +51,9 @@ export async function openDockTab(
   name: 'Changes' | 'Files' | 'Browser',
 ): Promise<Locator> {
   const tab = page.getByRole('tab', { name: new RegExp(`^${name}`) });
-  // A closed dock's tabs stay in the page; the header's button tells whether it is closed.
-  await tab.waitFor({ state: 'attached' });
+  await page
+    .getByRole('region', { name: 'Dock', includeHidden: true })
+    .waitFor({ state: 'attached' });
   const show = page.getByRole('button', { name: /^Show dock/ });
   if (await show.isVisible()) await show.click();
   await tab.click();
