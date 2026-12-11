@@ -1,12 +1,14 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
-import type { Readable } from 'node:stream';
+import type { Readable, Writable } from 'node:stream';
 import { setTimeout as delay } from 'node:timers/promises';
 import { liveGroupMembers } from './inspect';
 
 /** Leads a new process group; if Disnodo dies, even by SIGKILL, EOF on the fd-3 lifeline makes the watcher end the group. */
 export const supervisorScript = `
-sh -c "$1" 3<&- </dev/null &
+exec 4<&0
+sh -c "$1" 3<&- <&4 4<&- &
+exec 4<&-
 child=$!
 (
   trap '' TERM
@@ -51,15 +53,17 @@ export class OwnedProcess {
   #groupGone = false;
   readonly exited: Promise<ProcessExit>;
 
-  private constructor(child: ChildProcess, group: number) {
+  private constructor(child: ChildProcess, group: number, captureOutput: boolean) {
     this.#group = group;
     const record = (chunk: Buffer) => {
       const text = chunk.toString('utf8');
       this.#output = (this.#output + text).slice(-outputLimit);
       for (const listener of this.#listeners) listener(text);
     };
-    child.stdout?.on('data', record);
-    child.stderr?.on('data', record);
+    if (captureOutput) {
+      child.stdout?.on('data', record);
+      child.stderr?.on('data', record);
+    }
     this.exited = new Promise((resolve) => {
       child.once('exit', (code, signal) => {
         const exit = { code, signal };
@@ -74,18 +78,38 @@ export class OwnedProcess {
   }
 
   static async start(spec: OwnedProcessSpec): Promise<OwnedProcess> {
+    const child = await OwnedProcess.#spawn(spec, 'ignore');
+    return new OwnedProcess(child, child.pid, true);
+  }
+
+  static async startPiped(spec: OwnedProcessSpec): Promise<{
+    owned: OwnedProcess;
+    input: Writable;
+    output: Readable;
+    errors: Readable;
+  }> {
+    const child = await OwnedProcess.#spawn(spec, 'pipe');
+    const { stdin: input, stdout: output, stderr: errors } = child;
+    if (!input || !output || !errors) throw new Error('Failed to open process pipes');
+    return { owned: new OwnedProcess(child, child.pid, false), input, output, errors };
+  }
+
+  static async #spawn(
+    spec: OwnedProcessSpec,
+    input: 'ignore' | 'pipe',
+  ): Promise<ChildProcess & { pid: number }> {
     const child = spawn('/bin/sh', ['-c', supervisorScript, 'disnodo-supervisor', spec.command], {
       cwd: spec.cwd,
       env: { ...spec.env },
       detached: true,
-      stdio: ['ignore', 'pipe', 'pipe', 'pipe'],
+      stdio: [input, 'pipe', 'pipe', 'pipe'],
     });
     await new Promise<void>((resolve, reject) => {
       child.once('spawn', resolve);
       child.once('error', reject);
     });
     if (child.pid === undefined) throw new Error(`Failed to start: ${spec.command}`);
-    return new OwnedProcess(child, child.pid);
+    return child as ChildProcess & { pid: number };
   }
 
   get group(): number {
