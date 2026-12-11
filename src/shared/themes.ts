@@ -1,3 +1,5 @@
+import { isFontName, monoFonts, uiFonts } from './appearance-fonts';
+
 export interface Palette {
   /** The terminal's background, which the panels float over. */
   readonly bg: string;
@@ -237,24 +239,6 @@ export type AccentName = (typeof accentNames)[number];
 export const densities = ['compact', 'cozy'] as const;
 export type Density = (typeof densities)[number];
 
-/** `name` is stored; `family` is the face it loads as. */
-export const uiFonts = [
-  { name: 'Inter Variable', label: 'Inter', family: "'Inter Variable'" },
-  { name: 'Geist', label: 'Geist', family: "'Geist Variable'" },
-  { name: 'IBM Plex Sans', label: 'IBM Plex Sans', family: "'IBM Plex Sans Variable'" },
-  { name: 'system-ui', label: 'System', family: 'system-ui' },
-] as const;
-export const monoFonts = [
-  { name: 'JetBrains Mono', label: 'JetBrains Mono', family: "'JetBrains Mono Variable'" },
-  { name: 'Geist Mono', label: 'Geist Mono', family: "'Geist Mono Variable'" },
-  { name: 'IBM Plex Mono', label: 'IBM Plex Mono', family: "'IBM Plex Mono'" },
-  { name: 'Fira Code', label: 'Fira Code', family: "'Fira Code Variable'" },
-] as const;
-
-export function fontFamilyFor(name: string): string {
-  return [...uiFonts, ...monoFonts].find((font) => font.name === name)?.family ?? `'${name}'`;
-}
-
 export interface Appearance {
   readonly family: ThemeFamilyId;
   readonly accent: AccentName;
@@ -271,9 +255,9 @@ export const defaultAppearance: Appearance = {
   family: 'disnodo',
   accent: 'theme',
   density: 'cozy',
-  uiFont: 'Inter Variable',
+  uiFont: uiFonts[0].name,
   uiSize: 13,
-  monoFont: 'JetBrains Mono',
+  monoFont: monoFonts[0].name,
   monoSize: 13,
 };
 
@@ -298,9 +282,6 @@ export function parseAppearance(value: unknown): Appearance {
   >;
   const pick = <T>(key: string, valid: (candidate: unknown) => candidate is T, fallback: T): T =>
     valid(stored[key]) ? stored[key] : fallback;
-  // Interpolated into quoted CSS, so only characters family names use.
-  const isFontName = (candidate: unknown): candidate is string =>
-    typeof candidate === 'string' && /^[\p{L}\p{N} ._-]{1,80}$/u.test(candidate);
   return {
     family: pick(
       'family',
