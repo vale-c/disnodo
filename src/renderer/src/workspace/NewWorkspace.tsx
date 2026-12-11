@@ -5,12 +5,11 @@ import {
   type BranchInfo,
   type ProjectId,
   type ProjectInfo,
-  type RecipeStatus,
   type WorkspaceId,
   type WorkspaceInfo,
 } from '@shared/workspace';
 import { isAgentId, type AgentId, type AgentInfo, type LaunchChoices } from '@shared/agents';
-import { Bot } from 'lucide-react';
+import { Bot, Folder } from 'lucide-react';
 import { platform } from '../platform';
 import { Button } from '../ui/Button';
 import { Select, type SelectOption } from '../ui/Select';
@@ -27,6 +26,8 @@ export interface Task {
 
 interface NewWorkspaceProps {
   readonly project: ProjectInfo;
+  readonly projects: readonly ProjectInfo[];
+  readonly onProjectChange: (id: ProjectId) => void;
   /** The project's own. */
   readonly workspaces: readonly WorkspaceInfo[];
   readonly onGoTo: (id: WorkspaceId) => void;
@@ -45,11 +46,18 @@ export const startInBackground = 'Start in background';
 // Alt: Ctrl+Enter reads as send elsewhere, and a start is not undone.
 const backgroundShortcut = platform === 'darwin' ? '⌥Enter' : 'Alt+Enter';
 
+interface Draft {
+  readonly prompt: string;
+  readonly manualName: string;
+}
+
 /** Unsent text per project, kept while the developer looks at other work. */
-const drafts = new Map<ProjectId, string>();
+const drafts = new Map<ProjectId, Draft>();
 
 export function NewWorkspace({
   project,
+  projects,
+  onProjectChange,
   workspaces,
   onGoTo,
   agents,
@@ -62,10 +70,13 @@ export function NewWorkspace({
   onBackground,
   backgroundRequest,
 }: NewWorkspaceProps) {
-  const [text, setDraft] = useState(() => drafts.get(project.id) ?? '');
-  const setText = (next: string) => {
+  const [draft, setDraft] = useState(
+    () => drafts.get(project.id) ?? { prompt: '', manualName: '' },
+  );
+  const saveDraft = (next: Draft) => {
     drafts.set(project.id, next);
     setDraft(next);
+    setError(undefined);
   };
   const [picked, setAgent] = useState<AgentId | null>();
   const agent = picked === undefined ? (defaultAgent ?? null) : picked;
@@ -93,8 +104,8 @@ export function NewWorkspace({
     void readBranches(project.id);
   }, [project.id]);
 
-  const prompt = agent ? text.trim() : '';
-  const chosenName = agent ? ownName.trim() : text.trim();
+  const prompt = agent ? draft.prompt.trim() : '';
+  const chosenName = (agent ? ownName : draft.manualName).trim();
   const named = chosenName !== '';
   const name = agent ? chosenName || taskName(prompt) : chosenName;
   const madeUp = workspaceSlug(name);
@@ -122,7 +133,11 @@ export function NewWorkspace({
     const result = await creating;
     setPending(false);
     if (result.ok) {
-      drafts.delete(project.id);
+      if (drafts.get(project.id) === draft) {
+        const remaining = agent ? { ...draft, prompt: '' } : { ...draft, manualName: '' };
+        if (remaining.prompt || remaining.manualName) drafts.set(project.id, remaining);
+        else drafts.delete(project.id);
+      }
       onCreated(result.value, mounted.current, task);
     } else if (mounted.current) setError(result.error);
     else onAbandonedFailure(name, result.error);
@@ -143,9 +158,15 @@ export function NewWorkspace({
     label: option.name,
     mark: <AgentLogo agent={option.id} />,
   }));
-  const chosenInfo = agents.find((option) => option.id === agent);
+  const projectOptions: SelectOption<ProjectId>[] = projects.map((option) => ({
+    value: option.id,
+    label: projects.some((other) => other.id !== option.id && other.name === option.name)
+      ? option.displayRoot
+      : option.name,
+    short: option.name,
+  }));
 
-  const form = (
+  return (
     <form
       className={styles.view}
       aria-label="New task"
@@ -154,31 +175,49 @@ export function NewWorkspace({
         void start();
       }}
       onKeyDown={(event) => {
-        if (event.key === 'Escape' && onCancel) {
+        if (event.key === 'Escape' && !event.defaultPrevented && onCancel) {
           event.preventDefault();
           onCancel();
         }
       }}
     >
+      <header className={styles.context}>
+        <h1 className={styles.title}>New task</h1>
+        {projects.length > 1 ? (
+          <Select
+            label="Project"
+            variant="chip"
+            icon={<Folder aria-hidden />}
+            value={project.id}
+            options={projectOptions}
+            onChange={onProjectChange}
+            returnFocus={nameField}
+          />
+        ) : (
+          <span className={styles.project} title={project.displayRoot}>
+            {project.name}
+          </span>
+        )}
+      </header>
       <div className={styles.composer}>
         <textarea
           ref={nameField}
           className={styles.input}
-          aria-label={chosenAgent ? 'Prompt' : 'Task name'}
-          placeholder={
-            chosenAgent
-              ? `What should ${chosenAgent.name} do in ${project.name}?`
-              : `Name a task in ${project.name}`
-          }
-          value={text}
+          aria-label={agent ? 'Prompt' : 'Task name'}
+          placeholder={agent ? 'Describe the task' : 'Task name'}
+          value={agent ? draft.prompt : draft.manualName}
           rows={agent ? 3 : 1}
           maxLength={agent ? 32_000 : workspaceNameLimit}
           spellCheck={agent !== null}
           autoComplete="off"
           autoFocus
           onChange={(event) => {
-            setText(agent ? event.target.value : event.target.value.replace(/\s*\n\s*/g, ' '));
-            setError(undefined);
+            const value = event.target.value;
+            saveDraft(
+              agent
+                ? { ...draft, prompt: value }
+                : { ...draft, manualName: value.replace(/\s*\n\s*/g, ' ') },
+            );
           }}
           onKeyDown={(event) => {
             if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
@@ -195,17 +234,20 @@ export function NewWorkspace({
               variant="chip"
               icon={<Bot aria-hidden />}
               value={agent ?? 'none'}
-              options={[...agentOptions, { value: 'none', label: 'No agent' }]}
+              options={[
+                ...agentOptions,
+                { value: 'none', label: 'Choose an agent later', short: 'Choose later' },
+              ]}
               returnFocus={nameField}
               onChange={(id) => {
                 setAgent(isAgentId(id) ? id : null);
               }}
             />
           )}
-          {chosenInfo && (
+          {chosenAgent && (
             <LaunchSelects
-              agent={chosenInfo}
-              choices={launch[chosenInfo.id]}
+              agent={chosenAgent}
+              choices={launch[chosenAgent.id]}
               variant="chip"
               onChange={onLaunchChange}
               returnFocus={nameField}
@@ -219,29 +261,26 @@ export function NewWorkspace({
             title={background ? `Start (Enter) · ${backgroundShortcut} keeps you here` : undefined}
             disabled={!ready || pending}
           >
-            {agent ? 'Start task' : 'Create task'}
+            {pending ? (agent ? 'Starting…' : 'Creating…') : agent ? 'Start task' : 'Create task'}
           </Button>
         </div>
       </div>
-      <div className={styles.where}>
-        <DestinationPicker
-          destination={destination}
-          onDestination={(next) => {
-            setDestination(next);
-            setError(undefined);
-          }}
-          name={agent ? { value: ownName, onChange: setOwnName } : undefined}
-          madeUp={madeUp}
-          base={project.base || 'HEAD'}
-          branches={branches}
-          workspaces={workspaces}
-          disabled={pending}
-          onOpen={() => void readBranches(project.id)}
-          onGoTo={onGoTo}
-          prompt={nameField}
-        />
-      </div>
-      {plan(project.recipe) && <p className={styles.facts}>{plan(project.recipe)}</p>}
+      <DestinationPicker
+        destination={destination}
+        onDestination={(next) => {
+          setDestination(next);
+          setError(undefined);
+        }}
+        name={agent ? { value: ownName, onChange: setOwnName } : undefined}
+        madeUp={madeUp}
+        base={project.base || 'HEAD'}
+        branches={branches}
+        workspaces={workspaces}
+        disabled={pending}
+        onOpen={() => void readBranches(project.id)}
+        onGoTo={onGoTo}
+        prompt={nameField}
+      />
       {error && (
         <p className={styles.error} role="alert">
           {error}
@@ -249,8 +288,6 @@ export function NewWorkspace({
       )}
     </form>
   );
-
-  return form;
 }
 
 export function taskName(prompt: string): string {
@@ -262,13 +299,4 @@ export function taskName(prompt: string): string {
     name = name ? `${name} ${word}` : word;
   }
   return name.slice(0, 40).replace(/[\s.,:;!?-]+$/, '');
-}
-
-function plan(recipe: RecipeStatus): string {
-  if (recipe.kind !== 'approved') return '';
-  const { setup, run } = recipe.recipe;
-  if (setup && run) return 'Runs setup, then starts the service.';
-  if (setup) return 'Runs setup.';
-  if (run) return 'Starts the service.';
-  return '';
 }

@@ -52,12 +52,8 @@
   white-space: nowrap;
 }
 
-.projectAction {
-  opacity: 0;
-}
-
-.projectRow:focus-within .projectAction {
-  opacity: 1;
+.projectRow .projectAction {
+  color: var(--text-tertiary);
 }
 
 .list,
@@ -104,11 +100,6 @@
 .itemButton[aria-current],
 .item[data-active] .itemButton {
   color: var(--text-primary);
-}
-
-.itemButton[data-draft] {
-  color: var(--text-tertiary);
-  font-style: italic;
 }
 
 .itemButton[data-archived] {
@@ -360,8 +351,7 @@
   }
 
   .item:hover .itemAction,
-  .item:hover .hoverAction,
-  .projectRow:hover .projectAction {
+  .item:hover .hoverAction {
     opacity: 1;
   }
 
