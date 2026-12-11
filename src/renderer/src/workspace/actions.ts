@@ -98,7 +98,8 @@ export function editorChoices({ found, chosen }: EditorChoice): { id: EditorId; 
 }
 
 export const projectActionTitles = { forget: 'Forget project' } as const;
-export const sessionActionTitles = { rename: 'Rename terminal' } as const;
+export const sessionActionTitles = { rename: 'Rename terminal', handoff: 'Hand off to…' } as const;
+export type SessionAction = keyof typeof sessionActionTitles | 'close';
 
 export function isProjectForgettable(
   project: ProjectInfo,
