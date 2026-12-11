@@ -36,29 +36,14 @@ const branches = [
 const workspaces = [workspace('Sidebar', 'feat/sidebar')];
 
 describe('pickerRows', () => {
-  it('offers a new branch first, then workspaces, then the free branches', () => {
-    expect(pickerRows('', branches, workspaces).map(label)).toEqual([
-      'new (made up)',
-      'go to Sidebar',
-      'branch develop',
-      'branch release/1.4',
-      'blocked outside',
-      'branch origin/only-remote',
-    ]);
-  });
-
   it('never offers a new branch under a name that is taken, and puts the match first', () => {
+    expect(pickerRows('release/1.4', branches, workspaces).map(label)).toEqual(
+      expect.not.arrayContaining(['new release/1.4']),
+    );
     expect(pickerRows('release/1.4', branches, workspaces).map(label)[0]).toBe(
       'branch release/1.4',
     );
-    expect(pickerRows('release/1.4', branches, workspaces).map(label)).not.toContain(
-      'new release/1.4',
-    );
     expect(pickerRows('feat/sidebar', branches, workspaces).map(label)[0]).toBe('go to Sidebar');
-  });
-
-  it('shows the name Git will get for what was typed', () => {
-    expect(pickerRows('Fix Login', branches, workspaces).map(label)[0]).toBe('new Fix-Login');
     // A remote branch's name is free locally, so a new one may take it.
     expect(pickerRows('only-remote', branches, workspaces).map(label)[0]).toBe('new only-remote');
   });

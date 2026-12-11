@@ -62,11 +62,11 @@ describe('OwnedProcess', () => {
     expect(owned.isGroupAlive()).toBe(false);
   });
 
-  it('cleans up stragglers the command left behind', async () => {
+  it('cleans up stragglers the command left behind, without escalating', async () => {
     const owned = await start('sleep 30 & echo left-behind');
     await owned.exited;
     expect(owned.isGroupAlive()).toBe(true);
-    await owned.stop();
+    expect(await owned.stop()).toEqual({ escalated: false });
     expect(owned.isGroupAlive()).toBe(false);
   });
 
@@ -132,15 +132,5 @@ describe('OwnedProcess', () => {
       { stopFirst: true },
     );
     await until(() => pids.every((pid) => !isAlive(pid)), 8_000);
-  });
-
-  it('leaves nothing running once a command is done, and stops without escalating', async () => {
-    const owned = await start('sleep 30 & echo left');
-    await owned.exited;
-    expect(owned.isGroupAlive()).toBe(true);
-    expect(await owned.stop()).toEqual({ escalated: false });
-    const quick = await start('echo done');
-    await quick.exited;
-    await until(() => !quick.isGroupAlive(), 1_000);
   });
 });

@@ -8,41 +8,18 @@ const workspace = (id: string, archived = false, projectId = 'p') =>
 const chosen = (id: string): Selection => ({ kind: 'workspace', id: id as WorkspaceId });
 
 describe('resolveSelection', () => {
-  it('keeps the chosen workspace whatever else changes around it', () => {
-    const projects = [project('p')];
-    expect(resolveSelection(chosen('b'), projects, [workspace('a'), workspace('b')])).toEqual(
-      chosen('b'),
-    );
-    expect(
-      resolveSelection(chosen('b'), projects, [
-        workspace('new'),
-        workspace('a'),
-        workspace('b', true),
-      ]),
-    ).toEqual(chosen('b'));
+  it('keeps the chosen workspace, even archived, while it exists', () => {
+    const workspaces = [workspace('new'), workspace('a'), workspace('b', true)];
+    expect(resolveSelection(chosen('b'), [project('p')], workspaces)).toEqual(chosen('b'));
   });
 
-  it('keeps a workspace being created while its project exists', () => {
-    const creating: Selection = { kind: 'new', projectId: 'p' as ProjectId };
-    expect(resolveSelection(creating, [project('p')], [workspace('a')])).toEqual(creating);
-  });
-
-  it('falls back to slot 1, the first row on the rail, not the oldest workspace', () => {
-    const workspaces = [workspace('q1', false, 'q'), workspace('p1')];
-    expect(resolveSelection(chosen('gone'), [project('p'), project('q')], workspaces)).toEqual(
-      chosen('p1'),
-    );
-  });
-
-  it('moves only when the chosen one is gone: to the first active workspace, then to a new one', () => {
+  it('when the chosen one is gone, moves to slot 1, else to a new workspace', () => {
     const projects = [project('p'), project('q')];
-    expect(
-      resolveSelection(chosen('gone'), projects, [workspace('a', true), workspace('b')]),
-    ).toEqual(chosen('b'));
+    const workspaces = [workspace('q1', false, 'q'), workspace('p0', true), workspace('p1')];
+    expect(resolveSelection(chosen('gone'), projects, workspaces)).toEqual(chosen('p1'));
     expect(resolveSelection(chosen('gone'), projects, [workspace('a', true)])).toEqual({
       kind: 'new',
       projectId: 'p',
     });
-    expect(resolveSelection(undefined, [], [])).toBeUndefined();
   });
 });

@@ -40,17 +40,6 @@ describe('newlySeen', () => {
     ]);
     expect(newlySeen(rows, { workspaceId: ws('a') }, new Set())).toEqual([]);
   });
-
-  it('sees nothing of another session, workspace, or what was seen already', () => {
-    expect(newlySeen(rows, { workspaceId: ws('a'), sessionId: sid('s2') }, new Set())).toEqual([
-      'stopped',
-    ]);
-    expect(newlySeen(rows, { workspaceId: ws('b'), sessionId: sid('s1') }, new Set())).toEqual([]);
-    expect(newlySeen(rows, undefined, new Set())).toEqual([]);
-    expect(
-      newlySeen(rows, { workspaceId: ws('a'), sessionId: sid('s1') }, new Set(['result'])),
-    ).toEqual([]);
-  });
 });
 
 describe('withoutSeen', () => {

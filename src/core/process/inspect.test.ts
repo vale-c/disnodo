@@ -22,18 +22,18 @@ describe.each([
   ['procfs', true],
   ['ps', false],
 ])('reading a process through %s', (_name, useProcfs) => {
-  it.skipIf(useProcfs && process.platform !== 'linux')('reads its arguments', () => {
-    const read = launchArguments(sleeper(), useProcfs);
-    const joined = Array.isArray(read) ? read.join(' ') : (read as { command: string }).command;
-    expect(joined).toBe('/bin/sh -c sleep 30; : disnodo-probe');
-  });
-
-  it.skipIf(useProcfs && process.platform !== 'linux')('reads its parent and group', () => {
-    const pid = sleeper();
-    const stat = processStat(pid, useProcfs);
-    expect(stat?.ppid).toBe(process.pid);
-    expect(stat?.pgrp).toBe(pid);
-  });
+  it.skipIf(useProcfs && process.platform !== 'linux')(
+    'reads its arguments, parent and group',
+    () => {
+      const pid = sleeper();
+      const read = launchArguments(pid, useProcfs);
+      const joined = Array.isArray(read) ? read.join(' ') : (read as { command: string }).command;
+      expect(joined).toBe('/bin/sh -c sleep 30; : disnodo-probe');
+      const stat = processStat(pid, useProcfs);
+      expect(stat?.ppid).toBe(process.pid);
+      expect(stat?.pgrp).toBe(pid);
+    },
+  );
 
   it('says a process that is gone has exited, and reads no fields from it', async () => {
     const pid = sleeper();

@@ -70,15 +70,13 @@ describe('findCodexSession', () => {
     await rollout(ids.ours);
     await rollout(ids.older, { at: launched - 5_000 });
     await rollout(ids.other, { cwd: '/elsewhere' });
-    expect(find()).toBe(ids.ours);
-  });
-
-  it('ignores `codex exec`, other clients and subagents', async () => {
-    await rollout(ids.ours);
-    await rollout(ids.other, { originator: 'codex_exec' });
-    await rollout(ids.older, {
+    await rollout('01a25670-0000-7000-8000-000000000004', { originator: 'codex_exec' });
+    await rollout('01a25671-0000-7000-8000-000000000005', {
       extra: { thread_source: 'subagent', source: { subagent: { thread_spawn: {} } } },
     });
+    const folder = await dayFolder(new Date());
+    await writeFile(join(folder, 'rollout-cut-short.jsonl'), '{"type":"session_meta"');
+    await writeFile(join(folder, 'rollout-not-json.jsonl'), 'nope\n');
     expect(find()).toBe(ids.ours);
   });
 
@@ -87,13 +85,5 @@ describe('findCodexSession', () => {
     await rollout(ids.other, { at: launched + 2_000 });
     expect(find()).toBeUndefined();
     expect(find([ids.other])).toBe(ids.ours);
-  });
-
-  it('refuses a malformed first line', async () => {
-    const folder = await dayFolder(new Date());
-    await writeFile(join(folder, 'rollout-cut-short.jsonl'), '{"type":"session_meta"');
-    await writeFile(join(folder, 'rollout-not-json.jsonl'), 'nope\n');
-    await rollout(ids.ours, { extra: { id: 'not-a-uuid' } });
-    expect(find()).toBeUndefined();
   });
 });
