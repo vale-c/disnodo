@@ -157,9 +157,53 @@ export async function shipState(options: ShipOptions): Promise<ShipState> {
   return { branch, uncommitted, ahead, pr, github };
 }
 
-/** Commits (needs `message`), pushes, and opens a pull request when `gh` can and none is open. */
+async function openPullRequest(options: ShipOptions, branch: string): Promise<void> {
+  const { base } = options;
+  const args = ['pr', 'create', '--web', '--base', base, '--head', branch];
+  const log = (ref: string) =>
+    git(['log', '--reverse', '--format=%s', `${ref}..HEAD`, '--'], options);
+  const subjects = (await log(`refs/remotes/origin/${base}`).catch(() => log(base)))
+    .slice(0, -1)
+    .split('\n');
+  const title = subjects.find(Boolean);
+  if (title) {
+    args.push('--title', title);
+    const template = await gh(
+      [
+        'repo',
+        'view',
+        '--json',
+        'pullRequestTemplates',
+        '--jq',
+        '[.pullRequestTemplates[] | select(.filename | ascii_downcase | test("^pull_request_template[.](md|txt)$"))][0].body // ""',
+      ],
+      options,
+    ).catch(() => null);
+    if (template !== null) {
+      const summary =
+        subjects.length === 1
+          ? (await git(['log', '-1', '--format=%b', 'HEAD', '--'], options)).trim() || title
+          : subjects
+              .filter(Boolean)
+              .map((subject) => `- ${subject}`)
+              .join('\n');
+      const body = [template.trimEnd(), summary].filter(Boolean).join('\n\n');
+      try {
+        await gh([...args, '--body', body], options, 60_000);
+        return;
+      } catch (error) {
+        if (!(error instanceof Error && error.message.includes('maximum URL length exceeded'))) {
+          throw error;
+        }
+      }
+    }
+  }
+  await gh(args, options, 60_000);
+}
+
+/** Commits (needs `message`), pushes, and opens the GitHub pull request form if none is open. */
 export async function ship(options: ShipOptions, message: string | null): Promise<ShipState> {
-  const { cwd, env, base } = options;
+  const { cwd, env } = options;
   const before = await shipState(options);
   if (!before.branch) throw new Error('This task is not on a branch, so it cannot be pushed.');
   if (before.uncommitted > 0) {
@@ -169,7 +213,7 @@ export async function ship(options: ShipOptions, message: string | null): Promis
   }
   await git(['push', '-u', 'origin', 'HEAD'], { cwd, env, timeoutMs: 120_000 });
   if (before.github.kind === 'ready' && before.pr?.state !== 'open') {
-    await gh(['pr', 'create', '--fill', '--base', base, '--head', before.branch], options, 60_000);
+    await openPullRequest(options, before.branch);
   }
   return shipState(options);
 }
