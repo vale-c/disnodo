@@ -59,3 +59,31 @@ export async function runUsageProcess(
     await owned.stop();
   }
 }
+
+export function readUsageMessages(
+  process: UsageProcess,
+  args: readonly string[],
+  initial: object,
+  onMessage: (message: unknown, send: (message: object) => void) => boolean,
+) {
+  let buffer = '';
+  return runUsageProcess(
+    process,
+    args,
+    (chunk, send) => {
+      const lines = (buffer + chunk).split('\n');
+      buffer = lines.pop() ?? '';
+      for (const line of lines) {
+        let message: unknown;
+        try {
+          message = JSON.parse(line);
+        } catch {
+          continue;
+        }
+        if (onMessage(message, send)) return true;
+      }
+      return false;
+    },
+    initial,
+  );
+}

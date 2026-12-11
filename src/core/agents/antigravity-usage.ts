@@ -57,10 +57,14 @@ export function parseAntigravityQuota(value: unknown): AccountQuota {
 
 export async function readAntigravityQuota(process: UsageProcess): Promise<AccountQuota> {
   let stdout = '';
-  const { end, stderr } = await runUsageProcess(process, ['usage', '--json'], (chunk) => {
-    stdout += chunk;
-    return false;
-  });
+  const { end, stderr } = await runUsageProcess(
+    { ...process, env: { ...process.env, AGY_CLI_DISABLE_AUTO_UPDATE: 'true' } },
+    ['usage', '--json'],
+    (chunk) => {
+      stdout += chunk;
+      return false;
+    },
+  );
   if (end === 'timeout') return { kind: 'unavailable', reason: 'timed-out' };
   if (typeof end === 'string') return { kind: 'unavailable', reason: 'failed' };
   if (end.code !== 0) {
