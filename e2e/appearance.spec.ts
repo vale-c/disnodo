@@ -1,0 +1,117 @@
+import { expect, test, type Page } from '@playwright/test';
+import { typeInTerminal } from './ui';
+import { choose, launchWorkspace } from './workspace';
+
+async function renderedTerminalFonts(page: Page) {
+  const cdp = await page.context().newCDPSession(page);
+  try {
+    await cdp.send('DOM.enable');
+    await cdp.send('CSS.enable');
+    const { root } = await cdp.send('DOM.getDocument');
+    const { nodeId } = await cdp.send('DOM.querySelector', {
+      nodeId: root.nodeId,
+      selector: '.xterm-rows > div:first-child > span',
+    });
+    if (!nodeId) return [];
+    const { fonts } = await cdp.send('CSS.getPlatformFontsForNode', { nodeId });
+    return fonts.map(({ familyName, isCustomFont }) => ({ familyName, isCustomFont }));
+  } catch (error) {
+    // xterm replaces spans while it repaints. The poll reads the next frame.
+    if (error instanceof Error && error.message.includes('Could not find node')) return [];
+    throw error;
+  } finally {
+    await cdp.detach();
+  }
+}
+
+test('an open terminal renders the selected bundled font, including extended Cyrillic', async () => {
+  const launched = await launchWorkspace();
+  const { window: page } = launched;
+  const firstLine = page.locator('.xterm-rows > div').first();
+  try {
+    await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    await choose(page, 'Code font', 'IBM Plex Mono');
+    await page.keyboard.press('Escape');
+    // Clear the visible screen and write a marker to its first line.
+    await typeInTerminal(page, "printf '\\033[2J\\033[HgW01\\033[3;1H'");
+    await expect(firstLine).toHaveText('gW01');
+    await expect
+      .poll(() => renderedTerminalFonts(page))
+      .toEqual([{ familyName: 'IBM Plex Mono', isCustomFont: true }]);
+
+    await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    await choose(page, 'Code font', 'JetBrains Mono');
+    await page.keyboard.press('Escape');
+    await expect
+      .poll(() => renderedTerminalFonts(page))
+      .toEqual([{ familyName: 'JetBrains Mono', isCustomFont: true }]);
+
+    // U+04E8 is in JetBrains Mono's Cyrillic Extended subset.
+    await typeInTerminal(page, "printf '\\033[2J\\033[H\\323\\250\\033[3;1H'");
+    await expect(firstLine).toHaveText('Ө');
+    await expect
+      .poll(() => renderedTerminalFonts(page))
+      .toEqual([{ familyName: 'JetBrains Mono', isCustomFont: true }]);
+  } finally {
+    await launched.close();
+  }
+});
+
+test('an open terminal measures IBM Plex Sans after its delayed face loads', async () => {
+  const launched = await launchWorkspace();
+  const { app, window: page } = launched;
+  const gate = await app.evaluateHandle(({ session }) => {
+    const requests: (() => void)[] = [];
+    session.defaultSession.webRequest.onBeforeRequest(
+      { urls: ['app://disnodo/assets/ibm-plex-sans-latin-wght-normal-*.woff2'] },
+      (_details, respond) => {
+        requests.push(() => {
+          respond({});
+        });
+      },
+    );
+    return {
+      requested: () => requests.length > 0,
+      release: () => {
+        session.defaultSession.webRequest.onBeforeRequest(null);
+        for (const resume of requests.splice(0)) resume();
+      },
+    };
+  });
+  const firstLine = page.locator('.xterm-rows > div').first();
+  try {
+    await typeInTerminal(page, "printf '\\033[2J\\033[HgW01\\033[3;1H'");
+    await expect(firstLine).toHaveText('gW01');
+    await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    await choose(page, 'Code font', 'Other installed font…');
+    const custom = page.getByRole('textbox', { name: 'Code font, an installed family' });
+    await custom.fill('IBM Plex Sans Variable');
+    await custom.press('Enter');
+    await expect.poll(() => gate.evaluate((gate) => gate.requested())).toBe(true);
+    await gate.evaluate((gate) => {
+      gate.release();
+    });
+    await page.keyboard.press('Escape');
+    await expect(firstLine).toHaveText('gW01');
+    await expect
+      .poll(() => renderedTerminalFonts(page))
+      .toEqual([{ familyName: 'IBM Plex Sans', isCustomFont: true }]);
+    await expect
+      .poll(() =>
+        firstLine.evaluate(async (line) => {
+          const [terminal] = await window.disnodo.terminal.list();
+          const canvas = new OffscreenCanvas(1, 1).getContext('2d')!;
+          canvas.font = '13px "IBM Plex Sans Variable"';
+          const glyphWidth = canvas.measureText('W').width;
+          const cellWidth = line.getBoundingClientRect().width / terminal!.size.cols;
+          return Math.abs(cellWidth - glyphWidth);
+        }),
+      )
+      .toBeLessThan(0.1);
+  } finally {
+    await gate.evaluate((gate) => {
+      gate.release();
+    });
+    await launched.close();
+  }
+});
