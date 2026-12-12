@@ -19,8 +19,7 @@ export async function archiveWorkspace(
     .list()
     .filter((session) => session.workspaceId === id)
     .flatMap((session) => terminals.get(session.id) ?? []);
-  const terminalJobs = await Promise.all(sessions.map((session) => session.jobEndingOnArchive()));
-  const jobs = terminalJobs.filter((job) => job !== undefined);
+  const jobs = sessions.flatMap((session) => session.jobEndingOnShutdown() ?? []);
   const { phase } = manager.environmentState(id);
   if (phase === 'running') jobs.push('the dev server');
   if (phase === 'setting-up') jobs.push('task setup');

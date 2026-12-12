@@ -124,6 +124,13 @@
   user-select: text;
 }
 
+.updateProgress {
+  display: block;
+  width: min(100%, 12rem);
+  height: 6px;
+  margin-top: var(--space-2);
+}
+
 .input {
   font-family: var(--font-mono);
   font-size: var(--text-sm);

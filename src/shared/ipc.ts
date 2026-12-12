@@ -12,6 +12,7 @@ import type {
   TerminalSize,
 } from './terminal';
 import type { Appearance } from './themes';
+import type { UpdateState } from './updates';
 import type { AgentUsage } from './usage';
 import type {
   BranchInfo,
@@ -181,6 +182,13 @@ export const ipc = {
   settings: {
     get: invoke<[], Settings>('settings:get'),
     set: invoke<[change: SettingsChange], CommandResult<Settings>>('settings:set'),
+  },
+  updates: {
+    state: invoke<[], UpdateState>('updates:state'),
+    check: invoke('updates:check'),
+    download: invoke('updates:download'),
+    restart: invoke('updates:restart'),
+    onChanged: push<UpdateState>('updates:changed'),
   },
   usage: {
     read: invoke<[], AgentUsage[]>('usage:read'),

@@ -6,9 +6,9 @@ import { spawn, type IPty } from 'node-pty';
 import { needKinds, sessionNeeds } from '@shared/attention';
 import {
   type AgentDelivery,
+  clampTerminalSize,
   flowHighWatermark,
   flowLowWatermark,
-  terminalSizeLimits,
   type ReportSource,
   type TerminalExit,
   type TerminalSessionId,
@@ -81,15 +81,6 @@ interface Attached {
   pending: string[] | undefined;
 }
 
-function clampSize(size: TerminalSize): TerminalSize {
-  const clamp = (value: number, min: number, max: number) =>
-    Math.min(max, Math.max(min, Math.floor(Number.isFinite(value) ? value : min)));
-  return {
-    cols: clamp(size.cols, terminalSizeLimits.minCols, terminalSizeLimits.maxCols),
-    rows: clamp(size.rows, terminalSizeLimits.minRows, terminalSizeLimits.maxRows),
-  };
-}
-
 /** One pty process plus a headless mirror of its screen, which survives consumers detaching. */
 export class TerminalSession {
   readonly #pty: IPty;
@@ -122,7 +113,7 @@ export class TerminalSession {
     requestedSize: TerminalSize,
     onChange: () => void,
   ) {
-    const size = clampSize(requestedSize);
+    const size = clampTerminalSize(requestedSize);
     this.#onChange = onChange;
     this.#file = spec.file;
     this.#program = spec.name ?? basename(spec.file);
@@ -229,20 +220,21 @@ export class TerminalSession {
     return Promise.resolve(agentOwns ? undefined : job?.name);
   }
 
-  async jobEndingOnArchive(): Promise<string | undefined> {
+  jobEndingOnShutdown(): string | undefined {
     const agent = this.#info.agent;
-    if (agent !== undefined && (await this.agentRunning())) return agentName(agent);
-    const foreground = await this.foregroundJob();
-    return foreground ?? (this.#shellJobs().length > 0 ? 'a background command' : undefined);
+    if (agent !== undefined && this.#agentStillRuns({ countLaunching: true }))
+      return agentName(agent);
+    const foreground = this.#foreground({ checkExec: true });
+    return foreground?.name ?? (this.#shellJobs().length > 0 ? 'a background command' : undefined);
   }
 
-  #foreground(): ForegroundJob | undefined {
+  #foreground({ checkExec = false } = {}): ForegroundJob | undefined {
     if (this.#info.status.kind !== 'running') return undefined;
     const name = this.#pty.process;
     if (!name) return undefined;
     const group = foregroundGroup(this.#pty.pid);
     // Without the group, compare names: argv[0] on Linux ("/bin/zsh", "-zsh"), the executable on macOS.
-    if (group === undefined) {
+    if (group === undefined || (checkExec && group === this.#pty.pid)) {
       const ownProgram = [this.#file, this.#program, `-${this.#program}`].includes(name);
       return ownProgram ? undefined : { name: basename(name) };
     }
@@ -258,10 +250,10 @@ export class TerminalSession {
     return this.#agentStillRuns();
   }
 
-  #agentStillRuns(): boolean {
-    if (this.#disposed || this.#info.agent === undefined) return false;
-    if (this.#info.status.kind !== 'running') return false;
-    return this.#reportSource() === 'agent';
+  #agentStillRuns({ countLaunching = false } = {}): boolean {
+    if (this.#disposed || this.#info.agent === undefined || !this.#running()) return false;
+    const launching = !this.#launchEnded && Date.now() - this.#startedAt < launchCheckMs;
+    return (countLaunching && launching) || this.#reportSource() === 'agent';
   }
 
   #endLaunch(): void {
@@ -321,7 +313,7 @@ export class TerminalSession {
   }
 
   resize(requested: TerminalSize): void {
-    const size = clampSize(requested);
+    const size = clampTerminalSize(requested);
     if (size.cols === this.#info.size.cols && size.rows === this.#info.size.rows) return;
     if (this.#info.status.kind === 'running') this.#pty.resize(size.cols, size.rows);
     this.#mirror.resize(size.cols, size.rows);
