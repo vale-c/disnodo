@@ -1,12 +1,12 @@
 # Design
 
-Disnodo should be calm, compact and fast, made for long daily use rather than a launch screenshot. The tokens in `src/renderer/src/styles/tokens.css` are the visual system. Use restrained surfaces, hairline dividers, colour only for meaning and monospace for technical values. Don't use nested cards, gradients, glass or oversized headings. Text or shape tells every state, in addition to colour.
+Disnodo is calm, compact and responsive for daily use. Use the tokens in `src/renderer/src/styles/tokens.css`, flat panels, opaque surfaces, hairline dividers, compact headings and monospace for technical values. Convey state through text or shape as well as colour. The optional new-task artwork uses the active palette and stays clear of the composer. It holds still with reduced motion.
 
 ## Attention
 
 - Activity, attention, verification and lifecycle stay distinct, each in a fixed place in a row. Activity is what runs. Attention is what needs judgment. Verification is evidence. Lifecycle is active or archived. A row's size never depends on its state.
 - Attention has two levels. Blocked means that an agent waits on you. Ready means that something is there to look at. Only the agent that Disnodo started speaks for a terminal. Silence is not completion, idle is not verified and viewing is not approving. Unknown stays visibly unknown.
-- The developer pulls attention, and nothing pushes it. **Next** goes to blocked requests first, then to ready ones in order of arrival. A background event never steals focus, reorders work, changes the task on screen or resizes the terminal being typed in. Desktop notifications never take focus.
+- **Next** goes to blocked requests first, then to ready ones in order of arrival. A background event never steals focus, reorders work, changes the task on screen or resizes the terminal being typed in. Optional desktop notifications and completion sounds leave focus where it is.
 - News is news once. A finished turn or an error clears when its terminal is seen in a focused window. A blocking request stays until the agent moves on.
 - A task's place in the list is its address. Rows move only when the developer creates, archives or reorders tasks. `Alt+1` to `Alt+9` reach the first nine tasks, and `Alt+0` returns to the previous task.
 
@@ -26,17 +26,15 @@ Disnodo should be calm, compact and fast, made for long daily use rather than a 
 The default layout has a sidebar of projects and tasks, a working area for agent conversations and shells, and a dock for inspecting and verifying work. The dock has **Changes**, **Files** and **Browser** tabs. Browser also shows the task service’s logs.
 
 - The sidebar’s **New task** opens the composer with **No project** selected. A project’s **+** preselects that project. The project picker lets the developer choose either destination.
-- Tasks without a project have their own **No project** section after projects. They use the same task rows and archive controls. Branch selection, the service control and the dock appear for tasks with a project.
-
+- Tasks without a project have their own **No project** section after projects. Branch selection, service controls and the dock are for project tasks.
 - Each task starts with the dock closed. Its button, a tab command or **Run** opens it. **Run** shows the page in **Browser**.
 - Returning to a task restores its dock visibility, tab and choice of page or logs. A dock with no previous tab opens on **Browser** while a page runs, and on **Changes** otherwise.
 - While the dock is closed, its button in the terminal header shows the number of changed files, and a dot while a page runs.
 - Task names have their own line in the sidebar. A task with one session is one row. Child rows appear when the task has two or more sessions.
 - The task's service has one control in the terminal header. It shows **Run**, then where the service runs, with **Stop**.
-- Restoring a task brings back its conversations, stopped. It never implies that an agent survived.
 
-Disnodo is keyboard-first, not keyboard-only. Motion only shows causality, and it never delays typing, switching or focus. Respect reduced motion, accessible names, contrast and tab order. Handle long names, narrow panes, and empty, loading and error states.
+Keep common actions accessible by keyboard and pointer. Motion in controls shows the result of an action and leaves typing, switching and focus immediate. Respect reduced motion, accessible names, contrast and tab order. Handle long names, narrow panes, and empty, loading and error states.
 
 ## Validation
 
-Check UI changes in both appearances, in narrow panes, with keyboard focus, with overflow and with native preview overlays. Browser-only screenshots cannot validate Electron-native behaviour. Pull requests with visual changes include light and dark screenshots.
+Check UI changes in both appearances, in narrow panes, with keyboard focus, with overflow and with native preview overlays. Use Electron to verify native behaviour. Include light and dark captures for product UI changes.

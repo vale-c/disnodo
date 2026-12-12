@@ -1,190 +1,125 @@
 import { execFileSync } from 'node:child_process';
-import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { expect, test, type ElectronApplication, type Page } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
+import { createAgentShim } from './agent-shim';
 import { launchApp } from './launch';
-import { waitForPreview } from './preview-helpers';
-import { openTerminal, typeInTerminal, waitForTerminal } from './ui';
-import { addProject, approveRecipe, createWorkspace, viteCommand } from './workspace';
+import { addProject, createWorkspace } from './workspace';
 
 test.skip(process.env['DISNODO_SCREENSHOTS'] !== '1', 'run with `pnpm screenshots`');
 
-interface Capture {
-  readonly window: string;
-  readonly width: number;
-  readonly views: readonly { x: number; y: number; width: number; height: number; image: string }[];
+const size = { width: 960, height: 625 };
+const sidebarWidth = 222;
+const prompt =
+  'Let me drag the waveform to scrub through a recording. The playhead should follow even when playback is paused.';
+
+async function makeRepo(home: string, name: string): Promise<string> {
+  const cwd = join(home, name);
+  await mkdir(cwd);
+  const git = (...args: string[]) =>
+    execFileSync('git', args, { cwd, env: { ...process.env, HOME: home } });
+  git('init', '-q', '-b', 'main');
+  git(
+    '-c',
+    'user.name=Disnodo',
+    '-c',
+    'user.email=e2e@disnodo.invalid',
+    'commit',
+    '-qm',
+    'Initial commit',
+    '--allow-empty',
+  );
+  return cwd;
 }
 
-async function useColorScheme(
-  app: ElectronApplication,
-  page: Page,
-  theme: 'light' | 'dark',
-): Promise<void> {
-  await page.emulateMedia({ colorScheme: theme });
-  await app.evaluate(async ({ webContents }, value) => {
-    const previews = webContents
-      .getAllWebContents()
-      .filter((contents) => contents.getURL().startsWith('http://localhost:'));
-    for (const preview of previews) {
-      if (!preview.debugger.isAttached()) preview.debugger.attach();
-      await preview.debugger.sendCommand('Emulation.setEmulatedMedia', {
-        features: [{ name: 'prefers-color-scheme', value }],
-      });
-    }
-  }, theme);
-}
-
-async function capture(app: ElectronApplication, page: Page, path: string): Promise<void> {
-  const parts: Capture = await app.evaluate(async ({ BrowserWindow, WebContentsView }) => {
-    const [window] = BrowserWindow.getAllWindows();
-    if (!window) throw new Error('No window');
-    const views = window.contentView.children.filter(
-      (view): view is Electron.WebContentsView =>
-        view instanceof WebContentsView && view.getVisible(),
-    );
-    return {
-      window: (await window.webContents.capturePage()).toDataURL(),
-      width: window.getContentBounds().width,
-      views: await Promise.all(
-        views.map(async (view) => ({
-          ...view.getBounds(),
-          image: (await view.webContents.capturePage()).toDataURL(),
-        })),
-      ),
-    };
-  });
-  const png = await page.evaluate(async ({ window, width, views }: Capture) => {
-    const load = (src: string) =>
-      new Promise<HTMLImageElement>((resolve, reject) => {
-        const image = new Image();
-        image.onload = () => {
-          resolve(image);
-        };
-        image.onerror = reject;
-        image.src = src;
-      });
-    const base = await load(window);
-    const canvas = document.createElement('canvas');
-    canvas.width = base.width;
-    canvas.height = base.height;
-    const context = canvas.getContext('2d');
-    if (!context) throw new Error('No canvas context');
-    context.drawImage(base, 0, 0);
-    const scale = base.width / width;
-    for (const view of views) {
-      const image = await load(view.image);
-      context.drawImage(
-        image,
-        view.x * scale,
-        view.y * scale,
-        view.width * scale,
-        view.height * scale,
-      );
-    }
-    return canvas.toDataURL('image/png');
-  }, parts);
-  await writeFile(path, Buffer.from(png.slice(png.indexOf(',') + 1), 'base64'));
-}
-
-const outputDir = join(process.cwd(), '.github/readme');
-const size = { width: 1280, height: 800 };
-
-async function makeHome(): Promise<{ home: string; shell: string; project: string }> {
-  const home = await mkdtemp(join(tmpdir(), 'disnodo-screenshots-'));
-  await mkdir(join(home, 'code'));
-  const project = join(home, 'code/disnodo');
-  execFileSync('git', ['clone', '-q', '--no-hardlinks', process.cwd(), project]);
-  await mkdir(join(project, '.disnodo'));
-  await writeFile(
-    join(project, '.disnodo/environment.json'),
-    JSON.stringify({ run: viteCommand({ root: 'fixtures/preview-app' }) }),
-  );
-  await writeFile(join(home, 'rc'), "unset PROMPT_COMMAND\nPS1='\\[\\e[2m\\]\\W\\[\\e[0m\\] $ '\n");
-  // A short alias keeps the typed command on one line.
-  await writeFile(
-    join(home, '.gitconfig'),
-    "[alias]\n\tlg = log -16 --format='%C(yellow)%h%C(reset) %<(62,trunc)%s'\n",
-  );
-  const shell = join(home, 'bash');
-  await writeFile(
-    shell,
-    `#!/bin/sh\nexec /bin/bash --noprofile --rcfile '${join(home, 'rc')}' -i "$@"\n`,
-  );
-  await chmod(shell, 0o755);
-  return { home, shell, project };
-}
-
-async function editLikeAnAgent(home: string): Promise<void> {
-  const root = join(home, '.disnodo/workspaces/disnodo');
-  const [folder] = await readdir(root);
-  if (!folder) throw new Error('No workspace folder');
-  const app = join(root, folder, 'fixtures/preview-app');
-  await writeFile(
-    join(app, 'message.js'),
-    "export const message = 'Preview toolbar, polished';\nexport const hint = 'Reload keeps your route';\n",
-  );
-  const css = await readFile(join(app, 'style.css'), 'utf8');
-  await writeFile(
-    join(app, 'style.css'),
-    css.replace(
-      'opacity: 0.7;\n  font-size: 0.875rem;',
-      'opacity: 0.6;\n  font-size: 0.8125rem;\n  letter-spacing: 0.01em;',
-    ),
-  );
-}
-
-async function widenTerminal(page: Page): Promise<void> {
-  const box = await page.getByRole('separator').last().boundingBox();
-  if (!box) throw new Error('No pane divider');
-  const y = box.y + box.height / 2;
-  await page.mouse.move(box.x + box.width / 2, y);
+async function widenSidebar(page: Page): Promise<void> {
+  const sidebar = await page.locator('#sidebar-panel').boundingBox();
+  const divider = await page
+    .locator('[role="separator"][aria-controls="sidebar-panel"]')
+    .boundingBox();
+  if (!sidebar || !divider) throw new Error('Sidebar divider is unavailable');
+  const x = divider.x + divider.width / 2;
+  const y = divider.y + divider.height / 2;
+  await page.mouse.move(x, y);
   await page.mouse.down();
-  await page.mouse.move(box.x + 180, y, { steps: 10 });
+  await page.mouse.move(x + sidebarWidth - sidebar.width, y, { steps: 5 });
   await page.mouse.up();
 }
 
-for (const theme of ['light', 'dark'] as const) {
-  test(`README screenshots, ${theme}`, async () => {
-    const { home, shell, project } = await makeHome();
+test('capture the README hero', async () => {
+  const scratch = join(homedir(), '.cache', 'agent-work');
+  await mkdir(scratch, { recursive: true });
+  const home = await mkdtemp(join(scratch, 'disnodo-readme-'));
+  const shim = await createAgentShim();
+  try {
     const launched = await launchApp(
+      { ...shim.env, HOME: home },
       {
-        HOME: home,
-        SHELL: shell,
-        HISTFILE: '/dev/null',
-        DISNODO_WORKSPACES_DIR: join(home, '.disnodo/workspaces'),
+        userDataDir: join(home, 'profile'),
+        chromiumArgs: [
+          '--force-device-scale-factor=2',
+          '--ozone-override-screen-size=3200,2200',
+          '--use-gl=angle',
+          '--use-angle=swiftshader',
+          '--enable-unsafe-swiftshader',
+        ],
       },
-      { chromiumArgs: ['--force-device-scale-factor=2'] },
     );
     try {
       const { app, window: page } = launched;
+      await page.emulateMedia({ reducedMotion: 'reduce' });
       await app.evaluate(({ BrowserWindow }, { width, height }) => {
         BrowserWindow.getAllWindows()[0]?.setContentSize(width, height);
       }, size);
-      const added = await addProject(launched, project);
-      await approveRecipe(page, added);
-      await createWorkspace(page, added, 'Polish preview toolbar');
-      await waitForPreview(page);
-      await openTerminal(page);
-      await useColorScheme(app, page, theme);
-      await widenTerminal(page);
-      await mkdir(outputDir, { recursive: true });
 
-      await typeInTerminal(page, 'git lg');
-      await waitForTerminal(page, /toolbar \$ git lg[\s\S]+toolbar \$/);
-      await page.waitForTimeout(1000);
-      await capture(app, page, join(outputDir, `workspace-${theme}.png`));
+      const nightjar = await addProject(launched, await makeRepo(home, 'Nightjar'));
+      for (const task of ['Fix blank waveforms', 'Trim import silence', 'Export clip markers']) {
+        await createWorkspace(page, nightjar, task);
+      }
+      const tapeTools = await addProject(launched, await makeRepo(home, 'Tape Tools'));
+      await createWorkspace(page, tapeTools, 'Repair WAV headers');
 
-      await editLikeAnAgent(home);
-      const changes = page.getByRole('tab', { name: /^Changes/ });
-      await changes.click();
-      await expect(changes).toHaveAttribute('aria-selected', 'true');
-      await expect(page.getByText('style.css').first()).toBeVisible({ timeout: 15_000 });
-      await page.waitForTimeout(1000);
-      await capture(app, page, join(outputDir, `changes-${theme}.png`));
+      const settings = await page.evaluate(() =>
+        window.disnodo.settings.set({
+          theme: 'dark',
+          agent: 'claude',
+          appearance: {
+            family: 'catppuccin',
+            accent: 'orange',
+            taskArtwork: 'orrery',
+            density: 'compact',
+            uiFont: 'Source Sans 3',
+            uiSize: 16,
+            monoFont: 'IBM Plex Mono',
+          },
+        }),
+      );
+      expect(settings.ok).toBe(true);
+      await page.reload();
+      await page.getByRole('button', { name: 'New task in Nightjar' }).click();
+      const input = page.getByRole('textbox', { name: 'Prompt' });
+      await input.fill(prompt);
+      await widenSidebar(page);
+      await input.focus();
+      await page.mouse.move(0, 0);
+
+      await expect(input).toHaveCSS('font-family', /Source Sans 3 Variable/);
+      await expect(page.getByRole('button', { name: /Start task/ })).toBeEnabled();
+      await expect(page.locator('canvas[data-artwork="orrery"]')).toHaveAttribute(
+        'data-scheme',
+        'dark',
+      );
+      await page.screenshot({
+        path: '.github/readme/hero.png',
+        animations: 'disabled',
+        caret: 'hide',
+      });
     } finally {
       await launched.close();
-      await rm(home, { recursive: true, force: true });
     }
-  });
-}
+  } finally {
+    await shim.remove();
+    await rm(home, { recursive: true, force: true });
+  }
+});

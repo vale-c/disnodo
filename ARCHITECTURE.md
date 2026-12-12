@@ -10,7 +10,7 @@ Disnodo uses Electron, React, strict TypeScript, Vite and pnpm. xterm.js and nod
 - `src/main` owns windows, preview views and platform facilities. Its IPC handlers stay thin.
 - `src/core` owns projects, workspaces, ports, processes, sessions and durable state. It never imports Electron or React.
 
-The code calls a task a workspace. Identity is a stable ID, never a path or a name. A workspace owns a persistent working directory and may belong to a project. Its sessions are keyed by workspace ID.
+The code calls a task a workspace. A stable workspace ID identifies a working directory and its sessions. The workspace may belong to a project.
 
 ## Invariants
 
@@ -23,9 +23,9 @@ These rules never bend. A change to one needs a test at a real boundary that fai
 
 ## Workspaces
 
-Creating a workspace in a project claims the folder and the branch atomically, adds the worktree, copies the approved untracked files, runs setup and starts the service. A failed creation removes only what it can prove that it made.
+Creating a project workspace claims the folder and branch atomically and adds the worktree. If the project has an approved recipe, Disnodo copies the recipe’s untracked files, runs setup and starts the service. A failed creation removes only what it can prove that it made.
 
-A workspace without a project starts in an empty directory under `tasks/<workspace-id>` in Electron’s user-data folder. Disnodo creates it with owner-only permissions on POSIX and refuses to launch there if it has been replaced by a symlink. This provides a focused starting directory under the same agent permission settings. It is not a sandbox. Archive and restore keep the directory. Forget removes the task and its saved sessions from Disnodo and leaves the directory and its files on disk.
+A workspace without a project starts in an empty directory under `tasks/<workspace-id>` in Electron’s user-data folder. Disnodo creates it with owner-only permissions on POSIX and refuses to launch there if it has been replaced by a symlink. The same agent permissions apply in either kind of task. Archive and restore keep the directory. Forget removes the task and its saved sessions from Disnodo and leaves the directory and its files on disk.
 
 Each service gets a block of 10 ports, with `PORT` first. A hash of the workspace's ID picks the first block to try. Run walks upward from there and wraps around, skipping blocks that another service of this app holds or that have a port in use. Stop releases the block after the process group ends. Run after an exit cleans up the old group and chooses a block again. A probe cannot reserve a port.
 
@@ -53,7 +53,7 @@ stateDiagram-v2
 
 An occupied port only affects which block Run chooses. A process that leaves the service's group can keep listening. Stop signals the service's group, and the next Run skips any block that is still in use.
 
-The preview shows a listener that answers HTTP among the ports that the service's own process group holds, `PORT` first. So a page never belongs to another program, and a service that ignores `PORT` still has a preview. Two alternatives were rejected because both can show another program's page: probing only `PORT`, and parsing the URL that a server prints.
+The preview shows a listener that answers HTTP among the ports that the service's own process group holds, `PORT` first. Process group ownership keeps the preview tied to the task’s service, even when it listens somewhere other than `PORT`.
 
 Two races are accepted. Node has no directory-relative file lookups. So a workspace process that swaps a checked directory for a symlink during a copy can redirect the copy (`src/core/environment/files.ts`). A write that lands between the last check in Files and its replace is lost.
 
@@ -61,9 +61,9 @@ Two races are accepted. Node has no directory-relative file lookups. So a worksp
 
 Every terminal runs in the main process through node-pty. A headless xterm.js mirror in `TerminalSession` keeps the screen, the scrollback and the modes. The mirror restores everything after a window reload, and it answers terminal queries while no window is attached. tmux was evaluated and rejected, because it drops OSC sequences, delays Esc and changes `TERM` for agents.
 
-Quitting ends everything that Disnodo started. Disnodo keeps the work, not the processes. Closing a terminal, archiving its workspace or quitting hangs up the shell. Disnodo then sends `SIGTERM` to everything that the shell started, including what an exited shell left behind. That means the shell's session, and the descendants that left the session, as agents' commands do. Disnodo kills whatever remains after 2 seconds, and a quit waits for closes that are still under way. A program that daemonized out of both, with `setsid -f` or a double fork, no longer belongs to the terminal and keeps running. Codex runs with `--no-daemon` so its commands run as its own children and end with the session.
+Quitting stops managed sessions and services and preserves the work on disk. Closing a terminal, archiving its workspace or quitting hangs up the shell. Disnodo then sends `SIGTERM` to everything that the shell started, including what an exited shell left behind. That means the shell's session, and the descendants that left the session, as agents' commands do. Disnodo kills whatever remains after 2 seconds, and a quit waits for closes that are still under way. A program that daemonized out of both, with `setsid -f` or a double fork, no longer belongs to the terminal and keeps running. Codex runs with `--no-daemon` so its commands run as its own children and end with the session.
 
-If Disnodo is killed outright, nothing in it runs, but the kernel hangs up each terminal. Shells, agents and agents' commands end, so no agent survives to be resumed twice. This was checked with Claude Code 2.1.341 and Codex 0.175.0 on Linux. Jobs that ignore the hangup, through `nohup`, `disown` or a trap, can outlive Disnodo. So can processes in a process group of their own. On macOS, `ps` shows no session IDs, so the process tree and its groups stand in for the session. That path is untested.
+If Disnodo is killed outright, the kernel hangs up each terminal. Jobs that ignore the hangup or run in a separate process group can survive. On macOS, `ps` shows no session IDs, so the process tree and its groups stand in for the session.
 
 The `kept_sessions` table stores what a session still owes the developer: a finished turn, an error, and the ID that its agent resumes by. When Disnodo ends a session, by quitting, by archiving its workspace or by being killed, the session stays listed as not running, under its ID, name and place. **Reopen** runs the agent's own resume command in that same session and sends nothing. Nothing reopens by itself. A reopened agent's launch shell exits with the agent. So a failed resume ends the session with the agent's error on screen, not with a shell in its place. Close and delete drop the session. The agent's own transcript stays where the agent keeps it.
 
@@ -78,3 +78,9 @@ The new-task composer and agent terminal use the same local attachment preparati
 An agent reopens only when it can resume exactly one conversation by ID and fails visibly if that conversation is gone. Claude Code and Grok Build start under an ID that Disnodo gives them. Codex takes no ID at start, so Disnodo reads the ID back from Codex's session files once the conversation begins. Antigravity currently has launch support. Saved sessions from removed providers remain visible as stopped records with their titles and results. Their original rows, preferences and provider-owned transcripts stay on disk.
 
 Agent status comes from OSC 7501, the Program Status Protocol, which Claude Code and Codex write. Any program can write a report. So a report counts only while the launch shell still has its original command line, which Disnodo checks through `/proc` or `ps`. The launch shell is `<shell> -i -c '<agent>; exec <shell>' disnodo-agent`, with `exit` in place of `exec <shell>` when it reopens a conversation. Disnodo keeps other reports as unverified and shows nothing for them. Screen scraping, window titles and idle guesses were rejected, because they read presentation, not intent.
+
+## Distribution
+
+The [release workflow](.github/workflows/release.yml) accepts version tags on `master` and prepares a draft with Linux AppImages, signed and notarized macOS packages, and update metadata. A manual run builds Linux development artifacts. Review the draft assets before publishing. See the workflow for signing and notarization secrets.
+
+**Settings → About** checks for newer releases in packaged AppImage and macOS builds. The GitHub update feed requires a public release repository. Downloads are checked against the feed’s SHA-512 digest, and macOS also checks the app signature. Keep the bundle ID and Developer ID signing identity stable across releases.
