@@ -64,7 +64,7 @@ export class AtomicAppImageUpdater extends AppImageUpdater {
     try {
       replaceAppImage(installer, this.image, sha512);
     } catch (error) {
-      if (error instanceof InvalidAppImageUpdate) await download?.clear();
+      if (error instanceof InvalidAppImageUpdate) await download.clear();
       throw error;
     }
   }
