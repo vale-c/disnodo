@@ -13,9 +13,22 @@ import { originOf } from '@shared/origin';
 /** Answers only the application renderer's main frame, and parses every payload first. */
 export class IpcRouter {
   readonly #trustedOrigin: string;
+  readonly #pending = new Map<symbol, string>();
+  #suspended = false;
 
   constructor(trustedOrigin: string) {
     this.#trustedOrigin = trustedOrigin;
+  }
+
+  hasPendingWork(except: Invoke<[], void>): boolean {
+    return [...this.#pending.values()].some((channel) => channel !== except.channel);
+  }
+
+  suspend(): () => void {
+    this.#suspended = true;
+    return () => {
+      this.#suspended = false;
+    };
   }
 
   handle<Args extends unknown[], Result, Schema extends z.ZodType<Args>>(
@@ -26,9 +39,18 @@ export class IpcRouter {
       sender: WebContents,
     ) => NoInfer<Result> | Promise<NoInfer<Result>>,
   ): void {
-    ipcMain.handle(channel, (event, raw: unknown) => {
+    ipcMain.handle(channel, async (event, raw: unknown) => {
       if (!this.#isTrusted(event)) throw new Error(`Untrusted sender on ${channel}`);
-      return handler(schema.parse(raw), event.sender);
+      if (this.#suspended) throw new Error('Disnodo is restarting.');
+      const result = handler(schema.parse(raw), event.sender);
+      if (!(result instanceof Promise)) return result;
+      const request = Symbol();
+      this.#pending.set(request, channel);
+      try {
+        return await result;
+      } finally {
+        this.#pending.delete(request);
+      }
     });
   }
 
@@ -38,6 +60,7 @@ export class IpcRouter {
     handler: (args: z.output<Schema>, sender: WebContents) => void,
   ): void {
     ipcMain.on(channel, (event, raw: unknown) => {
+      if (this.#suspended) return;
       if (!this.#isTrusted(event)) {
         console.warn(`[ipc] dropped message from untrusted sender on ${channel}`);
         return;

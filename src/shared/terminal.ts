@@ -89,6 +89,15 @@ export type TerminalEvent =
 /** Larger requests are clamped. */
 export const terminalSizeLimits = { minCols: 2, maxCols: 1000, minRows: 1, maxRows: 500 } as const;
 
+export function clampTerminalSize(size: TerminalSize): TerminalSize {
+  const clamp = (value: number, min: number, max: number) =>
+    Math.min(max, Math.max(min, Math.floor(Number.isFinite(value) ? value : min)));
+  return {
+    cols: clamp(size.cols, terminalSizeLimits.minCols, terminalSizeLimits.maxCols),
+    rows: clamp(size.rows, terminalSizeLimits.minRows, terminalSizeLimits.maxRows),
+  };
+}
+
 /** In UTF-16 code units, per consumer. */
 export const flowHighWatermark = 100_000;
 export const flowLowWatermark = 5_000;

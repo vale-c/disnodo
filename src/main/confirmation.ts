@@ -17,6 +17,44 @@ export function messageBox(contents: WebContents | undefined, options: MessageBo
   return window ? dialog.showMessageBox(window, options) : dialog.showMessageBox(options);
 }
 
+export async function confirmUpdateRestart(
+  contents: WebContents | undefined,
+  {
+    jobs,
+    unsaved,
+    pending,
+  }: {
+    readonly jobs: readonly string[];
+    readonly unsaved: readonly string[];
+    readonly pending: boolean;
+  },
+): Promise<boolean> {
+  if (jobs.length > 0 || unsaved.length > 0 || pending) {
+    await messageBox(contents, {
+      type: 'warning',
+      message: 'Finish your work before restarting Disnodo.',
+      detail: [
+        ...(jobs.length ? [`End these running jobs: ${listOf(jobs)}.`] : []),
+        ...(unsaved.length ? [`Save your edits to ${listOf(unsaved)}.`] : []),
+        ...(pending ? ['Wait for the current operation to finish.'] : []),
+      ].join('\n\n'),
+      buttons: ['OK'],
+      noLink: true,
+    });
+    return false;
+  }
+  const { response } = await messageBox(contents, {
+    type: 'question',
+    message: 'Restart Disnodo?',
+    detail: 'Disnodo will close and reopen to install the update.',
+    buttons: ['Restart', 'Cancel'],
+    defaultId: 1,
+    cancelId: 1,
+    noLink: true,
+  });
+  return response === 0;
+}
+
 export async function confirmEnding(
   contents: WebContents | undefined,
   ending: Ending,

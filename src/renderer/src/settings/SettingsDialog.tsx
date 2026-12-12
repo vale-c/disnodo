@@ -17,6 +17,7 @@ import { useColorScheme, useFontFallback } from '../theme';
 import { IconButton } from '../ui/IconButton';
 import { Select } from '../ui/Select';
 import { AgentList } from './AgentList';
+import { AboutRows } from './AppUpdates';
 import { Row, Segmented } from './controls';
 import styles from './SettingsDialog.module.css';
 
@@ -32,10 +33,6 @@ interface SettingsDialogProps {
 }
 
 const themeNames: Record<Theme, string> = { system: 'System', light: 'Light', dark: 'Dark' };
-
-const buildName = __DISNODO_BUILD__.version.endsWith(__DISNODO_BUILD__.commit)
-  ? __DISNODO_BUILD__.version
-  : `${__DISNODO_BUILD__.version} (${__DISNODO_BUILD__.commit})`;
 
 export function SettingsDialog(props: SettingsDialogProps) {
   const { settings, agents } = props;
@@ -108,9 +105,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
               </Row>
             </Section>
             <Section title="About">
-              <Row label="Version" hint="Include it when you report a problem.">
-                <span className={styles.version}>{buildName}</span>
-              </Row>
+              <AboutRows />
             </Section>
           </div>
         </Dialog.Popup>

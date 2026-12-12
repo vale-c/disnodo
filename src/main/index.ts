@@ -27,6 +27,7 @@ import { registerPreviewBridge } from './preview-bridge';
 import { installQuitFlow } from './quit';
 import { applyAppSessionPolicy, applyGlobalWebContentsPolicy } from './security';
 import { registerTerminalBridge, type TerminalLauncher } from './terminal-bridge';
+import { registerUpdateBridge } from './update-bridge';
 import { registerUsageBridge } from './usage-bridge';
 import { rememberPlace, savedPlace } from './window-place';
 import { registerWorkspaceBridge } from './workspace-bridge';
@@ -161,8 +162,10 @@ if (!app.requestSingleInstanceLock()) {
   let manager: WorkspaceManager | undefined;
   let stopUsage: (() => Promise<void>) | undefined;
   let unsavedFiles: readonly string[] = [];
-  const { guardWindow } = installQuitFlow({
+  const { guardWindow, canOpenWindow, restartForUpdate } = installQuitFlow({
     runningJobs: async () => (await terminals?.runningJobs()) ?? [],
+    jobsEndingOnRestart: () =>
+      terminals?.list().flatMap(({ id }) => terminals?.get(id)?.jobEndingOnShutdown() ?? []) ?? [],
     unsavedFiles: () => unsavedFiles,
     forgetUnsaved: () => {
       unsavedFiles = [];
@@ -284,6 +287,7 @@ if (!app.requestSingleInstanceLock()) {
     const openWindow = () => {
       openMainWindow(guardWindow, preferences, previewTarget());
     };
+    registerUpdateBridge(router, restartForUpdate, openWindow);
     void workspaces.refresh().catch((error: unknown) => {
       console.error('[workspace] checking saved workspaces failed', error);
     });
@@ -294,7 +298,7 @@ if (!app.requestSingleInstanceLock()) {
     openWindow();
 
     app.on('activate', () => {
-      if (!mainWindow) openWindow();
+      if (!mainWindow && canOpenWindow()) openWindow();
     });
   });
 
