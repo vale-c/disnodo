@@ -85,10 +85,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
               />
             </Section>
             <Section title="Notifications">
-              <NotificationRows
-                settings={settings.notify}
-                onChange={(notify) => props.onChange({ notify })}
-              />
+              <NotificationRows settings={settings.notify} onChange={props.onChange} />
             </Section>
             <Section title="About">
               <AboutRows />
