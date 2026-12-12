@@ -1,6 +1,5 @@
-import { createHash, randomUUID } from 'node:crypto';
-import { createReadStream } from 'node:fs';
-import { lstat, readlink, realpath, rmdir, stat } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { realpath, rmdir, stat } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { homedir } from 'node:os';
 import type { DatabaseSync } from 'node:sqlite';
@@ -66,17 +65,19 @@ import {
   listBranches,
   listRemoteBranches,
   listWorktrees,
-  type WorktreeEntry,
 } from '../git/git';
 import { childEnvironment } from '../process/environment';
 import { inTransaction } from '../storage/database';
 import { Catalog, type ProjectRecord, type WorkspaceRecord } from './catalog';
 import { WorkspaceError } from './errors';
+import { worktreeEntry, changeState } from './removal';
+import { createStandalone, standaloneFolder } from './standalone';
 import { currentBase, observeCheckouts, resolveRepository } from './repository';
 
 export interface WorkspaceManagerOptions {
   readonly db: DatabaseSync;
   readonly workspacesRoot: string;
+  readonly standaloneRoot: string;
   readonly environment: Promise<NodeJS.ProcessEnv>;
   readonly home?: string;
 }
@@ -266,7 +267,7 @@ export class WorkspaceManager {
   }
 
   async workspaces(): Promise<WorkspaceInfo[]> {
-    const fingerprints = new Map<ProjectId, string | null>();
+    const fingerprints = new Map<ProjectId | null, string | null>();
     for (const project of this.#catalog.projects()) {
       const recipe = await this.#approvedRecipe(project).catch(() => undefined);
       fingerprints.set(
@@ -380,7 +381,15 @@ export class WorkspaceManager {
    * A failed step undoes the steps before it. A name, branch or folder Disnodo made up is numbered
    * past taken ones; one the user chose is used exactly or refused. The folder follows the branch.
    */
-  async createWorkspace(projectId: ProjectId, request: WorkspaceRequest): Promise<WorkspaceInfo> {
+  async createWorkspace(
+    projectId: ProjectId | null,
+    request: WorkspaceRequest,
+  ): Promise<WorkspaceInfo> {
+    if (projectId === null) {
+      const record = createStandalone(this.#options.standaloneRoot, this.#catalog, request);
+      this.#emitChange();
+      return this.#workspaceInfo(record, null);
+    }
     const project = this.#project(projectId);
     const name = request.name.trim();
     const named = request.named ?? true;
@@ -472,7 +481,11 @@ export class WorkspaceManager {
     if (trimmed === record.name && record.named) return;
     if (trimmed === '') throw new WorkspaceError(nameRefusals.empty);
     if (!this.#catalog.renameWorkspace(id, trimmed)) {
-      throw new WorkspaceError(nameRefusals.taken(this.#project(record.projectId).name, trimmed));
+      throw new WorkspaceError(
+        record.projectId === null
+          ? `A task named ${trimmed} already exists without a project.`
+          : nameRefusals.taken(this.#project(record.projectId).name, trimmed),
+      );
     }
     this.#emitChange();
   }
@@ -536,22 +549,22 @@ export class WorkspaceManager {
   }
 
   /** Removes nothing but the workspace's own folder, if empty. */
-  async forget(id: WorkspaceId, beforeRemoval?: () => void): Promise<void> {
+  async forget(id: WorkspaceId, beforeRemoval?: () => void | Promise<void>): Promise<void> {
     const record = this.#record(id);
     const checkout = this.#checkouts.get(id) ?? { kind: 'unknown' };
-    if (checkout.kind === 'ready') {
+    if (record.projectId !== null && checkout.kind === 'ready') {
       throw new WorkspaceError(`${record.name} still has its checkout; archive it instead.`);
     }
-    if (!isForgettable(checkout)) {
+    if (record.projectId !== null && !isForgettable(checkout)) {
       throw new WorkspaceError(
         `Disnodo could not check ${record.name}'s folder yet, so it cannot tell whether forgetting it is safe.`,
       );
     }
     await this.#closingAs(id, 'forgotten', async () => {
       await this.stop(id);
-      beforeRemoval?.();
+      await beforeRemoval?.();
       this.#environments.delete(id);
-      await rmdir(record.path).catch(() => undefined);
+      if (record.projectId !== null) await rmdir(record.path).catch(() => undefined);
       this.#catalog.deleteWorkspace(id);
       this.#checkouts.delete(id);
       this.#emitChange();
@@ -560,8 +573,11 @@ export class WorkspaceManager {
 
   async removal(id: WorkspaceId): Promise<Omit<Removal, 'jobs'>> {
     const { record, project } = this.#deletable(id);
-    const entry = await this.#worktreeEntry(record, project);
-    return { ...(await this.#changeState(record.path)), locked: entry.locked ?? null };
+    const entry = await worktreeEntry(record, project, await this.#gitEnv);
+    return {
+      ...(await changeState(record.path, await this.#gitEnv)),
+      locked: entry.locked ?? null,
+    };
   }
 
   /** Dirty work is deleted only when `discard` matches the fingerprint of the changes the user saw. */
@@ -572,13 +588,13 @@ export class WorkspaceManager {
   ): Promise<void> {
     const { record, project } = this.#deletable(id);
     await this.#closingAs(id, 'deleted', async () => {
-      const entry = await this.#worktreeEntry(record, project);
+      const entry = await worktreeEntry(record, project, await this.#gitEnv);
       if (entry.locked !== undefined) {
         throw new WorkspaceError(
           `Git has ${record.name}'s worktree locked${entry.locked ? `: ${entry.locked}` : ''}. Unlock it with git worktree unlock, then delete it again.`,
         );
       }
-      const seen = await this.#changeState(record.path);
+      const seen = await changeState(record.path, await this.#gitEnv);
       if (seen.changes.length > 0 && discard === null) {
         throw new WorkspaceError(
           `${record.name} has uncommitted changes, so it was not deleted: ${seen.changes.join(', ')}.`,
@@ -592,7 +608,7 @@ export class WorkspaceManager {
       await this.stop(id);
       this.#environments.delete(id);
       // The stopped programs may have written more since the user looked.
-      const { changes, fingerprint } = await this.#changeState(record.path);
+      const { changes, fingerprint } = await changeState(record.path, await this.#gitEnv);
       if (fingerprint !== seen.fingerprint) throw movedOn;
       // The one force: only the changes the user was shown and chose to lose.
       // eslint-disable-next-line no-restricted-syntax
@@ -615,47 +631,12 @@ export class WorkspaceManager {
 
   #deletable(id: WorkspaceId): { record: WorkspaceRecord; project: ProjectRecord } {
     const record = this.#record(id);
-    if (this.#checkouts.get(id)?.kind !== 'ready') {
+    if (record.projectId === null || this.#checkouts.get(id)?.kind !== 'ready') {
       throw new WorkspaceError(
         `${record.name} has no checkout to delete. ${forgetting({ name: record.name, archived: record.archivedAt !== null })} instead.`,
       );
     }
     return { record, project: this.#project(record.projectId) };
-  }
-
-  /** Deletion acts on no folder Git does not list. */
-  async #worktreeEntry(record: WorkspaceRecord, project: ProjectRecord): Promise<WorktreeEntry> {
-    const worktrees = await listWorktrees(project.root, await this.#gitEnv);
-    const path = await realpath(record.path);
-    const entry = worktrees.find((found) => found.path === path);
-    if (!entry || entry.path === project.root) {
-      throw new WorkspaceError(
-        `Git does not list ${record.path} as a worktree of ${project.name}, so Disnodo will not delete it.`,
-      );
-    }
-    return entry;
-  }
-
-  /** Fingerprinted with file contents so a further edit shows. */
-  async #changeState(path: string): Promise<{ changes: string[]; fingerprint: string }> {
-    const output = await git(['status', '--porcelain=v1', '-z', '--untracked-files=all'], {
-      cwd: path,
-      env: await this.#gitEnv,
-    });
-    const changes: string[] = [];
-    const fields = output.split('\0');
-    for (let index = 0; index < fields.length; index++) {
-      const field = fields[index] ?? '';
-      if (field === '') continue;
-      changes.push(field);
-      // A rename or copy is followed by the path it came from.
-      if (field.startsWith('R') || field.startsWith('C')) index++;
-    }
-    const hash = createHash('sha256');
-    for (const change of changes) {
-      hash.update(`${change}\0${await contentFingerprint(join(path, change.slice(3)))}\0`);
-    }
-    return { changes, fingerprint: hash.digest('hex') };
   }
 
   async #commit(ref: string, cwd: string, env: NodeJS.ProcessEnv): Promise<string> {
@@ -738,7 +719,13 @@ export class WorkspaceManager {
     const byProject = new Map<ProjectId, { id: WorkspaceId; branch: string }[]>();
     for (const record of this.#catalog.workspaces()) {
       const checkout = this.#checkouts.get(record.id);
-      if (record.archivedAt !== null || checkout?.kind !== 'ready' || !checkout.branch) continue;
+      if (
+        record.projectId === null ||
+        record.archivedAt !== null ||
+        checkout?.kind !== 'ready' ||
+        !checkout.branch
+      )
+        continue;
       const list = byProject.get(record.projectId) ?? [];
       list.push({ id: record.id, branch: checkout.branch });
       byProject.set(record.projectId, list);
@@ -768,12 +755,18 @@ export class WorkspaceManager {
   }
 
   checkoutPath(id: WorkspaceId): string {
+    if (this.#record(id).projectId === null) throw new WorkspaceError('This task has no project.');
+    return this.taskPath(id);
+  }
+
+  taskPath(id: WorkspaceId): string {
     const record = this.#record(id);
     if (record.archivedAt !== null) throw new WorkspaceError(`${record.name} is archived.`);
     const closing = this.#closing.get(id);
     if (closing) throw new WorkspaceError(`${record.name} is being ${closing}.`);
-    if (this.#checkouts.get(id)?.kind !== 'ready') {
-      throw new WorkspaceError(`${record.name} has no checkout at ${record.path}.`);
+    if (this.#folderState(record).kind !== 'ready') {
+      const folder = record.projectId === null ? 'task folder' : 'checkout';
+      throw new WorkspaceError(`${record.name} has no ${folder} at ${record.path}.`);
     }
     return record.path;
   }
@@ -798,8 +791,7 @@ export class WorkspaceManager {
   async #environment(id: WorkspaceId): Promise<WorkspaceEnvironment> {
     const existing = this.#environments.get(id);
     if (existing) return existing;
-    const record = this.#record(id);
-    const project = this.#project(record.projectId);
+    const { record, project } = this.#active(id);
     const baseEnv = await this.#commandEnv;
     // Another call may have created it meanwhile.
     const raced = this.#environments.get(id);
@@ -902,11 +894,17 @@ export class WorkspaceManager {
       path: record.path,
       displayPath: displayPath(record.path, this.#options.home),
       archived: record.archivedAt !== null,
-      checkout: this.#checkouts.get(record.id) ?? { kind: 'unknown' },
+      checkout: this.#folderState(record),
       ports: this.#environments.get(record.id)?.ports ?? preferredPorts(record.id),
       prepared: setupFingerprint !== null && record.setupFingerprint === setupFingerprint,
       environment: this.environmentState(record.id),
     };
+  }
+
+  #folderState(record: WorkspaceRecord): CheckoutState {
+    return record.projectId === null
+      ? standaloneFolder(this.#options.standaloneRoot, record)
+      : (this.#checkouts.get(record.id) ?? { kind: 'unknown' });
   }
 
   #project(id: ProjectId): ProjectRecord {
@@ -921,9 +919,10 @@ export class WorkspaceManager {
     return record;
   }
 
-  #active(id: WorkspaceId): { record: WorkspaceRecord; project: ProjectRecord } {
-    this.checkoutPath(id);
+  #active(id: WorkspaceId) {
     const record = this.#record(id);
+    if (record.projectId === null) throw new WorkspaceError('This task has no project.');
+    this.taskPath(id);
     return { record, project: this.#project(record.projectId) };
   }
 
@@ -941,16 +940,6 @@ function isGone(folder: string): Promise<boolean> {
       'code' in error &&
       (error.code === 'ENOENT' || error.code === 'ENOTDIR'),
   );
-}
-
-async function contentFingerprint(path: string): Promise<string> {
-  const stats = await lstat(path).catch(() => null);
-  if (!stats) return 'missing';
-  if (stats.isSymbolicLink()) return `link ${await readlink(path)}`;
-  if (!stats.isFile()) return `other ${stats.mode}`;
-  const hash = createHash('sha256');
-  for await (const chunk of createReadStream(path)) hash.update(chunk as Buffer);
-  return `file ${stats.mode} ${hash.digest('hex')}`;
 }
 
 function errorMessage(error: unknown): string {

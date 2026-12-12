@@ -194,7 +194,12 @@ if (!app.requestSingleInstanceLock()) {
       keptSessions: new KeptSessions(db),
     });
     terminals = host;
-    const workspaces = new WorkspaceManager({ db, workspacesRoot, environment });
+    const workspaces = new WorkspaceManager({
+      db,
+      workspacesRoot,
+      standaloneRoot: join(app.getPath('userData'), 'tasks'),
+      environment,
+    });
     manager = workspaces;
     registerAppProtocol();
     applyAppSessionPolicy(rendererOrigin);
@@ -231,7 +236,7 @@ if (!app.requestSingleInstanceLock()) {
       ) {
         throw new WorkspaceError(`${agentName(agent)} is no longer available.`);
       }
-      const cwd = workspaces.checkoutPath(workspaceId);
+      const cwd = workspaces.taskPath(workspaceId);
       const shell = defaultShell(baseEnv, process.platform);
       // An agent that takes its session id from us starts under one, to be resumed by it.
       const assigns = agent !== undefined && agentProvider(agent).resume?.assign !== undefined;
@@ -279,7 +284,7 @@ if (!app.requestSingleInstanceLock()) {
       launch,
       attachmentBridge,
       async (source) => {
-        workspaces.checkoutPath(source.workspaceId);
+        workspaces.taskPath(source.workspaceId);
         return handoffNote(source, await environment);
       },
     );

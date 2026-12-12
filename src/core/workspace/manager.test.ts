@@ -3,48 +3,14 @@ import { chmod, mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
-import { afterEach, describe, expect, it } from 'vitest';
-import type { WorkspaceId, WorkspaceInfo } from '@shared/workspace';
-import { createFixture, fixtureRecipe, gitEnv, listen, type Fixture } from '../environment/fixture';
+import { describe, expect, it } from 'vitest';
+import type { WorkspaceId } from '@shared/workspace';
+import { createFixture, fixtureRecipe, gitEnv, listen } from '../environment/fixture';
 import { isPortFree } from '../environment/ports';
 import { recipePath } from '../environment/recipe';
 import { git } from '../git/git';
-import { openDatabase } from '../storage/database';
-import { WorkspaceManager, type WorkspaceManagerOptions } from './manager';
-
-const cleanups: (() => unknown)[] = [];
-afterEach(async () => {
-  for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
-});
-
-type Overrides = Partial<Omit<WorkspaceManagerOptions, 'db'>>;
-
-async function setUp(database = ':memory:', overrides: Overrides = {}) {
-  const fixture = await createFixture();
-  cleanups.push(() => fixture.remove());
-  return { fixture, ...open(fixture, database, overrides) };
-}
-
-function open(fixture: Fixture, database: string, overrides: Overrides = {}) {
-  const db = openDatabase(database);
-  const manager = new WorkspaceManager({
-    db,
-    workspacesRoot: join(fixture.root, 'workspaces'),
-    environment: Promise.resolve(gitEnv),
-    ...overrides,
-  });
-  cleanups.push(async () => {
-    await manager.shutdown();
-    db.close();
-  });
-  return { db, manager };
-}
-
-async function workspace(manager: WorkspaceManager, id: WorkspaceId): Promise<WorkspaceInfo> {
-  const found = (await manager.workspaces()).find((info) => info.id === id);
-  if (!found) throw new Error(`No workspace ${id}`);
-  return found;
-}
+import type { WorkspaceManager } from './manager';
+import { cleanups, open, setUp, workspace } from './manager.fixture';
 
 const waitFor = (manager: WorkspaceManager, id: WorkspaceId, match: object) =>
   expect

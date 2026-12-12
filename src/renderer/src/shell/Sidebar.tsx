@@ -23,6 +23,7 @@ import type { Selection } from '../workspace/selection';
 import { slotOf, slotOrder } from '../workspace/slots';
 import { needMarks, topNeed, type WorkspaceRow } from '../workspace/workspace-row';
 import styles from './Sidebar.module.css';
+import { PullRequestMark } from './PullRequestMark';
 import { SidebarFooter } from './SidebarFooter';
 import type { RenameEnding, RenameTarget } from './useRename';
 import type { MenuEnding, RowMenus } from './useRowMenu';
@@ -42,6 +43,7 @@ interface SidebarProps {
   readonly actions: RowActions;
   readonly menus: RowMenus;
   readonly rename: RowRename;
+  readonly onNewTask: () => void;
   readonly onAddProject: () => void;
   readonly onOpenPalette: () => void;
   readonly onOpenSettings: () => void;
@@ -109,7 +111,10 @@ export function Sidebar(props: SidebarProps) {
   return (
     <aside className={`${styles.sidebar} panel-card`}>
       <header className={styles.header}>
-        <h2 className={styles.headerTitle}>Projects</h2>
+        <h2 className={styles.headerTitle}>Tasks</h2>
+        <IconButton label="New task" onClick={props.onNewTask}>
+          <Plus />
+        </IconButton>
         <IconButton label="Search tasks and commands" shortcut={shortcut} onClick={onOpenPalette}>
           <Search />
         </IconButton>
@@ -119,34 +124,46 @@ export function Sidebar(props: SidebarProps) {
       </header>
 
       <nav className={styles.tree} aria-label="Tasks">
-        {projects.map((project) => {
-          const active = order.filter((workspace) => workspace.projectId === project.id);
+        {[...projects, null].map((project) => {
+          const projectId = project?.id ?? null;
+          const active = order.filter((workspace) => workspace.projectId === projectId);
           const archived = workspaces.filter(
-            (workspace) => workspace.projectId === project.id && workspace.archived,
+            (workspace) => workspace.projectId === projectId && workspace.archived,
           );
-          const actions = props.actions.project(project);
+          if (!project && active.length === 0 && archived.length === 0) return null;
+          const actions = project ? props.actions.project(project) : [];
           const add = pick(actions, 'new-workspace');
           return (
-            <section key={project.id} className={styles.project} aria-label={project.name}>
-              <RowMenu
-                label={`Actions for ${project.name}`}
-                actions={actions}
-                {...menuOf(props, `project:${project.id}`)}
-                row={<div className={styles.projectRow} />}
-              >
-                <h3 className={styles.projectName} title={project.displayRoot}>
-                  {project.name}
-                </h3>
-                {add && (
-                  <IconButton
-                    className={styles.projectAction}
-                    label={`New task in ${project.name}`}
-                    onClick={add.run}
-                  >
-                    <Plus />
-                  </IconButton>
-                )}
-              </RowMenu>
+            <section
+              key={projectId ?? 'none'}
+              className={styles.project}
+              aria-label={project?.name ?? 'No project'}
+            >
+              {project ? (
+                <RowMenu
+                  label={`Actions for ${project.name}`}
+                  actions={actions}
+                  {...menuOf(props, `project:${project.id}`)}
+                  row={<div className={styles.projectRow} />}
+                >
+                  <h3 className={styles.projectName} title={project.displayRoot}>
+                    {project.name}
+                  </h3>
+                  {add && (
+                    <IconButton
+                      className={styles.projectAction}
+                      label={`New task in ${project.name}`}
+                      onClick={add.run}
+                    >
+                      <Plus />
+                    </IconButton>
+                  )}
+                </RowMenu>
+              ) : (
+                <div className={styles.projectRow}>
+                  <h3 className={styles.projectName}>No project</h3>
+                </div>
+              )}
               <ul className={styles.list}>
                 {active.map((workspace) => item(workspace, slotOf(order, workspace.id)))}
               </ul>
@@ -440,42 +457,5 @@ function TopNeed({ need }: { readonly need: Need }) {
         {fact}
       </span>
     </>
-  );
-}
-
-const stageMarks = {
-  open: '',
-  pending: ' …',
-  blocked: ' ✕',
-  ready: ' ✓',
-  merged: ' merged',
-  closed: ' closed',
-} as const;
-
-function PullRequestMark({ pr }: { readonly pr: PullRequestInfo }) {
-  const stage =
-    pr.state !== 'open'
-      ? pr.state
-      : pr.checks === 'failing' || pr.review === 'changes requested'
-        ? 'blocked'
-        : pr.checks === 'pending'
-          ? 'pending'
-          : pr.review === 'approved' && pr.checks !== 'none'
-            ? 'ready'
-            : 'open';
-  const facts = [
-    pr.draft ? 'draft' : pr.state,
-    pr.state === 'open' && pr.checks !== 'none' ? `checks ${pr.checks}` : null,
-    pr.state === 'open' ? pr.review : null,
-  ].filter(Boolean);
-  return (
-    <span
-      className={styles.pullRequest}
-      data-stage={stage}
-      title={`#${pr.number}: ${facts.join(', ')}`}
-    >
-      #{pr.number}
-      {stageMarks[stage]}
-    </span>
   );
 }

@@ -38,7 +38,6 @@ import { TerminalPane } from './shell/TerminalPane';
 import { useRename, type RenameTarget } from './shell/useRename';
 import { useRowMenu } from './shell/useRowMenu';
 import { returnKeyboard } from './shell/return-keyboard';
-import { Welcome } from './shell/Welcome';
 import { AddProject } from './shell/AddProject';
 import { SettingsDialog } from './settings/SettingsDialog';
 import { useSettings } from './settings/useSettings';
@@ -168,12 +167,13 @@ export function App() {
   const order = slotOrder(projects, workspaces);
   const selection = resolveSelection(chosen, projects, workspaces);
   const workspace =
-    selection?.kind === 'workspace'
+    selection.kind === 'workspace'
       ? workspaces.find((candidate) => candidate.id === selection.id)
       : undefined;
-  const projectId = selection?.kind === 'new' ? selection.projectId : workspace?.projectId;
+  const projectId = selection.kind === 'new' ? selection.projectId : workspace?.projectId;
   const project = projects.find((candidate) => candidate.id === projectId);
   const usable = workspace && !workspace.archived && workspace.checkout.kind === 'ready';
+  const hasDock = usable && workspace.projectId !== null;
   const workspaceSessions = workspace
     ? allSessions.filter((session) => session.workspaceId === workspace.id)
     : [];
@@ -189,7 +189,7 @@ export function App() {
     Boolean(catalog),
   );
   const taskDock = workspace && docks[workspace.id];
-  const dockShown = Boolean(usable && taskDock?.open);
+  const dockShown = Boolean(hasDock && taskDock?.open);
   const dockTab = panelTabs.find((tab) => tab === taskDock?.tab) ?? (page ? 'preview' : 'changes');
   const runView = taskDock?.view ?? 'page';
   const showDockTab = (tab: PanelTab) => {
@@ -203,7 +203,7 @@ export function App() {
     api.preview.show(shownWorkspace);
   }, [api, shownWorkspace]);
 
-  const laidOut = projects.length > 0;
+  const laidOut = Boolean(catalog);
   const dockSized = useRef(false);
   useLayoutEffect(() => {
     const dock = previewRef.current;
@@ -266,8 +266,8 @@ export function App() {
     focusTerminal();
   };
 
-  const newWorkspace = (id: ProjectId | undefined = project?.id ?? projects[0]?.id) => {
-    if (id) choose({ kind: 'new', projectId: id });
+  const newWorkspace = (id: ProjectId | null = projectId ?? null) => {
+    choose({ kind: 'new', projectId: id });
   };
 
   const selectSession = (id: TerminalSessionId) => {
@@ -359,9 +359,9 @@ export function App() {
     if (next) selectSession(next.id);
   };
 
-  const [addingProject, setAddingProject] = useState<false | 'any' | 'clone' | 'new'>(false);
+  const [addingProject, setAddingProject] = useState(false);
   const addProject = () => {
-    setAddingProject('any');
+    setAddingProject(true);
   };
   const added = async (added: ProjectInfo) => {
     const { workspaces: current } = await refresh();
@@ -380,7 +380,7 @@ export function App() {
     latestSelectWorkspace.current = selectWorkspace;
   });
   const isOnScreen = (id: WorkspaceId | undefined) =>
-    onScreen.current?.kind === 'workspace' && onScreen.current.id === id;
+    onScreen.current.kind === 'workspace' && onScreen.current.id === id;
 
   const feedback = useAgentFeedback(workspaceSessions, activeId, setNotice, (target) => {
     if (isOnScreen(target.workspaceId)) selectSession(target.id);
@@ -389,7 +389,7 @@ export function App() {
   const created = async (made: WorkspaceInfo, waited: boolean, task: Task | undefined) => {
     await refresh();
     const now = onScreen.current;
-    const shown = waited && now?.kind === 'new' && now.projectId === made.projectId;
+    const shown = waited && now.kind === 'new' && now.projectId === made.projectId;
     if (shown) selectWorkspace(made.id);
     // The task was asked for, so its agent starts even if the form was left meanwhile.
     if (!task) return true;
@@ -419,7 +419,7 @@ export function App() {
       return;
     }
     const fallback = resolveSelection(undefined, projects, workspaces);
-    if (fallback) choose(fallback);
+    choose(fallback);
     focusTerminal();
   };
 
@@ -571,9 +571,11 @@ export function App() {
       case 'copy-path':
         await copy(target.path, `the path of ${name}`);
         break;
-      case 'copy-branch':
-        await copy(currentBranch(target), `the branch name of ${name}`);
+      case 'copy-branch': {
+        const branch = currentBranch(target);
+        if (branch !== null) await copy(branch, `the branch name of ${name}`);
         break;
+      }
       case 'archive':
         // False when the user kept the jobs that archiving would have ended.
         if (await attempt(api.workspaces.archive(id))) {
@@ -613,7 +615,7 @@ export function App() {
     },
     'workspace.new': {
       title: 'New task',
-      offered: projects.length > 0,
+      offered: true,
       run: () => {
         newWorkspace();
       },
@@ -668,9 +670,9 @@ export function App() {
     },
     'preview.toggle': {
       title: 'Toggle dock',
-      offered: true,
+      offered: hasDock,
       run: () => {
-        if (!usable) return;
+        if (!hasDock) return;
         if (dockShown) hideDock();
         else showDockTab(dockTab);
       },
@@ -700,9 +702,9 @@ export function App() {
     },
     'changes.toggle': {
       title: 'Show changes',
-      offered: true,
+      offered: hasDock,
       run: () => {
-        if (usable) toggleDockTab('changes');
+        if (hasDock) toggleDockTab('changes');
       },
     },
     'settings.open': {
@@ -855,7 +857,7 @@ export function App() {
         },
       })),
     { id: 'usage.open', title: 'Usage', run: openUsage },
-    ...contextual(startInBackground, selection?.kind === 'new' && project && hasOtherWork, () => {
+    ...contextual(startInBackground, selection.kind === 'new' && hasOtherWork, () => {
       setBackgroundRequest((request) => request + 1);
     }),
     ...agents.flatMap((agent) =>
@@ -872,13 +874,13 @@ export function App() {
     ...(project ? rowActions.project(project) : [])
       .filter(({ id }) => id === 'forget')
       .map(({ id, title, run: act }) => ({ id: `project.${id}`, title, run: act })),
-    ...contextual('Show files', usable, () => {
+    ...contextual('Show files', hasDock, () => {
       toggleDockTab('files');
     }),
-    ...contextual('Show browser', usable, () => {
+    ...contextual('Show browser', hasDock, () => {
       toggleDockTab('preview');
     }),
-    ...contextual('Open an address in the browser', usable, () => {
+    ...contextual('Open an address in the browser', hasDock, () => {
       showBrowser('page');
       setFocusAddress(true);
     }),
@@ -927,14 +929,11 @@ export function App() {
 
   const addDialog = (
     <AddProject
-      open={addingProject !== false}
-      start={addingProject === false || addingProject === 'any' ? undefined : addingProject}
+      open={addingProject}
       onClose={() => {
         setAddingProject(false);
       }}
       onAdded={(project) => {
-        // Closed now, not on the dialog's close event: the first project swaps the welcome
-        // screen for the app, and a picker mounted there must not open again.
         setAddingProject(false);
         void added(project);
       }}
@@ -950,32 +949,6 @@ export function App() {
   );
 
   if (!catalog) return null;
-  if (projects.length === 0) {
-    return (
-      <>
-        <Welcome
-          notice={notice}
-          agents={agents}
-          onOpenFolder={() => {
-            void (async () => {
-              const project = await attempt(api.workspaces.addProject());
-              if (project) void added(project);
-            })();
-          }}
-          onClone={() => {
-            setAddingProject('clone');
-          }}
-          onCreate={() => {
-            setAddingProject('new');
-          }}
-        />
-        {palette}
-        {addDialog}
-        {usageDialog}
-      </>
-    );
-  }
-
   return (
     <div className={styles.app}>
       <Group
@@ -984,7 +957,7 @@ export function App() {
         defaultLayout={layout.defaultLayout}
         onLayoutChanged={(sizes, meta) => {
           layout.onLayoutChanged(sizes, meta);
-          if (!usable || !meta.isUserInteraction) return;
+          if (!hasDock || !meta.isUserInteraction) return;
           const open = (sizes['preview-panel'] ?? 0) > 0;
           if (open !== dockShown) updateDock(workspace.id, { open, tab: dockTab });
         }}
@@ -1021,6 +994,9 @@ export function App() {
               commit: commitRename,
               end: renaming.end,
             }}
+            onNewTask={() => {
+              newWorkspace(null);
+            }}
             onAddProject={addProject}
             onOpenPalette={() => {
               setPaletteOpen(true);
@@ -1044,7 +1020,7 @@ export function App() {
             onFocusTerminal={focusTerminal}
             onOpenLink={(address) => void openLink(address)}
             sidebarCollapsed={sidebarCollapsed}
-            previewCollapsed={Boolean(usable) && !dockShown}
+            previewCollapsed={Boolean(hasDock) && !dockShown}
             dockHint={{
               changes: (workspace && changeSummaries[workspace.id]?.fileCount) ?? 0,
               page: Boolean(page),
@@ -1100,13 +1076,13 @@ export function App() {
                   onForget={() => void actOn(workspace, 'forget')}
                 />
               </PastSessionNote>
-            ) : selection?.kind === 'new' && project ? (
+            ) : selection.kind === 'new' ? (
               <NewWorkspace
-                key={project.id}
+                key={selection.projectId ?? 'none'}
                 project={project}
                 projects={projects}
                 onProjectChange={newWorkspace}
-                workspaces={workspaces.filter((each) => each.projectId === project.id)}
+                workspaces={workspaces.filter((each) => each.projectId === selection.projectId)}
                 onGoTo={visitWorkspace}
                 agents={agents}
                 defaultAgent={defaultAgent?.id}
@@ -1160,7 +1136,7 @@ export function App() {
           )}
         </Panel>
         {/* Nothing to drag open beside a workspace that cannot use the dock. */}
-        <Separator className={styles.separator} disabled={!usable} />
+        <Separator className={styles.separator} disabled={!hasDock} />
         <Panel
           id="preview-panel"
           style={panelStyle}
@@ -1171,7 +1147,7 @@ export function App() {
           minSize={280}
           collapsible
         >
-          {usable && (
+          {hasDock && (
             <RunPane
               key={workspace.id}
               project={project}

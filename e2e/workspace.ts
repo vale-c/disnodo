@@ -154,7 +154,7 @@ export async function launchWorkspace(
       repo,
       project,
       workspace,
-      worktree: join(app.userDataDir, 'workspaces', project.name, workspace.branch),
+      worktree: workspace.path,
       shim,
       async close() {
         try {

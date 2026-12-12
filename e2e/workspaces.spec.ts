@@ -44,8 +44,6 @@ const environmentOf = async (page: Page, name: string) =>
   (await workspaces(page)).find((workspace) => workspace.name === name)?.environment;
 const previewTarget = async (page: Page) =>
   (await page.evaluate(() => window.disnodo.preview.state()))?.target ?? null;
-const worktreeOf = (launched: LaunchedApp, project: ProjectInfo, workspace: WorkspaceInfo) =>
-  join(launched.userDataDir, 'workspaces', project.name, workspace.branch);
 
 async function waitForPage(page: Page, name: string): Promise<number> {
   let port = 0;
@@ -96,7 +94,8 @@ test('a folder becomes a running workspace through the window, and stops, archiv
     },
     join(repo.root, 'docs'),
   );
-  await page.getByRole('button', { name: /^Open a folder/ }).click();
+  await page.getByRole('button', { name: 'Add project' }).click();
+  await page.getByRole('option', { name: /^Local folder/ }).click();
 
   // Agents found on this machine's PATH would make the form a task's.
   if ((await page.evaluate(() => window.disnodo.workspaces.agents())).length > 0) {
@@ -118,7 +117,7 @@ test('a folder becomes a running workspace through the window, and stops, archiv
   const [workspace] = await workspaces(page);
   expect(workspace).toMatchObject({ name: 'Fix login', branch: 'fix-login', archived: false });
   expect(workspace?.environment).toEqual({ phase: 'idle' });
-  const worktree = worktreeOf(launched, project!, workspace!);
+  const worktree = workspace!.path;
 
   await expect(page.getByRole('button', { name: /^Show dock/ })).toBeVisible();
   await service(page).getByRole('button', { name: 'Run service' }).click();
@@ -201,7 +200,7 @@ test('a recipe changed on disk runs only after it is approved again', async () =
   expect(refused).toEqual({ ok: true, value: 'needs-approval' });
   await expect(service(page)).toContainText('Recipe needs review');
   await expect(service(page).getByRole('button', { name: 'Run service' })).toHaveCount(0);
-  const ran = join(worktreeOf(launched, project, workspace), 'changed-recipe-ran');
+  const ran = join(workspace.path, 'changed-recipe-ran');
   expect(existsSync(ran)).toBe(false);
   expect(processesMentioning(mode)).toEqual([]);
 
@@ -260,7 +259,7 @@ test('after a crash nothing starts by itself, everything else is kept, and a del
   await expect.poll(() => processesMentioning(mode), { timeout: 15_000 }).toEqual([]);
 
   const deleted = before.find((workspace) => workspace.name === 'Deleted outside')!;
-  await rm(join(first.userDataDir, 'workspaces', project.name, deleted.branch), {
+  await rm(deleted.path, {
     recursive: true,
   });
 
@@ -304,7 +303,8 @@ test('a package manager missing from the login shell’s PATH is named, with the
   await app.evaluate(({ dialog }, path) => {
     dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [path] });
   }, repo.root);
-  await page.getByRole('button', { name: /^Open a folder/ }).click();
+  await page.getByRole('button', { name: 'Add project' }).click();
+  await page.getByRole('option', { name: /^Local folder/ }).click();
 
   await page.getByRole('textbox', { name: 'Task name' }).fill('Install');
   await page.getByRole('textbox', { name: 'Task name' }).press('Enter');
