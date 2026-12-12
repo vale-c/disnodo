@@ -1,5 +1,5 @@
 import { once } from 'node:events';
-import { chmod, readFile, readlink } from 'node:fs/promises';
+import { chmod, readFile, readdir, readlink, truncate } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import { answerConfirmations, askedConfirmations } from './launch';
@@ -121,6 +121,17 @@ test('updates a running AppImage and restarts into the verified release', async 
       expect(await sha512(current)).toBe(fixture.previousHash);
 
       await answerConfirmations(app, 0);
+      const cached = join(fixture.env.XDG_CACHE_HOME, 'disnodo-updater', 'pending');
+      const cachedImage = (await readdir(cached)).find((name) => name.endsWith('.AppImage'));
+      expect(cachedImage).toBeDefined();
+      await truncate(join(cached, cachedImage!), 4096);
+      await restart.click();
+      await expect(running).toContainText(/the downloaded update failed verification/i);
+      expect(await sha512(current)).toBe(fixture.previousHash);
+      expect(await profilePid(userDataDir)).toBe(oldPid);
+      await running.getByRole('button', { name: 'Retry' }).click();
+      await expect(restart).toBeVisible({ timeout: 45_000 });
+
       await chmod(dirname(current), 0o555);
       try {
         await restart.click();
