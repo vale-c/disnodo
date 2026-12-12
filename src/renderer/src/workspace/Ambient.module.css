@@ -1,6 +1,7 @@
 .canvas {
   position: absolute;
   inset: 0;
+  display: block;
   width: 100%;
   height: 100%;
   pointer-events: none;
@@ -8,8 +9,6 @@
   opacity: 0.42;
 }
 
-@media (prefers-color-scheme: light) {
-  .canvas {
-    opacity: 0.36;
-  }
+.canvas[data-scheme='light'] {
+  opacity: 0.36;
 }

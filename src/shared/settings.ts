@@ -1,5 +1,5 @@
 import type { AgentId, LaunchChoices } from './agents';
-import type { Appearance } from './themes';
+import type { Appearance } from './appearance';
 
 export const themes = ['system', 'light', 'dark'] as const;
 export type Theme = (typeof themes)[number];

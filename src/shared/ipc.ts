@@ -18,7 +18,7 @@ import type {
   TerminalSessionInfo,
   TerminalSize,
 } from './terminal';
-import type { Appearance } from './themes';
+import type { Appearance } from './appearance';
 import type { UpdateState } from './updates';
 import type { AgentUsage } from './usage';
 import type {
