@@ -19,6 +19,7 @@ import { AgentLogo } from '../ui/AgentLogo';
 import { AttachmentButton, AttachmentList, useDraftAttachments } from './DraftAttachments';
 import { DestinationPicker } from './Destination';
 import type { Destination } from './destination';
+import { Ambient } from './Ambient';
 import styles from './NewWorkspace.module.css';
 
 export interface Task {
@@ -93,6 +94,7 @@ export function NewWorkspace({
   const [destination, setDestination] = useState<Destination>({ kind: 'new' });
   const [branches, setBranches] = useState<readonly BranchInfo[] | 'reading'>('reading');
   const nameField = useRef<HTMLTextAreaElement>(null);
+  const form = useRef<HTMLFormElement>(null);
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -218,161 +220,167 @@ export function NewWorkspace({
   ];
 
   return (
-    <form
-      className={styles.view}
-      aria-label="New task"
-      onSubmit={(event) => {
-        event.preventDefault();
-        void start();
-      }}
-      onKeyDown={(event) => {
-        if (event.key === 'Escape' && !event.defaultPrevented && onCancel) {
+    <>
+      <Ambient around={form} />
+      <form
+        ref={form}
+        className={styles.view}
+        aria-label="New task"
+        onSubmit={(event) => {
           event.preventDefault();
-          onCancel();
-        }
-      }}
-    >
-      <header className={styles.context}>
-        <h1 className={styles.title}>New task</h1>
-        {projects.length > 0 ? (
-          <Select
-            label="Project"
-            variant="chip"
-            icon={<Folder aria-hidden />}
-            value={projectId ?? 'none'}
-            options={projectOptions}
-            onChange={(id) => {
-              onProjectChange(id === 'none' ? null : id);
-            }}
-            disabled={pending}
-            returnFocus={nameField}
-          />
-        ) : (
-          <span className={styles.project}>No project</span>
-        )}
-      </header>
-      <div
-        className={styles.composer}
-        onPaste={(event) => {
-          if (!agent || !event.nativeEvent.isTrusted || !event.clipboardData.files.length) return;
-          event.preventDefault();
-          if (!pending) void attach(attachments.transfer);
+          void start();
         }}
-        onDragOver={(event) => {
-          if (agent && event.dataTransfer.types.includes('Files')) event.preventDefault();
-        }}
-        onDrop={(event) => {
-          if (!agent || !event.nativeEvent.isTrusted || !event.dataTransfer.files.length) return;
-          event.preventDefault();
-          if (!pending) void attach(attachments.transfer, true);
+        onKeyDown={(event) => {
+          if (event.key === 'Escape' && !event.defaultPrevented && onCancel) {
+            event.preventDefault();
+            onCancel();
+          }
         }}
       >
-        <textarea
-          ref={nameField}
-          className={styles.input}
-          aria-label={agent ? 'Prompt' : 'Task name'}
-          placeholder={agent ? 'Describe the task' : 'Task name'}
-          value={agent ? draft.prompt : draft.manualName}
-          rows={agent ? 3 : 1}
-          maxLength={agent ? 32_000 : workspaceNameLimit}
-          spellCheck={agent !== null}
-          autoComplete="off"
-          autoFocus
-          onChange={(event) => {
-            const value = event.target.value;
-            saveDraft(
-              agent
-                ? { ...draft, prompt: value }
-                : { ...draft, manualName: value.replace(/\s*\n\s*/g, ' ') },
-            );
-          }}
-          onKeyDown={(event) => {
-            if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
-            if (event.shiftKey && agent) return;
+        <header className={styles.context}>
+          <h1 className={styles.title}>New task</h1>
+          {projects.length > 0 ? (
+            <Select
+              label="Project"
+              variant="chip"
+              icon={<Folder aria-hidden />}
+              value={projectId ?? 'none'}
+              options={projectOptions}
+              onChange={(id) => {
+                onProjectChange(id === 'none' ? null : id);
+              }}
+              disabled={pending}
+              returnFocus={nameField}
+            />
+          ) : (
+            <span className={styles.project}>No project</span>
+          )}
+        </header>
+        <div
+          className={styles.composer}
+          onPaste={(event) => {
+            if (!agent || !event.nativeEvent.isTrusted || !event.clipboardData.files.length) return;
             event.preventDefault();
-            if (event.altKey && background) void start(background);
-            else event.currentTarget.form?.requestSubmit();
+            if (!pending) void attach(attachments.transfer);
           }}
-        />
-        {agent && (
-          <AttachmentList
-            draft={attachments}
-            onRemove={(id) => {
-              void attachments.remove(id);
-              setError(undefined);
-              nameField.current?.focus();
+          onDragOver={(event) => {
+            if (agent && event.dataTransfer.types.includes('Files')) event.preventDefault();
+          }}
+          onDrop={(event) => {
+            if (!agent || !event.nativeEvent.isTrusted || !event.dataTransfer.files.length) return;
+            event.preventDefault();
+            if (!pending) void attach(attachments.transfer, true);
+          }}
+        >
+          <textarea
+            ref={nameField}
+            className={styles.input}
+            aria-label={agent ? 'Prompt' : 'Task name'}
+            placeholder={agent ? 'Describe the task' : 'Task name'}
+            value={agent ? draft.prompt : draft.manualName}
+            rows={agent ? 3 : 1}
+            maxLength={agent ? 32_000 : workspaceNameLimit}
+            spellCheck={agent !== null}
+            autoComplete="off"
+            autoFocus
+            onChange={(event) => {
+              const value = event.target.value;
+              saveDraft(
+                agent
+                  ? { ...draft, prompt: value }
+                  : { ...draft, manualName: value.replace(/\s*\n\s*/g, ' ') },
+              );
+            }}
+            onKeyDown={(event) => {
+              if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
+              if (event.shiftKey && agent) return;
+              event.preventDefault();
+              if (event.altKey && background) void start(background);
+              else event.currentTarget.form?.requestSubmit();
             }}
           />
-        )}
-        <div className={styles.bar}>
           {agent && (
-            <AttachmentButton
+            <AttachmentList
               draft={attachments}
-              disabled={pending}
-              onPick={() => void attach(attachments.pick, true)}
-            />
-          )}
-          {agents.length > 0 && (
-            <Select<AgentId | 'none'>
-              label="Agent"
-              variant="chip"
-              icon={<Bot aria-hidden />}
-              value={agent ?? 'none'}
-              options={[
-                ...agentOptions,
-                { value: 'none', label: 'Choose an agent later', short: 'Choose later' },
-              ]}
-              returnFocus={nameField}
-              onChange={(id) => {
-                setAgent(isAgentId(id) ? id : null);
+              onRemove={(id) => {
+                void attachments.remove(id);
+                setError(undefined);
+                nameField.current?.focus();
               }}
             />
           )}
-          {chosenAgent && (
-            <LaunchSelects
-              agent={chosenAgent}
-              choices={launch[chosenAgent.id]}
-              variant="chip"
-              onChange={onLaunchChange}
-              returnFocus={nameField}
-            />
-          )}
-          <Button
-            type="submit"
-            variant="primary"
-            className={styles.submit}
-            shortcut="Enter"
-            title={background ? `Start (Enter) · ${backgroundShortcut} keeps you here` : undefined}
-            disabled={!ready || pending || (agent !== null && attachments.busy)}
-          >
-            {pending ? (agent ? 'Starting…' : 'Creating…') : agent ? 'Start task' : 'Create task'}
-          </Button>
+          <div className={styles.bar}>
+            {agent && (
+              <AttachmentButton
+                draft={attachments}
+                disabled={pending}
+                onPick={() => void attach(attachments.pick, true)}
+              />
+            )}
+            {agents.length > 0 && (
+              <Select<AgentId | 'none'>
+                label="Agent"
+                variant="chip"
+                icon={<Bot aria-hidden />}
+                value={agent ?? 'none'}
+                options={[
+                  ...agentOptions,
+                  { value: 'none', label: 'Choose an agent later', short: 'Choose later' },
+                ]}
+                returnFocus={nameField}
+                onChange={(id) => {
+                  setAgent(isAgentId(id) ? id : null);
+                }}
+              />
+            )}
+            {chosenAgent && (
+              <LaunchSelects
+                agent={chosenAgent}
+                choices={launch[chosenAgent.id]}
+                variant="chip"
+                onChange={onLaunchChange}
+                returnFocus={nameField}
+              />
+            )}
+            <Button
+              type="submit"
+              variant="primary"
+              className={styles.submit}
+              shortcut="Enter"
+              title={
+                background ? `Start (Enter) · ${backgroundShortcut} keeps you here` : undefined
+              }
+              disabled={!ready || pending || (agent !== null && attachments.busy)}
+            >
+              {pending ? (agent ? 'Starting…' : 'Creating…') : agent ? 'Start task' : 'Create task'}
+            </Button>
+          </div>
         </div>
-      </div>
-      {project && (
-        <DestinationPicker
-          destination={destination}
-          onDestination={(next) => {
-            setDestination(next);
-            setError(undefined);
-          }}
-          name={agent ? { value: ownName, onChange: setOwnName } : undefined}
-          madeUp={madeUp}
-          base={project.base || 'HEAD'}
-          branches={branches}
-          workspaces={workspaces}
-          disabled={pending}
-          onOpen={() => void readBranches(project.id)}
-          onGoTo={onGoTo}
-          prompt={nameField}
-        />
-      )}
-      {error && (
-        <p className={styles.error} role="alert">
-          {error}
-        </p>
-      )}
-    </form>
+        {project && (
+          <DestinationPicker
+            destination={destination}
+            onDestination={(next) => {
+              setDestination(next);
+              setError(undefined);
+            }}
+            name={agent ? { value: ownName, onChange: setOwnName } : undefined}
+            madeUp={madeUp}
+            base={project.base || 'HEAD'}
+            branches={branches}
+            workspaces={workspaces}
+            disabled={pending}
+            onOpen={() => void readBranches(project.id)}
+            onGoTo={onGoTo}
+            prompt={nameField}
+          />
+        )}
+        {error && (
+          <p className={styles.error} role="alert">
+            {error}
+          </p>
+        )}
+      </form>
+    </>
   );
 }
 
