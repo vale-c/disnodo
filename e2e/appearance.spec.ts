@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { typeInTerminal } from './ui';
 import { choose, launchWorkspace } from './workspace';
 
-async function renderedTerminalFonts(page: Page) {
+async function renderedFonts(page: Page, selector: string) {
   const cdp = await page.context().newCDPSession(page);
   try {
     await cdp.send('DOM.enable');
@@ -10,7 +10,7 @@ async function renderedTerminalFonts(page: Page) {
     const { root } = await cdp.send('DOM.getDocument');
     const { nodeId } = await cdp.send('DOM.querySelector', {
       nodeId: root.nodeId,
-      selector: '.xterm-rows > div:first-child > span',
+      selector,
     });
     if (!nodeId) return [];
     const { fonts } = await cdp.send('CSS.getPlatformFontsForNode', { nodeId });
@@ -24,6 +24,34 @@ async function renderedTerminalFonts(page: Page) {
   }
 }
 
+const firstTerminalGlyph = '.xterm-rows > div:first-child > span';
+
+test('interface fonts change Settings live with no running terminal', async () => {
+  const launched = await launchWorkspace({}, { session: false });
+  const { window: page } = launched;
+  try {
+    await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    const heading = 'section[aria-label="Appearance"] h3';
+    await expect
+      .poll(() => renderedFonts(page, heading))
+      .toEqual([{ familyName: 'Inter', isCustomFont: true }]);
+
+    for (const label of ['Atkinson Hyperlegible Next', 'Source Sans 3', 'Nunito Sans', 'Lora']) {
+      await choose(page, 'Interface font', label);
+      await expect
+        .poll(() => renderedFonts(page, heading))
+        .toEqual([
+          {
+            familyName: expect.stringMatching(new RegExp(`^${label}(?:$| )`)) as unknown as string,
+            isCustomFont: true,
+          },
+        ]);
+    }
+  } finally {
+    await launched.close();
+  }
+});
+
 test('an open terminal renders the selected bundled font, including extended Cyrillic', async () => {
   const launched = await launchWorkspace();
   const { window: page } = launched;
@@ -36,21 +64,21 @@ test('an open terminal renders the selected bundled font, including extended Cyr
     await typeInTerminal(page, "printf '\\033[2J\\033[HgW01\\033[3;1H'");
     await expect(firstLine).toHaveText('gW01');
     await expect
-      .poll(() => renderedTerminalFonts(page))
+      .poll(() => renderedFonts(page, firstTerminalGlyph))
       .toEqual([{ familyName: 'IBM Plex Mono', isCustomFont: true }]);
 
     await page.getByRole('button', { name: 'Settings', exact: true }).click();
     await choose(page, 'Code font', 'JetBrains Mono');
     await page.keyboard.press('Escape');
     await expect
-      .poll(() => renderedTerminalFonts(page))
+      .poll(() => renderedFonts(page, firstTerminalGlyph))
       .toEqual([{ familyName: 'JetBrains Mono', isCustomFont: true }]);
 
     // U+04E8 is in JetBrains Mono's Cyrillic Extended subset.
     await typeInTerminal(page, "printf '\\033[2J\\033[H\\323\\250\\033[3;1H'");
     await expect(firstLine).toHaveText('Ө');
     await expect
-      .poll(() => renderedTerminalFonts(page))
+      .poll(() => renderedFonts(page, firstTerminalGlyph))
       .toEqual([{ familyName: 'JetBrains Mono', isCustomFont: true }]);
   } finally {
     await launched.close();
@@ -94,7 +122,7 @@ test('an open terminal measures IBM Plex Sans after its delayed face loads', asy
     await page.keyboard.press('Escape');
     await expect(firstLine).toHaveText('gW01');
     await expect
-      .poll(() => renderedTerminalFonts(page))
+      .poll(() => renderedFonts(page, firstTerminalGlyph))
       .toEqual([{ familyName: 'IBM Plex Sans', isCustomFont: true }]);
     await expect
       .poll(() =>

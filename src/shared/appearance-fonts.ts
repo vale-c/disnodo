@@ -3,6 +3,14 @@ export const uiFonts = [
   { name: 'Inter Variable', label: 'Inter', family: "'Inter Variable'" },
   { name: 'Geist', label: 'Geist', family: "'Geist Variable'" },
   { name: 'IBM Plex Sans', label: 'IBM Plex Sans', family: "'IBM Plex Sans Variable'" },
+  {
+    name: 'Atkinson Hyperlegible Next',
+    label: 'Atkinson Hyperlegible Next',
+    family: "'Atkinson Hyperlegible Next Variable'",
+  },
+  { name: 'Source Sans 3', label: 'Source Sans 3', family: "'Source Sans 3 Variable'" },
+  { name: 'Nunito Sans', label: 'Nunito Sans', family: "'Nunito Sans Variable'" },
+  { name: 'Lora', label: 'Lora', family: "'Lora Variable'" },
   { name: 'system-ui', label: 'System', family: 'system-ui' },
 ] as const;
 export const monoFonts = [
