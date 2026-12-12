@@ -20,6 +20,7 @@ import { originOf } from '@shared/origin';
 import type { TerminalSessionId } from '@shared/terminal';
 import { registerAppBridge } from './app-bridge';
 import { appOrigin, registerAppProtocol, registerAppScheme } from './app-protocol';
+import { registerAttachmentBridge } from './attachment-bridge';
 import { IpcRouter, send } from './ipc';
 import { installApplicationMenu } from './menu';
 import { PreviewController, type PreviewTarget } from './preview';
@@ -180,7 +181,7 @@ if (!app.requestSingleInstanceLock()) {
     mainWindow.focus();
   });
 
-  void app.whenReady().then(() => {
+  void app.whenReady().then(async () => {
     const db = openState();
     if (!db) {
       app.exit(1);
@@ -200,6 +201,7 @@ if (!app.requestSingleInstanceLock()) {
     installApplicationMenu();
     applyTheme(preferences);
     const router = new IpcRouter(rendererOrigin);
+    const attachmentBridge = await registerAttachmentBridge(router, db, host, workspaces);
     registerAppBridge(router, () => mainWindow);
     registerSettingsBridge(router, preferences);
     stopUsage = registerUsageBridge(router, () => environment);
@@ -216,12 +218,17 @@ if (!app.requestSingleInstanceLock()) {
       agent,
       prompt,
       handoffFrom,
+      withAttachments,
       resume,
       install,
     }) => {
       const baseEnv = await environment;
       const command = agent === undefined ? undefined : await agentCommand(baseEnv, agent);
-      if (agent !== undefined && handoffFrom !== undefined && command === null) {
+      if (
+        agent !== undefined &&
+        (handoffFrom !== undefined || withAttachments) &&
+        command === null
+      ) {
         throw new WorkspaceError(`${agentName(agent)} is no longer available.`);
       }
       const cwd = workspaces.checkoutPath(workspaceId);
@@ -266,10 +273,16 @@ if (!app.requestSingleInstanceLock()) {
             }),
       };
     };
-    const terminalBridge = registerTerminalBridge(router, host, launch, async (source) => {
-      workspaces.checkoutPath(source.workspaceId);
-      return handoffNote(source, await environment);
-    });
+    const terminalBridge = registerTerminalBridge(
+      router,
+      host,
+      launch,
+      attachmentBridge,
+      async (source) => {
+        workspaces.checkoutPath(source.workspaceId);
+        return handoffNote(source, await environment);
+      },
+    );
     registerWorkspaceBridge(router, {
       manager: workspaces,
       terminals: host,

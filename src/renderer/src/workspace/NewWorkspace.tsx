@@ -8,6 +8,7 @@ import {
   type WorkspaceId,
   type WorkspaceInfo,
 } from '@shared/workspace';
+import type { AttachmentId } from '@shared/attachments';
 import { isAgentId, type AgentId, type AgentInfo, type LaunchChoices } from '@shared/agents';
 import { Bot, Folder } from 'lucide-react';
 import { platform } from '../platform';
@@ -15,13 +16,15 @@ import { Button } from '../ui/Button';
 import { Select, type SelectOption } from '../ui/Select';
 import { LaunchSelects, type LaunchChange } from './LaunchChoices';
 import { AgentLogo } from '../ui/AgentLogo';
+import { AttachmentButton, AttachmentList, useDraftAttachments } from './DraftAttachments';
 import { DestinationPicker } from './Destination';
 import type { Destination } from './destination';
 import styles from './NewWorkspace.module.css';
 
 export interface Task {
   readonly agent: AgentId;
-  readonly prompt: string;
+  readonly prompt: string | undefined;
+  readonly attachmentIds: AttachmentId[] | undefined;
 }
 
 interface NewWorkspaceProps {
@@ -35,7 +38,11 @@ interface NewWorkspaceProps {
   readonly defaultAgent: AgentId | undefined;
   readonly launch: Readonly<Partial<Record<AgentId, LaunchChoices>>>;
   readonly onLaunchChange: (change: LaunchChange) => void;
-  readonly onCreated: (workspace: WorkspaceInfo, waited: boolean, task: Task | undefined) => void;
+  readonly onCreated: (
+    workspace: WorkspaceInfo,
+    waited: boolean,
+    task: Task | undefined,
+  ) => Promise<boolean>;
   readonly onAbandonedFailure: (name: string, error: string) => void;
   readonly onCancel: (() => void) | undefined;
   readonly onBackground: (() => void) | undefined;
@@ -78,6 +85,7 @@ export function NewWorkspace({
     setDraft(next);
     setError(undefined);
   };
+  const attachments = useDraftAttachments(project.id);
   const [picked, setAgent] = useState<AgentId | null>();
   const agent = picked === undefined ? (defaultAgent ?? null) : picked;
   const [pending, setPending] = useState(false);
@@ -107,7 +115,11 @@ export function NewWorkspace({
   const prompt = agent ? draft.prompt.trim() : '';
   const chosenName = (agent ? ownName : draft.manualName).trim();
   const named = chosenName !== '';
-  const name = agent ? chosenName || taskName(prompt) : chosenName;
+  const firstAttachment = attachments.items[0];
+  const attachmentName = firstAttachment
+    ? taskName(firstAttachment.name) || 'Review attachments'
+    : '';
+  const name = agent ? chosenName || taskName(prompt) || attachmentName : chosenName;
   const madeUp = workspaceSlug(name);
   const ownBranch = destination.kind === 'new' ? destination.branch : undefined;
   const ready = name !== '' && (madeUp !== '' || destination.kind === 'existing' || ownBranch);
@@ -117,30 +129,63 @@ export function NewWorkspace({
 
   const start = async (leave?: () => void) => {
     if (!ready || pending) return;
+    const ids = agent ? attachments.claim() : [];
+    if (!ids) return;
     setPending(true);
     setError(undefined);
-    const task = agent && prompt ? { agent, prompt } : undefined;
-    const creating = window.disnodo.workspaces.create(project.id, {
-      name,
-      // A name made from the prompt may repeat, and a better title may replace it.
-      named,
-      branch:
-        destination.kind === 'existing'
-          ? { kind: 'existing', name: destination.branch }
-          : { kind: 'new', name: ownBranch, from: destination.from },
-    });
-    leave?.();
-    const result = await creating;
-    setPending(false);
-    if (result.ok) {
-      if (drafts.get(project.id) === draft) {
-        const remaining = agent ? { ...draft, prompt: '' } : { ...draft, manualName: '' };
-        if (remaining.prompt || remaining.manualName) drafts.set(project.id, remaining);
-        else drafts.delete(project.id);
+    try {
+      if (ids.length > 0) {
+        const checked = await window.disnodo.attachments.check(project.id, ids);
+        if (!checked.ok) {
+          attachments.finish(false);
+          if (mounted.current) setError(checked.error);
+          else onAbandonedFailure(name, checked.error);
+          return;
+        }
       }
-      onCreated(result.value, mounted.current, task);
-    } else if (mounted.current) setError(result.error);
-    else onAbandonedFailure(name, result.error);
+      const task =
+        agent && (prompt || ids.length > 0)
+          ? { agent, prompt: prompt || undefined, attachmentIds: ids.length ? ids : undefined }
+          : undefined;
+      const creating = window.disnodo.workspaces.create(project.id, {
+        name,
+        named,
+        branch:
+          destination.kind === 'existing'
+            ? { kind: 'existing', name: destination.branch }
+            : { kind: 'new', name: ownBranch, from: destination.from },
+      });
+      if (mounted.current) leave?.();
+      const result = await creating;
+      if (result.ok) {
+        const launched = onCreated(result.value, mounted.current, task);
+        const sent = ids.length === 0 || (await launched);
+        if (ids.length > 0) attachments.finish(sent);
+        if (sent && drafts.get(project.id) === draft) {
+          const remaining = agent ? { ...draft, prompt: '' } : { ...draft, manualName: '' };
+          if (remaining.prompt || remaining.manualName) drafts.set(project.id, remaining);
+          else drafts.delete(project.id);
+        }
+      } else {
+        if (ids.length > 0) attachments.finish(false);
+        if (mounted.current) setError(result.error);
+        else onAbandonedFailure(name, result.error);
+      }
+    } catch (error) {
+      if (ids.length > 0) attachments.finish(false);
+      const message = error instanceof Error ? error.message : String(error);
+      if (mounted.current) setError(message);
+      else onAbandonedFailure(name, message);
+    } finally {
+      if (mounted.current) setPending(false);
+    }
+  };
+
+  const attach = async (choose: () => Promise<string | undefined>, refocus = false) => {
+    const error = await choose();
+    if (!mounted.current) return;
+    setError(error);
+    if (refocus) nameField.current?.focus();
   };
 
   const startBackground = useEffectEvent(() => {
@@ -199,7 +244,22 @@ export function NewWorkspace({
           </span>
         )}
       </header>
-      <div className={styles.composer}>
+      <div
+        className={styles.composer}
+        onPaste={(event) => {
+          if (!agent || !event.nativeEvent.isTrusted || !event.clipboardData.files.length) return;
+          event.preventDefault();
+          if (!pending) void attach(attachments.transfer);
+        }}
+        onDragOver={(event) => {
+          if (agent && event.dataTransfer.types.includes('Files')) event.preventDefault();
+        }}
+        onDrop={(event) => {
+          if (!agent || !event.nativeEvent.isTrusted || !event.dataTransfer.files.length) return;
+          event.preventDefault();
+          if (!pending) void attach(attachments.transfer, true);
+        }}
+      >
         <textarea
           ref={nameField}
           className={styles.input}
@@ -227,7 +287,24 @@ export function NewWorkspace({
             else event.currentTarget.form?.requestSubmit();
           }}
         />
+        {agent && (
+          <AttachmentList
+            draft={attachments}
+            onRemove={(id) => {
+              void attachments.remove(id);
+              setError(undefined);
+              nameField.current?.focus();
+            }}
+          />
+        )}
         <div className={styles.bar}>
+          {agent && (
+            <AttachmentButton
+              draft={attachments}
+              disabled={pending}
+              onPick={() => void attach(attachments.pick, true)}
+            />
+          )}
           {agents.length > 0 && (
             <Select<AgentId | 'none'>
               label="Agent"
@@ -259,7 +336,7 @@ export function NewWorkspace({
             className={styles.submit}
             shortcut="Enter"
             title={background ? `Start (Enter) · ${backgroundShortcut} keeps you here` : undefined}
-            disabled={!ready || pending}
+            disabled={!ready || pending || (agent !== null && attachments.busy)}
           >
             {pending ? (agent ? 'Starting…' : 'Creating…') : agent ? 'Start task' : 'Create task'}
           </Button>

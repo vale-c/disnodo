@@ -30,10 +30,15 @@ test('renderer is served from the app scheme with no Node access', async () => {
       'preview',
       'workspaces',
       'settings',
+      'updates',
+      'usage',
       'openLink',
       'onCommand',
       'notify',
       'onNotificationClicked',
+      'attachments',
+      'attachClipboard',
+      'attachTransfer',
     ],
   });
 });
