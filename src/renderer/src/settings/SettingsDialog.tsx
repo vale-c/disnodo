@@ -5,19 +5,14 @@ import type { SettingsChange } from '@shared/ipc';
 import type { Settings, Theme } from '@shared/settings';
 import type { AgentId, AgentInfo } from '@shared/agents';
 import { fontFamilyFor, isFontName, monoFonts, uiFonts } from '@shared/appearance-fonts';
-import {
-  accentNames,
-  monoSizeRange,
-  themeFamilies,
-  uiSizeRange,
-  type AccentName,
-  type Appearance,
-} from '@shared/themes';
+import { monoSizeRange, uiSizeRange, type Appearance } from '@shared/appearance';
+import { accentNames, themeFamilies, type AccentName } from '@shared/themes';
 import { useColorScheme, useFontFallback } from '../theme';
 import { IconButton } from '../ui/IconButton';
 import { Select } from '../ui/Select';
 import { AgentList } from './AgentList';
 import { AboutRows } from './AppUpdates';
+import { TaskArtworkRow } from './TaskArtworkRow';
 import { NotificationRows } from './NotificationRows';
 import { Row, Segmented } from './controls';
 import styles from './SettingsDialog.module.css';
@@ -164,6 +159,12 @@ function AppearanceRows({
           ))}
         </div>
       </Row>
+      <TaskArtworkRow
+        value={appearance.taskArtwork}
+        onChange={(taskArtwork) => {
+          onChange({ taskArtwork });
+        }}
+      />
       <Row label="Density">
         <Segmented
           label="Density"

@@ -20,7 +20,7 @@ import {
   type AgentId,
   type LaunchChoices,
 } from '@shared/agents';
-import { parseAppearance } from '@shared/themes';
+import { parseAppearance } from '@shared/appearance';
 import { attempt, type IpcRouter } from './ipc';
 
 const change = z.tuple([

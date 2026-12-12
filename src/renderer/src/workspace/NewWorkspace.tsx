@@ -18,6 +18,7 @@ import { LaunchSelects, type LaunchChange } from './LaunchChoices';
 import { AgentLogo } from '../ui/AgentLogo';
 import { AttachmentButton, AttachmentList, useDraftAttachments } from './DraftAttachments';
 import { DestinationPicker } from './Destination';
+import { usePalette } from '../theme';
 import type { Destination } from './destination';
 import { Ambient } from './Ambient';
 import styles from './NewWorkspace.module.css';
@@ -95,6 +96,7 @@ export function NewWorkspace({
   const [branches, setBranches] = useState<readonly BranchInfo[] | 'reading'>('reading');
   const nameField = useRef<HTMLTextAreaElement>(null);
   const form = useRef<HTMLFormElement>(null);
+  const { appearance } = usePalette();
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -221,7 +223,7 @@ export function NewWorkspace({
 
   return (
     <>
-      <Ambient around={form} />
+      {appearance.taskArtwork !== 'off' && <Ambient scene={appearance.taskArtwork} around={form} />}
       <form
         ref={form}
         className={styles.view}
