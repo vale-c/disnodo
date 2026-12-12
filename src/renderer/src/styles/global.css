@@ -2,6 +2,10 @@
 /* Each bundled font loads only when chosen. */
 @import '@fontsource-variable/geist/wght.css';
 @import '@fontsource-variable/ibm-plex-sans/wght.css';
+@import '@fontsource-variable/atkinson-hyperlegible-next/wght.css';
+@import '@fontsource-variable/source-sans-3/wght.css';
+@import '@fontsource-variable/nunito-sans/opsz.css';
+@import '@fontsource-variable/lora/wght.css';
 @import '@fontsource-variable/jetbrains-mono/wght.css';
 @import '@fontsource-variable/geist-mono/wght.css';
 @import '@fontsource-variable/fira-code/wght.css';
