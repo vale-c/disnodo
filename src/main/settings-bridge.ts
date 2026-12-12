@@ -5,6 +5,7 @@ import { WorkspaceError } from '../core/workspace/errors';
 import { ipc } from '@shared/ipc';
 import {
   completionSounds,
+  customSoundMaxBytes,
   parseAgentArgs,
   parseNotify,
   themes,
@@ -43,6 +44,14 @@ const change = z.tuple([
         finishes: z.boolean().exactOptional(),
         completionSound: z.enum(completionSounds).exactOptional(),
       }),
+      customSound: z
+        .object({
+          name: z.string().trim().min(1).max(255),
+          bytes: z
+            .instanceof(ArrayBuffer)
+            .refine(({ byteLength }) => byteLength > 0 && byteLength <= customSoundMaxBytes),
+        })
+        .nullable(),
     })
     .partial(),
 ]);
@@ -132,6 +141,7 @@ export function applyTheme(preferences: Preferences): void {
 
 export function registerSettingsBridge(router: IpcRouter, preferences: Preferences): void {
   router.handle(ipc.settings.get, z.tuple([]), () => readSettings(preferences));
+  router.handle(ipc.settings.completionAudio, z.tuple([]), () => preferences.completionAudio());
   router.handle(ipc.settings.set, change, ([update]) =>
     attempt(() => {
       if (update.agentArgs) {
@@ -163,12 +173,25 @@ export function registerSettingsBridge(router: IpcRouter, preferences: Preferenc
         });
         preferences.set('appearance', JSON.stringify(next));
       }
-      if (update.notify) {
-        const next = parseNotify({
-          ...readJson(preferences, 'notify', parseNotify),
+      if (update.notify || update.customSound !== undefined) {
+        const current = readJson(preferences, 'notify', parseNotify);
+        const notify = {
+          ...current,
           ...update.notify,
-        });
-        preferences.set('notify', JSON.stringify(next));
+        };
+        if (update.customSound === undefined) {
+          preferences.set('notify', JSON.stringify(parseNotify(notify)));
+        } else {
+          const next = parseNotify({
+            ...notify,
+            customSoundName: update.customSound?.name,
+            completionSound:
+              update.customSound !== null && current.customSoundName === undefined
+                ? 'custom'
+                : notify.completionSound,
+          });
+          preferences.setCompletionAudio(JSON.stringify(next), update.customSound?.bytes ?? null);
+        }
       }
       if (update.theme) {
         preferences.set('theme', update.theme);

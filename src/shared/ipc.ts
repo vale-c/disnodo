@@ -208,6 +208,7 @@ export const ipc = {
   settings: {
     get: invoke<[], Settings>('settings:get'),
     set: invoke<[change: SettingsChange], CommandResult<Settings>>('settings:set'),
+    completionAudio: invoke<[], ArrayBuffer | null>('settings:completion-audio'),
   },
   updates: {
     state: invoke<[], UpdateState>('updates:state'),
@@ -276,7 +277,8 @@ export interface SettingsChange {
       }
     | undefined;
   readonly appearance?: Partial<Appearance> | undefined;
-  readonly notify?: Partial<NotifySettings> | undefined;
+  readonly notify?: Partial<Omit<NotifySettings, 'customSoundName'>> | undefined;
+  readonly customSound?: { readonly name: string; readonly bytes: ArrayBuffer } | null | undefined;
 }
 
 export interface DesktopNotification {

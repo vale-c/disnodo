@@ -19,7 +19,11 @@ export interface NotifySettings {
   readonly waits: boolean;
   readonly finishes: boolean;
   readonly completionSound: CompletionSound;
+  readonly customSoundName?: string;
 }
+
+export const customSoundMaxBytes = 5_000_000;
+export const customSoundMaxSeconds = 5;
 
 export const completionSounds = [
   'off',
@@ -27,6 +31,7 @@ export const completionSounds = [
   'platform-six',
   'floppy-drive',
   'bonus-room',
+  'custom',
 ] as const;
 export type CompletionSound = (typeof completionSounds)[number];
 
@@ -39,12 +44,17 @@ export const defaultNotify: NotifySettings = {
 export function parseNotify(stored: unknown): NotifySettings {
   const value =
     typeof stored === 'object' && stored !== null ? (stored as Record<string, unknown>) : {};
+  const name = value['customSoundName'];
+  const customSoundName =
+    typeof name === 'string' && name.trim() && name.length <= 255 ? name : undefined;
   return {
     waits: typeof value['waits'] === 'boolean' ? value['waits'] : defaultNotify.waits,
     finishes: typeof value['finishes'] === 'boolean' ? value['finishes'] : defaultNotify.finishes,
     completionSound:
-      completionSounds.find((sound) => sound === value['completionSound']) ??
-      defaultNotify.completionSound,
+      completionSounds.find(
+        (sound) => sound === value['completionSound'] && (sound !== 'custom' || customSoundName),
+      ) ?? defaultNotify.completionSound,
+    ...(customSoundName && { customSoundName }),
   };
 }
 
