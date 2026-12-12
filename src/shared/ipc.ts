@@ -280,6 +280,7 @@ export interface DesktopNotification {
   readonly title: string;
   readonly body: string;
   readonly target: NotificationTarget;
+  readonly silent?: boolean;
 }
 
 export interface NotificationTarget {

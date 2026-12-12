@@ -3,7 +3,14 @@ import { z } from 'zod';
 import type { PreferenceKey, Preferences } from '../core/storage/preferences';
 import { WorkspaceError } from '../core/workspace/errors';
 import { ipc } from '@shared/ipc';
-import { parseAgentArgs, parseNotify, themes, type Settings, type Theme } from '@shared/settings';
+import {
+  completionSounds,
+  parseAgentArgs,
+  parseNotify,
+  themes,
+  type Settings,
+  type Theme,
+} from '@shared/settings';
 import {
   agentIds,
   defaultLaunch,
@@ -34,6 +41,7 @@ const change = z.tuple([
       notify: z.object({
         waits: z.boolean().exactOptional(),
         finishes: z.boolean().exactOptional(),
+        completionSound: z.enum(completionSounds).exactOptional(),
       }),
     })
     .partial(),

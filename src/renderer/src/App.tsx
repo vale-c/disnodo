@@ -65,7 +65,7 @@ import { resolveSelection, type Selection } from './workspace/selection';
 import { slotOf, slotOrder } from './workspace/slots';
 import { DeleteWorkspace } from './workspace/DeleteWorkspace';
 import { useAttending } from './workspace/useAttending';
-import { sessionArrivals, useDesktopNotifications } from './workspace/notify';
+import { sessionArrivals, useAgentNotifications } from './workspace/notify';
 import { useSeen, withoutSeen } from './workspace/seen';
 import { useTaskTitles } from './workspace/useTaskTitles';
 import { useSessionActions } from './workspace/useSessionActions';
@@ -300,7 +300,8 @@ export function App() {
       ),
     ]),
   );
-  useDesktopNotifications(
+  const seen = useSeen(reportedRows, placeOf(selection, activeId));
+  useAgentNotifications(
     catalog && sessions
       ? sessionArrivals(
           reportedRows,
@@ -309,11 +310,8 @@ export function App() {
         )
       : undefined,
     settings.notify,
-    (notification) => {
-      api.notify(notification);
-    },
+    seen,
   );
-  const seen = useSeen(reportedRows, placeOf(selection, activeId));
   const rows = new Map([...reportedRows].map(([id, row]) => [id, withoutSeen(row, seen)] as const));
   const attending = useAttending({
     rows: docketRows(order, rows),
