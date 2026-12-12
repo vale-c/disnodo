@@ -363,8 +363,10 @@ export function App() {
   const addProject = () => {
     setAddingProject(true);
   };
-  const added = async (added: ProjectInfo) => {
+  const added = async (added: ProjectInfo, close: () => void) => {
     const { workspaces: current } = await refresh();
+    close();
+    setAddingProject(false);
     const existing = current.find(
       (candidate) => candidate.projectId === added.id && !candidate.archived,
     );
@@ -933,10 +935,7 @@ export function App() {
       onClose={() => {
         setAddingProject(false);
       }}
-      onAdded={(project) => {
-        setAddingProject(false);
-        void added(project);
-      }}
+      onAdded={added}
     />
   );
   const handoff = usageOpen && activeSession?.agent && handoffActions(activeSession)[0];
