@@ -45,6 +45,15 @@ const environmentOf = async (page: Page, name: string) =>
 const previewTarget = async (page: Page) =>
   (await page.evaluate(() => window.disnodo.preview.state()))?.target ?? null;
 
+async function openProjectFolder({ app, window }: LaunchedApp, folder: string) {
+  await app.evaluate(({ dialog }, path) => {
+    dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [path] });
+  }, folder);
+  await window.getByRole('button', { name: 'Add project' }).click();
+  await window.getByRole('option', { name: /^Local folder/ }).click();
+  await expect(window.getByRole('dialog', { name: 'Add a project' })).toBeHidden();
+}
+
 async function waitForPage(page: Page, name: string): Promise<number> {
   let port = 0;
   await expect
@@ -88,14 +97,7 @@ test('a folder becomes a running workspace through the window, and stops, archiv
   launched = await launchApp();
   const { app, window: page } = launched;
 
-  await app.evaluate(
-    ({ dialog }, path) => {
-      dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [path] });
-    },
-    join(repo.root, 'docs'),
-  );
-  await page.getByRole('button', { name: 'Add project' }).click();
-  await page.getByRole('option', { name: /^Local folder/ }).click();
+  await openProjectFolder(launched, join(repo.root, 'docs'));
 
   // Agents found on this machine's PATH would make the form a task's.
   if ((await page.evaluate(() => window.disnodo.workspaces.agents())).length > 0) {
@@ -299,13 +301,8 @@ test('a package manager missing from the login shell’s PATH is named, with the
   await writeFile(join(repo.root, 'package.json'), JSON.stringify({ scripts: { dev: 'vite' } }));
   await writeFile(join(repo.root, 'pnpm-lock.yaml'), "lockfileVersion: '9.0'\n");
   launched = await launchApp({ SHELL: join(bin, 'login-shell') });
-  const { app, window: page } = launched;
-  await app.evaluate(({ dialog }, path) => {
-    dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [path] });
-  }, repo.root);
-  await page.getByRole('button', { name: 'Add project' }).click();
-  await page.getByRole('option', { name: /^Local folder/ }).click();
-  await expect(page.getByRole('dialog', { name: 'Add a project' })).toBeHidden();
+  const { window: page } = launched;
+  await openProjectFolder(launched, repo.root);
   await expect(page.getByRole('combobox', { name: 'Project' })).toHaveText(basename(repo.root));
 
   await page.getByRole('textbox', { name: 'Task name' }).fill('Install');
