@@ -17,15 +17,17 @@ asarUnpack:
 # node-pty is a Node-API module, so its prebuilt binary works in Electron unchanged.
 npmRebuild: false
 linux:
-  # What a release ships. CI packages with --dir and runs the unpacked app instead.
-  target: tar.gz
+  target: AppImage
   artifactName: ${productName}-${version}-linux-${arch}.${ext}
   files: ['!node_modules/node-pty/prebuilds/{darwin,win32}-*/**']
   category: Development
   executableName: disnodo
 mac:
-  target: dmg
+  target: [dmg, zip]
   files: ['!node_modules/node-pty/prebuilds/{linux,win32}-*/**']
+  x64ArchFiles: '**/node-pty/prebuilds/**'
   category: public.app-category.developer-tools
-# Nothing is published from a build; releases are a separate, deliberate step.
-publish: null
+publish:
+  provider: github
+  owner: vale-c
+  repo: disnodo

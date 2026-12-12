@@ -38,6 +38,12 @@ Start a task, let any agent work on it in a real terminal, look at the running a
   </picture>
 </p>
 
+## Install a release
+
+On Linux, download the AppImage for your architecture, make it executable, and open it. Keep it in a writable folder. On macOS, open the DMG and drag Disnodo to Applications. Use **Settings → About** to check for updates, download a release, and restart when your work is saved and your jobs have finished.
+
+If you use the Linux source installer, switch to an AppImage once to get in-app updates. Open the AppImage after quitting the source build. It uses the same saved state and workspaces.
+
 ## Run from source
 
 You need Node.js 22.12 or later, pnpm 10, and Python, `make` and a C++ compiler for `node-pty`.
@@ -60,9 +66,18 @@ To install the latest master instead, run `scripts/install.sh`. The script build
 | `pnpm test:e2e [spec]` | Builds the app and runs the Playwright tests in headless Electron. |
 | `pnpm test:smoke` | The end-to-end tests tagged `@smoke`, in about 15 seconds. |
 | `pnpm package` | Builds an installable app into `release/`. |
+| `pnpm test:updates` | Builds two Linux AppImages and tests the update against a local release feed. Requires FUSE. |
 | `pnpm screenshots` | Regenerates the images in this README. |
 
 Read [`AGENTS.md`](AGENTS.md) before you contribute. [`PRODUCT.md`](PRODUCT.md) holds the product direction, [`ARCHITECTURE.md`](ARCHITECTURE.md) the technical decisions and [`DESIGN.md`](DESIGN.md) the interaction rules.
+
+## Cut a release
+
+Push a new `vX.Y.Z` tag on `master`. The release workflow sets that version before building, checks both Linux AppImages and the universal macOS package, and stages the packages, update manifests, blockmaps, and checksums in a GitHub draft. Publish the draft after checking its assets. Stable installs follow stable releases. An update needs a newer version, so ship fixes under a new tag.
+
+The configured GitHub release repository must be public before installed apps can fetch updates. electron-updater checks downloaded bytes against the SHA-512 digest from the HTTPS release feed. macOS also checks the app's signature through Squirrel.Mac. Keep the same Developer ID signing identity and bundle identifier across releases.
+
+For macOS, set `MAC_CSC_LINK` and `MAC_CSC_KEY_PASSWORD` for a Developer ID Application certificate. Set `APPLE_API_KEY` to the base64-encoded App Store Connect team API key and configure `APPLE_API_KEY_ID` and `APPLE_API_ISSUER`. The workflow requires signing and notarization and checks the app's signature and stapled ticket before the draft can be created.
 
 ## License
 

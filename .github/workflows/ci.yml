@@ -45,7 +45,7 @@ jobs:
         run: pnpm test:e2e
 
       - name: Package and run the packaged app
-        run: pnpm electron-builder --dir && DISNODO_TEST_PACKAGED=1 pnpm playwright test e2e/packaged.spec.ts
+        run: pnpm electron-builder --dir --publish never && DISNODO_TEST_PACKAGED=1 pnpm playwright test e2e/packaged.spec.ts
 
       - name: Upload end-to-end results
         if: failure()
