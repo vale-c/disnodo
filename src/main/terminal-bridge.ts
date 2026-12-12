@@ -1,21 +1,17 @@
 import type { WebContents } from 'electron';
 import { z } from 'zod';
 import type { CreateTerminalOptions, TerminalHost } from '../core/terminal/terminal-host';
-import type { TerminalAttachment, TerminalSink } from '../core/terminal/terminal-session';
 import { ipc } from '@shared/ipc';
-import type {
-  TerminalEvent,
-  TerminalSessionId,
-  TerminalServer,
-  TerminalSize,
-} from '@shared/terminal';
+import type { TerminalSessionId, TerminalServer, TerminalSize } from '@shared/terminal';
 import type { WorkspaceId } from '@shared/workspace';
 import { agentIds, canResume, type AgentId } from '@shared/agents';
 import { handoffLimit, hasHandoffSource, type HandoffSource } from '@shared/handoff';
 import { sessionListeners } from '../core/environment/listeners';
 import { WorkspaceError } from '../core/workspace/errors';
 import { confirmEnding } from './confirmation';
-import { attempt, broadcast, coalesce, send, type IpcRouter } from './ipc';
+import { attachmentIds, type AttachmentBridge } from './attachment-bridge';
+import { StreamingAttachment } from './terminal-stream';
+import { attempt, broadcast, coalesce, type IpcRouter } from './ipc';
 
 const sessionId = z.uuid().transform((id) => id as TerminalSessionId);
 const size = z.object({ cols: z.number().int().positive(), rows: z.number().int().positive() });
@@ -27,6 +23,7 @@ const schemas = {
       size,
       agent: z.enum(agentIds).optional(),
       prompt: z.string().min(1).max(32_000).optional(),
+      attachmentIds: attachmentIds.optional(),
       resume: sessionId.optional(),
       handoffFrom: sessionId.optional(),
       // Installs by the command Disnodo keeps for the agent: never text from the window.
@@ -49,6 +46,7 @@ export type TerminalLauncher = (request: {
   readonly size: TerminalSize;
   readonly agent?: AgentId | undefined;
   readonly prompt?: string | undefined;
+  readonly withAttachments?: boolean;
   readonly install?: AgentId | undefined;
   readonly handoffFrom?: TerminalSessionId | undefined;
   /** `session` is the past record whose place the new one takes; `id` is the agent's own. */
@@ -67,6 +65,7 @@ export function registerTerminalBridge(
   router: IpcRouter,
   host: TerminalHost,
   launch: TerminalLauncher,
+  files: AttachmentBridge,
   readHandoff: (source: HandoffSource) => Promise<string | null>,
 ): TerminalBridge {
   const attachments = new Map<WebContents, Map<TerminalSessionId, StreamingAttachment>>();
@@ -104,14 +103,40 @@ export function registerTerminalBridge(
     }
   };
 
-  const close = (id: TerminalSessionId) => {
+  const closing = new Map<TerminalSessionId, Promise<boolean>>();
+  const keeping = new Map<TerminalSessionId, Promise<boolean>>();
+  const findSession = (id: TerminalSessionId) => host.list().find((session) => session.id === id);
+  const close = (id: TerminalSessionId): Promise<boolean> => {
+    const current = closing.get(id);
+    if (current) return current;
     detach(id);
-    return host.close(id);
+    const ended = Promise.all([host.close(id), keeping.get(id) ?? true])
+      .then(async (results) => {
+        if (!results.every(Boolean)) return false;
+        await files.close(id);
+        return true;
+      })
+      .finally(() => closing.delete(id));
+    closing.set(id, ended);
+    return ended;
   };
 
-  // A second press must not start the agent twice.
+  const endKeeping = (id: TerminalSessionId): Promise<boolean> => {
+    const current = closing.get(id) ?? keeping.get(id);
+    if (current) return current;
+    detach(id);
+    const ended = host
+      .endKeeping(id)
+      .then(async (ended) => {
+        if (ended && !findSession(id)) await files.close(id);
+        return ended;
+      })
+      .finally(() => keeping.delete(id));
+    keeping.set(id, ended);
+    return ended;
+  };
+
   const reopening = new Set<string>();
-  const findSession = (id: TerminalSessionId) => host.list().find((session) => session.id === id);
   router.handle(ipc.terminal.handoffNote, schemas.session, ([id]) =>
     attempt(async () => {
       const source = findSession(id);
@@ -122,55 +147,69 @@ export function registerTerminalBridge(
       return note;
     }),
   );
-  router.handle(ipc.terminal.create, schemas.create, ([{ resume, ...request }]) =>
-    attempt(async () => {
-      if (request.handoffFrom !== undefined) {
-        const source = findSession(request.handoffFrom);
-        if (
-          !hasHandoffSource(source) ||
-          source.workspaceId !== request.workspaceId ||
-          request.agent === undefined ||
-          request.agent === source.agent ||
-          resume !== undefined ||
-          request.install !== undefined ||
-          !request.prompt?.trim() ||
-          request.prompt.length > handoffLimit ||
-          request.prompt.includes('\0')
-        ) {
-          throw new WorkspaceError('This handoff cannot be started.');
+  router.handle(
+    ipc.terminal.create,
+    schemas.create,
+    ([{ resume, attachmentIds, ...request }], contents) =>
+      attempt(async () => {
+        if (attachmentIds !== undefined) {
+          if (
+            request.agent === undefined ||
+            resume !== undefined ||
+            request.install !== undefined ||
+            request.handoffFrom !== undefined ||
+            request.prompt?.includes('\0')
+          ) {
+            throw new WorkspaceError('Attachments require a new agent conversation.');
+          }
+          return files.start(contents, attachmentIds, request, launch);
         }
-      }
-      if (request.install !== undefined && (request.agent !== undefined || resume !== undefined))
-        throw new Error('An install runs on its own.');
-      if (resume === undefined) return host.create(await launch(request));
-      const before = findSession(resume);
-      if (
-        reopening.has(resume) ||
-        before === undefined ||
-        before.status.kind === 'running' ||
-        before.agent === undefined ||
-        before.workspaceId !== request.workspaceId ||
-        !canResume(before)
-      ) {
-        throw new Error('That conversation cannot be reopened.');
-      }
-      reopening.add(resume);
-      try {
-        // The window attaches again to the new process.
-        detach(resume);
-        const info = await host.reopen(
-          resume,
-          await launch({
-            ...request,
-            agent: before.agent,
-            resume: { session: before.id, id: before.resumeId },
-          }),
-        );
-        return info;
-      } finally {
-        reopening.delete(resume);
-      }
-    }),
+        if (request.handoffFrom !== undefined) {
+          const source = findSession(request.handoffFrom);
+          if (
+            !hasHandoffSource(source) ||
+            source.workspaceId !== request.workspaceId ||
+            request.agent === undefined ||
+            request.agent === source.agent ||
+            resume !== undefined ||
+            request.install !== undefined ||
+            !request.prompt?.trim() ||
+            request.prompt.length > handoffLimit ||
+            request.prompt.includes('\0')
+          ) {
+            throw new WorkspaceError('This handoff cannot be started.');
+          }
+        }
+        if (request.install !== undefined && (request.agent !== undefined || resume !== undefined))
+          throw new Error('An install runs on its own.');
+        if (resume === undefined) return host.create(await launch(request));
+        const before = findSession(resume);
+        if (
+          reopening.has(resume) ||
+          before === undefined ||
+          before.status.kind === 'running' ||
+          before.agent === undefined ||
+          before.workspaceId !== request.workspaceId ||
+          !canResume(before)
+        ) {
+          throw new Error('That conversation cannot be reopened.');
+        }
+        reopening.add(resume);
+        try {
+          detach(resume);
+          const info = await host.reopen(
+            resume,
+            await launch({
+              ...request,
+              agent: before.agent,
+              resume: { session: before.id, id: before.resumeId },
+            }),
+          );
+          return info;
+        } finally {
+          reopening.delete(resume);
+        }
+      }),
   );
   router.handle(ipc.terminal.list, schemas.none, () => host.list());
   router.handle(ipc.terminal.servers, schemas.servers, async ([workspaceId]) => {
@@ -241,70 +280,5 @@ export function registerTerminalBridge(
       broadcast(ipc.terminal.onChanged);
     }),
   );
-  return {
-    close,
-    endKeeping: (id) => {
-      detach(id);
-      return host.endKeeping(id);
-    },
-  };
-}
-
-/** Forwards one session's output to one web contents, batched per event-loop turn. */
-class StreamingAttachment {
-  readonly #id: TerminalSessionId;
-  readonly #contents: WebContents;
-  readonly #attachment: TerminalAttachment;
-  #buffer: string[] = [];
-  #flushScheduled = false;
-  #detached = false;
-
-  constructor(
-    id: TerminalSessionId,
-    contents: WebContents,
-    attach: (sink: TerminalSink) => TerminalAttachment,
-  ) {
-    this.#id = id;
-    this.#contents = contents;
-    this.#attachment = attach({
-      reset: (snapshot) => {
-        this.#flush();
-        this.#send({ sessionId: id, kind: 'reset', snapshot });
-      },
-      data: (chunk) => {
-        this.#buffer.push(chunk);
-        if (this.#flushScheduled) return;
-        this.#flushScheduled = true;
-        setImmediate(() => {
-          this.#flush();
-        });
-      },
-      exit: (exit) => {
-        this.#flush();
-        this.#send({ sessionId: id, kind: 'exit', exit });
-      },
-    });
-  }
-
-  ack(chars: number): void {
-    this.#attachment.ack(chars);
-  }
-
-  detach(): void {
-    this.#detached = true;
-    this.#buffer = [];
-    this.#attachment.detach();
-  }
-
-  #flush(): void {
-    this.#flushScheduled = false;
-    if (this.#buffer.length === 0) return;
-    const data = this.#buffer.join('');
-    this.#buffer = [];
-    this.#send({ sessionId: this.#id, kind: 'data', data });
-  }
-
-  #send(event: TerminalEvent): void {
-    if (!this.#detached) send(this.#contents, ipc.terminal.onEvent, event);
-  }
+  return { close, endKeeping };
 }

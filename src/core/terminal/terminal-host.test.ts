@@ -136,7 +136,7 @@ describe('TerminalHost', () => {
     const sink = new Recorder();
     session.attach(sink);
     await sleep(300);
-    session.paste(hostile, false);
+    session.paste(hostile);
     await until(() => sink.exitStatus !== undefined);
     expect(seen(sink)).toContain(
       Buffer.from(delivered).toString('hex').replace(/(..)/g, '$1 ').trim(),

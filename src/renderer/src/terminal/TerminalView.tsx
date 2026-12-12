@@ -10,6 +10,7 @@ import { webAddress } from '@shared/web-address';
 import { platform } from '../platform';
 import { Button } from '../ui/Button';
 import { currentAppearance, usePalette } from '../theme';
+import { terminalAttachments } from './terminal-attachments';
 import styles from './TerminalView.module.css';
 
 interface TerminalViewProps {
@@ -71,6 +72,7 @@ export function TerminalView(props: TerminalViewProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const terminalRef = useRef<Terminal | null>(null);
   const [exit, setExit] = useState<TerminalExit | null>(null);
+  const [attachmentNote, setAttachmentNote] = useState<string>();
   const [link, setLink] = useState<HoveredLink | null>(null);
 
   const followLink = useEffectEvent((event: MouseEvent, uri: string) => {
@@ -167,7 +169,16 @@ export function TerminalView(props: TerminalViewProps) {
         api.resize(sessionId, { cols, rows });
       }),
     ];
-    terminal.attachCustomKeyEventHandler((event) => clipboardShortcut(terminal, event));
+    const attachments = terminalAttachments(
+      container,
+      terminal,
+      sessionId,
+      agent !== undefined,
+      setAttachmentNote,
+    );
+    terminal.attachCustomKeyEventHandler(
+      (event) => attachments.key(event) && clipboardShortcut(terminal, event),
+    );
     // App reads data-selection so Ctrl+Shift+C copies before it inspects the preview.
     subscriptions.push(
       terminal.onSelectionChange(() => {
@@ -197,10 +208,11 @@ export function TerminalView(props: TerminalViewProps) {
       stopEvents();
       for (const subscription of subscriptions) subscription.dispose();
       void api.detach(sessionId);
+      attachments.dispose();
       terminalRef.current = null;
       terminal.dispose();
     };
-  }, [sessionId]);
+  }, [sessionId, agent]);
 
   useEffect(() => {
     const terminal = terminalRef.current;
@@ -224,7 +236,12 @@ export function TerminalView(props: TerminalViewProps) {
     <div className={styles.root} hidden={!shown}>
       <div className={styles.screen}>
         <div ref={containerRef} className={styles.viewport} data-testid="terminal" />
-        {link && (
+        {attachmentNote && (
+          <p className={styles.link} role="status">
+            {attachmentNote}
+          </p>
+        )}
+        {link && !attachmentNote && (
           <p className={styles.link} data-low={link.low || undefined} data-testid="link-note">
             {followGesture} to open {link.scheme}
             <strong>{link.host}</strong>
@@ -259,7 +276,5 @@ function clipboardShortcut(terminal: Terminal, event: KeyboardEvent): boolean {
     void navigator.clipboard.writeText(terminal.getSelection());
     return false;
   }
-  // Chromium already pastes on Ctrl+Shift+V; keep xterm from also sending ^V.
-  if (key === 'v') return false;
   return true;
 }

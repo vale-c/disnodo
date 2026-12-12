@@ -1,4 +1,11 @@
 import type { AgentId, AgentInfo, ProviderReport } from './agents';
+import type {
+  Attachment,
+  AttachmentId,
+  AttachmentInput,
+  AttachmentPaste,
+  AttachmentTarget,
+} from './attachments';
 import type { EditorAvailability, EditorId } from './editor';
 import type { CommandId, Platform } from './keymap';
 import type { PreviewBounds, PreviewState, Viewport } from './preview';
@@ -57,6 +64,22 @@ const push = <Payload = undefined>(channel: string): Push<Payload> => ({ kind: '
 
 /** Every channel between the renderer and main, shaped as `window.disnodo`. */
 export const ipc = {
+  attachments: {
+    prepare: invoke<
+      [target: AttachmentTarget, inputs: AttachmentInput[]],
+      CommandResult<Attachment[]>
+    >('attachments:prepare'),
+    pick: invoke<[project: ProjectId], CommandResult<Attachment[]>>('attachments:pick'),
+    check: invoke<[project: ProjectId, ids: AttachmentId[]], CommandResult>('attachments:check'),
+    discard: invoke<[target: AttachmentTarget, ids: AttachmentId[]]>('attachments:discard'),
+    clipboard: invoke<[session: TerminalSessionId], CommandResult<AttachmentPaste>>(
+      'attachments:clipboard',
+    ),
+    focus: send<[session: TerminalSessionId | null]>('attachments:focus'),
+    paste: invoke<[session: TerminalSessionId, ids: AttachmentId[]], CommandResult>(
+      'attachments:paste',
+    ),
+  },
   terminal: {
     create: invoke<[request: CreateTerminalRequest], CommandResult<TerminalSessionInfo>>(
       'terminal:create',
@@ -208,7 +231,12 @@ type Client<Table> = {
     : Client<Table[Key]>;
 };
 
-export type DisnodoApi = Client<typeof ipc> & { readonly platform: Platform };
+export type DisnodoApi = Omit<Client<typeof ipc>, 'attachments'> & {
+  readonly platform: Platform;
+  readonly attachments: Omit<Client<typeof ipc>['attachments'], 'prepare' | 'clipboard'>;
+  readonly attachClipboard: Client<typeof ipc>['attachments']['clipboard'];
+  readonly attachTransfer: (target: AttachmentTarget) => Promise<CommandResult<Attachment[]>>;
+};
 
 export type CommandResult<T = void> =
   { readonly ok: true; readonly value: T } | { readonly ok: false; readonly error: string };
@@ -221,6 +249,7 @@ export interface CreateTerminalRequest {
   readonly agent?: AgentId | undefined;
   /** Only with `agent`. */
   readonly prompt?: string | undefined;
+  readonly attachmentIds?: AttachmentId[] | undefined;
   /** Starts a different agent in the same task as this source. */
   readonly handoffFrom?: TerminalSessionId | undefined;
   /** The new session replaces it. */
