@@ -15,7 +15,7 @@
     "dev": "electron-vite dev",
     "build": "electron-vite build",
     "start": "electron-vite preview",
-    "package": "electron-vite build && electron-builder",
+    "package": "electron-vite build && electron-builder --publish never",
     "typecheck": "tsc -b",
     "lint": "eslint .",
     "format": "prettier --write .",
@@ -23,7 +23,8 @@
     "test": "vitest run",
     "test:e2e": "electron-vite build && playwright test",
     "test:smoke": "electron-vite build && playwright test --grep @smoke",
-    "test:package": "electron-vite build && electron-builder --dir && DISNODO_TEST_PACKAGED=1 playwright test e2e/packaged.spec.ts",
+    "test:package": "electron-vite build && electron-builder --dir --publish never && DISNODO_TEST_PACKAGED=1 playwright test e2e/packaged.spec.ts",
+    "test:updates": "DISNODO_TEST_UPDATES=1 playwright test e2e/update.spec.ts",
     "check": "pnpm typecheck && pnpm lint && pnpm format:check && pnpm test",
     "screenshots": "electron-vite build && DISNODO_SCREENSHOTS=1 playwright test e2e/readme-screenshots.spec.ts"
   },
@@ -37,6 +38,7 @@
     ]
   },
   "dependencies": {
+    "electron-updater": "6.8.11",
     "node-pty": "1.2.0-beta.19"
   },
   "devDependencies": {

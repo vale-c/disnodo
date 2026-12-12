@@ -22,12 +22,12 @@ permissions:
 
 jobs:
   package:
-    name: Package (linux-${{ matrix.arch }})
+    name: Package (${{ matrix.target }})
     strategy:
       fail-fast: false
       matrix:
-        arch: ${{ fromJSON(github.event_name == 'workflow_dispatch' && inputs.arch != 'both' && format('["{0}"]', inputs.arch) || '["x64", "arm64"]') }}
-    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+        target: ${{ fromJSON(startsWith(github.ref, 'refs/tags/') && '["linux-x64", "linux-arm64", "mac-universal"]' || (inputs.arch == 'both' && '["linux-x64", "linux-arm64"]' || format('["linux-{0}"]', inputs.arch))) }}
+    runs-on: ${{ matrix.target == 'mac-universal' && 'macos-15' || (matrix.target == 'linux-arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04') }}
     timeout-minutes: 30
     env:
       RELEASE: ${{ startsWith(github.ref, 'refs/tags/') }}
@@ -68,22 +68,48 @@ jobs:
       - name: Build
         run: pnpm electron-vite build
 
-      - name: Check and run every end-to-end test
-        if: env.RELEASE == 'true' && matrix.arch == 'x64'
+      - name: Check and run the end-to-end tests
+        if: env.RELEASE == 'true' && matrix.target != 'linux-arm64'
         run: pnpm check && pnpm playwright test
 
-      - name: Package
-        run: pnpm electron-builder --linux tar.gz --${{ matrix.arch }} --publish never
+      - name: Package the Linux AppImage
+        if: runner.os == 'Linux'
+        env:
+          TARGET: ${{ matrix.target }}
+        run: pnpm electron-builder --linux --"${TARGET#linux-}" --publish never
+
+      - name: Package, sign and notarize the macOS app
+        if: runner.os == 'macOS'
+        env:
+          CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+        run: |
+          : "${CSC_LINK:?Set MAC_CSC_LINK to a Developer ID Application certificate}"
+          : "${APPLE_API_KEY:?Set APPLE_API_KEY for notarization}"
+          : "${APPLE_API_KEY_ID:?Set APPLE_API_KEY_ID}"
+          : "${APPLE_API_ISSUER:?Set APPLE_API_ISSUER}"
+          key_file=$(mktemp "$RUNNER_TEMP/disnodo-notary.XXXXXX")
+          trap 'rm -f "$key_file"' EXIT
+          printf '%s' "$APPLE_API_KEY" | base64 -D > "$key_file"
+          export APPLE_API_KEY="$key_file"
+          pnpm electron-builder --mac --universal --publish never -c.forceCodeSigning=true -c.mac.notarize=true
+          codesign --verify --deep --strict release/mac-universal/Disnodo.app
+          xcrun stapler validate release/mac-universal/Disnodo.app
 
       - name: Run the packaged app
+        env:
+          DISNODO_PACKAGED_EXECUTABLE: ${{ runner.os == 'macOS' && './release/mac-universal/Disnodo.app/Contents/MacOS/Disnodo' || '' }}
         run: DISNODO_TEST_PACKAGED=1 pnpm playwright test e2e/packaged.spec.ts
 
       - name: Keep the development build
         if: github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v4
         with:
-          name: disnodo-linux-${{ matrix.arch }}
-          path: release/*.tar.gz
+          name: disnodo-${{ matrix.target }}
+          path: release/*.AppImage
           if-no-files-found: error
           retention-days: 2
           compression-level: 0
@@ -92,8 +118,13 @@ jobs:
         if: env.RELEASE == 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: release-linux-${{ matrix.arch }}
-          path: release/*.tar.gz
+          name: release-${{ matrix.target }}
+          path: |
+            release/*.AppImage
+            release/*.dmg
+            release/*.zip
+            release/*.blockmap
+            release/latest*.yml
           if-no-files-found: error
           retention-days: 1
           compression-level: 0
@@ -102,7 +133,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: release-e2e-results-${{ matrix.arch }}
+          name: release-e2e-results-${{ matrix.target }}
           path: test-results/
           retention-days: 3
 
@@ -117,13 +148,22 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          pattern: release-linux-*
+          pattern: release-*
           path: packages
           merge-multiple: true
 
-      - name: Write checksums
+      - name: Check release assets and write checksums
         working-directory: packages
-        run: sha256sum -- * > SHA256SUMS.txt && cat SHA256SUMS.txt
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          for file in \
+            "Disnodo-$version-linux-x86_64.AppImage" "Disnodo-$version-linux-arm64.AppImage" \
+            latest-linux.yml latest-linux-arm64.yml latest-mac.yml; do
+            test -s "$file"
+          done
+          test -s "$(find . -maxdepth 1 -name '*.dmg' -print)"
+          test -s "$(find . -maxdepth 1 -name '*.zip' -print)"
+          sha256sum -- * > SHA256SUMS.txt
 
       - name: Create a draft release
         env:
@@ -134,4 +174,4 @@ jobs:
           gh release create "$GITHUB_REF_NAME" packages/* \
             --repo "$GITHUB_REPOSITORY" --verify-tag --draft --prerelease="$prerelease" \
             --title "Disnodo ${GITHUB_REF_NAME#v}" --generate-notes \
-            --notes "Linux tar.gz for x64 and arm64; extract each version to a folder of its own. Check a download with \`sha256sum --check --ignore-missing SHA256SUMS.txt\`."
+            --notes "On Linux, download the AppImage for your architecture and make it executable. On macOS, open the DMG and drag Disnodo to Applications. Use Settings → About for updates. Check a manual download with \`sha256sum --check --ignore-missing SHA256SUMS.txt\`."
