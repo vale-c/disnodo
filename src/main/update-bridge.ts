@@ -5,7 +5,12 @@ import { MacUpdater, type AppUpdater } from 'electron-updater';
 import { z } from 'zod';
 import { ipc } from '@shared/ipc';
 import type { UpdateState } from '@shared/updates';
-import { AtomicAppImageUpdater, relaunchAppImage, runningAppImage } from './appimage-updater';
+import {
+  AtomicAppImageUpdater,
+  InvalidAppImageUpdate,
+  relaunchAppImage,
+  runningAppImage,
+} from './appimage-updater';
 import { broadcast, type IpcRouter } from './ipc';
 import type { RestartForUpdate, UpdateRestart } from './quit';
 
@@ -26,8 +31,7 @@ function releasedUpdater(): { updater: AppUpdater; restart: UpdateRestart } | un
       restart: {
         kind: 'appimage',
         schedule: async () => {
-          if (!installed && !updater.install())
-            throw new Error('Could not replace the current AppImage.');
+          if (!installed) await updater.installVerified();
           installed = true;
           await relaunchAppImage(image);
         },
@@ -116,7 +120,6 @@ export function registerUpdateBridge(
     state = next;
     broadcast(ipc.updates.onChanged, state);
   };
-  // The download and check promises report failures. Install also emits errors synchronously.
   release?.updater.on('error', (error: Error) => {
     console.error('[updates]', error);
   });
@@ -198,6 +201,15 @@ export function registerUpdateBridge(
       update({ kind: 'ready', version });
     } catch (error) {
       console.error('[updates] restart failed', error);
+      if (error instanceof InvalidAppImageUpdate) {
+        update({
+          kind: 'failed',
+          action: 'download',
+          version,
+          message: 'The downloaded update failed verification. Try downloading it again.',
+        });
+        return;
+      }
       update({
         kind: 'failed',
         action: 'restart',
