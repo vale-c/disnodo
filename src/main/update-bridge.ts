@@ -10,7 +10,7 @@ import { broadcast, type IpcRouter } from './ipc';
 import type { RestartForUpdate, UpdateRestart } from './quit';
 
 function releasedUpdater(): { updater: AppUpdater; restart: UpdateRestart } | undefined {
-  if (!app.isPackaged || app.getVersion().startsWith('0.0.0-dev')) return undefined;
+  if (!app.isPackaged || /^0\.0\.0(?:$|-dev\.)/.test(app.getVersion())) return undefined;
   try {
     if (!statSync(join(process.resourcesPath, 'app-update.yml')).isFile()) return undefined;
   } catch {
