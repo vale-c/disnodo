@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import {
   closeSync,
@@ -55,29 +55,31 @@ export class AtomicAppImageUpdater extends AppImageUpdater {
     super();
   }
 
-  protected override doInstall(): boolean {
+  async installVerified(): Promise<void> {
+    const installer = this.installerPath;
+    const download = this.downloadedUpdateHelper;
+    const sha512 = download?.downloadedFileInfo?.sha512;
+    if (!installer || !sha512 || runningAppImage() !== this.image)
+      throw new Error('The AppImage or its downloaded update is missing.');
     try {
-      const installer = this.installerPath;
-      if (!installer || runningAppImage() !== this.image)
-        throw new Error('The AppImage or its downloaded update is missing.');
-      replaceAppImage(installer, this.image);
-      return true;
+      replaceAppImage(installer, this.image, sha512);
     } catch (error) {
-      // We call BaseUpdater.install directly so this app controls shutdown.
-      this.quitAndInstallCalled = false;
+      if (error instanceof InvalidAppImageUpdate) await download?.clear();
       throw error;
     }
   }
 }
 
-function replaceAppImage(installer: string, image: string): void {
-  // The upstream downloader has verified the installer. Put the copy on the target filesystem.
+export class InvalidAppImageUpdate extends Error {}
+
+function replaceAppImage(installer: string, image: string, sha512: string): void {
   const staged = join(dirname(image), `.disnodo-update-${randomUUID()}`);
   copyFileSync(installer, staged, constants.COPYFILE_EXCL);
   try {
     const fd = openSync(staged, constants.O_RDONLY | constants.O_NOFOLLOW);
     try {
-      if (!isAppImage(fd)) throw new Error('The downloaded file is not an AppImage.');
+      if (!isAppImage(fd) || digest(fd) !== sha512)
+        throw new InvalidAppImageUpdate('The downloaded AppImage failed verification.');
       fchmodSync(fd, 0o755);
       fsyncSync(fd);
     } finally {
@@ -88,6 +90,14 @@ function replaceAppImage(installer: string, image: string): void {
     rmSync(staged, { force: true });
     throw error;
   }
+}
+
+function digest(fd: number): string {
+  const hash = createHash('sha512');
+  const chunk = Buffer.allocUnsafe(1024 * 1024);
+  let length: number;
+  while ((length = readSync(fd, chunk)) > 0) hash.update(chunk.subarray(0, length));
+  return hash.digest('base64');
 }
 
 export async function relaunchAppImage(image: string): Promise<void> {

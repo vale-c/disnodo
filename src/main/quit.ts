@@ -104,16 +104,9 @@ export function installQuitFlow(options: QuitFlowOptions): {
       return undefined;
     };
     let resume: (() => void) | undefined;
+    const window = options.window();
     try {
       if (!(await confirmUpdateRestart(contents, blockers()))) return;
-      if (restart.kind === 'mac') {
-        const afterConfirm = checkAgain();
-        if (afterConfirm) {
-          await afterConfirm;
-          return;
-        }
-        await restart.prepare();
-      }
       const blocked = checkAgain();
       if (blocked) {
         await blocked;
@@ -121,14 +114,15 @@ export function installQuitFlow(options: QuitFlowOptions): {
       }
 
       resume = suspend();
+      window?.setEnabled(false);
       if (restart.kind === 'appimage') {
         await restart.schedule();
         await shutDown();
       } else {
+        await restart.prepare();
         state = 'closing-update';
         // Close normally so Electron's updater can hand off to Squirrel immediately. The host
         // stays usable until Squirrel requests app quit, or we reopen the window on error.
-        const window = options.window();
         if (window) {
           const closed = once(window, 'closed');
           window.close();
@@ -140,6 +134,7 @@ export function installQuitFlow(options: QuitFlowOptions): {
         });
       }
     } finally {
+      if (resume && window && !window.isDestroyed()) window.setEnabled(true);
       resetAfterRestart(resume, reopenWindow);
     }
   };
