@@ -20,6 +20,12 @@ test('the packaged app runs a real shell and quits cleanly', async () => {
     expect(page.url()).toBe('app://disnodo/index.html');
     await typeInTerminal(page, 'echo packaged-$((40 + 2))');
     await waitForTerminal(page, /packaged-42/);
+    if (process.platform === 'linux' && !process.env['DISNODO_PACKAGED_EXECUTABLE']) {
+      await page.getByRole('button', { name: 'Settings', exact: true }).click();
+      const about = page.getByRole('region', { name: 'About' });
+      await expect(about).toBeVisible();
+      await expect(about.getByRole('button', { name: 'Check for updates' })).toHaveCount(0);
+    }
   } finally {
     await launched.close();
   }
