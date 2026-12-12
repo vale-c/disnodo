@@ -12,6 +12,7 @@ const notification = z.tuple([
   z.object({
     title: z.string().max(200),
     body: z.string().max(1_000),
+    silent: z.boolean().exactOptional(),
     target: z.object({
       workspaceId: z.uuid().transform((id) => id as WorkspaceId),
       sessionId: z
@@ -30,11 +31,11 @@ export function registerAppBridge(
   window: () => BrowserWindow | undefined,
 ): void {
   router.handle(ipc.openLink, link, ([address]) => attempt(() => openInBrowser(address)));
-  router.on(ipc.notify, notification, ([{ title, body, target }]) => {
+  router.on(ipc.notify, notification, ([{ title, body, target, silent = false }]) => {
     const current = window();
     // The developer is here, and the sidebar already says it.
     if (!current || current.isFocused() || !Notification.isSupported()) return;
-    const note = new Notification({ title, body });
+    const note = new Notification({ title, body, silent });
     const forget = () => shown.delete(note);
     note.on('click', () => {
       forget();

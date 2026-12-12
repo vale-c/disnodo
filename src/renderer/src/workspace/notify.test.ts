@@ -12,7 +12,7 @@ const arrival = (workspace: string, kind: NeedKind, fact: string): Arrival => {
     key: `${workspace}/${kind}`,
     sessionId: `${workspace}-s` as TerminalSessionId,
   };
-  return { workspaceId: workspace as WorkspaceId, workspace, who: 'Claude Code', need };
+  return { workspaceId: workspace as WorkspaceId, workspace, who: 'Claude Code', need, live: true };
 };
 
 describe('notificationOf', () => {
