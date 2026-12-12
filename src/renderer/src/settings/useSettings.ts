@@ -22,7 +22,7 @@ export function useSettings(): {
     void window.disnodo.settings.get().then((read) => {
       if (!current) return;
       setSettings(read);
-      setAppearance(read.appearance);
+      setAppearance(read.appearance, read.theme);
     });
     return () => {
       current = false;
@@ -32,7 +32,7 @@ export function useSettings(): {
     const result = await window.disnodo.settings.set(update);
     if (!result.ok) return result.error;
     setSettings(result.value);
-    setAppearance(result.value.appearance);
+    setAppearance(result.value.appearance, result.value.theme);
     return undefined;
   });
   return { settings, change };

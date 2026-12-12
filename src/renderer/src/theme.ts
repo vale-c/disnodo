@@ -1,17 +1,14 @@
 import { useSyncExternalStore } from 'react';
 import { fontFamilyFor, monoFonts, uiFonts } from '@shared/appearance-fonts';
-import {
-  defaultAppearance,
-  paletteFor,
-  parseAppearance,
-  type Appearance,
-  type Palette,
-} from '@shared/themes';
+import { defaultAppearance, parseAppearance, type Appearance } from '@shared/appearance';
+import { paletteFor, type Palette } from '@shared/themes';
+import type { Theme } from '@shared/settings';
 
 const darkQuery = window.matchMedia('(prefers-color-scheme: dark)');
 const cacheKey = 'disnodo.appearance';
 
 let appearance: Appearance = readCached();
+let theme: Theme = 'system';
 let version = 0;
 const listeners = new Set<() => void>();
 
@@ -45,7 +42,8 @@ function subscribe(onChange: () => void): () => void {
   };
 }
 
-const scheme = (): 'light' | 'dark' => (darkQuery.matches ? 'dark' : 'light');
+const scheme = (): 'light' | 'dark' =>
+  theme === 'system' ? (darkQuery.matches ? 'dark' : 'light') : theme;
 
 export function useColorScheme(): 'light' | 'dark' {
   return useSyncExternalStore(subscribe, scheme);
@@ -64,8 +62,9 @@ export function usePalette(): { palette: Palette; appearance: Appearance; versio
 export const currentAppearance = (): Appearance => appearance;
 
 /** Cached so the next launch's first frame already has it. */
-export function setAppearance(next: Appearance): void {
+export function setAppearance(next: Appearance, nextTheme: Theme): void {
   appearance = next;
+  theme = nextTheme;
   try {
     localStorage.setItem(cacheKey, JSON.stringify(next));
   } catch {

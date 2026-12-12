@@ -1,0 +1,90 @@
+import { isFontName, monoFonts, uiFonts } from './appearance-fonts';
+import { taskArtworks, type TaskArtwork } from './task-artwork';
+import {
+  accentNames,
+  densities,
+  themeFamilies,
+  type AccentName,
+  type Density,
+  type ThemeFamilyId,
+} from './themes';
+
+export interface Appearance {
+  readonly family: ThemeFamilyId;
+  readonly accent: AccentName;
+  readonly density: Density;
+  readonly taskArtwork: TaskArtwork;
+  readonly uiFont: string;
+  /** In pixels; every other size follows it. */
+  readonly uiSize: number;
+  readonly monoFont: string;
+  /** In pixels. */
+  readonly monoSize: number;
+}
+
+export const defaultAppearance: Appearance = {
+  family: 'disnodo',
+  accent: 'theme',
+  density: 'cozy',
+  taskArtwork: 'unravel',
+  uiFont: uiFonts[0].name,
+  uiSize: 13,
+  monoFont: monoFonts[0].name,
+  monoSize: 13,
+};
+
+export const monoSizeRange = { min: 10, max: 20 } as const;
+export const uiSizeRange = { min: 11, max: 16 } as const;
+
+export function parseAppearance(value: unknown): Appearance {
+  const stored = (typeof value === 'object' && value !== null ? value : {}) as Record<
+    string,
+    unknown
+  >;
+  const pick = <T>(key: string, valid: (candidate: unknown) => candidate is T, fallback: T): T =>
+    valid(stored[key]) ? stored[key] : fallback;
+  return {
+    family: pick(
+      'family',
+      (candidate): candidate is ThemeFamilyId =>
+        themeFamilies.some((family) => family.id === candidate),
+      defaultAppearance.family,
+    ),
+    accent: pick(
+      'accent',
+      (candidate): candidate is AccentName => accentNames.includes(candidate as AccentName),
+      defaultAppearance.accent,
+    ),
+    density: pick(
+      'density',
+      (candidate): candidate is Density => densities.includes(candidate as Density),
+      defaultAppearance.density,
+    ),
+    taskArtwork: pick(
+      'taskArtwork',
+      (candidate): candidate is TaskArtwork =>
+        taskArtworks.some((artwork) => artwork === candidate),
+      defaultAppearance.taskArtwork,
+    ),
+    uiFont: pick('uiFont', isFontName, defaultAppearance.uiFont),
+    uiSize: pick(
+      'uiSize',
+      (candidate): candidate is number =>
+        typeof candidate === 'number' &&
+        Number.isInteger(candidate) &&
+        candidate >= uiSizeRange.min &&
+        candidate <= uiSizeRange.max,
+      defaultAppearance.uiSize,
+    ),
+    monoFont: pick('monoFont', isFontName, defaultAppearance.monoFont),
+    monoSize: pick(
+      'monoSize',
+      (candidate): candidate is number =>
+        typeof candidate === 'number' &&
+        Number.isInteger(candidate) &&
+        candidate >= monoSizeRange.min &&
+        candidate <= monoSizeRange.max,
+      defaultAppearance.monoSize,
+    ),
+  };
+}
