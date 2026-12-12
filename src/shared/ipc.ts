@@ -69,8 +69,10 @@ export const ipc = {
       [target: AttachmentTarget, inputs: AttachmentInput[]],
       CommandResult<Attachment[]>
     >('attachments:prepare'),
-    pick: invoke<[project: ProjectId], CommandResult<Attachment[]>>('attachments:pick'),
-    check: invoke<[project: ProjectId, ids: AttachmentId[]], CommandResult>('attachments:check'),
+    pick: invoke<[project: ProjectId | null], CommandResult<Attachment[]>>('attachments:pick'),
+    check: invoke<[project: ProjectId | null, ids: AttachmentId[]], CommandResult>(
+      'attachments:check',
+    ),
     discard: invoke<[target: AttachmentTarget, ids: AttachmentId[]]>('attachments:discard'),
     clipboard: invoke<[session: TerminalSessionId], CommandResult<AttachmentPaste>>(
       'attachments:clipboard',
@@ -147,9 +149,10 @@ export const ipc = {
       'recipe:approve',
     ),
     list: invoke<[], WorkspaceInfo[]>('workspace:list'),
-    create: invoke<[projectId: ProjectId, request: WorkspaceRequest], CommandResult<WorkspaceInfo>>(
-      'workspace:create',
-    ),
+    create: invoke<
+      [projectId: ProjectId | null, request: WorkspaceRequest],
+      CommandResult<WorkspaceInfo>
+    >('workspace:create'),
     branches: invoke<[id: ProjectId], CommandResult<BranchInfo[]>>('workspace:branches'),
     start: invoke<[id: WorkspaceId], CommandResult<StartOutcome>>('workspace:start'),
     stop: invoke<[id: WorkspaceId], CommandResult>('workspace:stop'),

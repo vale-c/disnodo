@@ -43,6 +43,7 @@ const schema3 = `
   INSERT INTO workspaces VALUES ('w4', 'p1', 'tied earlier id', 'tied-a', '/repo/tied-a', 'abc', 7, 9, NULL);
   INSERT INTO workspaces VALUES ('w3', 'p1', 'first made', 'first', '/repo/first', 'abc', 1, NULL, NULL);
   INSERT INTO workspaces VALUES ('w2', 'p0', 'elsewhere', 'elsewhere', '/other/elsewhere', 'abc', 5, NULL, NULL);
+  INSERT INTO kept_sessions VALUES ('s1', 'w1', 'saved conversation');
   PRAGMA user_version = 3;`;
 
 describe('openDatabase', () => {
@@ -79,6 +80,12 @@ describe('openDatabase', () => {
       path: '/repo/one',
       named: true,
     });
+    expect(db.prepare('SELECT * FROM kept_sessions').all()).toEqual([
+      { id: 's1', workspace_id: 'w1', info: 'saved conversation' },
+    ]);
+    expect(db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+    catalog.deleteWorkspace('w1' as WorkspaceId);
+    expect(db.prepare('SELECT * FROM kept_sessions').all()).toEqual([]);
     db.close();
 
     const backup = new DatabaseSync(`${file}.schema-3.bak`, { readOnly: true });

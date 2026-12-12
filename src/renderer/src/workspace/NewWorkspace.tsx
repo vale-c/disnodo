@@ -28,9 +28,9 @@ export interface Task {
 }
 
 interface NewWorkspaceProps {
-  readonly project: ProjectInfo;
+  readonly project: ProjectInfo | undefined;
   readonly projects: readonly ProjectInfo[];
-  readonly onProjectChange: (id: ProjectId) => void;
+  readonly onProjectChange: (id: ProjectId | null) => void;
   /** The project's own. */
   readonly workspaces: readonly WorkspaceInfo[];
   readonly onGoTo: (id: WorkspaceId) => void;
@@ -59,7 +59,7 @@ interface Draft {
 }
 
 /** Unsent text per project, kept while the developer looks at other work. */
-const drafts = new Map<ProjectId, Draft>();
+const drafts = new Map<ProjectId | null, Draft>();
 
 export function NewWorkspace({
   project,
@@ -77,15 +77,14 @@ export function NewWorkspace({
   onBackground,
   backgroundRequest,
 }: NewWorkspaceProps) {
-  const [draft, setDraft] = useState(
-    () => drafts.get(project.id) ?? { prompt: '', manualName: '' },
-  );
+  const projectId = project?.id ?? null;
+  const [draft, setDraft] = useState(() => drafts.get(projectId) ?? { prompt: '', manualName: '' });
   const saveDraft = (next: Draft) => {
-    drafts.set(project.id, next);
+    drafts.set(projectId, next);
     setDraft(next);
     setError(undefined);
   };
-  const attachments = useDraftAttachments(project.id);
+  const attachments = useDraftAttachments(projectId);
   const [picked, setAgent] = useState<AgentId | null>();
   const agent = picked === undefined ? (defaultAgent ?? null) : picked;
   const [pending, setPending] = useState(false);
@@ -109,8 +108,8 @@ export function NewWorkspace({
     });
   // Read ahead, so the picker opens with the list.
   useEffect(() => {
-    void readBranches(project.id);
-  }, [project.id]);
+    if (projectId !== null) void readBranches(projectId);
+  }, [projectId]);
 
   const prompt = agent ? draft.prompt.trim() : '';
   const chosenName = (agent ? ownName : draft.manualName).trim();
@@ -122,7 +121,9 @@ export function NewWorkspace({
   const name = agent ? chosenName || taskName(prompt) || attachmentName : chosenName;
   const madeUp = workspaceSlug(name);
   const ownBranch = destination.kind === 'new' ? destination.branch : undefined;
-  const ready = name !== '' && (madeUp !== '' || destination.kind === 'existing' || ownBranch);
+  const ready =
+    name !== '' &&
+    (projectId === null || madeUp !== '' || destination.kind === 'existing' || ownBranch);
   const chosenAgent = agents.find((option) => option.id === agent);
 
   const background = agent !== null && onBackground !== undefined ? onBackground : undefined;
@@ -135,7 +136,7 @@ export function NewWorkspace({
     setError(undefined);
     try {
       if (ids.length > 0) {
-        const checked = await window.disnodo.attachments.check(project.id, ids);
+        const checked = await window.disnodo.attachments.check(projectId, ids);
         if (!checked.ok) {
           attachments.finish(false);
           if (mounted.current) setError(checked.error);
@@ -147,13 +148,15 @@ export function NewWorkspace({
         agent && (prompt || ids.length > 0)
           ? { agent, prompt: prompt || undefined, attachmentIds: ids.length ? ids : undefined }
           : undefined;
-      const creating = window.disnodo.workspaces.create(project.id, {
+      const creating = window.disnodo.workspaces.create(projectId, {
         name,
         named,
         branch:
-          destination.kind === 'existing'
-            ? { kind: 'existing', name: destination.branch }
-            : { kind: 'new', name: ownBranch, from: destination.from },
+          projectId === null
+            ? undefined
+            : destination.kind === 'existing'
+              ? { kind: 'existing', name: destination.branch }
+              : { kind: 'new', name: ownBranch, from: destination.from },
       });
       if (mounted.current) leave?.();
       const result = await creating;
@@ -161,10 +164,10 @@ export function NewWorkspace({
         const launched = onCreated(result.value, mounted.current, task);
         const sent = ids.length === 0 || (await launched);
         if (ids.length > 0) attachments.finish(sent);
-        if (sent && drafts.get(project.id) === draft) {
+        if (sent && drafts.get(projectId) === draft) {
           const remaining = agent ? { ...draft, prompt: '' } : { ...draft, manualName: '' };
-          if (remaining.prompt || remaining.manualName) drafts.set(project.id, remaining);
-          else drafts.delete(project.id);
+          if (remaining.prompt || remaining.manualName) drafts.set(projectId, remaining);
+          else drafts.delete(projectId);
         }
       } else {
         if (ids.length > 0) attachments.finish(false);
@@ -203,13 +206,16 @@ export function NewWorkspace({
     label: option.name,
     mark: <AgentLogo agent={option.id} />,
   }));
-  const projectOptions: SelectOption<ProjectId>[] = projects.map((option) => ({
-    value: option.id,
-    label: projects.some((other) => other.id !== option.id && other.name === option.name)
-      ? option.displayRoot
-      : option.name,
-    short: option.name,
-  }));
+  const projectOptions: SelectOption<ProjectId | 'none'>[] = [
+    { value: 'none', label: 'No project' },
+    ...projects.map((option) => ({
+      value: option.id,
+      label: projects.some((other) => other.id !== option.id && other.name === option.name)
+        ? option.displayRoot
+        : option.name,
+      short: option.name,
+    })),
+  ];
 
   return (
     <form
@@ -228,20 +234,21 @@ export function NewWorkspace({
     >
       <header className={styles.context}>
         <h1 className={styles.title}>New task</h1>
-        {projects.length > 1 ? (
+        {projects.length > 0 ? (
           <Select
             label="Project"
             variant="chip"
             icon={<Folder aria-hidden />}
-            value={project.id}
+            value={projectId ?? 'none'}
             options={projectOptions}
-            onChange={onProjectChange}
+            onChange={(id) => {
+              onProjectChange(id === 'none' ? null : id);
+            }}
+            disabled={pending}
             returnFocus={nameField}
           />
         ) : (
-          <span className={styles.project} title={project.displayRoot}>
-            {project.name}
-          </span>
+          <span className={styles.project}>No project</span>
         )}
       </header>
       <div
@@ -342,22 +349,24 @@ export function NewWorkspace({
           </Button>
         </div>
       </div>
-      <DestinationPicker
-        destination={destination}
-        onDestination={(next) => {
-          setDestination(next);
-          setError(undefined);
-        }}
-        name={agent ? { value: ownName, onChange: setOwnName } : undefined}
-        madeUp={madeUp}
-        base={project.base || 'HEAD'}
-        branches={branches}
-        workspaces={workspaces}
-        disabled={pending}
-        onOpen={() => void readBranches(project.id)}
-        onGoTo={onGoTo}
-        prompt={nameField}
-      />
+      {project && (
+        <DestinationPicker
+          destination={destination}
+          onDestination={(next) => {
+            setDestination(next);
+            setError(undefined);
+          }}
+          name={agent ? { value: ownName, onChange: setOwnName } : undefined}
+          madeUp={madeUp}
+          base={project.base || 'HEAD'}
+          branches={branches}
+          workspaces={workspaces}
+          disabled={pending}
+          onOpen={() => void readBranches(project.id)}
+          onGoTo={onGoTo}
+          prompt={nameField}
+        />
+      )}
       {error && (
         <p className={styles.error} role="alert">
           {error}

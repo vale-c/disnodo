@@ -4,7 +4,7 @@ import { BrowserWindow, dialog, type MessageBoxOptions, type WebContents } from 
 export type Ending =
   | { readonly kind: 'close-terminal'; readonly job: string }
   | {
-      readonly kind: 'archive' | 'forget';
+      readonly kind: 'archive' | 'forget' | 'forget-task';
       readonly name: string;
       readonly jobs: readonly string[];
     }
@@ -74,6 +74,8 @@ export async function confirmEnding(
         return { message: `Close the terminal running ${ending.job}?`, button: 'Close terminal' };
       case 'archive':
         return { message: `Archive ${ending.name} with ${running} running?`, button: 'Archive' };
+      case 'forget-task':
+        return { message: `Forget ${ending.name}?`, button: 'Forget' };
       case 'forget':
         return { message: `Forget ${ending.name} with ${running} running?`, button: 'Forget' };
       case 'close-window':
@@ -88,6 +90,11 @@ export async function confirmEnding(
     }
   })();
   const details = [
+    ...(ending.kind === 'forget-task'
+      ? [
+          'The task and its saved sessions will disappear from Disnodo. Files in its task folder will stay.',
+        ]
+      : []),
     ...(jobs.length > 0
       ? [
           `${listOf(jobs)} will be ended, along with any unsaved work in ${jobs.length === 1 ? 'it' : 'them'}.`,

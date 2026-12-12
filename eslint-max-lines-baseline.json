@@ -7,13 +7,13 @@
   "src/core/terminal/terminal-host.test.ts": 691,
   "src/core/terminal/terminal-host.ts": 310,
   "src/core/terminal/terminal-session.ts": 425,
-  "src/core/workspace/manager.test.ts": 539,
-  "src/core/workspace/manager.ts": 865,
+  "src/core/workspace/manager.test.ts": 510,
+  "src/core/workspace/manager.ts": 858,
   "src/main/preview-inspect.ts": 349,
   "src/main/preview.ts": 340,
-  "src/main/workspace-bridge.ts": 329,
-  "src/renderer/src/App.tsx": 1182,
+  "src/main/workspace-bridge.ts": 326,
+  "src/renderer/src/App.tsx": 1161,
   "src/renderer/src/run/RunPane.tsx": 427,
-  "src/renderer/src/shell/Sidebar.tsx": 461,
+  "src/renderer/src/shell/Sidebar.tsx": 443,
   "src/shared/themes.ts": 305
 }

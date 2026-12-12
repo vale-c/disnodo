@@ -1,4 +1,4 @@
-import { BrowserWindow, dialog, shell, type WebContents } from 'electron';
+import { shell, type WebContents } from 'electron';
 import { z } from 'zod';
 import type { TerminalHost } from '../core/terminal/terminal-host';
 import { availableAgents } from '../core/agents/agents';
@@ -19,6 +19,7 @@ import {
 } from '@shared/workspace';
 import { archiveWorkspace } from './archive-workspace';
 import { openInBrowser } from './browser';
+import { chooseFolder } from './choose-folder';
 import { confirmEnding } from './confirmation';
 import { attempt, broadcast, coalesce, type IpcRouter } from './ipc';
 import type { TerminalBridge } from './terminal-bridge';
@@ -50,7 +51,7 @@ const schemas = {
   move: z.tuple([workspaceId, z.enum(['start', 'end'])]),
   openInEditor: z.tuple([workspaceId, editor]),
   newWorkspace: z.tuple([
-    projectId,
+    projectId.nullable(),
     z.strictObject({
       name: z.string().max(workspaceNameLimit),
       named: z.boolean().optional(),
@@ -192,11 +193,16 @@ export function registerWorkspaceBridge(router: IpcRouter, options: WorkspaceBri
   );
   router.handle(ipc.workspaces.forget, schemas.workspace, ([id], contents) =>
     attempt(async () => {
-      const name = (await manager.workspaces()).find((info) => info.id === id)?.name ?? '';
-      if (!(await mayEndJobsIn([id], name, contents))) return;
-      // Sessions end before the record goes, so none can write for a workspace that is gone.
-      await manager.forget(id, () => {
-        void closeSessionsOf(id);
+      const task = (await manager.workspaces()).find((info) => info.id === id);
+      if (task?.projectId === null) {
+        const jobs = await terminals.runningJobs((session) => session.workspaceId === id);
+        if (!(await confirmEnding(contents, { kind: 'forget-task', name: task.name, jobs })))
+          return;
+      } else if (!(await mayEndJobsIn([id], task?.name ?? '', contents))) return;
+      await manager.forget(id, async () => {
+        if (!(await closeSessionsOf(id))) {
+          throw new WorkspaceError('A program in the task’s terminals did not end.');
+        }
       });
     }),
   );
@@ -259,7 +265,7 @@ export function registerWorkspaceBridge(router: IpcRouter, options: WorkspaceBri
   );
   router.handle(ipc.workspaces.reveal, schemas.workspace, ([id]) =>
     attempt(async () => {
-      const failure = await shell.openPath(manager.checkoutPath(id));
+      const failure = await shell.openPath(manager.taskPath(id));
       if (failure) throw new WorkspaceError(failure);
     }),
   );
@@ -278,7 +284,7 @@ export function registerWorkspaceBridge(router: IpcRouter, options: WorkspaceBri
       const launcher = await editorLauncher(env, editor);
       const name = editorNames[editor];
       if (!launcher) throw new WorkspaceError(`${name} is not on the login shell's PATH.`);
-      const folder = manager.checkoutPath(id);
+      const folder = manager.taskPath(id);
       try {
         await openFolder(launcher, folder, env);
       } catch (error) {
@@ -339,15 +345,4 @@ function outcome(result: StartResult | SetupResult | Refusal): StartOutcome {
     case 'service-running':
       return 'started';
   }
-}
-
-async function chooseFolder(
-  contents: WebContents,
-  options: Electron.OpenDialogOptions,
-): Promise<string | undefined> {
-  const window = BrowserWindow.fromWebContents(contents);
-  const { canceled, filePaths } = await (window
-    ? dialog.showOpenDialog(window, options)
-    : dialog.showOpenDialog(options));
-  return canceled ? undefined : filePaths[0];
 }

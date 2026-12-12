@@ -5,8 +5,8 @@ export function slotOrder(
   projects: readonly ProjectInfo[],
   workspaces: readonly WorkspaceInfo[],
 ): readonly WorkspaceInfo[] {
-  return projects.flatMap((project) =>
-    workspaces.filter((workspace) => workspace.projectId === project.id && !workspace.archived),
+  return [...projects.map(({ id }) => id), null].flatMap((projectId) =>
+    workspaces.filter((workspace) => workspace.projectId === projectId && !workspace.archived),
   );
 }
 

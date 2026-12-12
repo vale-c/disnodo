@@ -44,8 +44,8 @@ async function editorFixture(editors: readonly string[]) {
     const second = await createWorkspace(app.window, project, secondTask);
     return {
       ...app,
-      firstPath: join(workspaces, project.name, first.branch),
-      secondPath: join(workspaces, project.name, second.branch),
+      firstPath: first.path,
+      secondPath: second.path,
       launches: async () =>
         (await readFile(log, 'utf8').catch(() => '')).trim().split('\n').filter(Boolean),
       removeEditor: (editor: string) => rm(join(bin, editor)),

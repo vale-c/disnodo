@@ -59,7 +59,7 @@ export function workspaceActions(
     start: usable && !running && runCommand !== '',
     stop: usable && running,
     restart: usable && phase === 'running',
-    setup: usable && !running,
+    setup: usable && !running && workspace.projectId !== null,
     rename: !workspace.archived,
     'move-up': place > 0,
     'move-down': place !== -1 && place < listed.length - 1,
@@ -68,11 +68,12 @@ export function workspaceActions(
       usable && workspace.environment.phase === 'running' && workspace.environment.page !== null,
     // An archived workspace keeps its folder.
     'copy-path': hasFolder,
-    'copy-branch': true,
+    'copy-branch': workspace.projectId !== null,
     archive: usable,
     restore: workspace.archived,
-    forget: !workspace.archived && isForgettable(workspace.checkout),
-    delete: hasFolder,
+    forget:
+      workspace.projectId === null || (!workspace.archived && isForgettable(workspace.checkout)),
+    delete: hasFolder && workspace.projectId !== null,
   };
   return workspaceActionOrder
     .filter((action) => offered[action])

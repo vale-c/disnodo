@@ -77,6 +77,37 @@ const migrations: readonly string[] = [
   `DROP TABLE IF EXISTS delegations;`,
   // A workspace's ports are computed from its ID now, so the leases go.
   `DROP TABLE IF EXISTS port_leases;`,
+  `CREATE TABLE next_workspaces (
+     id TEXT PRIMARY KEY,
+     project_id TEXT REFERENCES projects (id),
+     name TEXT NOT NULL CHECK (name <> ''),
+     branch TEXT CHECK (branch <> ''),
+     path TEXT NOT NULL UNIQUE,
+     base_commit TEXT,
+     created_at INTEGER NOT NULL,
+     archived_at INTEGER,
+     setup_fingerprint TEXT,
+     position INTEGER NOT NULL DEFAULT 0,
+     named INTEGER NOT NULL DEFAULT 1,
+     CHECK ((project_id IS NULL) = (branch IS NULL)
+        AND (project_id IS NULL) = (base_commit IS NULL)),
+     UNIQUE (project_id, name),
+     UNIQUE (project_id, branch)
+   );
+   INSERT INTO next_workspaces
+     SELECT id, project_id, name, branch, path, base_commit, created_at, archived_at,
+       setup_fingerprint, position, named FROM workspaces;
+   CREATE TABLE next_kept_sessions (
+     id TEXT PRIMARY KEY,
+     workspace_id TEXT NOT NULL REFERENCES next_workspaces (id) ON DELETE CASCADE,
+     info TEXT NOT NULL
+   );
+   INSERT INTO next_kept_sessions SELECT * FROM kept_sessions;
+   DROP TABLE kept_sessions;
+   DROP TABLE workspaces;
+   ALTER TABLE next_workspaces RENAME TO workspaces;
+   ALTER TABLE next_kept_sessions RENAME TO kept_sessions;
+   CREATE UNIQUE INDEX standalone_task_name ON workspaces (name) WHERE project_id IS NULL;`,
 ];
 
 export const schemaVersion = migrations.length;
