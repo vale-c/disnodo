@@ -1,5 +1,4 @@
 {
-  "e2e/workspaces.spec.ts": 301,
   "src/core/environment/environment.test.ts": 336,
   "src/core/environment/environment.ts": 337,
   "src/core/git/git.ts": 337,
