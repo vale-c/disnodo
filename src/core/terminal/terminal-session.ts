@@ -224,17 +224,17 @@ export class TerminalSession {
     const agent = this.#info.agent;
     if (agent !== undefined && this.#agentStillRuns({ countLaunching: true }))
       return agentName(agent);
-    const foreground = this.#foreground({ checkExec: true });
+    const foreground = this.#foreground();
     return foreground?.name ?? (this.#shellJobs().length > 0 ? 'a background command' : undefined);
   }
 
-  #foreground({ checkExec = false } = {}): ForegroundJob | undefined {
+  #foreground(): ForegroundJob | undefined {
     if (this.#info.status.kind !== 'running') return undefined;
     const name = this.#pty.process;
     if (!name) return undefined;
     const group = foregroundGroup(this.#pty.pid);
     // Without the group, compare names: argv[0] on Linux ("/bin/zsh", "-zsh"), the executable on macOS.
-    if (group === undefined || (checkExec && group === this.#pty.pid)) {
+    if (group === undefined) {
       const ownProgram = [this.#file, this.#program, `-${this.#program}`].includes(name);
       return ownProgram ? undefined : { name: basename(name) };
     }
