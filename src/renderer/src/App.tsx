@@ -1,3 +1,4 @@
+import { backgroundTaskNotice } from './workspace/background-task-notice';
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
 import { Group, Panel, Separator, useDefaultLayout, usePanelRef } from 'react-resizable-panels';
 import type { PanelImperativeHandle } from 'react-resizable-panels';
@@ -393,28 +394,23 @@ export function App() {
     const shown = waited && now?.kind === 'new' && now.projectId === made.projectId;
     if (shown) selectWorkspace(made.id);
     // The task was asked for, so its agent starts even if the form was left meanwhile.
-    if (!task) return;
-    const started = await startSession(made.id, { agent: task.agent, prompt: task.prompt });
-    if (!started) return;
-    nameFromAgent(made, started, task.prompt);
-    if (shown) {
-      focusTerminal();
-      return;
-    }
-    setNotice({
-      tone: 'done',
-      text: `Started ${made.name} in the background.`,
-      ...(!isOnScreen(made.id) && {
-        action: {
-          id: 'open',
-          title: 'Open',
-          run: () => {
-            // Runs later, when another workspace may be on screen.
-            latestSelectWorkspace.current(made.id);
-          },
-        },
-      }),
-    });
+    if (!task) return true;
+    const started = await startSession(made.id, task);
+    if (!started) return false;
+    nameFromAgent(made, started, task.prompt ?? '');
+    if (shown) focusTerminal();
+    else
+      setNotice(
+        backgroundTaskNotice(
+          made.name,
+          isOnScreen(made.id)
+            ? undefined
+            : () => {
+                latestSelectWorkspace.current(made.id);
+              },
+        ),
+      );
+    return true;
   };
 
   const [backgroundRequest, setBackgroundRequest] = useState(0);
@@ -1118,7 +1114,7 @@ export function App() {
                 defaultAgent={defaultAgent?.id}
                 launch={settings.agentLaunch}
                 onLaunchChange={(agentLaunch) => void changeSettings({ agentLaunch })}
-                onCreated={(made, waited, task) => void created(made, waited, task)}
+                onCreated={created}
                 onAbandonedFailure={creationFailed}
                 onBackground={hasOtherWork ? leaveForm : undefined}
                 backgroundRequest={backgroundRequest}

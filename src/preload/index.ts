@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import { ipc, type DisnodoApi, type Route } from '../shared/ipc';
+import { attachmentClipboard, attachmentTransfer } from './attachment-transfer';
 import { platformOf } from '../shared/keymap';
 
 interface Table {
@@ -37,6 +38,14 @@ function client(table: Table): Record<string, unknown> {
 }
 
 // The walk cannot be typed key by key; `ipc` is what types it.
-const api = { platform: platformOf(process.platform), ...client(ipc) } as DisnodoApi;
+const { attachments, ...routes } = ipc;
+const { prepare, clipboard, ...attachmentCommands } = attachments;
+const api = {
+  platform: platformOf(process.platform),
+  ...client(routes),
+  attachments: client(attachmentCommands),
+  attachClipboard: attachmentClipboard(bind(clipboard) as NonNullable<typeof clipboard.call>),
+  attachTransfer: attachmentTransfer(bind(prepare) as NonNullable<typeof prepare.call>),
+} as DisnodoApi;
 
 contextBridge.exposeInMainWorld('disnodo', api);
