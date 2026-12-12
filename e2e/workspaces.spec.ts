@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, realpathSync } from 'node:fs';
 import { chmod, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import type { ProjectInfo, WorkspaceInfo } from '../src/shared/workspace';
 import {
@@ -305,6 +305,8 @@ test('a package manager missing from the login shell’s PATH is named, with the
   }, repo.root);
   await page.getByRole('button', { name: 'Add project' }).click();
   await page.getByRole('option', { name: /^Local folder/ }).click();
+  await expect(page.getByRole('dialog', { name: 'Add a project' })).toBeHidden();
+  await expect(page.getByRole('combobox', { name: 'Project' })).toHaveText(basename(repo.root));
 
   await page.getByRole('textbox', { name: 'Task name' }).fill('Install');
   await page.getByRole('textbox', { name: 'Task name' }).press('Enter');
