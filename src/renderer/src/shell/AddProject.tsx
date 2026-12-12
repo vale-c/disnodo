@@ -86,11 +86,10 @@ interface AddProjectProps {
   readonly open: boolean;
   readonly onClose: () => void;
   /** Not called when the choice was cancelled. */
-  readonly onAdded: (project: ProjectInfo) => void;
-  readonly start?: 'clone' | 'new' | undefined;
+  readonly onAdded: (project: ProjectInfo, close: () => void) => Promise<void>;
 }
 
-export function AddProject({ open, onClose, onAdded, start }: AddProjectProps) {
+export function AddProject({ open, onClose, onAdded }: AddProjectProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const [step, setStep] = useState<Source>();
@@ -109,7 +108,7 @@ export function AddProject({ open, onClose, onAdded, start }: AddProjectProps) {
     const dialog = dialogRef.current;
     if (!dialog) return;
     if (open && !dialog.open) {
-      setStep(sources.find((source) => source.id === start));
+      setStep(undefined);
       setText('');
       setSelected(0);
       setError(undefined);
@@ -117,7 +116,7 @@ export function AddProject({ open, onClose, onAdded, start }: AddProjectProps) {
     } else if (!open && dialog.open) {
       dialog.close();
     }
-  }, [open, start]);
+  }, [open]);
 
   useEffect(() => {
     inputRef.current?.focus();
@@ -126,13 +125,17 @@ export function AddProject({ open, onClose, onAdded, start }: AddProjectProps) {
   const finish = async (call: () => Answer) => {
     setBusy(true);
     setError(undefined);
-    const result = await call();
-    setBusy(false);
-    if (!result.ok) {
-      setError(result.error);
-    } else if (result.value) {
-      dialogRef.current?.close();
-      onAdded(result.value);
+    try {
+      const result = await call();
+      if (!result.ok) {
+        setError(result.error);
+      } else if (result.value) {
+        await onAdded(result.value, () => {
+          dialogRef.current?.close();
+        });
+      }
+    } finally {
+      setBusy(false);
     }
   };
 
