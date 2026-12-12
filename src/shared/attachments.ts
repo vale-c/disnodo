@@ -5,7 +5,7 @@ declare const attachmentId: unique symbol;
 export type AttachmentId = string & { readonly [attachmentId]: true };
 
 export type AttachmentTarget =
-  | { readonly kind: 'draft'; readonly projectId: ProjectId }
+  | { readonly kind: 'draft'; readonly projectId: ProjectId | null }
   | { readonly kind: 'terminal'; readonly sessionId: TerminalSessionId };
 
 export interface Attachment {

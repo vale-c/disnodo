@@ -12,7 +12,7 @@ interface DraftFiles {
 }
 
 const emptyDraft: DraftFiles = { items: [], busy: false };
-const drafts = new Map<ProjectId, DraftFiles>();
+const drafts = new Map<ProjectId | null, DraftFiles>();
 const listeners = new Set<() => void>();
 
 function subscribe(listener: () => void) {
@@ -20,7 +20,7 @@ function subscribe(listener: () => void) {
   return () => listeners.delete(listener);
 }
 
-export function useDraftAttachments(projectId: ProjectId) {
+export function useDraftAttachments(projectId: ProjectId | null) {
   const snapshot = () => drafts.get(projectId) ?? emptyDraft;
   const draft = useSyncExternalStore(subscribe, snapshot);
   const api = window.disnodo.attachments;

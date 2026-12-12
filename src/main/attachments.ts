@@ -162,7 +162,7 @@ export class Attachments {
     }
   }
 
-  dropForgottenDrafts(exists: (id: ProjectId) => boolean): void {
+  dropForgottenDrafts(exists: (id: ProjectId | null) => boolean): void {
     for (const entry of this.#drafts.values()) {
       if (
         entry.target.kind === 'draft' &&

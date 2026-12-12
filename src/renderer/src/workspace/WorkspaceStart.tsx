@@ -19,7 +19,8 @@ export function WorkspaceStart(props: WorkspaceStartProps) {
     <div className={styles.view}>
       <h1 className={styles.title}>{workspace.name}</h1>
       <p className={styles.meta}>
-        {workspace.branch} · {workspace.displayPath}
+        {workspace.branch && `${workspace.branch} · `}
+        {workspace.displayPath}
       </p>
       <WorkspaceNext {...props} />
     </div>
@@ -38,8 +39,9 @@ export function WorkspaceNext({
     return (
       <>
         <p className={styles.detail}>
-          Archived. Its worktree, branch, files and conversations are kept, and nothing runs until
-          you restore it.
+          {workspace.projectId === null
+            ? 'Archived. Its files and conversations are kept, and nothing runs until you restore it.'
+            : 'Archived. Its worktree, branch, files and conversations are kept, and nothing runs until you restore it.'}
         </p>
         <div className={styles.actions}>
           <Button variant="primary" onClick={onRestore}>
@@ -59,10 +61,9 @@ export function WorkspaceNext({
       <>
         <p className={styles.detail}>
           {workspace.checkout.kind === 'missing'
-            ? 'Its folder is gone: it was deleted or moved outside Disnodo, or Git no longer lists it.'
+            ? 'Its folder is gone or unavailable.'
             : 'Creating it was interrupted before Git finished the worktree.'}{' '}
-          Forgetting the task removes it from Disnodo. The branch {workspace.branch} and any files
-          left in its folder stay.
+          Forgetting the task removes it from Disnodo. Any files left in its folder stay.
         </p>
         <div className={styles.actions}>
           <Button variant="primary" onClick={onForget}>

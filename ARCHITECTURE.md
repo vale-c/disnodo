@@ -10,7 +10,7 @@ Disnodo uses Electron, React, strict TypeScript, Vite and pnpm. xterm.js and nod
 - `src/main` owns windows, preview views and platform facilities. Its IPC handlers stay thin.
 - `src/core` owns projects, workspaces, ports, processes, sessions and durable state. It never imports Electron or React.
 
-The code calls a task a workspace. Identity is a stable ID, never a path or a name. A workspace is a Git worktree and branch today, but the worktree is not its identity.
+The code calls a task a workspace. Identity is a stable ID, never a path or a name. A workspace owns a persistent working directory and may belong to a project. Its sessions are keyed by workspace ID.
 
 ## Invariants
 
@@ -23,7 +23,9 @@ These rules never bend. A change to one needs a test at a real boundary that fai
 
 ## Workspaces
 
-Creating a workspace claims the folder and the branch atomically, adds the worktree, copies the approved untracked files, runs setup and starts the service. A failed creation removes only what it can prove that it made.
+Creating a workspace in a project claims the folder and the branch atomically, adds the worktree, copies the approved untracked files, runs setup and starts the service. A failed creation removes only what it can prove that it made.
+
+A workspace without a project starts in an empty directory under `tasks/<workspace-id>` in Electron’s user-data folder. Disnodo creates it with owner-only permissions on POSIX and refuses to launch there if it has been replaced by a symlink. This provides a focused starting directory under the same agent permission settings. It is not a sandbox. Archive and restore keep the directory. Forget removes the task and its saved sessions from Disnodo and leaves the directory and its files on disk.
 
 Each service gets a block of 10 ports, with `PORT` first. A hash of the workspace's ID picks the first block to try. Run walks upward from there and wraps around, skipping blocks that another service of this app holds or that have a port in use. Stop releases the block after the process group ends. Run after an exit cleans up the old group and chooses a block again. A probe cannot reserve a port.
 

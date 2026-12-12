@@ -9,19 +9,28 @@ export interface ProjectRecord {
   readonly createdAt: number;
 }
 
-export interface WorkspaceRecord {
+interface Worktree {
+  projectId: ProjectId;
+  branch: string;
+  baseCommit: string;
+}
+
+interface Standalone {
+  projectId: null;
+  branch: null;
+  baseCommit: null;
+}
+
+export type WorkspaceRecord = Readonly<Worktree | Standalone> & {
   readonly id: WorkspaceId;
-  readonly projectId: ProjectId;
   readonly name: string;
-  readonly branch: string;
   readonly path: string;
-  readonly baseCommit: string;
   readonly createdAt: number;
   readonly archivedAt: number | null;
   readonly setupFingerprint: string | null;
   /** False while the name is one Disnodo made up. */
   readonly named: boolean;
-}
+};
 
 type Row = Record<string, SQLOutputValue>;
 
@@ -76,7 +85,7 @@ export class Catalog {
           `INSERT INTO workspaces
            (id, project_id, name, branch, path, base_commit, created_at, archived_at, setup_fingerprint, named, position)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-           (SELECT COALESCE(MAX(position) + 1, 0) FROM workspaces WHERE project_id = ?))`,
+           (SELECT COALESCE(MAX(position) + 1, 0) FROM workspaces WHERE project_id IS ?))`,
         )
         .run(
           workspace.id,
@@ -121,7 +130,7 @@ export class Catalog {
       const moved = this.workspace(id);
       if (!moved) return false;
       const order = this.#db
-        .prepare(`SELECT id, archived_at FROM workspaces WHERE project_id = ? ORDER BY ${inOrder}`)
+        .prepare(`SELECT id, archived_at FROM workspaces WHERE project_id IS ? ORDER BY ${inOrder}`)
         .all(moved.projectId);
       const from = order.findIndex((row) => row['id'] === id);
       const active = (row: Row | undefined) => row?.['archived_at'] === null;
@@ -178,11 +187,15 @@ function toProject(row: Row): ProjectRecord {
 function toWorkspace(row: Row): WorkspaceRecord {
   return {
     id: text(row, 'id') as WorkspaceId,
-    projectId: text(row, 'project_id') as ProjectId,
+    ...(row['project_id'] === null
+      ? { projectId: null, branch: null, baseCommit: null }
+      : {
+          projectId: text(row, 'project_id') as ProjectId,
+          branch: text(row, 'branch'),
+          baseCommit: text(row, 'base_commit'),
+        }),
     name: text(row, 'name'),
-    branch: text(row, 'branch'),
     path: text(row, 'path'),
-    baseCommit: text(row, 'base_commit'),
     createdAt: integer(row, 'created_at'),
     archivedAt: row['archived_at'] === null ? null : integer(row, 'archived_at'),
     setupFingerprint: row['setup_fingerprint'] === null ? null : text(row, 'setup_fingerprint'),

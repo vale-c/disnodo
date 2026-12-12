@@ -21,7 +21,10 @@ import { Attachments, fileReference, validate, type AttachmentPage } from './att
 import { attempt, type IpcRouter } from './ipc';
 import type { TerminalLauncher } from './terminal-bridge';
 
-const projectId = z.uuid().transform((id) => id as ProjectId);
+const projectId = z
+  .uuid()
+  .transform((id) => id as ProjectId)
+  .nullable();
 const sessionId = z.uuid().transform((id) => id as TerminalSessionId);
 const targetSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('draft'), projectId }),
@@ -60,7 +63,7 @@ export async function registerAttachmentBridge(
     .flatMap(({ id }) => (typeof id === 'string' ? [id] : []));
   await storage.sweep(new Set(keptIds));
   const files = new Attachments(storage, app.getPath('temp'));
-  const projectExists = (id: ProjectId) => catalog.project(id) !== undefined;
+  const projectExists = (id: ProjectId | null) => id === null || catalog.project(id) !== undefined;
   workspaces.onChange(() => {
     files.dropForgottenDrafts(projectExists);
   });
@@ -214,7 +217,7 @@ export async function registerAttachmentBridge(
           : `Attachments:\n${references}`;
         const options = await launch({ ...request, prompt, withAttachments: true });
         await Promise.all(entries.map(validate));
-        if (workspaces.checkoutPath(request.workspaceId) !== options.cwd)
+        if (workspaces.taskPath(request.workspaceId) !== options.cwd)
           throw new WorkspaceError('The task checkout changed while preparing attachments.');
         if (!owner.active())
           throw new WorkspaceError('This attachment destination is no longer open.');

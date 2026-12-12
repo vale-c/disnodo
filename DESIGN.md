@@ -25,6 +25,9 @@ Disnodo should be calm, compact and fast, made for long daily use rather than a 
 
 The default layout has a sidebar of projects and tasks, a working area for agent conversations and shells, and a dock for inspecting and verifying work. The dock has **Changes**, **Files** and **Browser** tabs. Browser also shows the task service’s logs.
 
+- The sidebar’s **New task** opens the composer with **No project** selected. A project’s **+** preselects that project. The project picker lets the developer choose either destination.
+- Tasks without a project have their own **No project** section after projects. They use the same task rows and archive controls. Branch selection, the service control and the dock appear for tasks with a project.
+
 - Each task starts with the dock closed. Its button, a tab command or **Run** opens it. **Run** shows the page in **Browser**.
 - Returning to a task restores its dock visibility, tab and choice of page or logs. A dock with no previous tab opens on **Browser** while a page runs, and on **Changes** otherwise.
 - While the dock is closed, its button in the terminal header shows the number of changed files, and a dot while a page runs.

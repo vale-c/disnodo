@@ -127,10 +127,10 @@ export const branchRefusals = {
 
 export interface WorkspaceInfo {
   readonly id: WorkspaceId;
-  readonly projectId: ProjectId;
+  readonly projectId: ProjectId | null;
   readonly name: string;
   /** Not necessarily checked out; see `currentBranch`. */
-  readonly branch: string;
+  readonly branch: string | null;
   readonly path: string;
   readonly displayPath: string;
   readonly archived: boolean;
@@ -148,7 +148,7 @@ export const nameRefusals = {
   taken: (project: string, name: string) => `${project} already has a task named ${name}.`,
 } as const;
 
-export function currentBranch(workspace: WorkspaceInfo): string {
+export function currentBranch(workspace: WorkspaceInfo): string | null {
   const { checkout } = workspace;
   return checkout.kind === 'ready' && checkout.branch !== null ? checkout.branch : workspace.branch;
 }
