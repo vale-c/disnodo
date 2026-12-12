@@ -5,6 +5,7 @@ import type { DesktopNotification } from '@shared/ipc';
 import type { NotifySettings } from '@shared/settings';
 import type { TerminalSessionInfo } from '@shared/terminal';
 import type { WorkspaceId } from '@shared/workspace';
+import { playCompletionSound } from '../settings/completion-sound';
 import type { WorkspaceRow } from './workspace-row';
 
 export const coalesceMs = 1_000;
@@ -14,6 +15,7 @@ export interface Arrival {
   readonly workspace: string;
   readonly who: string;
   readonly need: Need;
+  readonly live: boolean;
 }
 
 /** Session needs only: services stay quiet. */
@@ -28,13 +30,17 @@ export function sessionArrivals(
           if (need.sessionId === undefined) return [];
           const session = sessions.find((candidate) => candidate.id === need.sessionId);
           const who = session?.agent === undefined ? 'The agent' : agentName(session.agent);
-          return [{ workspaceId, workspace: names.get(workspaceId) ?? 'A task', who, need }];
+          const live = session !== undefined && session.status.kind !== 'past';
+          return [{ workspaceId, workspace: names.get(workspaceId) ?? 'A task', who, need, live }];
         })
       : [],
   );
 }
 
-export function wanted(arrival: Arrival, settings: NotifySettings): boolean {
+export function wanted(
+  arrival: Arrival,
+  settings: Pick<NotifySettings, 'waits' | 'finishes'>,
+): boolean {
   return needKinds[arrival.need.kind].level === 'blocked' ? settings.waits : settings.finishes;
 }
 
@@ -70,20 +76,36 @@ export function notificationOf(arrivals: readonly Arrival[]): DesktopNotificatio
   };
 }
 
-/** Needs present at start are not news. Main drops a notification while the window has focus. */
-export function useDesktopNotifications(
+function unheardResult({ live, need }: Arrival, seen: ReadonlySet<string>): boolean {
+  return live && need.kind === 'result' && !seen.has(need.key);
+}
+
+/** Needs present at start are not news. Sound and desktop notifications share the same batch. */
+export function useAgentNotifications(
   arrivals: readonly Arrival[] | undefined,
   settings: NotifySettings,
-  notify: (notification: DesktopNotification) => void,
+  seen: ReadonlySet<string>,
 ): void {
   const known = useRef<Set<string>>(undefined);
-  const pending = useRef<Arrival[]>([]);
+  const pending = useRef<{ arrival: Arrival; desktop: boolean }[]>([]);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const flush = useEffectEvent(() => {
     timer.current = undefined;
-    const notification = notificationOf(pending.current);
+    const batch = pending.current;
     pending.current = [];
-    if (notification) notify(notification);
+    const notification = notificationOf(
+      batch.filter(({ desktop }) => desktop).map(({ arrival }) => arrival),
+    );
+    const completed = arrivals?.some(
+      (arrival) =>
+        unheardResult(arrival, seen) &&
+        batch.some(({ arrival: { need } }) => need.key === arrival.need.key),
+    );
+    if (completed && settings.completionSound !== 'off') {
+      void playCompletionSound(settings.completionSound).then((played) => {
+        if (notification) window.disnodo.notify({ ...notification, silent: played });
+      });
+    } else if (notification) window.disnodo.notify(notification);
   });
 
   useEffect(() => {
@@ -95,10 +117,13 @@ export function useDesktopNotifications(
     const seenBefore = known.current;
     const fresh = arrivals.filter(({ need }) => !seenBefore.has(need.key));
     for (const { need } of fresh) seenBefore.add(need.key);
-    const news = fresh.filter((arrival) => wanted(arrival, settings));
-    if (news.length === 0) return;
-    pending.current.push(...news);
-    timer.current ??= setTimeout(flush, coalesceMs);
+    for (const arrival of fresh) {
+      const desktop = wanted(arrival, settings);
+      if (desktop || (settings.completionSound !== 'off' && unheardResult(arrival, seen))) {
+        pending.current.push({ arrival, desktop });
+      }
+    }
+    if (pending.current.length > 0) timer.current ??= setTimeout(flush, coalesceMs);
   });
 
   useEffect(

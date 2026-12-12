@@ -18,9 +18,23 @@ export interface Settings {
 export interface NotifySettings {
   readonly waits: boolean;
   readonly finishes: boolean;
+  readonly completionSound: CompletionSound;
 }
 
-export const defaultNotify: NotifySettings = { waits: true, finishes: true };
+export const completionSounds = [
+  'off',
+  'felt-bell',
+  'platform-six',
+  'floppy-drive',
+  'bonus-room',
+] as const;
+export type CompletionSound = (typeof completionSounds)[number];
+
+export const defaultNotify: NotifySettings = {
+  waits: true,
+  finishes: true,
+  completionSound: 'off',
+};
 
 export function parseNotify(stored: unknown): NotifySettings {
   const value =
@@ -28,6 +42,9 @@ export function parseNotify(stored: unknown): NotifySettings {
   return {
     waits: typeof value['waits'] === 'boolean' ? value['waits'] : defaultNotify.waits,
     finishes: typeof value['finishes'] === 'boolean' ? value['finishes'] : defaultNotify.finishes,
+    completionSound:
+      completionSounds.find((sound) => sound === value['completionSound']) ??
+      defaultNotify.completionSound,
   };
 }
 

@@ -1,5 +1,15 @@
 import { expect, it } from 'vitest';
-import { parseAgentArgs } from './settings';
+import { parseAgentArgs, parseNotify } from './settings';
+
+it('keeps existing notification choices and accepts only bundled completion sounds', () => {
+  expect(parseNotify({ waits: false, finishes: true })).toEqual({
+    waits: false,
+    finishes: true,
+    completionSound: 'off',
+  });
+  expect(parseNotify({ completionSound: 'floppy-drive' }).completionSound).toBe('floppy-drive');
+  expect(parseNotify({ completionSound: '/some/file.ogg' }).completionSound).toBe('off');
+});
 
 it('reads agent arguments as plain words and refuses shell syntax', () => {
   expect(parseAgentArgs('  --model opus "--append-system-prompt=be brief" ')).toEqual({

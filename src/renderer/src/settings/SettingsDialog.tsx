@@ -18,6 +18,7 @@ import { IconButton } from '../ui/IconButton';
 import { Select } from '../ui/Select';
 import { AgentList } from './AgentList';
 import { AboutRows } from './AppUpdates';
+import { NotificationRows } from './NotificationRows';
 import { Row, Segmented } from './controls';
 import styles from './SettingsDialog.module.css';
 
@@ -89,20 +90,10 @@ export function SettingsDialog(props: SettingsDialogProps) {
               />
             </Section>
             <Section title="Notifications">
-              <Row label="When an agent waits" hint="Only while Disnodo is in the background.">
-                <OnOff
-                  label="Notify when an agent waits"
-                  value={settings.notify.waits}
-                  onChange={(waits) => void props.onChange({ notify: { waits } })}
-                />
-              </Row>
-              <Row label="When an agent finishes" hint="A finished turn, an error or an exit.">
-                <OnOff
-                  label="Notify when an agent finishes"
-                  value={settings.notify.finishes}
-                  onChange={(finishes) => void props.onChange({ notify: { finishes } })}
-                />
-              </Row>
+              <NotificationRows
+                settings={settings.notify}
+                onChange={(notify) => props.onChange({ notify })}
+              />
             </Section>
             <Section title="About">
               <AboutRows />
@@ -387,21 +378,5 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
       <h3 className={styles.sectionTitle}>{title}</h3>
       {children}
     </section>
-  );
-}
-
-function OnOff(props: { label: string; value: boolean; onChange: (value: boolean) => void }) {
-  return (
-    <Segmented
-      label={props.label}
-      options={[
-        { value: 'on', label: 'On' },
-        { value: 'off', label: 'Off' },
-      ]}
-      value={props.value ? 'on' : 'off'}
-      onChange={(value) => {
-        props.onChange(value === 'on');
-      }}
-    />
   );
 }
