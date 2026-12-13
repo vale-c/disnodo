@@ -1010,8 +1010,6 @@ export function App() {
                 session={activeSession}
                 onClose={() => void closeSession(activeSession.id)}
                 onReopen={reopenOf(activeSession)}
-                otherDirectory={(activeSession.resumeFrom ?? activeSession.cwd) !== workspace.path}
-                handoff={handoffActions(activeSession)[0]}
               >
                 <WorkspaceNext
                   workspace={workspace}
