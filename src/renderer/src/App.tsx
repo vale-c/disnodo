@@ -1,4 +1,4 @@
-import { backgroundTaskNotice } from './workspace/background-task-notice';
+import { backgroundTaskNotice, useNotice } from './workspace/background-task-notice';
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
 import { Group, Panel, Separator, useDefaultLayout, usePanelRef } from 'react-resizable-panels';
 import type { EditorId } from '@shared/editor';
@@ -43,7 +43,6 @@ import { useSettings } from './settings/useSettings';
 import { hasScreen, sessionToShow } from './terminal/session-state';
 import { useAgentFeedback } from './terminal/useAgentFeedback';
 import { Button } from './ui/Button';
-import type { RowAction } from './ui/RowMenu';
 import { UsageDialog } from './usage/UsageDialog';
 import {
   isProjectForgettable,
@@ -59,6 +58,7 @@ import { EditorPicker, type EditorPick } from './workspace/EditorPicker';
 import { NewWorkspace, startInBackground, type Task } from './workspace/NewWorkspace';
 import { PastSessionNote } from './workspace/PastSessionNote';
 import { noTrail, previousOf, trailTo } from './workspace/previous';
+import { refinementTask, themeTask } from './workspace/task-template';
 import { resolveSelection, type Selection } from './workspace/selection';
 import { slotOf, slotOrder } from './workspace/slots';
 import { DeleteWorkspace } from './workspace/DeleteWorkspace';
@@ -71,18 +71,6 @@ import { useAgents, useEditors, useWorkspaces } from './workspace/useWorkspaces'
 import { workspaceRow } from './workspace/workspace-row';
 import { WorkspaceNext, WorkspaceStart } from './workspace/WorkspaceStart';
 import { useStored } from './useStored';
-
-const noticeMs = 8_000;
-/** A notice that only confirms covers the terminal's last lines, so it goes sooner. */
-const confirmationMs = 2_500;
-
-interface Notice {
-  readonly tone: 'failure' | 'done';
-  readonly text: string;
-  readonly action?: RowAction;
-  /** Stays as long as a failure: it says where something is now. */
-  readonly lasting?: true;
-}
 
 type SessionMap = Partial<Record<WorkspaceId, TerminalSessionId>>;
 
@@ -98,6 +86,7 @@ export function App() {
   const { agents, refresh: refreshAgents } = useAgents();
   const { settings, change: changeSettings } = useSettings();
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [themeTemplate, setThemeTemplate] = useState(themeTask);
   const [usageOpen, setUsageOpen] = useState(false);
   const openUsage = () => {
     setUsageOpen(true);
@@ -131,7 +120,7 @@ export function App() {
   const clearFocusAddress = useCallback(() => {
     setFocusAddress(false);
   }, []);
-  const [notice, setNotice] = useState<Notice>();
+  const [notice, setNotice] = useNotice();
   const [focusRequest, setFocusRequest] = useState(0);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [editorPick, setEditorPick] = useState<EditorPick>();
@@ -205,20 +194,6 @@ export function App() {
       dockSized.current = true;
     }
   }, [dockShown, laidOut, previewRef]);
-
-  useEffect(() => {
-    if (!notice) return;
-    const confirms = notice.tone === 'done' && !notice.action && !notice.lasting;
-    const timer = setTimeout(
-      () => {
-        setNotice(undefined);
-      },
-      confirms ? confirmationMs : noticeMs,
-    );
-    return () => {
-      clearTimeout(timer);
-    };
-  }, [notice]);
 
   // Through state and an effect: the palette's actions are built during render, where
   // react-hooks/refs forbids reaching a panel handle.
@@ -1070,8 +1045,8 @@ export function App() {
               </PastSessionNote>
             ) : selection.kind === 'new' ? (
               <NewWorkspace
-                key={selection.themeRequest ? 'theme' : (selection.projectId ?? 'none')}
-                themeRequest={selection.themeRequest}
+                key={selection.themeRequest ? themeTemplate.id : (selection.projectId ?? 'none')}
+                template={selection.themeRequest ? themeTemplate : undefined}
                 project={project}
                 projects={projects}
                 onProjectChange={newWorkspace}
@@ -1199,10 +1174,13 @@ export function App() {
       {handoffDialog}
       <SettingsDialog
         open={settingsOpen}
+        workspaceId={shownWorkspace}
         onClose={(next) => {
           setSettingsOpen(false);
-          if (next === 'theme') choose({ kind: 'new', projectId: null, themeRequest: true });
-          else focusTerminal();
+          if (next) {
+            setThemeTemplate(next.refinement ? refinementTask(next.refinement) : themeTask);
+            choose({ kind: 'new', projectId: null, themeRequest: true });
+          } else focusTerminal();
         }}
         settings={settings}
         onChange={changeSettings}

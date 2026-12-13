@@ -1,14 +1,16 @@
 # Themes
 
-Open **Settings → Appearance** to browse the built-in themes and your local library. Selecting a theme shows its interface, syntax, diff and terminal colours in the preview. Use **Apply theme** when you want to switch. Disnodo remembers one choice for light mode and another for dark mode. **System** follows your operating system and uses the corresponding choice.
+Open **Settings → Appearance** and select a theme to preview it across the app. **Cancel preview**, Escape, or closing Settings restores your saved appearance. **Apply theme** keeps the preview. Switch independently between **System**, **Light**, and **Dark** using **Colour mode**.
 
-## Import, create and share
+System uses your saved choice for the operating system’s current mode. You can try a theme from the opposite mode, then use **Use for Light** or **Use for Dark** to save that assignment. The app returns to the current mode when the preview ends.
 
-- **Import** opens a file picker and a place to paste JSON. Choose a self-contained VS Code colour-theme file, usually a `*-color-theme.json` file in the extension's source.
-- **Ask an agent** opens a new task in a separate folder with an editable theme request. Pick an agent, add the style you want and click **Start task**. When the agent gives you the path to its JSON file, come back to **Import** and choose it.
-- **Create** opens a starter JSON file for hand editing. **Copy agent prompt** copies the same request for use in another conversation. Preview the JSON and use **Edit theme JSON** to iterate.
-- **Add & apply** saves and switches to the previewed theme. If it belongs to the other colour mode, Disnodo switches to that mode so you can see it immediately. **Add only** keeps it in the library for later.
-- Select an imported theme and click **Export theme JSON** to save a portable copy. **Remove theme** removes the library entry and restores the Disnodo default for any mode that used it. Your original file is untouched.
+## Make it yours
+
+- **Accent** offers presets, a colour picker, a hex field, and **Restore theme accent**. Use **Apply theme** to keep an accent change. Disnodo adjusts its rendered colour for contrast.
+- **Edit theme JSON** revises an installed theme in place. **Duplicate theme** starts an editable copy of any theme, including built-ins. Preview valid JSON, then **Save & apply**. For a new theme, **Add only** keeps it in the library for later.
+- **Import** opens a file picker and a place to paste JSON. If you have a task open, **Choose file** starts in its folder. **Create** gives you a starter theme and a copyable prompt for other agents.
+- **Ask an agent** opens a separate task with an editable theme request. **Refine with an agent** starts with the selected theme’s JSON, or its colours if the syntax rules would exceed the prompt budget. Describe the result you want and start the task. When the agent saves the JSON, open **Appearance → Import → Choose file** from that task, preview it, then decide whether to apply it.
+- **Export theme JSON** saves a portable copy. **Remove theme** removes the library entry and restores the Disnodo default for any mode that used it. Your original file is untouched.
 
 ## File format
 
@@ -46,4 +48,6 @@ Each file describes one light or dark palette. Disnodo reads VS Code's `name`, `
 
 Colours accept `#RGB`, `#RGBA`, `#RRGGBB` and `#RRGGBBAA`. Omit fields to inherit or derive them. Without a type, Disnodo infers the mode from the background and defaults to dark when there is no background. When a colour is too close to its background, Disnodo adjusts its rendered value for readability. The exported JSON retains the supported authored values so it can be edited and shared.
 
-Themes are local data. Unsupported keys are ignored. If a VS Code theme uses `include` or an external TextMate file, inline the inherited colours and rules into a single file before importing. Disnodo supports up to 24 themes of 256 KB each. The built-in Disnodo theme is always available as a recovery choice.
+Themes are local data. Unsupported keys are ignored. When you choose a file, relative JSON `include` references can point to files in the chosen theme’s folder or its subfolders. The importer merges the parent’s colours with the child’s overrides and reads the child’s TextMate rules after the parent’s. Imported themes and exports are self-contained. For pasted themes, external TextMate files, or includes outside that folder, inline the inherited data first.
+
+Disnodo supports up to 24 themes of 256 KB each. The built-in Disnodo theme is always available as a recovery choice.

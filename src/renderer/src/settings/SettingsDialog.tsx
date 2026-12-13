@@ -6,12 +6,13 @@ import type { Settings, Theme } from '@shared/settings';
 import type { AgentId, AgentInfo } from '@shared/agents';
 import { fontFamilyFor, isFontName, monoFonts, uiFonts } from '@shared/appearance-fonts';
 import { monoSizeRange, uiSizeRange, type Appearance } from '@shared/appearance';
-import { accentNames, themeIdFor, themePalette, withAccent } from '@shared/themes';
-import { useColorScheme, useFontFallback } from '../theme';
+import { useFontFallback } from '../theme';
 import { IconButton } from '../ui/IconButton';
 import { Select } from '../ui/Select';
 import { AgentList } from './AgentList';
 import { AboutRows } from './AppUpdates';
+import type { WorkspaceId } from '@shared/workspace';
+import type { ThemeRefinement } from '../workspace/task-template';
 import { ThemePicker } from './ThemePicker';
 import { TaskArtworkRow } from './TaskArtworkRow';
 import { NotificationRows } from './NotificationRows';
@@ -20,7 +21,8 @@ import styles from './SettingsDialog.module.css';
 
 interface SettingsDialogProps {
   readonly open: boolean;
-  readonly onClose: (next?: 'theme') => void;
+  readonly workspaceId: WorkspaceId | null;
+  readonly onClose: (next?: { refinement: ThemeRefinement | undefined }) => void;
   readonly settings: Settings;
   readonly onChange: (change: SettingsChange) => Promise<string | undefined>;
   readonly agents: readonly AgentInfo[];
@@ -76,13 +78,14 @@ export function SettingsDialog(props: SettingsDialogProps) {
                 />
               </Row>
               <ThemePicker
+                workspaceId={props.workspaceId}
                 appearance={settings.appearance}
                 onChange={props.onChange}
                 onAskAgent={
                   agents.length
-                    ? () => {
+                    ? (refinement) => {
                         askingAgent.current = true;
-                        props.onClose('theme');
+                        props.onClose({ refinement });
                       }
                     : undefined
                 }
@@ -125,31 +128,10 @@ function AppearanceRows({
   appearance: Appearance;
   onChange: (change: Partial<Appearance>) => void;
 }) {
-  const scheme = useColorScheme();
   const uiFallback = useFontFallback('font-ui');
   const monoFallback = useFontFallback('font-mono');
-  const palette = themePalette(themeIdFor(appearance, scheme), scheme, appearance.themeLibrary);
   return (
     <>
-      <Row label="Accent" hint="Controls, focus, selections and the caret.">
-        <div className={styles.accents} role="radiogroup" aria-label="Accent">
-          {accentNames.map((name) => (
-            <button
-              key={name}
-              type="button"
-              role="radio"
-              aria-checked={appearance.accent === name}
-              aria-label={name === 'theme' ? 'Theme accent' : name}
-              title={name === 'theme' ? 'Theme accent' : name}
-              className={styles.accent}
-              style={{ background: withAccent(palette, name).accent }}
-              onClick={() => {
-                onChange({ accent: name });
-              }}
-            />
-          ))}
-        </div>
-      </Row>
       <TaskArtworkRow
         value={appearance.taskArtwork}
         onChange={(taskArtwork) => {

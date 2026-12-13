@@ -1,7 +1,8 @@
 import { useSyncExternalStore } from 'react';
 import { fontFamilyFor, monoFonts, uiFonts } from '@shared/appearance-fonts';
 import { defaultAppearance, parseAppearance, type Appearance } from '@shared/appearance';
-import { paletteFor, themeIdFor, type Palette } from '@shared/themes';
+import type { ColourScheme } from '@shared/theme-file';
+import { paletteFor, themeIdFor, withAccent, type Accent, type Palette } from '@shared/themes';
 import type { Theme } from '@shared/settings';
 import { registerDiffTheme } from './changes/diff-theme';
 import { paintPalette } from './paint-palette';
@@ -13,6 +14,20 @@ const cached = readCached();
 let appearance = cached.appearance;
 let theme = cached.theme;
 let version = 0;
+let preview: ThemePreview | undefined;
+let paintedPalette: Palette;
+
+interface ThemePreview {
+  readonly palette: Palette;
+  readonly scheme: ColourScheme;
+  readonly accent: Accent;
+}
+
+export function previewTheme(next?: ThemePreview): void {
+  if (preview === next) return;
+  preview = next;
+  paint();
+}
 const listeners = new Set<() => void>();
 
 type FontToken = 'font-ui' | 'font-mono';
@@ -52,11 +67,15 @@ function subscribe(onChange: () => void): () => void {
   };
 }
 
-const scheme = (): 'light' | 'dark' =>
+const savedScheme = (): ColourScheme =>
   theme === 'system' ? (darkQuery.matches ? 'dark' : 'light') : theme;
 
-export function useColorScheme(): 'light' | 'dark' {
-  return useSyncExternalStore(subscribe, scheme);
+export function useSavedScheme(): ColourScheme {
+  return useSyncExternalStore(subscribe, savedScheme);
+}
+
+export function useColorScheme(): ColourScheme {
+  return useSyncExternalStore(subscribe, () => preview?.scheme ?? savedScheme());
 }
 
 export function useFontFallback(token: FontToken): string | undefined {
@@ -66,7 +85,7 @@ export function useFontFallback(token: FontToken): string | undefined {
 /** For components that paint outside CSS: `version` moves on every repaint. */
 export function usePalette(): { palette: Palette; appearance: Appearance; version: number } {
   const seen = useSyncExternalStore(subscribe, () => version);
-  return { palette: paletteFor(appearance, scheme()), appearance, version: seen };
+  return { palette: paintedPalette, appearance, version: seen };
 }
 
 export const currentAppearance = (): Appearance => appearance;
@@ -91,10 +110,15 @@ export function setAppearance(next: Appearance, nextTheme: Theme): void {
 
 function paint(): void {
   const root = document.documentElement;
-  const mode = scheme();
-  const palette = paletteFor(appearance, mode);
-  registerDiffTheme(palette, mode);
-  paintPalette(root, palette, mode, appearance.accent);
+  const mode = preview?.scheme ?? savedScheme();
+  const palette = preview
+    ? withAccent(preview.palette, preview.accent)
+    : paletteFor(appearance, mode);
+  const syntax = registerDiffTheme(palette, mode);
+  paintedPalette = syntax === palette.syntax ? palette : { ...palette, syntax };
+  paintPalette(root, paintedPalette, mode, preview?.accent ?? appearance.accent);
+  root.dataset.scheme = mode;
+  root.toggleAttribute('data-theme-preview', Boolean(preview));
 
   selectFont('font-ui', appearance.uiFont);
   selectFont('font-mono', appearance.monoFont);
