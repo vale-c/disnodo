@@ -151,7 +151,7 @@ export function ariaChord(chord: Chord): string {
 }
 
 export function formatChord(chord: Chord, platform: Platform): string {
-  const key = keyName(chord);
+  const key = chord.code === 'Comma' ? ',' : keyName(chord);
   if (platform === 'darwin') {
     return `${chord.ctrl ? '⌃' : ''}${chord.alt ? '⌥' : ''}${chord.shift ? '⇧' : ''}${chord.meta ? '⌘' : ''}${key}`;
   }

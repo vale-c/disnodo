@@ -24,6 +24,10 @@ On Linux, [`scripts/install.sh`](scripts/install.sh) builds the latest `master` 
 
 Use a local repository for a project task, or choose **No project** to start in an empty folder. Disnodo launches Claude Code, Codex, Antigravity and Grok Build through their installed CLIs. You can also use the task terminal with your own tools.
 
+Click **Search** or press **⌘K** on macOS and **Ctrl+Shift+P** on Linux and Windows to find a task or command. Search can match a task by name and project. Use **↑ / ↓** to move, **Enter** to run the selected command, and **Esc** to return to your work. In the terminal, **Ctrl+K** still goes to the shell or agent. Right-click a task or terminal row, or press **Shift+F10** while the row has focus, to see its actions.
+
+Run **Change theme** from Search to browse themes for the current colour mode. Moving through the results previews the theme across Disnodo. **Enter** applies it and **Esc** restores the saved theme.
+
 In **Settings → Appearance**, preview and import VS Code colour themes or create your own. See the [theme format and sharing guide](docs/themes.md).
 
 ## Contribute

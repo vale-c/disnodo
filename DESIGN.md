@@ -8,7 +8,7 @@ Disnodo is calm, compact and responsive for daily use. Use the tokens in `src/re
 - Attention has two levels. Blocked means that an agent waits on you. Ready means that something is there to look at. Only the agent that Disnodo started speaks for a terminal. Silence is not completion, idle is not verified and viewing is not approving. Unknown stays visibly unknown.
 - **Next** goes to blocked requests first, then to ready ones in order of arrival. A background event never steals focus, reorders work, changes the task on screen or resizes the terminal being typed in. Optional desktop notifications and completion sounds leave focus where it is.
 - News is news once. A finished turn or an error clears when its terminal is seen in a focused window. A blocking request stays until the agent moves on.
-- A task's place in the list is its address. Rows move only when the developer creates, archives or reorders tasks. `Alt+1` to `Alt+9` reach the first nine tasks, and `Alt+0` returns to the previous task.
+- A task's place in the list is its address. Rows move only when the developer creates, archives or reorders tasks. `⌘1` to `⌘9` on macOS and `Alt+1` to `Alt+9` on Linux and Windows reach the first nine tasks. The same modifier with `0` returns to the previous task.
 
 ## Operations
 
@@ -20,6 +20,13 @@ Disnodo is calm, compact and responsive for daily use. Use the tokens in `src/re
 - **Count the interactions.** A change to a frequent task must not add key presses or pointer actions.
 - **Make the simple path immediate and the advanced path obvious.** A clean interface is not the one with the fewest visible controls. It is the one where every visible control earns its place. Disclose progressively, but never at the cost of finding the option. A quiet control that states what will happen beats a hidden one.
 - **Say the operation before it happens.** Where an action could mean two things, such as a new branch or an existing one, the control names which one. A choice never changes into the other without the developer seeing it.
+
+## Command palette
+
+- **Search** stays visible when the sidebar is collapsed. Its shortcut and the palette’s command hints come from the shared keymap. `⌘K` on macOS and `Ctrl+Shift+P` on Linux and Windows leave `Ctrl+K` available to the terminal.
+- Start with frequent actions and task switching. Search ranks exact text and word starts above fuzzy matches, includes project names for tasks, and offers actions for the current task and terminal. The default agent has one entry with its actual name and shortcut.
+- Dismissal restores focus. Opening a dock tab from the palette focuses its tab so the next Tab or arrow key stays in the dock. App shortcuts dismiss the command palette before running. Settings and confirmation dialogs keep the current task in place.
+- **Change theme** uses the palette to preview themes for the current colour mode. Enter commits the selection, and Escape or clicking outside restores the saved appearance. Settings also lets you assign a theme to the other colour mode and manage your library.
 
 ## Layout
 
