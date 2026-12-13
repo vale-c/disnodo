@@ -11,7 +11,7 @@ import {
 import { themeInstructions, themeRequestTitle } from '@shared/theme-prompt';
 import type { AttachmentId } from '@shared/attachments';
 import { isAgentId, type AgentId, type AgentInfo, type LaunchChoices } from '@shared/agents';
-import { Bot, Folder } from 'lucide-react';
+import { Bot } from 'lucide-react';
 import { platform } from '../platform';
 import { Button } from '../ui/Button';
 import { Select, type SelectOption } from '../ui/Select';
@@ -21,6 +21,7 @@ import { AttachmentButton, AttachmentList, useDraftAttachments } from './DraftAt
 import { DestinationPicker } from './Destination';
 import { usePalette } from '../theme';
 import type { Destination } from './destination';
+import { TaskProjectPicker } from './TaskProjectPicker';
 import { Ambient } from './Ambient';
 import styles from './NewWorkspace.module.css';
 
@@ -227,17 +228,6 @@ export function NewWorkspace({
     label: option.name,
     mark: <AgentLogo agent={option.id} />,
   }));
-  const projectOptions: SelectOption<ProjectId | 'none'>[] = [
-    { value: 'none', label: 'No project' },
-    ...projects.map((option) => ({
-      value: option.id,
-      label: projects.some((other) => other.id !== option.id && other.name === option.name)
-        ? option.displayRoot
-        : option.name,
-      short: option.name,
-    })),
-  ];
-
   return (
     <>
       {appearance.taskArtwork !== 'off' && <Ambient scene={appearance.taskArtwork} around={form} />}
@@ -258,22 +248,13 @@ export function NewWorkspace({
       >
         <header className={styles.context}>
           <h1 className={styles.title}>{themeRequest ? 'Design a theme' : 'New task'}</h1>
-          {!themeRequest && projects.length > 0 ? (
-            <Select
-              label="Project"
-              variant="chip"
-              icon={<Folder aria-hidden />}
-              value={projectId ?? 'none'}
-              options={projectOptions}
-              onChange={(id) => {
-                onProjectChange(id === 'none' ? null : id);
-              }}
-              disabled={pending}
-              returnFocus={nameField}
-            />
-          ) : (
-            <span className={styles.project}>No project</span>
-          )}
+          <TaskProjectPicker
+            projects={themeRequest ? [] : projects}
+            projectId={projectId}
+            onChange={onProjectChange}
+            disabled={pending}
+            prompt={nameField}
+          />
         </header>
         {themeRequest && (
           <p id="theme-task-hint" className={styles.hint}>
