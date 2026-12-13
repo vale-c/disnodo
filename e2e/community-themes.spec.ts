@@ -54,10 +54,16 @@ test('community themes recover from search and download errors and save as local
     await expect(page.getByRole('list', { name: 'Featured packs' })).toBeVisible();
     const search = page.getByRole('searchbox', { name: 'Search community themes' });
     await expect(search).toBeFocused();
+    await page.getByRole('button', { name: 'Back to library' }).press('Enter');
+    const browse = page.getByRole('button', { name: 'Browse themes' });
+    await expect(browse).toBeFocused();
+    await browse.press('Enter');
+    await expect(search).toBeFocused();
     await search.fill('paper');
     await expect(page.getByRole('alert')).toHaveText('Search unavailable');
     await page.getByRole('button', { name: 'Try again' }).click();
-    await page.getByRole('button', { name: /Paper Colours/ }).click();
+    const paper = page.getByRole('button', { name: /Paper Colours/ });
+    await paper.click();
     await expect(page.getByRole('alert')).toHaveText('Download unavailable');
     await page.getByRole('button', { name: 'Try again' }).click();
 
@@ -74,6 +80,9 @@ test('community themes recover from search and download errors and save as local
       (await page.evaluate(() => window.disnodo.settings.get())).appearance.themeLibrary,
     ).toEqual([]);
 
+    await page.getByRole('button', { name: 'Community themes', exact: true }).press('Enter');
+    await expect(paper).toBeFocused();
+    await paper.press('Enter');
     await page.getByRole('button', { name: 'Paper Dark Dark' }).click();
     await page.getByRole('button', { name: 'Edit theme JSON' }).click();
     const source = page.getByLabel('Theme JSON');

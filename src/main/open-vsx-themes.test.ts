@@ -31,6 +31,33 @@ describe('Open VSX theme search', () => {
     expect(url?.searchParams.get('query')).toBe('dark & light');
   });
 
+  it('keeps icon URLs from the matching Open VSX package and tolerates missing icons', async () => {
+    const icon = 'https://open-vsx.org/api/Publisher/theme/1.0.0/file/icon.png';
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        Response.json({
+          extensions: [
+            { namespace: 'publisher', name: 'theme', files: { icon } },
+            { namespace: 'publisher', name: 'other', files: { icon } },
+            { namespace: 'publisher', name: 'broken-metadata', files: 1 },
+            {
+              namespace: 'external',
+              name: 'theme',
+              files: { icon: 'https://example.test/icon.png' },
+            },
+          ],
+        }),
+      ),
+    );
+    expect(await searchThemes('theme')).toEqual([
+      { namespace: 'publisher', name: 'theme', title: 'theme', iconUrl: icon },
+      { namespace: 'publisher', name: 'other', title: 'other' },
+      { namespace: 'publisher', name: 'broken-metadata', title: 'broken-metadata' },
+      { namespace: 'external', name: 'theme', title: 'theme' },
+    ]);
+  });
+
   it('cancels a response that grows beyond the limit without a content length', async () => {
     const cancel = vi.fn();
     const chunk = new Uint8Array(256 * 1024);

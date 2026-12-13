@@ -21,12 +21,17 @@ test.skip(
 );
 
 const settings = (page: Page) => page.getByRole('dialog', { name: 'Settings' });
-const about = (page: Page) => settings(page).getByRole('region', { name: 'About' });
+const about = (page: Page) => settings(page).getByRole('tabpanel', { name: 'About' });
 
 async function openAbout(page: Page) {
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
-  await about(page).scrollIntoViewIfNeeded();
+  await page.getByRole('tab', { name: 'About' }).click();
   return about(page);
+}
+
+async function closeAbout(page: Page) {
+  await settings(page).getByRole('button', { name: 'Close settings' }).click();
+  await expect(page.getByRole('button', { name: 'Settings', exact: true })).toBeFocused();
 }
 
 test('updates a running AppImage and restarts into the verified release', async () => {
@@ -81,7 +86,7 @@ test('updates a running AppImage and restarts into the verified release', async 
       await expect
         .poll(() => askedConfirmations(app))
         .toEqual([expect.stringMatching(/finish your work/i)]);
-      await settings(page).getByRole('button', { name: 'Close settings' }).click();
+      await closeAbout(page);
       await typeInTerminal(page, 'sh echo still-running-$((40+2))');
       await waitForTerminal(page, /still-running-42/);
       await typeInTerminal(page, 'quit');
@@ -102,7 +107,7 @@ test('updates a running AppImage and restarts into the verified release', async 
       await expect
         .poll(() => askedConfirmations(app))
         .toEqual([expect.stringMatching(/finish your work/i)]);
-      await settings(page).getByRole('button', { name: 'Close settings' }).click();
+      await closeAbout(page);
       await expect(editor).toContainText('Unsaved draft');
       await editor.click();
       await page.keyboard.press('Control+s');

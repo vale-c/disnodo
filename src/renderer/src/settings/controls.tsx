@@ -1,3 +1,5 @@
+import { Radio } from '@base-ui/react/radio';
+import { RadioGroup } from '@base-ui/react/radio-group';
 import type { ReactNode } from 'react';
 import styles from './SettingsDialog.module.css';
 
@@ -28,21 +30,25 @@ export function Segmented<Value extends string>(props: {
   onChange: (value: Value) => void;
 }) {
   return (
-    <div className={styles.segmented} role="radiogroup" aria-label={props.label}>
+    <RadioGroup
+      className={styles.segmented}
+      aria-label={props.label}
+      value={props.value}
+      onValueChange={(value) => {
+        props.onChange(value);
+      }}
+    >
       {props.options.map((option) => (
-        <button
+        <Radio.Root
           key={option.value}
-          type="button"
-          role="radio"
-          aria-checked={props.value === option.value}
+          render={<button />}
+          nativeButton
+          value={option.value}
           className={styles.segment}
-          onClick={() => {
-            props.onChange(option.value);
-          }}
         >
           {option.label}
-        </button>
+        </Radio.Root>
       ))}
-    </div>
+    </RadioGroup>
   );
 }

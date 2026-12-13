@@ -4,6 +4,7 @@ export interface CommunityThemePack {
   readonly namespace: string;
   readonly name: string;
   readonly title: string;
+  readonly iconUrl?: string;
 }
 
 export interface ThemePack {

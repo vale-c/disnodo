@@ -13,7 +13,7 @@ const contentSecurityPolicy = [
   "default-src 'none'",
   "script-src 'self'",
   "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data:",
+  "img-src 'self' data: https://open-vsx.org/api/ https://openvsx.eclipsecontent.org",
   "font-src 'self'",
   "media-src 'self' blob:",
   "connect-src 'self'",

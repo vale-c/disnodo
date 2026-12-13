@@ -181,7 +181,7 @@ button.head:focus-visible {
   border-top: 0;
 }
 
-.footer .toggle + .toggle {
+.footer .toggle:last-child {
   margin-left: auto;
 }
 

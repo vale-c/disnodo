@@ -42,7 +42,9 @@ export function installLaunch(
   if (!provider.install) throw new Error(`Disnodo has no install command for ${provider.name}.`);
   const reopen = [shell.file, ...shell.args].map(shellQuote).join(' ');
   // A failed piped download still succeeds, so the message says only that it finished.
-  const done = shellQuote('\nFinished. Back in Disnodo, open Settings and choose Check again.\n');
+  const done = shellQuote(
+    '\nFinished. Back in Disnodo, open Settings → Agents and choose Check again.\n',
+  );
   return {
     file: shell.file,
     args: [

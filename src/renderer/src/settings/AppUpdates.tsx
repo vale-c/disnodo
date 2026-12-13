@@ -19,7 +19,7 @@ const buildName = __DISNODO_BUILD__.version.endsWith(__DISNODO_BUILD__.commit)
 export function AboutRows() {
   return (
     <>
-      <Row label="Running version" hint="Include it when you report a problem.">
+      <Row label="Disnodo version">
         <span className={styles.version}>{buildName}</span>
       </Row>
       <AppUpdates />

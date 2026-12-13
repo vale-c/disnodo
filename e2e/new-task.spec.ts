@@ -59,7 +59,8 @@ test('a theme draft survives launch failure and is discarded on exit', async () 
   const page = app.window;
   try {
     await page.getByRole('button', { name: 'Settings', exact: true }).click();
-    await page.getByRole('button', { name: 'Ask an agent' }).click();
+    await page.getByRole('button', { name: 'Manage' }).click();
+    await page.getByRole('menuitem', { name: 'Ask an agent' }).click();
     const prompt = page.getByRole('textbox', { name: 'Prompt' });
     await expect(prompt).toHaveValue(/Design a Disnodo theme/);
     const png = await readFile(join('build', 'icon.png'), 'base64');
@@ -81,7 +82,8 @@ test('a theme draft survives launch failure and is discarded on exit', async () 
     await expect(prompt).toHaveValue('');
     await expect.poll(copies).toHaveLength(0);
     await page.getByRole('button', { name: 'Settings', exact: true }).click();
-    await page.getByRole('button', { name: 'Ask an agent' }).click();
+    await page.getByRole('button', { name: 'Manage' }).click();
+    await page.getByRole('menuitem', { name: 'Ask an agent' }).click();
     await expect(prompt).toHaveValue(/Design a Disnodo theme/);
     await choose(page, 'Agent', 'Codex');
     await prompt.press(process.platform === 'darwin' ? 'Meta+v' : 'Control+v');

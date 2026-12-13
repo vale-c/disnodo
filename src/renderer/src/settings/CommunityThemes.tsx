@@ -1,4 +1,4 @@
-import { ArrowLeft, ChevronRight, Search } from 'lucide-react';
+import { ArrowLeft, ChevronRight, Palette, Search } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CommunityThemePack, ThemePack } from '@shared/community-themes';
 import type { CommandResult } from '@shared/ipc';
@@ -10,12 +10,37 @@ import { ThemeSwatch } from './ThemeSwatch';
 import styles from './CommunityThemes.module.css';
 
 const featured: readonly CommunityThemePack[] = [
-  { namespace: 'sdras', name: 'night-owl', title: 'Night Owl' },
-  { namespace: 'teabyii', name: 'ayu', title: 'Ayu' },
-  { namespace: 'GitHub', name: 'github-vscode-theme', title: 'GitHub Theme' },
+  {
+    namespace: 'sdras',
+    name: 'night-owl',
+    title: 'Night Owl',
+    iconUrl: 'https://open-vsx.org/api/sdras/night-owl/latest/file/owl-icon.png',
+  },
+  {
+    namespace: 'teabyii',
+    name: 'ayu',
+    title: 'Ayu',
+    iconUrl: 'https://open-vsx.org/api/teabyii/ayu/latest/file/logo.png',
+  },
+  {
+    namespace: 'GitHub',
+    name: 'github-vscode-theme',
+    title: 'GitHub Theme',
+    iconUrl: 'https://open-vsx.org/api/GitHub/github-vscode-theme/latest/file/icon.png',
+  },
   { namespace: 'sainnhe', name: 'everforest', title: 'Everforest' },
-  { namespace: 'dracula-theme', name: 'theme-dracula', title: 'Dracula' },
-  { namespace: 'Catppuccin', name: 'catppuccin-vsc', title: 'Catppuccin' },
+  {
+    namespace: 'dracula-theme',
+    name: 'theme-dracula',
+    title: 'Dracula',
+    iconUrl: 'https://open-vsx.org/api/dracula-theme/theme-dracula/latest/file/icon.png',
+  },
+  {
+    namespace: 'Catppuccin',
+    name: 'catppuccin-vsc',
+    title: 'Catppuccin',
+    iconUrl: 'https://open-vsx.org/api/Catppuccin/catppuccin-vsc/latest/file/icon.png',
+  },
 ];
 
 type Request<T> = () => Promise<CommandResult<T>>;
@@ -58,17 +83,26 @@ export function CommunityThemes({
   disabled,
   onPreview,
   onClear,
+  onBackToLibrary,
 }: {
   readonly scheme: ColourScheme;
   readonly candidate: ThemeFile | undefined;
   readonly disabled: boolean;
   readonly onPreview: (file: ThemeFile, trigger: HTMLButtonElement) => void;
   readonly onClear: () => void;
+  readonly onBackToLibrary: () => void;
 }) {
   const [query, setQuery] = useState('');
   const [pack, setPack] = useState<CommunityThemePack>();
   const queryText = query.trim();
   const search = useRef<HTMLInputElement>(null);
+  const packTrigger = useRef<HTMLButtonElement>(null);
+  const packBack = useRef<HTMLButtonElement>(null);
+  const libraryBack = useRef<HTMLButtonElement>(null);
+  const choosePack: ChoosePack = (chosen, trigger) => {
+    packTrigger.current = trigger;
+    setPack(chosen);
+  };
   const searchThemes = useCallback(
     () => window.disnodo.settings.searchThemes(queryText),
     [queryText],
@@ -76,49 +110,92 @@ export function CommunityThemes({
   const { result, retry } = useRequest(queryText ? searchThemes : undefined, 300);
 
   useEffect(() => {
-    if (!pack) search.current?.focus();
+    search.current?.focus();
+  }, []);
+
+  useEffect(() => {
+    if (pack) packBack.current?.focus();
   }, [pack]);
 
-  if (pack) {
-    return (
-      <div className={styles.browser}>
+  return (
+    <div className={styles.browser}>
+      <div className={styles.trail} aria-label="Theme browser">
+        <Button ref={libraryBack} variant="quiet" disabled={disabled} onClick={onBackToLibrary}>
+          <ArrowLeft aria-hidden /> Back to library
+        </Button>
+        {pack && (
+          <>
+            <ChevronRight aria-hidden />
+            <Button
+              ref={packBack}
+              variant="quiet"
+              disabled={disabled}
+              onClick={() => {
+                libraryBack.current?.focus({ preventScroll: true });
+                onClear();
+                setPack(undefined);
+                requestAnimationFrame(() => packTrigger.current?.focus());
+              }}
+            >
+              Community themes
+            </Button>
+          </>
+        )}
+      </div>
+      <div hidden={!!pack}>
+        <h3 className={styles.heading}>Community themes</h3>
+        <div className={styles.search}>
+          <Search aria-hidden />
+          <input
+            ref={search}
+            type="search"
+            aria-label="Search community themes"
+            placeholder="Search themes on Open VSX"
+            value={query}
+            maxLength={100}
+            onChange={(event) => {
+              setQuery(event.target.value);
+            }}
+          />
+        </div>
+        {queryText ? (
+          <SearchResults result={result} onChoose={choosePack} onRetry={retry} />
+        ) : (
+          <PackList title="Featured packs" packs={featured} onChoose={choosePack} />
+        )}
+      </div>
+      {pack && (
         <PackThemes
           pack={pack}
           scheme={scheme}
           candidate={candidate}
           disabled={disabled}
           onPreview={onPreview}
-          onBack={() => {
-            onClear();
-            setPack(undefined);
-          }}
         />
-      </div>
-    );
-  }
-
-  return (
-    <div className={styles.browser}>
-      <div className={styles.search}>
-        <Search aria-hidden />
-        <input
-          ref={search}
-          type="search"
-          aria-label="Search community themes"
-          placeholder="Search themes on Open VSX"
-          value={query}
-          maxLength={100}
-          onChange={(event) => {
-            setQuery(event.target.value);
-          }}
-        />
-      </div>
-      {queryText ? (
-        <SearchResults result={result} onChoose={setPack} onRetry={retry} />
-      ) : (
-        <PackList title="Featured packs" packs={featured} onChoose={setPack} />
       )}
     </div>
+  );
+}
+
+type ChoosePack = (pack: CommunityThemePack, trigger: HTMLButtonElement) => void;
+
+function PackIcon({ iconUrl }: { readonly iconUrl?: string | undefined }) {
+  const [failedUrl, setFailedUrl] = useState<string>();
+  return (
+    <span className={styles.packIcon} aria-hidden>
+      {iconUrl && failedUrl !== iconUrl ? (
+        <img
+          src={iconUrl}
+          alt=""
+          referrerPolicy="no-referrer"
+          onError={() => {
+            setFailedUrl(iconUrl);
+          }}
+        />
+      ) : (
+        <Palette />
+      )}
+    </span>
   );
 }
 
@@ -128,7 +205,7 @@ function SearchResults({
   onRetry,
 }: {
   readonly result: CommandResult<readonly CommunityThemePack[]> | undefined;
-  readonly onChoose: (pack: CommunityThemePack) => void;
+  readonly onChoose: ChoosePack;
   readonly onRetry: () => void;
 }) {
   if (!result) return <p role="status">Searching Open VSX…</p>;
@@ -144,11 +221,11 @@ function PackList({
 }: {
   readonly title: string;
   readonly packs: readonly CommunityThemePack[];
-  readonly onChoose: (pack: CommunityThemePack) => void;
+  readonly onChoose: ChoosePack;
 }) {
   return (
     <>
-      <div className={styles.label}>{title}</div>
+      <h4 className={styles.label}>{title}</h4>
       <ul className={styles.packs} aria-label={title}>
         {packs.map((pack) => (
           <li key={pack.namespace + '/' + pack.name}>
@@ -156,11 +233,12 @@ function PackList({
               type="button"
               className={styles.pack}
               title={pack.title}
-              onClick={() => {
-                onChoose(pack);
+              onClick={(event) => {
+                onChoose(pack, event.currentTarget);
               }}
             >
-              <span>
+              <PackIcon iconUrl={pack.iconUrl} />
+              <span className={styles.packName}>
                 <strong>{pack.title}</strong>
                 <small>{pack.namespace}</small>
               </span>
@@ -179,19 +257,13 @@ function PackThemes({
   candidate,
   disabled,
   onPreview,
-  onBack,
 }: {
   readonly pack: CommunityThemePack;
   readonly scheme: ColourScheme;
   readonly candidate: ThemeFile | undefined;
   readonly disabled: boolean;
   readonly onPreview: (file: ThemeFile, trigger: HTMLButtonElement) => void;
-  readonly onBack: () => void;
 }) {
-  const back = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    back.current?.focus();
-  }, []);
   const load = useCallback(
     () => window.disnodo.settings.loadThemePack(pack.namespace, pack.name),
     [pack],
@@ -210,26 +282,24 @@ function PackThemes({
   );
   return (
     <>
-      <div className={styles.packHeader}>
-        <Button ref={back} variant="quiet" disabled={disabled} onClick={onBack}>
-          <ArrowLeft /> Packs
-        </Button>
-        <strong title={pack.title}>{pack.title}</strong>
-      </div>
+      <h3 className={`${styles.heading} ${styles.packIdentity}`}>
+        <PackIcon iconUrl={pack.iconUrl} />
+        {pack.title}
+      </h3>
       {!result ? (
         <p role="status">Loading theme previews…</p>
       ) : !result.ok ? (
         <RequestError error={result.error} onRetry={retry} />
       ) : (
         <>
-          <ul className={styles.packs} aria-label="Theme variants">
+          <ul className={`${styles.packs} ${styles.variants}`} aria-label="Theme variants">
             {variants
               .toSorted((a, b) => Number(b.file.type === scheme) - Number(a.file.type === scheme))
               .map(({ file, index, palette }) => (
                 <li key={index}>
                   <button
                     type="button"
-                    className={styles.pack}
+                    className={styles.variant}
                     aria-pressed={candidate === file}
                     title={file.name}
                     disabled={disabled}
@@ -238,7 +308,7 @@ function PackThemes({
                     }}
                   >
                     <ThemeSwatch palette={palette} />
-                    <span>
+                    <span className={styles.packName}>
                       <strong>{file.name}</strong>
                       <small>{file.type === 'light' ? 'Light' : 'Dark'}</small>
                     </span>
