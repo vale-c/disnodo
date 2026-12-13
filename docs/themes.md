@@ -6,6 +6,16 @@ Open **Settings → Appearance** and select a theme to preview it across the app
 
 System uses your saved choice for the operating system’s current mode. You can try a theme from the opposite mode, then use **Use for Light** or **Use for Dark** to save that assignment. The app returns to the current mode when the preview ends.
 
+## Browse community themes
+
+1. Open **Settings → Appearance → Browse themes**. Pick a featured pack or search Open VSX.
+2. Select a light or dark variant to preview it across Disnodo. Try another variant or use **Cancel preview** to return to your saved appearance.
+3. Choose **Save & apply** to use the theme now, **Use for Light** or **Use for Dark** to assign it to the other mode, or **Add only** to keep it for later.
+
+Browsing needs an internet connection. Once saved, a theme works offline and you can edit, duplicate, or export its JSON. Disnodo reads colour theme data from the package and resolves supported relative references inside it. Disnodo never installs or runs extension code.
+
+The bundled library includes Disnodo's original palette and [five upstream theme adaptations](../assets/licenses/theme-palettes.md).
+
 ## Make it yours
 
 - **Accent** offers presets, a colour picker, a hex field, and **Restore theme accent**. Use **Apply theme** to keep an accent change. Disnodo adjusts its rendered colour for contrast.
