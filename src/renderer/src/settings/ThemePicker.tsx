@@ -6,7 +6,7 @@ import { resolveTheme } from '@shared/resolve-theme';
 import { themeLibraryLimit, type ThemeFile } from '@shared/theme-file';
 import { themeFamilies, themeIdFor, themePalette, type Accent } from '@shared/themes';
 import type { WorkspaceId } from '@shared/workspace';
-import type { ThemeRefinement } from '../workspace/task-template';
+import { refinementPrompt, themePrompt } from '@shared/theme-prompt';
 import { previewTheme, useSavedScheme } from '../theme';
 import { Button } from '../ui/Button';
 import { IconButton } from '../ui/IconButton';
@@ -26,7 +26,7 @@ export function ThemePicker({
 }: {
   readonly appearance: Appearance;
   readonly workspaceId: WorkspaceId | null;
-  readonly onAskAgent?: ((source?: ThemeRefinement) => void) | undefined;
+  readonly onAskAgent?: ((prompt: string) => void) | undefined;
   readonly onChange: (change: SettingsChange) => Promise<string | undefined>;
 }) {
   const scheme = useSavedScheme();
@@ -158,7 +158,7 @@ export function ThemePicker({
           }
         : await copyBuiltIn(name, mode, base);
       if (!open.current) return;
-      if (refine) onAskAgent?.({ id: selected, file: { ...initial, name } });
+      if (refine) onAskAgent?.(refinementPrompt({ ...initial, name }));
       else setEditor({ mode: 'copy', initial });
     } catch {
       setError('This theme could not be prepared. Try again.');
@@ -178,7 +178,7 @@ export function ThemePicker({
                 variant="quiet"
                 disabled={busy || !!editor || !onAskAgent}
                 title={onAskAgent ? 'Open a theme task' : 'Install an agent to use this option'}
-                onClick={() => onAskAgent?.()}
+                onClick={() => onAskAgent?.(themePrompt)}
               >
                 <Bot /> Ask an agent
               </Button>

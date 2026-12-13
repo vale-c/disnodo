@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from 'react';
+import { useEffect, useEffectEvent, useRef, useSyncExternalStore } from 'react';
 import { File, Image, Paperclip, X } from 'lucide-react';
 import { attachmentLimit, type Attachment, type AttachmentId } from '@shared/attachments';
 import type { CommandResult } from '@shared/ipc';
@@ -20,8 +20,9 @@ function subscribe(listener: () => void) {
   return () => listeners.delete(listener);
 }
 
-export function useDraftAttachments(projectId: ProjectId | null, draftId?: string) {
-  const draftKey = draftId ? `${projectId ?? ''}:${draftId}` : projectId;
+export function useDraftAttachments(project: ProjectId | null, draftId?: string) {
+  const projectId = draftId === undefined ? project : null;
+  const draftKey = draftId ?? projectId;
   const snapshot = () => drafts.get(draftKey) ?? emptyDraft;
   const draft = useSyncExternalStore(subscribe, snapshot);
   const api = window.disnodo.attachments;
@@ -32,6 +33,25 @@ export function useDraftAttachments(projectId: ProjectId | null, draftId?: strin
     else drafts.delete(draftKey);
     for (const listener of listeners) listener();
   };
+
+  const discardUnused = () => {
+    const current = snapshot();
+    if (draftId === undefined || current.busy || !current.items.length) return;
+    update(emptyDraft);
+    void api.discard(
+      target,
+      current.items.map(({ id }) => id),
+    );
+  };
+  const dispose = useEffectEvent(discardUnused);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      dispose();
+    };
+  }, []);
 
   const add = async (choose: () => Promise<CommandResult<Attachment[]>>) => {
     const current = snapshot();
@@ -45,12 +65,15 @@ export function useDraftAttachments(projectId: ProjectId | null, draftId?: strin
       return error instanceof Error ? error.message : String(error);
     } finally {
       if (snapshot().busy) update(current);
+      if (!mounted.current) discardUnused();
     }
     return undefined;
   };
 
   return {
     ...draft,
+    draftId,
+    check: (ids: AttachmentId[]) => api.check(projectId, ids, draftId),
     pick: () => add(() => api.pick(projectId, draftId)),
     transfer: () => add(() => window.disnodo.attachTransfer(target)),
     remove: async (id: AttachmentId) => {
@@ -68,6 +91,7 @@ export function useDraftAttachments(projectId: ProjectId | null, draftId?: strin
     },
     finish: (sent: boolean) => {
       update(sent ? emptyDraft : { ...snapshot(), busy: false });
+      if (!mounted.current) discardUnused();
     },
   };
 }
