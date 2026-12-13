@@ -75,8 +75,6 @@ The new-task composer and agent terminal use the same local attachment preparati
 
 **Hand off to…** reads saved messages from the selected Claude Code, Codex, or Grok Build session by its provider ID. The developer can edit the excerpt before sending it as the first prompt of a new agent session in the same task and worktree.
 
-Older conversations saved in a different directory stay listed under their task. For providers with a transcript reader, a handoff reads the saved messages from that directory and can start a new conversation with the same provider in the task's worktree.
-
 An agent reopens only when it can resume exactly one conversation by ID and fails visibly if that conversation is gone. Claude Code and Grok Build start under an ID that Disnodo gives them. Codex takes no ID at start, so Disnodo reads the ID back from Codex's session files once the conversation begins. Antigravity currently has launch support. Saved sessions from removed providers remain visible as stopped records with their titles and results. Their original rows, preferences and provider-owned transcripts stay on disk.
 
 Agent status comes from OSC 7501, the Program Status Protocol, which Claude Code and Codex write. Any program can write a report. So a report counts only while the launch shell still has its original command line, which Disnodo checks through `/proc` or `ps`. The launch shell is `<shell> -i -c '<agent>; exec <shell>' disnodo-agent`, with `exit` in place of `exec <shell>` when it reopens a conversation. Disnodo keeps other reports as unverified and shows nothing for them. Screen scraping, window titles and idle guesses were rejected, because they read presentation, not intent.

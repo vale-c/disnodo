@@ -180,17 +180,6 @@ export function agentName(id: AgentId): string {
   return agentProvider(id).name;
 }
 
-export function canResumeIn<
-  T extends {
-    readonly agent?: AgentId | undefined;
-    readonly resumeId?: string | undefined;
-    readonly cwd: string;
-    readonly resumeFrom?: string;
-  },
->(session: T, cwd: string): session is T & { readonly agent: AgentId; readonly resumeId: string } {
-  return canResume(session) && (session.resumeFrom ?? session.cwd) === cwd;
-}
-
 export interface AgentInfo {
   readonly id: AgentId;
   readonly name: string;

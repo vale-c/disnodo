@@ -13,7 +13,7 @@ test('a Codex session reopens in place by the id Codex gave it, not the folderâ€
   try {
     const first = await runs.launch();
     const project = await addProject(first, repo.root);
-    await createWorkspace(first.window, project, 'Codex work');
+    const task = await createWorkspace(first.window, project, 'Codex work');
     await rowOf(first.window, 'Codex work').click();
     await openTerminal(first.window, 'Codex');
     await waitForTerminal(first.window, /status protocol supported/);
@@ -25,6 +25,7 @@ test('a Codex session reopens in place by the id Codex gave it, not the folderâ€
 
     // Codex started by hand here later is the folder's latest session.
     const { cwd, id: sessionId } = (await session())!;
+    expect(cwd).toBe(task.path);
     const now = new Date();
     const day = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((n) =>
       String(n).padStart(2, '0'),
@@ -50,8 +51,8 @@ test('a Codex session reopens in place by the id Codex gave it, not the folderâ€
       ['--no-daemon', 'resume', id, bypass],
     ]);
     const resumed = (await listSessions(second.window)).filter((s) => s.agent === 'codex');
-    expect(resumed.map((s) => [s.id, s.status.kind, s.resumeId])).toEqual([
-      [sessionId, 'running', id],
+    expect(resumed.map((s) => [s.id, s.status.kind, s.resumeId, s.cwd])).toEqual([
+      [sessionId, 'running', id, task.path],
     ]);
 
     // Archive ends it and keeps the conversation; once restored, it reopens in place again.
@@ -75,9 +76,11 @@ test('a Codex session reopens in place by the id Codex gave it, not the folderâ€
     await second.window.getByRole('button', { name: 'Reopen Codex' }).click();
     await waitForTerminal(second.window, /status protocol supported/);
     expect((await shim.codexRuns()).at(-1)).toEqual(['--no-daemon', 'resume', id, bypass]);
-    expect((await listSessions(second.window)).map((s) => [s.id, s.status.kind])).toEqual([
-      [sessionId, 'running'],
+    expect((await listSessions(second.window)).map((s) => [s.id, s.status.kind, s.cwd])).toEqual([
+      [sessionId, 'running', task.path],
     ]);
+    const [restored] = await second.window.evaluate(() => window.disnodo.workspaces.list());
+    expect(restored).toMatchObject({ id: task.id, path: task.path, projectId: project.id });
   } finally {
     await runs.dispose();
     await shim.remove();

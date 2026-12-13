@@ -28,12 +28,6 @@ export async function handoffNote(
     return grokNote(resolve(cwd, env['GROK_HOME'] ?? resolve(home, '.grok')), id, paths);
   }
   const codex = agent === 'codex';
-  // Codex keeps the original cwd in rollout metadata after a resume with --cd.
-  const { resumeFrom } = source;
-  if (codex && resumeFrom) {
-    paths.add(resumeFrom);
-    paths.add(await realpath(resumeFrom).catch(() => resumeFrom));
-  }
   const root = resolve(
     cwd,
     codex

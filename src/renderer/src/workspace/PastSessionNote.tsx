@@ -3,27 +3,17 @@ import { agentName, canResume } from '@shared/agents';
 import { needKinds, sessionNeeds, sortNeeds } from '@shared/attention';
 import type { TerminalSessionInfo } from '@shared/terminal';
 import { Button } from '../ui/Button';
-import type { RowAction } from '../ui/RowMenu';
 import styles from './Placeholder.module.css';
 
 interface PastSessionNoteProps {
   readonly session: TerminalSessionInfo;
   readonly onClose: () => void;
   readonly onReopen?: (() => void) | undefined;
-  readonly otherDirectory?: boolean;
-  readonly handoff?: RowAction<'handoff'> | undefined;
   readonly children: ReactNode;
 }
 
 /** No control takes focus, so a key typed on arrival closes nothing; Enter reopens, which sends nothing. */
-export function PastSessionNote({
-  session,
-  onClose,
-  onReopen,
-  otherDirectory,
-  handoff,
-  children,
-}: PastSessionNoteProps) {
+export function PastSessionNote({ session, onClose, onReopen, children }: PastSessionNoteProps) {
   const needs = sortNeeds(sessionNeeds(session));
   const heading = useRef<HTMLHeadingElement>(null);
   // Focus left on the body is lost to the keyboard and screen readers.
@@ -46,13 +36,9 @@ export function PastSessionNote({
         <p className={styles.detail}>
           {onReopen
             ? 'Not running. Reopening brings the conversation back where it left off, without sending anything.'
-            : otherDirectory
-              ? handoff
-                ? 'This conversation was saved in a different folder. A handoff carries its saved messages into a new conversation here.'
-                : 'This conversation was saved in a different folder. Start a new conversation to work here.'
-              : canResume(session)
-                ? 'Not running. Its conversation is kept, to reopen once the task is back.'
-                : 'Not running. What it left stays here until you close it.'}
+            : canResume(session)
+              ? 'Not running. Its conversation is kept, to reopen once the task is back.'
+              : 'Not running. What it left stays here until you close it.'}
         </p>
         <ul className={styles.needs} aria-label={`Left by ${session.title}`}>
           {needs.map((need, index) => {
@@ -73,11 +59,6 @@ export function PastSessionNote({
           {onReopen && (
             <Button variant="primary" onClick={onReopen}>
               Reopen {session.agent ? agentName(session.agent) : 'agent'}
-            </Button>
-          )}
-          {otherDirectory && !onReopen && handoff && (
-            <Button variant="primary" onClick={handoff.run}>
-              {handoff.title}
             </Button>
           )}
           <Button onClick={onClose}>Close</Button>

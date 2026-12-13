@@ -224,7 +224,6 @@ if (!app.requestSingleInstanceLock()) {
         workspaces.taskPath(source.workspaceId);
         return handoffNote(source, await environment);
       },
-      (id) => workspaces.taskPath(id),
     );
     registerWorkspaceBridge(router, {
       manager: workspaces,
