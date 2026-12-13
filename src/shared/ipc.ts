@@ -19,6 +19,7 @@ import type {
   TerminalSize,
 } from './terminal';
 import type { ThemeFile } from './theme-file';
+import type { CommunityThemePack, ThemePack } from './community-themes';
 import type { Appearance } from './appearance';
 import type { UpdateState } from './updates';
 import type { AgentUsage } from './usage';
@@ -214,6 +215,12 @@ export const ipc = {
     get: invoke<[], Settings>('settings:get'),
     pickTheme: invoke<[workspace: WorkspaceId | null], CommandResult<ThemeFile | null>>(
       'settings:pick-theme',
+    ),
+    searchThemes: invoke<[query: string], CommandResult<readonly CommunityThemePack[]>>(
+      'settings:search-themes',
+    ),
+    loadThemePack: invoke<[namespace: string, name: string], CommandResult<ThemePack>>(
+      'settings:load-theme-pack',
     ),
     set: invoke<[change: SettingsChange], CommandResult<Settings>>('settings:set'),
     completionAudio: invoke<[], ArrayBuffer | null>('settings:completion-audio'),

@@ -3,6 +3,7 @@ import { open, realpath } from 'node:fs/promises';
 import { basename, dirname, extname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { parseThemeImport, readThemeJson, themeFileLimit } from '@shared/theme-file';
 import { WorkspaceError } from '../core/workspace/errors';
+import { mergeThemeInclude, themeIncludeDepth } from './theme-includes';
 
 export async function readTheme(path: string) {
   const selected = await realpath(path);
@@ -12,7 +13,8 @@ export async function readTheme(path: string) {
 
   async function load(file: string): Promise<Record<string, unknown>> {
     if (seen.has(file)) throw new WorkspaceError('This theme has a circular include.');
-    if (seen.size >= 8) throw new WorkspaceError('A theme can include up to seven JSON files.');
+    if (seen.size >= themeIncludeDepth)
+      throw new WorkspaceError('A theme can include up to seven JSON files.');
     seen.add(file);
     const source = await readBounded(file, remaining);
     remaining -= Buffer.byteLength(source);
@@ -35,17 +37,7 @@ export async function readTheme(path: string) {
     };
     const relativeFile = withinFolder(resolve(dirname(file), include));
     const base = await load(withinFolder(await realpath(relativeFile)));
-    if (typeof base['tokenColors'] === 'string' || typeof child['tokenColors'] === 'string')
-      throw new WorkspaceError('Inline external TextMate files before importing this theme.');
-    const mergeable = (value: unknown) =>
-      value && typeof value === 'object' && !Array.isArray(value) ? value : {};
-    const rules = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
-    return {
-      name: child['name'],
-      type: child['type'] ?? base['type'],
-      colors: { ...mergeable(base['colors']), ...mergeable(child['colors']) },
-      tokenColors: [...rules(base['tokenColors']), ...rules(child['tokenColors'])],
-    };
+    return mergeThemeInclude(base, child);
   }
   const name = basename(path);
   const value = await load(selected);
