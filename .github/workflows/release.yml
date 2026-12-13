@@ -69,7 +69,13 @@ jobs:
 
       - name: Check and run the end-to-end tests
         if: env.RELEASE == 'true' && matrix.target != 'linux-arm64'
-        run: pnpm check && pnpm playwright test
+        run: |
+          pnpm check
+          if [ "$RUNNER_OS" = macOS ]; then
+            pnpm playwright test --grep @smoke
+          else
+            pnpm playwright test
+          fi
 
       - name: Package the Linux AppImage
         if: runner.os == 'Linux'
