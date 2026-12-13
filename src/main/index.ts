@@ -242,7 +242,7 @@ if (!app.requestSingleInstanceLock()) {
     const openWindow = () => {
       openMainWindow(guardWindow, preferences, previewTarget());
     };
-    registerUpdateBridge(router, restartForUpdate, openWindow);
+    registerUpdateBridge(router, restartForUpdate);
     void workspaces.refresh().catch((error: unknown) => {
       console.error('[workspace] checking saved workspaces failed', error);
     });

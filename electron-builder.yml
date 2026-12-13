@@ -24,10 +24,16 @@ linux:
   category: Development
   executableName: disnodo
 mac:
-  target: [dmg, zip]
+  target: dmg
+  identity: '-'
+  hardenedRuntime: false
+  notarize: false
+  publish: null
   files: ['!node_modules/node-pty/prebuilds/{linux,win32}-*/**']
   x64ArchFiles: '**/node-pty/prebuilds/**'
   category: public.app-category.developer-tools
+dmg:
+  writeUpdateInfo: false
 publish:
   provider: github
   owner: vale-c

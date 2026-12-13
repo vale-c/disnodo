@@ -1,4 +1,3 @@
-import { once } from 'node:events';
 import { app, BrowserWindow } from 'electron';
 import { confirmEnding, confirmUpdateRestart } from './confirmation';
 
@@ -12,19 +11,12 @@ interface QuitFlowOptions {
   readonly window: () => BrowserWindow | undefined;
 }
 
-export type UpdateRestart =
-  | { readonly kind: 'appimage'; readonly schedule: () => Promise<void> }
-  | {
-      readonly kind: 'mac';
-      readonly prepare: () => Promise<void>;
-      readonly quitAndInstall: (onError: (error: Error) => void) => void;
-    };
+export type UpdateRestart = () => Promise<void>;
 
 export type RestartForUpdate = (
   restart: UpdateRestart,
   pendingWork: () => boolean,
   suspend: () => () => void,
-  reopenWindow: () => void,
 ) => Promise<void>;
 
 /** Asks before ending running jobs or losing unsaved edits. On macOS closing the window asks only about unsaved edits. */
@@ -33,14 +25,7 @@ export function installQuitFlow(options: QuitFlowOptions): {
   readonly canOpenWindow: () => boolean;
   readonly restartForUpdate: RestartForUpdate;
 } {
-  let state:
-    | 'idle'
-    | 'confirming'
-    | 'confirming-update'
-    | 'closing-update'
-    | 'native-update'
-    | 'stopping'
-    | 'done' = 'idle';
+  let state: 'idle' | 'confirming' | 'confirming-update' | 'stopping' | 'done' = 'idle';
 
   const confirmed = async () => {
     try {
@@ -75,20 +60,7 @@ export function installQuitFlow(options: QuitFlowOptions): {
     else state = 'idle';
   };
 
-  const resetAfterRestart = (resume: (() => void) | undefined, reopenWindow: () => void) => {
-    const closedForUpdate = state === 'closing-update' || state === 'native-update';
-    if (state !== 'confirming-update' && !closedForUpdate) return;
-    state = 'idle';
-    resume?.();
-    if (closedForUpdate && !options.window()) reopenWindow();
-  };
-
-  const restartForUpdate: RestartForUpdate = async (
-    restart,
-    pendingWork,
-    suspend,
-    reopenWindow,
-  ) => {
+  const restartForUpdate: RestartForUpdate = async (restart, pendingWork, suspend) => {
     if (state !== 'idle') return;
     state = 'confirming-update';
     const contents = options.window()?.webContents;
@@ -104,6 +76,7 @@ export function installQuitFlow(options: QuitFlowOptions): {
       return undefined;
     };
     let resume: (() => void) | undefined;
+    let scheduled = false;
     const window = options.window();
     try {
       if (!(await confirmUpdateRestart(contents, blockers()))) return;
@@ -115,37 +88,21 @@ export function installQuitFlow(options: QuitFlowOptions): {
 
       resume = suspend();
       window?.setEnabled(false);
-      if (restart.kind === 'appimage') {
-        await restart.schedule();
-        await shutDown();
-      } else {
-        await restart.prepare();
-        state = 'closing-update';
-        // Close normally so Electron's updater can hand off to Squirrel immediately. The host
-        // stays usable until Squirrel requests app quit, or we reopen the window on error.
-        if (window) {
-          const closed = once(window, 'closed');
-          window.close();
-          await closed;
-        }
-        state = 'native-update';
-        await new Promise<never>((_resolve, reject) => {
-          restart.quitAndInstall(reject);
-        });
-      }
+      await restart();
+      scheduled = true;
+      await shutDown();
     } finally {
       if (resume && window && !window.isDestroyed()) window.setEnabled(true);
-      resetAfterRestart(resume, reopenWindow);
+      if (!scheduled) {
+        state = 'idle';
+        resume?.();
+      }
     }
   };
 
   app.on('before-quit', (event) => {
     if (state === 'done') return;
     event.preventDefault();
-    if (state === 'native-update') {
-      void shutDown();
-      return;
-    }
     if (state !== 'idle') return;
     state = 'confirming';
     void confirmThenShutDown();
