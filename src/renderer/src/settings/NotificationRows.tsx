@@ -2,6 +2,7 @@ import type { SettingsChange } from '@shared/ipc';
 import type { NotifySettings } from '@shared/settings';
 import { CompletionSoundRow } from './CompletionSoundRow';
 import { Row, Segmented } from './controls';
+import styles from './SettingsDialog.module.css';
 
 export function NotificationRows({
   settings,
@@ -12,7 +13,7 @@ export function NotificationRows({
 }) {
   return (
     <>
-      <CompletionSoundRow settings={settings} onChange={onChange} />
+      <h3 className={styles.groupTitle}>Desktop alerts</h3>
       <Row label="When an agent waits" hint="Only while Disnodo is in the background.">
         <OnOff
           label="Notify when an agent waits"
@@ -27,6 +28,8 @@ export function NotificationRows({
           onChange={(finishes) => void onChange({ notify: { finishes } })}
         />
       </Row>
+      <h3 className={styles.groupTitle}>Sound</h3>
+      <CompletionSoundRow settings={settings} onChange={onChange} />
     </>
   );
 }

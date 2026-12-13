@@ -7,6 +7,11 @@ import { choose, launchWorkspace } from './workspace';
 
 const openSettings = (page: Page) =>
   page.getByRole('button', { name: 'Settings', exact: true }).click();
+async function themeAction(page: Page, name: string) {
+  await page.getByRole('button', { name: 'Manage' }).click();
+  await page.getByRole('menuitem', { name }).click();
+}
+
 const token = (page: Page, name: string) =>
   page.locator('html').evaluate((root, name) => root.style.getPropertyValue(name), name);
 
@@ -37,8 +42,16 @@ test('a theme previews, repaints an active agent, survives restart and can be ex
 
     await openSettings(page);
     await page.getByRole('radio', { name: 'Dark', exact: true }).click();
-    await page.getByRole('button', { name: 'Import…' }).click();
-    await page.getByLabel('Import a theme').fill('{ "colors": }');
+    const manage = page.getByRole('button', { name: 'Manage' });
+    await manage.press('Enter');
+    await expect(page.getByRole('menuitem', { name: 'Import…' })).toBeFocused();
+    await page.keyboard.press('Enter');
+    const importField = page.getByLabel('Import a theme');
+    await expect(importField).toBeFocused();
+    await page.getByRole('button', { name: 'Cancel', exact: true }).press('Enter');
+    await expect(manage).toBeFocused();
+    await themeAction(page, 'Import…');
+    await importField.fill('{ "colors": }');
     await page.getByRole('button', { name: 'Preview theme' }).click();
     await expect(page.getByRole('alert')).toContainText('Check the JSON');
     const raw = `{
@@ -63,7 +76,7 @@ test('a theme previews, repaints an active agent, survives restart and can be ex
     ).toEqual([]);
 
     await openSettings(page);
-    await page.getByRole('button', { name: 'Import…' }).click();
+    await themeAction(page, 'Import…');
     await page.getByLabel('Import a theme').fill(raw);
     await page.getByRole('button', { name: 'Preview theme' }).click();
     await page.getByRole('button', { name: 'Save & apply' }).click();
@@ -131,7 +144,7 @@ test('a theme previews, repaints an active agent, survives restart and can be ex
       .click();
     await expect.poll(() => token(page, '--surface-work')).toBe('#0b0c10');
     await expect(page.getByRole('heading', { name: 'Disnodo', exact: true })).toBeVisible();
-    await page.getByRole('button', { name: 'Create…' }).click();
+    await themeAction(page, 'Create…');
     await page.getByRole('button', { name: 'Copy agent prompt' }).click();
     await expect(page.getByRole('button', { name: 'Prompt copied' })).toBeVisible();
     await page.getByLabel('Theme JSON').fill(
@@ -165,7 +178,7 @@ test('a theme previews, repaints an active agent, survives restart and can be ex
 test('theme requests use the ordinary composer and preserve its drafts', async () => {
   const app = await launchWorkspace({}, { session: false });
   const page = app.window;
-  const ask = () => page.getByRole('button', { name: 'Ask an agent' }).click();
+  const ask = () => themeAction(page, 'Ask an agent');
   const prompt = page.getByRole('textbox', { name: 'Prompt' });
   try {
     await page.getByRole('button', { name: 'New task', exact: true }).click();
@@ -252,7 +265,7 @@ test('theme requests use the ordinary composer and preserve its drafts', async (
       { path: generated, dir: task!.path },
     );
     await openSettings(page);
-    await page.getByRole('button', { name: 'Import…' }).click();
+    await themeAction(page, 'Import…');
     await page.getByRole('button', { name: 'Choose file…' }).click();
     await expect(page.getByRole('heading', { name: 'Amber', exact: true })).toBeVisible();
     expect(await token(page, '--surface-work')).toBe('#211b14');

@@ -1,11 +1,28 @@
+import { mkdir, symlink } from 'node:fs/promises';
+import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { typeInTerminal, waitForTerminal } from './ui';
 import { launchWorkspace } from './workspace';
 
 test('settings lists the agents as the login shell finds them, picks the default, and installs a missing one', async () => {
+  const path = test.info().outputPath('bin');
+  await mkdir(path, { recursive: true });
+  const commands = {
+    bash: '/bin/bash',
+    cat: '/bin/cat',
+    chmod: '/bin/chmod',
+    dirname: '/usr/bin/dirname',
+    git: '/usr/bin/git',
+    ps: '/bin/ps',
+    sh: '/bin/sh',
+    sleep: '/bin/sleep',
+  };
+  await Promise.all(
+    Object.entries(commands).map(([name, file]) => symlink(file, join(path, name))),
+  );
+
   const launched = await launchWorkspace(
-    // Without the developer's own agents on PATH.
-    { PATH: '/usr/bin:/bin' },
+    { PATH: path },
     {
       agents: {
         commands: {
@@ -30,6 +47,7 @@ INSTALL`,
 
     const settings = window.getByRole('button', { name: 'Settings' });
     await settings.click();
+    await window.getByRole('tab', { name: 'Agents' }).click();
     const list = window.getByRole('list', { name: 'Agents' });
     const item = (name: string) => list.getByRole('listitem').filter({ hasText: name });
     const badge = (name: string) => item(name).getByText('Default', { exact: true });
@@ -61,7 +79,7 @@ INSTALL`,
     await waitForTerminal(window, /Finished\. Back in Disnodo/);
 
     await settings.click();
-    await notInstalled.click();
+    await window.getByRole('tab', { name: 'Agents' }).click();
     await window.getByRole('button', { name: 'Check again' }).click();
     await expect(item('Antigravity')).toContainText('0.72.1');
     await expect(item('Antigravity').getByRole('button', { name: 'Install' })).toHaveCount(0);
