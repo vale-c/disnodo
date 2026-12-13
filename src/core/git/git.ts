@@ -308,7 +308,7 @@ async function withUndo(error: unknown, undo: () => Promise<void>): Promise<unkn
 }
 
 /** Each step only on proof the failed `addWorktree` made it. A checkout landing between check and delete goes unseen. */
-async function removeClaimed(
+export async function removeClaimed(
   repository: string,
   worktree: string,
   branch: string,

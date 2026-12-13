@@ -25,6 +25,7 @@ import {
   launchArguments,
   processGroupsAbove,
   processStat,
+  signalJobs,
   startedBy,
   stillLive,
 } from '../process/inspect';
@@ -41,6 +42,7 @@ export interface LaunchSpec {
   readonly name?: string | undefined;
   readonly agent?: AgentId | undefined;
   readonly resumeId?: string | undefined;
+  readonly resumeFrom?: string | undefined;
   /** A reopened session keeps its place and the name it was given. */
   readonly createdAt?: number | undefined;
   readonly givenName?: string | undefined;
@@ -164,6 +166,7 @@ export class TerminalSession {
       ...(this.#givenName !== undefined && { name: this.#givenName }),
       ...(spec.agent !== undefined && { agent: spec.agent }),
       ...(spec.resumeId !== undefined && { resumeId: spec.resumeId }),
+      ...(spec.resumeFrom !== undefined && { resumeFrom: spec.resumeFrom }),
       programs: [],
     };
     // A command the new shell `exec`s later could end with the launch arguments again.
@@ -370,14 +373,17 @@ export class TerminalSession {
    * Hangs up the shell and ends everything it started, even after the shell itself exited; by force
    * after `graceMs`. False when something outlived even that, such as a process run as root.
    */
-  async end(graceMs: number): Promise<boolean> {
+  async end(
+    graceMs: number,
+    trackRemaining?: (stillRunning: () => boolean) => void,
+  ): Promise<boolean> {
     const ending = new Set<number>();
     // Before the hangup: an agent that dies orphans the commands it ran in sessions of their own.
     const terminate = () => {
       for (const pid of this.#shellJobs()) {
         if (ending.has(pid)) continue;
         ending.add(pid);
-        signal([pid], 'SIGTERM');
+        signalJobs([pid], 'SIGTERM');
       }
     };
     terminate();
@@ -391,9 +397,12 @@ export class TerminalSession {
     }
     if (left()) {
       if (this.#running()) this.#pty.kill('SIGKILL');
-      signal([...ending, ...this.#shellJobs()], 'SIGKILL');
-      await settlesWithin(this.#ended, 1_000);
+      for (const pid of this.#shellJobs()) ending.add(pid);
+      signalJobs([...ending], 'SIGKILL');
+      await Promise.race([this.#ended, delay(1_000, undefined, { ref: false })]);
     }
+    if (this.#running()) ending.add(this.#pty.pid);
+    if (left()) trackRemaining?.(() => stillLive([...ending]).length > 0);
     this.dispose();
     return !left();
   }
@@ -477,18 +486,4 @@ export class TerminalSession {
 function pasteText(text: string): string {
   // eslint-disable-next-line no-control-regex
   return text.replace(/\r\n?/g, '\n').replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, '');
-}
-
-function signal(pids: readonly number[], name: NodeJS.Signals): void {
-  for (const pid of pids) {
-    try {
-      process.kill(pid, name);
-    } catch {
-      // Gone already.
-    }
-  }
-}
-
-async function settlesWithin(promise: Promise<void>, timeoutMs: number): Promise<boolean> {
-  return Promise.race([promise.then(() => true), delay(timeoutMs, false, { ref: false })]);
 }

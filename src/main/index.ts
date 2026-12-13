@@ -1,24 +1,18 @@
-import { randomUUID } from 'node:crypto';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { BrowserWindow, app, dialog, nativeTheme } from 'electron';
 import { z } from 'zod';
-import { agentCommand, agentLaunch, installLaunch } from '../core/agents/agents';
-import { findCodexSession } from '../core/agents/codex-sessions';
 import { handoffNote } from '../core/agents/handoff';
-import { agentName, agentProvider } from '@shared/agents';
 import { registerThemePicker } from './theme-picker';
-import { agentWords, applyTheme, registerSettingsBridge } from './settings-bridge';
+import { applyTheme, registerSettingsBridge } from './settings-bridge';
 import { loginShellEnvironment } from '../core/process/shell-environment';
 import { openDatabase } from '../core/storage/database';
 import { Preferences } from '../core/storage/preferences';
 import { KeptSessions } from '../core/terminal/kept-sessions';
 import { defaultShell, TerminalHost } from '../core/terminal/terminal-host';
 import { WorkspaceManager } from '../core/workspace/manager';
-import { WorkspaceError } from '../core/workspace/errors';
 import { ipc } from '@shared/ipc';
 import { originOf } from '@shared/origin';
-import type { TerminalSessionId } from '@shared/terminal';
 import { registerAppBridge } from './app-bridge';
 import { appOrigin, registerAppProtocol, registerAppScheme } from './app-protocol';
 import { registerAttachmentBridge } from './attachment-bridge';
@@ -28,7 +22,8 @@ import { PreviewController, type PreviewTarget } from './preview';
 import { registerPreviewBridge } from './preview-bridge';
 import { installQuitFlow } from './quit';
 import { applyAppSessionPolicy, applyGlobalWebContentsPolicy } from './security';
-import { registerTerminalBridge, type TerminalLauncher } from './terminal-bridge';
+import { registerTerminalBridge } from './terminal-bridge';
+import { terminalLauncher } from './terminal-launcher';
 import { registerUpdateBridge } from './update-bridge';
 import { registerUsageBridge } from './usage-bridge';
 import { rememberPlace, savedPlace } from './window-place';
@@ -195,10 +190,11 @@ if (!app.requestSingleInstanceLock()) {
       keptSessions: new KeptSessions(db),
     });
     terminals = host;
+    const standaloneRoot = join(app.getPath('userData'), 'tasks');
     const workspaces = new WorkspaceManager({
       db,
       workspacesRoot,
-      standaloneRoot: join(app.getPath('userData'), 'tasks'),
+      standaloneRoot,
       environment,
     });
     manager = workspaces;
@@ -219,76 +215,16 @@ if (!app.requestSingleInstanceLock()) {
         unsavedFiles = paths;
       },
     );
-    const launch: TerminalLauncher = async ({
-      workspaceId,
-      size,
-      agent,
-      prompt,
-      handoffFrom,
-      withAttachments,
-      resume,
-      install,
-    }) => {
-      const baseEnv = await environment;
-      const command = agent === undefined ? undefined : await agentCommand(baseEnv, agent);
-      if (
-        agent !== undefined &&
-        (handoffFrom !== undefined || withAttachments) &&
-        command === null
-      ) {
-        throw new WorkspaceError(`${agentName(agent)} is no longer available.`);
-      }
-      const cwd = workspaces.taskPath(workspaceId);
-      const shell = defaultShell(baseEnv, process.platform);
-      // An agent that takes its session id from us starts under one, to be resumed by it.
-      const assigns = agent !== undefined && agentProvider(agent).resume?.assign !== undefined;
-      const sessionId =
-        agent === undefined ? undefined : (resume?.id ?? (assigns ? randomUUID() : undefined));
-      // A reopened session keeps its id.
-      const id = resume?.session ?? (randomUUID() as TerminalSessionId);
-      if (install !== undefined) {
-        return { id, workspaceId, cwd, size, baseEnv, command: installLaunch(install, shell) };
-      }
-      return {
-        id,
-        workspaceId,
-        cwd,
-        size,
-        baseEnv,
-        ...(agent === undefined
-          ? {}
-          : {
-              command: agentLaunch(agent, shell, {
-                command: command ?? undefined,
-                extra: agentWords(preferences, agent),
-                prompt,
-                sessionId,
-                resume: resume !== undefined,
-              }),
-              agent,
-              ...(sessionId !== undefined && { resumeId: sessionId }),
-              ...(agent === 'codex' &&
-                sessionId === undefined && {
-                  findResumeId: ({ since, claimed }) =>
-                    findCodexSession({
-                      home: baseEnv['CODEX_HOME'] ?? join(homedir(), '.codex'),
-                      cwd,
-                      since,
-                      claimed,
-                    }),
-                }),
-            }),
-      };
-    };
     const terminalBridge = registerTerminalBridge(
       router,
       host,
-      launch,
+      terminalLauncher(workspaces, preferences, () => environment),
       attachmentBridge,
       async (source) => {
         workspaces.taskPath(source.workspaceId);
         return handoffNote(source, await environment);
       },
+      (id) => workspaces.taskPath(id),
     );
     registerWorkspaceBridge(router, {
       manager: workspaces,

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { realpath, rmdir, stat } from 'node:fs/promises';
-import { basename, dirname, join } from 'node:path';
+import { rmdir, stat } from 'node:fs/promises';
+import { join } from 'node:path';
 import { homedir } from 'node:os';
 import type { DatabaseSync } from 'node:sqlite';
 import {
@@ -9,7 +9,6 @@ import {
   isForgettable,
   nameRefusals,
   workspaceSlug,
-  type BranchHolder,
   type BranchInfo,
   type ChangeSummary,
   type CheckoutState,
@@ -64,7 +63,6 @@ import {
   git,
   listBranches,
   listRemoteBranches,
-  listWorktrees,
 } from '../git/git';
 import { childEnvironment } from '../process/environment';
 import { inTransaction } from '../storage/database';
@@ -72,7 +70,8 @@ import { Catalog, type ProjectRecord, type WorkspaceRecord } from './catalog';
 import { WorkspaceError } from './errors';
 import { worktreeEntry, changeState } from './removal';
 import { createStandalone, standaloneFolder } from './standalone';
-import { currentBase, observeCheckouts, resolveRepository } from './repository';
+import { branchHolders, currentBase, observeCheckouts, resolveRepository } from './repository';
+import { numberedSlug, promoteWorkspace } from './promote';
 
 export interface WorkspaceManagerOptions {
   readonly db: DatabaseSync;
@@ -88,10 +87,7 @@ const numberedLimit = 20;
 
 type Part = 'name' | 'branch' | 'folder';
 
-const numberedSlug = (slug: string, count: number) =>
-  count === 0 ? slug : `${slug.slice(0, 50).replace(/[-.]+$/, '')}-${String(count + 1)}`;
-
-type Closing = 'archived' | 'forgotten' | 'deleted';
+type Closing = 'archived' | 'forgotten' | 'deleted' | 'moved';
 
 export type Refusal = { readonly kind: 'no-recipe' } | { readonly kind: 'needs-approval' };
 
@@ -287,7 +283,9 @@ export class WorkspaceManager {
     const [listed, remote, holderOf] = await Promise.all([
       listBranches(project.root, { env, limit: branchLimit }),
       listRemoteBranches(project.root, { env, limit: branchLimit }),
-      this.#holders(project, env),
+      branchHolders(project, env, this.#catalog.workspaces(), (path) =>
+        displayPath(path, this.#options.home),
+      ),
     ]);
     const local = new Set(listed.map((branch) => branch.name));
     return [
@@ -311,34 +309,6 @@ export class WorkspaceManager {
     ];
   }
 
-  async #holders(
-    project: ProjectRecord,
-    env: NodeJS.ProcessEnv,
-  ): Promise<(worktree: string) => BranchHolder> {
-    // A vanished folder is matched by its parent's real path, as Git listed it when added.
-    const listedAs = (path: string) =>
-      realpath(path).catch(async () =>
-        join(await realpath(dirname(path)).catch(() => dirname(path)), basename(path)),
-      );
-    const workspaces = new Map<string, NonNullable<BranchHolder['workspace']>>();
-    for (const record of this.#catalog.workspaces()) {
-      workspaces.set(await listedAs(record.path), {
-        name: record.name,
-        archived: record.archivedAt !== null,
-      });
-    }
-    const prunable = new Set(
-      (await listWorktrees(project.root, env))
-        .filter((entry) => entry.prunable)
-        .map((entry) => entry.path),
-    );
-    return (worktree) => ({
-      displayPath: displayPath(worktree, this.#options.home),
-      workspace: workspaces.get(worktree) ?? null,
-      gone: prunable.has(worktree),
-    });
-  }
-
   async #freeBranch(project: ProjectRecord, name: string, env: NodeJS.ProcessEnv): Promise<string> {
     const branch = await findBranch(project.root, name, { env });
     if (!branch) throw new WorkspaceError(`${project.name} has no branch named ${name}.`);
@@ -347,7 +317,9 @@ export class WorkspaceManager {
       throw new WorkspaceError(`${name} is another name for ${own}. Start the task on ${own}.`);
     }
     if (branch.worktree !== undefined) {
-      const holderOf = await this.#holders(project, env);
+      const holderOf = await branchHolders(project, env, this.#catalog.workspaces(), (path) =>
+        displayPath(path, this.#options.home),
+      );
       throw new WorkspaceError(branchRefusals.checkedOut(name, holderOf(branch.worktree)));
     }
     return branch.commit;
@@ -475,8 +447,33 @@ export class WorkspaceManager {
     throw new WorkspaceError(`No free name was found for ${name}. ${rename}`);
   }
 
+  async moveToProject(
+    id: WorkspaceId,
+    projectId: ProjectId,
+    stopTerminals: () => Promise<void>,
+  ): Promise<void> {
+    const source = this.#record(id);
+    if (source.projectId !== null)
+      throw new WorkspaceError('Only a task without a project can be moved.');
+    this.taskPath(id);
+    const project = this.#project(projectId);
+    await this.#closingAs(id, 'moved', async () => {
+      const record = await promoteWorkspace(
+        this.#catalog,
+        source,
+        project,
+        this.#options.workspacesRoot,
+        await this.#gitEnv,
+        stopTerminals,
+      );
+      this.#checkouts.set(id, { kind: 'ready', branch: record.branch });
+    });
+    this.#emitChange();
+  }
+
   rename(id: WorkspaceId, name: string): void {
     const record = this.#record(id);
+    if (this.#closing.get(id) === 'moved') throw new WorkspaceError('The task is being moved.');
     const trimmed = name.trim();
     if (trimmed === record.name && record.named) return;
     if (trimmed === '') throw new WorkspaceError(nameRefusals.empty);
@@ -492,6 +489,7 @@ export class WorkspaceManager {
 
   /** A better title for a name Disnodo made up; a chosen or taken name stays. */
   retitle(id: WorkspaceId, title: string): void {
+    if (this.#closing.get(id) === 'moved') return;
     const trimmed = title.trim().slice(0, workspaceNameLimit);
     if (trimmed === '') return;
     if (this.#catalog.retitleWorkspace(id, trimmed)) this.#emitChange();

@@ -67,6 +67,8 @@ export interface SessionResume {
   readonly assign?: (id: string) => readonly string[];
   /** Exactly that session, never the folder's latest. */
   readonly words: (id: string) => readonly string[];
+  /** Override the saved working directory when resuming by id. */
+  readonly directory?: (path: string) => readonly string[];
 }
 
 const positional = { kind: 'positional' } as const;
@@ -112,7 +114,7 @@ export const agentProviders = [
     leadingArgs: ['--no-daemon'],
     prompt: positional,
     integration: 'native',
-    resume: { words: (id) => ['resume', id] },
+    resume: { words: (id) => ['resume', id], directory: (path) => ['--cd', path] },
     fullAccess: ['--dangerously-bypass-approvals-and-sandbox'],
     // Codex lists its own models in its cache.
     model: { words: (model) => ['-m', model] },
@@ -178,6 +180,19 @@ export function canResume<
 
 export function agentName(id: AgentId): string {
   return agentProvider(id).name;
+}
+
+export function canResumeIn<
+  T extends {
+    readonly agent?: AgentId | undefined;
+    readonly resumeId?: string | undefined;
+    readonly cwd: string;
+  },
+>(session: T, cwd: string): session is T & { readonly agent: AgentId; readonly resumeId: string } {
+  return (
+    canResume(session) &&
+    (session.cwd === cwd || agentProvider(session.agent).resume?.directory !== undefined)
+  );
 }
 
 export interface AgentInfo {

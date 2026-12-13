@@ -40,6 +40,10 @@ describe('remainsOf', () => {
   it('keeps what a developer would come back for, and nothing else', () => {
     // Antigravity has no resume of its own.
     expect(remainsOf(live({ agent: 'antigravity' }))).toBeUndefined();
+    expect(remainsOf(live({ agent: 'antigravity' }), { keepAgent: true })).toMatchObject({
+      agent: 'antigravity',
+      status: { kind: 'past' },
+    });
     expect(remainsOf(live({ programs: [claimed({ id: '', state: 'working' })] }))).toBeUndefined();
     expect(remainsOf(live({ agent: 'codex' }))).toBeUndefined();
     expect(remainsOf(live({ agent: 'claude', resumeId: 'abc' }))).toMatchObject({

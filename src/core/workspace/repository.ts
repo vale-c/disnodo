@@ -1,7 +1,8 @@
 import { realpath, stat } from 'node:fs/promises';
-import { basename } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { git, listWorktrees } from '../git/git';
-import type { CheckoutState } from '@shared/workspace';
+import type { BranchHolder, CheckoutState } from '@shared/workspace';
+import type { ProjectRecord, WorkspaceRecord } from './catalog';
 import { WorkspaceError } from './errors';
 
 export async function resolveRepository(
@@ -81,4 +82,34 @@ async function isDirectory(path: string): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+export async function branchHolders(
+  project: ProjectRecord,
+  env: NodeJS.ProcessEnv,
+  records: readonly WorkspaceRecord[],
+  displayPath: (path: string) => string,
+): Promise<(worktree: string) => BranchHolder> {
+  // A vanished folder is matched by its parent's real path, as Git listed it when added.
+  const listedAs = (path: string) =>
+    realpath(path).catch(async () =>
+      join(await realpath(dirname(path)).catch(() => dirname(path)), basename(path)),
+    );
+  const workspaces = new Map<string, NonNullable<BranchHolder['workspace']>>();
+  for (const record of records) {
+    workspaces.set(await listedAs(record.path), {
+      name: record.name,
+      archived: record.archivedAt !== null,
+    });
+  }
+  const prunable = new Set(
+    (await listWorktrees(project.root, env))
+      .filter((entry) => entry.prunable)
+      .map((entry) => entry.path),
+  );
+  return (worktree) => ({
+    displayPath: displayPath(worktree),
+    workspace: workspaces.get(worktree) ?? null,
+    gone: prunable.has(worktree),
+  });
 }

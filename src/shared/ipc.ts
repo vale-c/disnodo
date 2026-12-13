@@ -197,6 +197,9 @@ export const ipc = {
     rename: invoke<[id: WorkspaceId, name: string], CommandResult>('workspace:rename'),
     retitle: invoke<[id: WorkspaceId, title: string], CommandResult>('workspace:retitle'),
     move: invoke<[id: WorkspaceId, towards: 'start' | 'end'], CommandResult>('workspace:move'),
+    moveToProject: invoke<[id: WorkspaceId, projectId: ProjectId], CommandResult>(
+      'workspace:move-to-project',
+    ),
     reveal: invoke<[id: WorkspaceId], CommandResult>('workspace:reveal'),
     openPage: invoke<[id: WorkspaceId], CommandResult>('workspace:open-page'),
     /** A successful launch remembers the editor. */
