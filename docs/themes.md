@@ -14,7 +14,12 @@ System uses your saved choice for the operating system’s current mode. You can
 
 Browsing needs an internet connection. Once saved, a theme works offline and you can edit, duplicate, or export its JSON. Disnodo reads colour theme data from the package and resolves supported relative references inside it. Disnodo never installs or runs extension code.
 
-The bundled library offers Disnodo in light and dark, Gruvbox and Night Owl in dark, and Flexoki in light. A saved choice for a removed built-in variant falls back to Disnodo for that mode. See the [upstream palette credits](../assets/licenses/theme-palettes.md).
+The gallery groups themes for the current colour mode into **Core** and **Atmospheric** collections. **Installed** holds themes you’ve added, including ones you can assign to the other mode.
+
+- **Core** includes Disnodo in light and dark, Gruvbox and Night Owl in dark, and Flexoki in light.
+- **Atmospheric** includes Catppuccin Mocha and Latte, Tokyo Night and Tokyo Night Light, and Rosé Pine and Rosé Pine Dawn. Vesper, Poimandres Storm, and Kanagawa Dragon are dark themes.
+
+A saved choice for a removed built-in variant falls back to Disnodo for that mode. See the [upstream palette credits](../assets/licenses/theme-palettes.md).
 
 ## Make it yours
 
