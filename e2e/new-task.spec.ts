@@ -70,8 +70,8 @@ test('a theme draft survives launch failure and is discarded on exit', async () 
       return clipboard.write([new ClipboardItem({ 'image/png': blob })]);
     }, png);
     const copies = () =>
-      readdir(join(app.userDataDir, 'attachments')).catch((error: NodeJS.ErrnoException) => {
-        if (error.code === 'ENOENT') return [];
+      readdir(join(app.userDataDir, 'attachments')).catch((error: unknown) => {
+        if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return [];
         throw error;
       });
     await prompt.press(process.platform === 'darwin' ? 'Meta+v' : 'Control+v');
