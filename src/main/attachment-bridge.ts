@@ -26,8 +26,12 @@ const projectId = z
   .transform((id) => id as ProjectId)
   .nullable();
 const sessionId = z.uuid().transform((id) => id as TerminalSessionId);
+export const draftIdSchema = z
+  .string()
+  .regex(/^[\w-]{1,80}$/)
+  .optional();
 const targetSchema = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('draft'), projectId }),
+  z.object({ kind: z.literal('draft'), projectId, draftId: draftIdSchema }),
   z.object({ kind: z.literal('terminal'), sessionId }),
 ]);
 const inputSchema = z.discriminatedUnion('kind', [
@@ -109,33 +113,38 @@ export async function registerAttachmentBridge(
         return files.prepare(scope(contents, target), inputs, 'transfer');
       }),
   );
-  router.handle(ipc.attachments.pick, z.tuple([projectId]), ([projectId], contents) =>
-    attempt(async () => {
-      const owner = scope(contents, { kind: 'draft', projectId });
-      const window = BrowserWindow.fromWebContents(contents);
-      const options: Electron.OpenDialogOptions = {
-        title: 'Attach files',
-        properties: ['openFile', 'multiSelections'],
-      };
-      const { canceled, filePaths } = await (window
-        ? dialog.showOpenDialog(window, options)
-        : dialog.showOpenDialog(options));
-      if (canceled) return [];
-      if (filePaths.length > attachmentLimit)
-        throw new WorkspaceError(`Attach up to ${attachmentLimit} files at a time.`);
-      return files.prepare(
-        owner,
-        filePaths.map((path) => ({ kind: 'path', path })),
-        'picker',
-      );
-    }),
+  router.handle(
+    ipc.attachments.pick,
+    z.tuple([projectId, draftIdSchema]),
+    ([projectId, draftId], contents) =>
+      attempt(async () => {
+        const owner = scope(contents, { kind: 'draft', projectId, draftId });
+        const window = BrowserWindow.fromWebContents(contents);
+        const options: Electron.OpenDialogOptions = {
+          title: 'Attach files',
+          properties: ['openFile', 'multiSelections'],
+        };
+        const { canceled, filePaths } = await (window
+          ? dialog.showOpenDialog(window, options)
+          : dialog.showOpenDialog(options));
+        if (canceled) return [];
+        if (filePaths.length > attachmentLimit)
+          throw new WorkspaceError(`Attach up to ${attachmentLimit} files at a time.`);
+        return files.prepare(
+          owner,
+          filePaths.map((path) => ({ kind: 'path', path })),
+          'picker',
+        );
+      }),
   );
   router.handle(
     ipc.attachments.check,
-    z.tuple([projectId, attachmentIds]),
-    ([projectId, ids], contents) =>
+    z.tuple([projectId, attachmentIds, draftIdSchema]),
+    ([projectId, ids, draftId], contents) =>
       attempt(() =>
-        files.use(scope(contents, { kind: 'draft', projectId }), ids, () => Promise.resolve()),
+        files.use(scope(contents, { kind: 'draft', projectId, draftId }), ids, () =>
+          Promise.resolve(),
+        ),
       ),
   );
   router.handle(
@@ -204,12 +213,13 @@ export async function registerAttachmentBridge(
     start: (
       contents: WebContents,
       ids: AttachmentId[],
+      draftId: string | undefined,
       request: Parameters<TerminalLauncher>[0],
       launch: TerminalLauncher,
     ) => {
       const projectId = catalog.workspace(request.workspaceId)?.projectId;
       if (projectId === undefined) throw new WorkspaceError('That task is no longer in Disnodo.');
-      const owner = scope(contents, { kind: 'draft', projectId });
+      const owner = scope(contents, { kind: 'draft', projectId, draftId });
       return files.use(owner, ids, async (entries) => {
         const references = entries.map((entry) => `- ${fileReference(entry)}`).join('\n');
         const prompt = request.prompt

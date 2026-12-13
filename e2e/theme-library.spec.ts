@@ -1,4 +1,4 @@
-import { readFile, writeFile } from 'node:fs/promises';
+import { readFile, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import { launchApp } from './launch';
@@ -9,6 +9,14 @@ const openSettings = (page: Page) =>
   page.getByRole('button', { name: 'Settings', exact: true }).click();
 const token = (page: Page, name: string) =>
   page.locator('html').evaluate((root, name) => root.style.getPropertyValue(name), name);
+
+const diffHasColour = (page: Page, colour: string) =>
+  page.locator('diffs-container').evaluate((element, colour) => {
+    const rendered = element.shadowRoot?.querySelectorAll('span');
+    return [...(rendered ?? [])].some(
+      (span) => span.textContent.includes('ink') && getComputedStyle(span).color === colour,
+    );
+  }, colour);
 
 test('a theme previews, repaints an active agent, survives restart and can be exported or removed', async () => {
   const profile = test.info().outputPath('profile');
@@ -21,7 +29,6 @@ test('a theme previews, repaints an active agent, survives restart and can be ex
     await typeInTerminal(page, 'state=working');
     await waitForTerminal(page, /ok state=working/);
     const before = await page.evaluate(() => window.disnodo.terminal.list());
-    const defaultBackground = await token(page, '--surface-work');
 
     await writeFile(join(first.worktree, 'message.js'), 'export const message = "ink";\n');
     await openDockTab(page, 'Changes');
@@ -29,47 +36,59 @@ test('a theme previews, repaints an active agent, survives restart and can be ex
     await expect(diff.getByText(/"ink"/)).toBeVisible();
 
     await openSettings(page);
+    await page.getByRole('radio', { name: 'Dark', exact: true }).click();
     await page.getByRole('button', { name: 'Import…' }).click();
     await page.getByLabel('Import a theme').fill('{ "colors": }');
     await page.getByRole('button', { name: 'Preview theme' }).click();
     await expect(page.getByRole('alert')).toContainText('Check the JSON');
-    await page.getByLabel('Theme file').setInputFiles({
-      name: 'Ink.jsonc',
-      mimeType: 'application/json',
-      buffer: Buffer.from(`{
-        "type": "dark",
-        "colors": {
-          "editor.background": "#17212f",
-          "terminal.background": "#0b111a",
-          "terminal.ansiGreen": "#99d7b4",
-        },
-        "tokenColors": [{ "scope": "string", "settings": { "foreground": "#bdedc8" }}],
-      }`),
-    });
-    await expect(page.getByRole('heading', { name: 'Ink', exact: true })).toBeVisible();
-    expect(await token(page, '--surface-work')).toBe(defaultBackground);
-    await page.getByRole('button', { name: 'Add & apply' }).click();
+    const raw = `{
+      "name": "Ink",
+      "type": "dark",
+      "colors": {
+        "editor.background": "#17212f",
+        "terminal.background": "#0b111a",
+        "terminal.ansiGreen": "#99d7b4",
+      },
+      "tokenColors": [{ "scope": "string", "settings": { "foreground": "#bdedc8" }}],
+    }`;
+    await page.getByLabel('Import a theme').fill(raw);
+    await page.getByRole('button', { name: 'Preview theme' }).click();
     await expect.poll(() => token(page, '--surface-work')).toBe('#17212f');
     expect(await token(page, '--terminal-background')).toBe('#0b111a');
-    expect(await token(page, '--syntax-string')).toBe('#bdedc8');
-    await page.getByRole('radio', { name: 'blue', exact: true }).click();
-    await expect(page.getByRole('radio', { name: 'blue', exact: true })).toBeChecked();
-    expect(await token(page, '--terminal-green')).toBe('#99d7b4');
-    expect(await token(page, '--syntax-string')).toBe('#bdedc8');
+    await expect.poll(() => diffHasColour(page, 'rgb(189, 237, 200)')).toBe(true);
+    await page.keyboard.press('Escape');
+    await expect.poll(() => token(page, '--surface-work')).toBe('#0b0c10');
+    expect(
+      (await page.evaluate(() => window.disnodo.settings.get())).appearance.themeLibrary,
+    ).toEqual([]);
 
+    await openSettings(page);
+    await page.getByRole('button', { name: 'Import…' }).click();
+    await page.getByLabel('Import a theme').fill(raw);
+    await page.getByRole('button', { name: 'Preview theme' }).click();
+    await page.getByRole('button', { name: 'Save & apply' }).click();
+    await expect(page.getByRole('button', { name: /^Ink/ })).toBeVisible();
+
+    await page.getByRole('button', { name: 'Edit theme JSON' }).click();
+    const json = page.getByLabel('Theme JSON');
+    await json.fill((await json.inputValue()).replace('#bdedc8', '#ecc6ee'));
+    await page.getByRole('button', { name: 'Preview theme' }).click();
+    await expect.poll(() => diffHasColour(page, 'rgb(236, 198, 238)')).toBe(true);
+    await page.getByRole('button', { name: 'Cancel preview' }).click();
+    await expect.poll(() => diffHasColour(page, 'rgb(189, 237, 200)')).toBe(true);
+
+    await page.getByRole('button', { name: 'Edit theme JSON' }).click();
+    await json.fill((await json.inputValue()).replace('#bdedc8', '#ecc6ee'));
+    await page.getByRole('button', { name: 'Preview theme' }).click();
+    await page.getByRole('button', { name: 'Save & apply' }).click();
+    await expect.poll(() => diffHasColour(page, 'rgb(236, 198, 238)')).toBe(true);
+    const accent = page.getByRole('textbox', { name: 'Accent hex colour' });
+    await accent.fill('#fcdc7a');
+    await expect.poll(() => token(page, '--accent')).toBe('#fcdc7a');
+    expect(await token(page, '--terminal-green')).toBe('#99d7b4');
+    expect(await token(page, '--syntax-string')).toBe('#ecc6ee');
+    await page.getByRole('button', { name: 'Apply theme' }).click();
     await page.getByRole('button', { name: 'Close settings' }).click();
-    await expect
-      .poll(() =>
-        diff.evaluate((element) => {
-          const rendered = element.shadowRoot?.querySelectorAll('span');
-          return [...(rendered ?? [])].some(
-            (span) =>
-              span.textContent.includes('ink') &&
-              getComputedStyle(span).color === 'rgb(189, 237, 200)',
-          );
-        }),
-      )
-      .toBe(true);
     await waitForTerminal(page, /ok state=working/);
     const after = await page.evaluate(() => window.disnodo.terminal.list());
     expect(after[0]?.id).toBe(before[0]?.id);
@@ -84,6 +103,15 @@ test('a theme previews, repaints an active agent, survives restart and can be ex
     await expect.poll(() => token(page, '--surface-work')).toBe('#17212f');
     await openSettings(page);
     await expect(page.getByRole('heading', { name: 'Ink', exact: true })).toBeVisible();
+    await expect.poll(() => token(page, '--accent')).toBe('#fcdc7a');
+    await page.getByRole('button', { name: 'Restore theme accent' }).click();
+    await page.getByRole('button', { name: 'Apply theme' }).click();
+    await expect.poll(() => token(page, '--accent')).toBe('#b9a6ff');
+    await page.getByRole('button', { name: 'Duplicate theme' }).click();
+    await expect(page.getByLabel('Theme JSON')).toHaveValue(/Ink copy/);
+    await page.getByRole('button', { name: 'Preview theme' }).click();
+    await page.getByRole('button', { name: 'Add only' }).click();
+    await expect(page.getByRole('button', { name: 'Ink copy', exact: true })).toBeVisible();
 
     const exportPath = join(profile, 'exported-theme.json');
     await app.evaluate(({ session }, path) => {
@@ -120,10 +148,15 @@ test('a theme previews, repaints an active agent, survives restart and can be ex
     await page.getByRole('button', { name: 'Add only' }).click();
     await expect(page.getByRole('button', { name: 'Daybreak' })).toBeVisible();
     expect(await token(page, '--surface-work')).toBe('#0b0c10');
-    await page.getByRole('button', { name: 'Use in light mode' }).click();
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await page.getByRole('radio', { name: 'System', exact: true }).click();
+    await page.getByRole('button', { name: 'Daybreak', exact: true }).click();
     await expect.poll(() => token(page, '--surface-work')).toBe('#f3ece0');
-    await page.getByRole('radio', { name: 'Dark', exact: true }).click();
+    await page.getByRole('button', { name: 'Use for Light' }).click();
     await expect.poll(() => token(page, '--surface-work')).toBe('#0b0c10');
+    await expect(page.getByRole('radio', { name: 'System', exact: true })).toBeChecked();
+    await page.emulateMedia({ colorScheme: 'light' });
+    await expect.poll(() => token(page, '--surface-work')).toBe('#f3ece0');
   } finally {
     await restarted.close();
   }
@@ -170,7 +203,46 @@ test('Ask an agent starts an isolated theme task with the edited request', async
     expect(await sent()).toContain('VS Code colour-theme JSON');
     expect(await sent()).not.toContain('notes.txt');
     const tasks = await page.evaluate(() => window.disnodo.workspaces.list());
-    expect(tasks.find((task) => task.name === 'Design a Disnodo theme')?.projectId).toBeNull();
+    const task = tasks.find((task) => task.name === 'Design a Disnodo theme');
+    expect(task?.projectId).toBeNull();
+    const generated = join(task!.path, 'amber.json');
+    const base = join(task!.path, 'base.json');
+    await writeFile(
+      base,
+      '{"type":"dark","colors":{"editor.background":"#25201a","terminal.background":"#1c1711"},"tokenColors":[{"scope":"string","settings":{"foreground":"#ebdeb5"}}]}',
+    );
+    await writeFile(
+      generated,
+      '{"name":"Amber","include":"./base.json","colors":{"editor.background":"#211b14"}}',
+    );
+    await app.app.evaluate(
+      ({ dialog }, { path, dir }) => {
+        dialog.showOpenDialog = (...args: unknown[]) => {
+          if ((args.at(-1) as Electron.OpenDialogOptions).defaultPath !== dir)
+            throw new Error('The theme picker did not start in the task folder.');
+          return Promise.resolve({ canceled: false, filePaths: [path] });
+        };
+      },
+      { path: generated, dir: task!.path },
+    );
+    await openSettings(page);
+    await page.getByRole('button', { name: 'Import…' }).click();
+    await page.getByRole('button', { name: 'Choose file…' }).click();
+    await expect(page.getByRole('heading', { name: 'Amber', exact: true })).toBeVisible();
+    expect(await token(page, '--surface-work')).toBe('#211b14');
+    expect(await token(page, '--terminal-background')).toBe('#1c1711');
+    expect(await token(page, '--syntax-string')).toBe('#ebdeb5');
+    await unlink(base);
+    await page.getByRole('button', { name: 'Add only' }).click();
+    await page.getByRole('button', { name: 'Amber', exact: true }).click();
+    await page.getByRole('button', { name: 'Refine with an agent' }).click();
+    await expect(page.getByRole('heading', { name: 'Refine a theme' })).toBeVisible();
+    await expect(prompt).toHaveValue(/Refine Amber/);
+    await choose(page, 'Agent', 'Codex');
+    await page.getByRole('button', { name: 'Start task' }).click();
+    await expect
+      .poll(async () => (await app.shim.codexRuns())[1]?.at(-1))
+      .toContain('"editor.background":"#211b14"');
   } finally {
     await app.close();
   }

@@ -193,3 +193,64 @@ test('a clipboard read cannot submit or follow focus to another terminal', async
     await launched.close();
   }
 });
+
+test('projectless drafts have independent limits and can only discard their own copies', async () => {
+  const app = await launchWorkspace({}, { session: false });
+  try {
+    const { window: page } = app;
+    const copies = join(app.userDataDir, 'attachments');
+    const stored = () => readdir(copies).catch(() => []);
+    const originals = await Promise.all(
+      Array.from({ length: 11 }, async (_, index) => {
+        const file = join(app.shim.dir, `notes-${index}.txt`);
+        await writeFile(file, 'notes');
+        return file;
+      }),
+    );
+    await app.app.evaluate(
+      ({ dialog, clipboard, ClipboardItem }, { files, image }) => {
+        dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: files });
+        const blob = new Blob([new Uint8Array(Buffer.from(image, 'base64'))], {
+          type: 'image/png',
+        });
+        return clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+      },
+      { files: originals, image: png },
+    );
+
+    const filled = await page.evaluate(() => window.disnodo.attachments.pick(null));
+    expect(filled.ok && filled.value.length).toBe(11);
+    await page.getByRole('button', { name: 'New task', exact: true }).click();
+    await page
+      .getByRole('textbox', { name: 'Prompt' })
+      .press(process.platform === 'darwin' ? 'Meta+v' : 'Control+v');
+    await expect.poll(stored).toHaveLength(1);
+    const result = await page.evaluate(async () => {
+      const api = window.disnodo.attachments;
+      const ordinary = { kind: 'draft', projectId: null } as const;
+      const theme = { ...ordinary, draftId: 'theme' };
+      const added = await api.pick(null, 'theme');
+      if (!added.ok) return { added };
+      const ids = added.value.map(({ id }) => id);
+      const wrongDraft = await api.check(null, ids);
+      await api.discard(ordinary, ids);
+      const correctDraft = await api.check(null, ids, 'theme');
+      await api.discard(theme, ids);
+      const discarded = await api.check(null, ids, 'theme');
+      const full = await api.pick(null);
+      return { added, wrongDraft, correctDraft, discarded, full };
+    });
+    expect(result).toMatchObject({
+      added: { ok: true },
+      wrongDraft: { ok: false },
+      correctDraft: { ok: true },
+      discarded: { ok: false },
+      full: { ok: false, error: 'Attach up to 12 files.' },
+    });
+    await expect.poll(stored).toHaveLength(1);
+    await page.reload();
+    await expect.poll(stored).toHaveLength(0);
+  } finally {
+    await app.close();
+  }
+});

@@ -239,6 +239,7 @@ export const accentNames = [
   'magenta',
 ] as const;
 export type AccentName = (typeof accentNames)[number];
+export type Accent = AccentName | `#${string}`;
 
 export const densities = ['compact', 'cozy'] as const;
 export type Density = (typeof densities)[number];
@@ -266,9 +267,14 @@ export function themePalette(
   return palette;
 }
 
-export function withAccent(palette: Palette, accent: AccentName): Palette {
+export function withAccent(palette: Palette, accent: Accent): Palette {
   if (accent === 'theme') return palette;
-  return { ...palette, accent: readableColour(palette[accent], [palette.bg, palette.surface], 3) };
+  const colour = isCustomAccent(accent) ? accent : palette[accent];
+  return { ...palette, accent: readableColour(colour, [palette.bg, palette.surface], 4.5) };
+}
+
+export function isCustomAccent(accent: string): accent is `#${string}` {
+  return /^#[a-f\d]{6}$/i.test(accent);
 }
 
 export function paletteFor(appearance: Appearance, scheme: ColourScheme): Palette {

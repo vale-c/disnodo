@@ -220,9 +220,15 @@ export function TerminalView(props: TerminalViewProps) {
     if (!terminal) return;
     terminal.options.theme = readTheme();
     terminal.options.minimumContrastRatio = minimumContrast;
-    terminal.options.fontFamily = monoFamily();
-    terminal.options.fontSize = appearance.monoSize;
-    refit.current?.();
+    const family = monoFamily();
+    if (
+      terminal.options.fontFamily !== family ||
+      terminal.options.fontSize !== appearance.monoSize
+    ) {
+      terminal.options.fontFamily = family;
+      terminal.options.fontSize = appearance.monoSize;
+      refit.current?.();
+    }
   }, [paintVersion, appearance.monoSize, minimumContrast, sessionId]);
 
   // Chromium drops focus from a hidden element only next frame; keys before then would reach this session.

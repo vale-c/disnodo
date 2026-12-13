@@ -4,10 +4,8 @@
   background: oklch(0.2 0.01 260 / 0.18);
 }
 
-@media (prefers-color-scheme: dark) {
-  .backdrop {
-    background: oklch(0 0 0 / 0.45);
-  }
+:global(:root[data-scheme='dark']) .backdrop {
+  background: oklch(0 0 0 / 0.45);
 }
 
 /* No enter or exit transition: with one, Base UI kept Settings open after an agent install. */

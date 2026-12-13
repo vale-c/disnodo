@@ -1,13 +1,13 @@
 import { codeScopes, diffBackgrounds, type SyntaxColours } from '@shared/resolve-theme';
 import { contrast, opaqueColour, readableColour } from '@shared/theme-colour';
 import { ansiNames, type ColourScheme } from '@shared/theme-file';
-import type { AccentName, Palette } from '@shared/themes';
+import type { Accent, Palette } from '@shared/themes';
 
 export function paintPalette(
   root: HTMLElement,
   palette: Palette,
   scheme: ColourScheme,
-  accent: AccentName,
+  accent: Accent,
 ): void {
   const set = (name: string, value: string) => {
     root.style.setProperty(`--${name}`, value);
