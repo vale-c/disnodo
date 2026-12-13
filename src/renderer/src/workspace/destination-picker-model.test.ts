@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { BranchInfo, WorkspaceInfo } from '@shared/workspace';
-import { pickerRows, type Row } from './destination';
+import { pickerRows, type Row } from './destination-picker-model';
 
 const branch = (name: string, extra: Partial<BranchInfo> = {}): BranchInfo => ({
   name,
