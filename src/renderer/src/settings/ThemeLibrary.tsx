@@ -1,4 +1,5 @@
 import { Check } from 'lucide-react';
+import { useId } from 'react';
 import type { Appearance } from '@shared/appearance';
 import type { ColourScheme } from '@shared/theme-file';
 import { themeIdFor, themePalette } from '@shared/themes';
@@ -6,6 +7,12 @@ import { Button } from '../ui/Button';
 import { themeChoices } from './theme-choices';
 import { ThemeSwatch } from './ThemeSwatch';
 import styles from './ThemePicker.module.css';
+
+const themeGroups = [
+  { id: 'core', label: 'Core' },
+  { id: 'atmospheric', label: 'Atmospheric' },
+  { id: 'installed', label: 'Installed' },
+] as const;
 
 export function ThemeLibrary({
   appearance,
@@ -22,27 +29,44 @@ export function ThemeLibrary({
 }) {
   const { themeLibrary } = appearance;
   const choices = themeChoices(scheme, themeLibrary);
+  const libraryId = useId();
   return (
     <div className={styles.shelf} aria-label="Theme library" role="group">
-      {choices.map(({ id, name, mode }) => (
-        <button
-          type="button"
-          className={styles.choice}
-          key={id}
-          aria-pressed={selected === id}
-          disabled={disabled}
-          title={name}
-          onClick={() => {
-            onSelect(id);
-          }}
-        >
-          <ThemeSwatch palette={themePalette(id, mode, themeLibrary)} />
-          <span className={styles.choiceName}>{name}</span>
-          {themeIdFor(appearance, mode) === id && (
-            <Check className={styles.check} aria-label={`Assigned to ${mode} mode`} />
-          )}
-        </button>
-      ))}
+      {themeGroups.map(({ id: groupId, label }) => {
+        const groupChoices = choices.filter(({ group }) => group === groupId);
+        if (groupChoices.length === 0) return null;
+        const labelId = `${libraryId}-${groupId}`;
+        return (
+          <div key={groupId} role="group" aria-labelledby={labelId}>
+            <h4 id={labelId} className={styles.groupLabel}>
+              {label}
+            </h4>
+            <div className={styles.choices}>
+              {groupChoices.map(({ id, name, mode }) => (
+                <button
+                  type="button"
+                  className={styles.choice}
+                  key={id}
+                  aria-pressed={selected === id}
+                  disabled={disabled}
+                  title={name}
+                  onClick={() => {
+                    onSelect(id);
+                  }}
+                >
+                  <ThemeSwatch palette={themePalette(id, mode, themeLibrary)} />
+                  <span className={styles.choiceLabel}>
+                    <span className={styles.choiceName}>{name}</span>
+                    {themeIdFor(appearance, mode) === id && (
+                      <Check className={styles.check} aria-label={`Assigned to ${mode} mode`} />
+                    )}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
+        );
+      })}
     </div>
   );
 }

@@ -78,23 +78,43 @@ test('keyboard navigation switches Settings sections and abandons an unsaved the
   }
 });
 
-test('retired bundled choices fall back to Disnodo and imported themes survive restart', async () => {
+test('theme groups retain restored choices and imported themes across restart', async () => {
   const state = sameState();
   const openSettings = (page: Page) =>
     page.getByRole('button', { name: 'Settings', exact: true }).click();
-  const libraryNames = (page: Page) =>
-    page.getByRole('group', { name: 'Theme library' }).getByRole('button');
+  const group = (page: Page, name: string) => page.getByRole('group', { name, exact: true });
   const mode = (page: Page, name: string) => page.getByRole('radio', { name, exact: true }).click();
 
   try {
     const first = await state.launch();
     await openSettings(first.window);
     await mode(first.window, 'Dark');
-    await expect(libraryNames(first.window)).toHaveText(['Disnodo', 'Night Owl', 'Gruvbox']);
+    await expect(group(first.window, 'Core').getByRole('button')).toHaveText([
+      'Disnodo',
+      'Night Owl',
+      'Gruvbox',
+    ]);
+    await expect(group(first.window, 'Atmospheric').getByRole('button')).toHaveText([
+      'Catppuccin',
+      'Tokyo Night',
+      'Rosé Pine',
+      'Vesper',
+      'Poimandres Storm',
+      'Kanagawa Dragon',
+    ]);
+    await expect(group(first.window, 'Installed')).toHaveCount(0);
     await first.window.getByRole('button', { name: 'Night Owl', exact: true }).click();
     await expect(first.window.locator('html')).toHaveCSS('--surface-work', '#011627');
     await mode(first.window, 'Light');
-    await expect(libraryNames(first.window)).toHaveText(['Disnodo', 'Flexoki']);
+    await expect(group(first.window, 'Core').getByRole('button')).toHaveText([
+      'Disnodo',
+      'Flexoki',
+    ]);
+    await expect(group(first.window, 'Atmospheric').getByRole('button')).toHaveText([
+      'Catppuccin',
+      'Tokyo Night',
+      'Rosé Pine',
+    ]);
     await expect(first.window.getByRole('heading', { name: 'Disnodo', exact: true })).toBeVisible();
     await expect(first.window.locator('html')).not.toHaveAttribute('data-theme-preview');
     await first.close();
@@ -111,9 +131,9 @@ test('retired bundled choices fall back to Disnodo and imported themes survive r
             {
               id: 'custom-c25f31fd-6e86-43ba-9de7-edec36ed440f',
               file: {
-                name: 'Catppuccin copy',
+                name: 'Catppuccin copy for testing a long installed name in the appearance gallery',
                 type: 'dark',
-                colors: { 'editor.background': '#1e1e2e' },
+                colors: { 'editor.background': '#332438' },
               },
             },
           ],
@@ -123,21 +143,26 @@ test('retired bundled choices fall back to Disnodo and imported themes survive r
       db.close();
     }
 
-    const { window: page } = await state.launch();
-    await expect(page.locator('html')).toHaveCSS('--surface-work', '#111116');
+    const { app, window: page } = await state.launch();
+    await app.evaluate(({ BrowserWindow }) => {
+      BrowserWindow.getAllWindows()[0]!.setContentSize(760, 480);
+    });
+    await expect(page.locator('html')).toHaveCSS('--surface-work', '#1e1e2e');
     await openSettings(page);
-    await expect(libraryNames(page)).toHaveText([
-      'Disnodo',
-      'Night Owl',
-      'Gruvbox',
-      'Catppuccin copy',
-    ]);
+    await expect(
+      group(page, 'Atmospheric').getByRole('button', { name: /^Catppuccin/ }),
+    ).toHaveAttribute('aria-pressed', 'true');
     await mode(page, 'Light');
     await expect(page.locator('html')).toHaveCSS('--surface-work', '#eeeef2');
-    await expect(libraryNames(page)).toHaveText(['Disnodo', 'Flexoki', 'Catppuccin copy']);
-    await mode(page, 'Dark');
-    await page.getByRole('button', { name: 'Catppuccin copy', exact: true }).click();
-    await expect(page.locator('html')).toHaveCSS('--surface-work', '#1e1e2e');
+    const imported = group(page, 'Installed').getByRole('button', { name: /^Catppuccin copy/ });
+    await expect(imported).toBeVisible();
+    await expect(group(page, 'Theme library')).toHaveJSProperty(
+      'scrollWidth',
+      await group(page, 'Theme library').evaluate((element) => element.clientWidth),
+    );
+    await imported.click();
+    await expect(page.locator('html')).toHaveCSS('--surface-work', '#332438');
+    await expect(page.getByRole('button', { name: 'Use for Dark' })).toBeVisible();
   } finally {
     await state.dispose();
   }
