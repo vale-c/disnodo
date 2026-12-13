@@ -2,8 +2,8 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import { launchApp } from './launch';
-import { openDockTab, typeInTerminal, waitForTerminal } from './ui';
-import { launchWorkspace } from './workspace';
+import { listSessions, openDockTab, typeInTerminal, waitForTerminal } from './ui';
+import { choose, launchWorkspace } from './workspace';
 
 const openSettings = (page: Page) =>
   page.getByRole('button', { name: 'Settings', exact: true }).click();
@@ -104,9 +104,9 @@ test('a theme previews, repaints an active agent, survives restart and can be ex
     await expect.poll(() => token(page, '--surface-work')).toBe('#0b0c10');
     await expect(page.getByRole('heading', { name: 'Disnodo', exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Create…' }).click();
-    await page.getByRole('button', { name: 'Copy prompt for an agent' }).click();
+    await page.getByRole('button', { name: 'Copy agent prompt' }).click();
     await expect(page.getByRole('button', { name: 'Prompt copied' })).toBeVisible();
-    await page.getByLabel('Create a theme').fill(
+    await page.getByLabel('Theme JSON').fill(
       JSON.stringify({
         name: 'Daybreak',
         type: 'light',
@@ -115,7 +115,7 @@ test('a theme previews, repaints an active agent, survives restart and can be ex
     );
     await page.getByRole('button', { name: 'Preview theme' }).click();
     await page.getByRole('button', { name: 'Edit theme JSON' }).click();
-    await expect(page.getByLabel('Create a theme')).toHaveValue(/Daybreak/);
+    await expect(page.getByLabel('Theme JSON')).toHaveValue(/Daybreak/);
     await page.getByRole('button', { name: 'Preview theme' }).click();
     await page.getByRole('button', { name: 'Add only' }).click();
     await expect(page.getByRole('button', { name: 'Daybreak' })).toBeVisible();
@@ -126,5 +126,52 @@ test('a theme previews, repaints an active agent, survives restart and can be ex
     await expect.poll(() => token(page, '--surface-work')).toBe('#0b0c10');
   } finally {
     await restarted.close();
+  }
+});
+
+test('Ask an agent starts an isolated theme task with the edited request', async () => {
+  const app = await launchWorkspace({}, { session: false });
+  const page = app.window;
+  const ask = () => page.getByRole('button', { name: 'Ask an agent' }).click();
+  const prompt = page.getByRole('textbox', { name: 'Prompt' });
+  try {
+    await page.getByRole('button', { name: 'New task', exact: true }).click();
+    await prompt.fill('A different unsent task');
+    const attachment = join(app.shim.dir, 'notes.txt');
+    await writeFile(attachment, 'ordinary task notes');
+    await app.app.evaluate(({ dialog }, path) => {
+      dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [path] });
+    }, attachment);
+    await page.getByRole('button', { name: 'Attach files' }).click();
+    const notes = page.getByRole('button', { name: 'Remove notes.txt' });
+    await expect(notes).toBeVisible();
+
+    await openSettings(page);
+    await ask();
+    await expect(page.getByRole('heading', { name: 'Design a theme' })).toBeVisible();
+    await expect(prompt).toBeFocused();
+    await expect(prompt).toHaveValue(/Design a Disnodo theme/);
+    await expect(notes).toBeHidden();
+    expect(await listSessions(page)).toEqual([]);
+    const idea = 'Use a warm charcoal background with amber accents.';
+    await prompt.fill(`${await prompt.inputValue()}\n\n${idea}`);
+
+    await page.getByRole('button', { name: 'New task', exact: true }).click();
+    await expect(prompt).toHaveValue('A different unsent task');
+    await expect(notes).toBeVisible();
+    await openSettings(page);
+    await ask();
+    await expect(prompt).toHaveValue(new RegExp(idea));
+    await choose(page, 'Agent', 'Codex');
+    await page.getByRole('button', { name: 'Start task' }).click();
+
+    const sent = async () => (await app.shim.codexRuns())[0]?.at(-1);
+    await expect.poll(sent).toContain(idea);
+    expect(await sent()).toContain('VS Code colour-theme JSON');
+    expect(await sent()).not.toContain('notes.txt');
+    const tasks = await page.evaluate(() => window.disnodo.workspaces.list());
+    expect(tasks.find((task) => task.name === 'Design a Disnodo theme')?.projectId).toBeNull();
+  } finally {
+    await app.close();
   }
 });
