@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { chordFor, commandForKey, slotCommand, slotNumbers, type AppCommandId } from './keymap';
+import {
+  chordFor,
+  commandForKey,
+  formatChord,
+  slotCommand,
+  slotNumbers,
+  type AppCommandId,
+} from './keymap';
 
 // A record, so a new command cannot be added without being checked here.
 const application: Record<AppCommandId, true> = {
@@ -48,6 +55,11 @@ describe('keymap', () => {
         if (chord?.ctrl && chord.code.startsWith('Key')) expect(chord.shift, command).toBe(true);
       }
     }
+  });
+
+  it('shows the physical settings key in shortcut hints', () => {
+    expect(formatChord(chordFor('settings.open', 'darwin')!, 'darwin')).toBe('⌘,');
+    expect(formatChord(chordFor('settings.open', 'linux')!, 'linux')).toBe('Ctrl+,');
   });
 
   it('takes a slot digit only with exactly the slot modifier, never from the numpad', () => {

@@ -10,17 +10,26 @@
   flex: none;
   align-items: center;
   gap: var(--space-1);
-  height: 34px;
-  padding: 0 var(--space-2) 0 var(--space-4);
-  border-bottom: 1px solid var(--border-subtle);
+  justify-content: space-between;
+  height: 36px;
+  padding: 0 var(--space-2);
 }
 
-.headerTitle {
-  margin: 0 auto 0 0;
-  color: var(--text-tertiary);
-  font-size: var(--text-xs);
+.header .newTask {
+  padding: 0 var(--space-2);
   font-weight: 550;
-  letter-spacing: 0.02em;
+}
+
+.newTask svg {
+  width: 14px;
+  height: 14px;
+}
+
+.sidebar .search {
+  justify-content: space-between;
+  margin: 0 var(--space-2) var(--space-1);
+  padding: 0 var(--space-2);
+  color: var(--text-secondary);
 }
 
 .tree {
@@ -272,7 +281,6 @@
   opacity: 0;
 }
 
-.item[data-active] .itemAction,
 .itemAction:focus-visible,
 .itemButton:focus-visible + .itemAction {
   opacity: 1;

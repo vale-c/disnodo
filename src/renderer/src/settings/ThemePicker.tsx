@@ -12,6 +12,7 @@ import { Button } from '../ui/Button';
 import { IconButton } from '../ui/IconButton';
 import { AccentField } from './AccentField';
 import { copyBuiltIn } from './theme-copy';
+import { assignTheme, themeChoices } from './theme-choices';
 import { ThemeSource } from './ThemeSource';
 import styles from './ThemePicker.module.css';
 
@@ -131,7 +132,7 @@ export function ThemePicker({
               : [...library, { id, file: candidate }],
           }
         : {};
-    const assignment = mode === 'light' ? { lightTheme: id } : { darkTheme: id };
+    const assignment = assignTheme(id, mode);
     void persist(
       {
         ...commit,
@@ -200,10 +201,7 @@ export function ThemePicker({
         </div>
       </div>
       <div className={styles.shelf} aria-label="Theme library" role="group">
-        {[
-          ...themeFamilies.map((family) => ({ id: family.id, name: family.name, mode: scheme })),
-          ...library.map(({ id, file }) => ({ id, name: file.name, mode: file.type })),
-        ].map((item) => {
+        {themeChoices(scheme, library).map((item) => {
           const colours = themePalette(item.id, item.mode, library);
           return (
             <button

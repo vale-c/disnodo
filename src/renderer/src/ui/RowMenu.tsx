@@ -75,14 +75,26 @@ export function RowMenu(props: RowMenuProps) {
       <ContextMenu.Portal>
         <ContextMenu.Positioner className={styles.positioner}>
           <ContextMenu.Popup className={styles.popup} aria-label={label} finalFocus={false}>
-            {shown.map((action) => (
-              <ContextMenu.Item key={action.id} className={styles.item} onClick={action.run}>
-                {action.title}
-              </ContextMenu.Item>
-            ))}
+            {shown.filter((action) => !endsWork(action)).map(renderAction)}
+            {shown.some(endsWork) && shown.some((action) => !endsWork(action)) && (
+              <ContextMenu.Separator className={styles.separator} />
+            )}
+            {shown.filter(endsWork).map(renderAction)}
           </ContextMenu.Popup>
         </ContextMenu.Positioner>
       </ContextMenu.Portal>
     </ContextMenu.Root>
+  );
+}
+
+function endsWork({ id }: RowAction): boolean {
+  return id === 'archive' || id === 'forget' || id === 'delete' || id === 'close';
+}
+
+function renderAction(action: RowAction) {
+  return (
+    <ContextMenu.Item key={action.id} className={styles.item} onClick={action.run}>
+      {action.title}
+    </ContextMenu.Item>
   );
 }

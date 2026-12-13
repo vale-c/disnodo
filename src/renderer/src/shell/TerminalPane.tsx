@@ -7,6 +7,7 @@ import { hasScreen } from '../terminal/session-state';
 import { TerminalView } from '../terminal/TerminalView';
 import { Glyph } from '../ui/Glyph';
 import { IconButton } from '../ui/IconButton';
+import { PaletteButton } from './PaletteButton';
 import { DocketButton } from './RequestButtons';
 import styles from './TerminalPane.module.css';
 
@@ -20,6 +21,7 @@ interface TerminalPaneProps {
   readonly docket: Docket;
   readonly onNext: () => void;
   readonly onFocusTerminal: () => void;
+  readonly onOpenPalette: () => void;
   readonly onOpenLink: (address: string) => void;
   readonly sidebarCollapsed: boolean;
   readonly previewCollapsed: boolean;
@@ -43,6 +45,7 @@ export function TerminalPane({
   docket,
   onNext,
   onFocusTerminal,
+  onOpenPalette,
   onOpenLink,
   sidebarCollapsed,
   previewCollapsed,
@@ -83,6 +86,7 @@ export function TerminalPane({
             {sessionContext}
           </span>
         )}
+        {sidebarCollapsed && <PaletteButton className={styles.search} onClick={onOpenPalette} />}
         <span className={styles.spacer} />
         {count && (
           <DocketButton

@@ -1,8 +1,5 @@
-import { Archive, FolderPlus, Plus, Search, X } from 'lucide-react';
-import type { ReactNode } from 'react';
-import { agentName, type AgentId } from '@shared/agents';
-import { needKinds, type Need } from '@shared/attention';
-import type { SlotNumber } from '@shared/keymap';
+import { Archive, FolderPlus, Plus, X } from 'lucide-react';
+import { slotCommand, type SlotNumber } from '@shared/keymap';
 import type { TerminalSessionId, TerminalSessionInfo } from '@shared/terminal';
 import type {
   ChangeSummary,
@@ -11,9 +8,9 @@ import type {
   WorkspaceId,
   WorkspaceInfo,
 } from '@shared/workspace';
-import { shortcutLabel, slotAriaShortcut } from '../platform';
+import { ariaShortcut, shortcutLabel } from '../platform';
 import { sessionLine } from '../terminal/session-state';
-import { AgentLogo } from '../ui/AgentLogo';
+import { Button } from '../ui/Button';
 import { Glyph } from '../ui/Glyph';
 import { IconButton } from '../ui/IconButton';
 import { RenameField } from '../ui/RenameField';
@@ -21,9 +18,10 @@ import { RowMenu, type RowAction } from '../ui/RowMenu';
 import type { SessionAction, WorkspaceActionId } from '../workspace/actions';
 import type { Selection } from '../workspace/selection';
 import { slotOf, slotOrder } from '../workspace/slots';
-import { needMarks, topNeed, type WorkspaceRow } from '../workspace/workspace-row';
+import { topNeed, type WorkspaceRow } from '../workspace/workspace-row';
 import styles from './Sidebar.module.css';
-import { PullRequestMark } from './PullRequestMark';
+import { WorkspaceRowContent } from './WorkspaceRowContent';
+import { PaletteButton } from './PaletteButton';
 import { SidebarFooter } from './SidebarFooter';
 import type { RenameEnding, RenameTarget } from './useRename';
 import type { MenuEnding, RowMenus } from './useRowMenu';
@@ -97,7 +95,6 @@ function menuOf({ menus }: SidebarProps, row: string) {
 
 export function Sidebar(props: SidebarProps) {
   const { projects, workspaces, rows, onAddProject, onOpenPalette } = props;
-  const shortcut = shortcutLabel('palette.toggle');
   const order = slotOrder(projects, workspaces);
   const item = (workspace: WorkspaceInfo, slot: SlotNumber | undefined) => {
     const row = rows.get(workspace.id);
@@ -111,17 +108,14 @@ export function Sidebar(props: SidebarProps) {
   return (
     <aside className={`${styles.sidebar} panel-card`}>
       <header className={styles.header}>
-        <h2 className={styles.headerTitle}>Tasks</h2>
-        <IconButton label="New task" onClick={props.onNewTask}>
-          <Plus />
-        </IconButton>
-        <IconButton label="Search tasks and commands" shortcut={shortcut} onClick={onOpenPalette}>
-          <Search />
-        </IconButton>
+        <Button variant="quiet" className={styles.newTask} onClick={props.onNewTask}>
+          <Plus /> New task
+        </Button>
         <IconButton label="Add project" onClick={onAddProject}>
           <FolderPlus />
         </IconButton>
       </header>
+      <PaletteButton className={styles.search} onClick={onOpenPalette} />
 
       <nav className={styles.tree} aria-label="Tasks">
         {[...projects, null].map((project) => {
@@ -187,8 +181,6 @@ export function Sidebar(props: SidebarProps) {
   );
 }
 
-const maxMarks = 3;
-
 function WorkspaceItem(
   props: SidebarProps & {
     readonly workspace: WorkspaceInfo;
@@ -208,6 +200,7 @@ function WorkspaceItem(
     ...(only ? props.actions.session(only).filter(({ id }) => id !== 'rename') : []),
   ];
   const archive = pick(actions, 'archive');
+  const chord = slot ? slotCommand(slot) : undefined;
   const needs = row.kind === 'usable' ? row.needs : [];
   const [top] = needs;
   const field = renameField(props, { kind: 'workspace', id: workspace.id }, workspace.name);
@@ -255,8 +248,10 @@ function WorkspaceItem(
             className={styles.itemButton}
             aria-current={selected ? 'true' : undefined}
             {...rowState}
-            aria-keyshortcuts={slot && slotAriaShortcut(slot)}
-            title={workspace.displayPath}
+            aria-keyshortcuts={chord && ariaShortcut(chord)}
+            title={
+              chord ? `${workspace.displayPath} (${shortcutLabel(chord)})` : workspace.displayPath
+            }
             onClick={() => {
               onSelectWorkspace(workspace.id);
             }}
@@ -330,132 +325,5 @@ function WorkspaceItem(
         </ul>
       )}
     </li>
-  );
-}
-
-function WorkspaceRowContent({
-  title,
-  row,
-  needs,
-  agent,
-  change,
-  pullRequest,
-}: {
-  readonly agent: AgentId | undefined;
-  readonly change?: ChangeSummary | undefined;
-  readonly pullRequest?: PullRequestInfo | undefined;
-  readonly title: ReactNode;
-  readonly row: WorkspaceRow;
-  readonly needs: readonly Need[];
-}) {
-  switch (row.kind) {
-    case 'archived':
-      return (
-        <>
-          <span className={styles.lead}>
-            <Glyph state="idle" label="archived" />
-          </span>
-          {title}
-        </>
-      );
-    case 'unavailable':
-      return (
-        <>
-          <span className={styles.lead}>
-            <Glyph state="unknown" label={row.text || 'not checked'} />
-          </span>
-          {title}
-          {row.text && (
-            <span className={styles.detail}>
-              <span className={styles.fact}>{row.text}</span>
-            </span>
-          )}
-        </>
-      );
-    case 'usable': {
-      const [top, ...others] = needs;
-      const changed = change !== undefined && change.fileCount > 0;
-      const hasMeta = changed || Boolean(top) || Boolean(pullRequest) || Boolean(agent);
-      const meta = hasMeta && (
-        <span className={styles.meta}>
-          {top && <NeedMarks needs={needs} />}
-          {changed && (
-            <span
-              className={styles.changes}
-              title={`${change.fileCount} ${change.fileCount === 1 ? 'file' : 'files'} changed`}
-            >
-              {change.additions > 0 && <span data-kind="added">+{change.additions}</span>}
-              {change.deletions > 0 && <span data-kind="deleted">−{change.deletions}</span>}
-              {change.additions === 0 && change.deletions === 0 && `${change.fileCount}f`}
-            </span>
-          )}
-          {pullRequest && <PullRequestMark pr={pullRequest} />}
-          {agent && (
-            <span className={styles.agent} role="img" aria-label={agentName(agent)}>
-              <AgentLogo agent={agent} />
-            </span>
-          )}
-        </span>
-      );
-      return (
-        <>
-          <span className={styles.lead}>
-            <Glyph state={row.lead.glyph} label={row.lead.label} />
-          </span>
-          {title}
-          {(hasMeta || row.activity.text !== '' || row.serviceText !== '') && (
-            <span className={styles.detail}>
-              {top ? (
-                <TopNeed need={top} />
-              ) : (
-                row.activity.text && (
-                  <span className={styles.fact} data-source={row.activity.source}>
-                    {row.activity.text}
-                  </span>
-                )
-              )}
-              {(others.length > 0 || row.serviceText) && (
-                <span className={styles.tail}>
-                  {others.length > 0 && (
-                    <span className={styles.others}>
-                      {others[0] && others.length === 1
-                        ? `+${needKinds[others[0].kind].word}`
-                        : `+${others.length}`}
-                    </span>
-                  )}
-                  {row.serviceText && <span className={styles.service}>{row.serviceText}</span>}
-                </span>
-              )}
-              {meta}
-            </span>
-          )}
-        </>
-      );
-    }
-  }
-}
-
-function NeedMarks({ needs }: { readonly needs: readonly Need[] }) {
-  const { glyphs, label } = needMarks(needs, maxMarks);
-  return (
-    <span className={styles.marks} role="img" aria-label={label}>
-      {glyphs.map((state, index) => (
-        <Glyph key={index} state={state} />
-      ))}
-    </span>
-  );
-}
-
-function TopNeed({ need }: { readonly need: Need }) {
-  const { level, source, word, fact } = topNeed(need);
-  return (
-    <>
-      <b className={styles.word} data-level={level}>
-        {word}
-      </b>{' '}
-      <span className={styles.fact} data-source={source}>
-        {fact}
-      </span>
-    </>
   );
 }

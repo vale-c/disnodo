@@ -28,7 +28,6 @@ export function EditorPicker({
     id,
     title: editorNames[id],
     run: () => {
-      onClose();
       onChoose(pick.workspaceId, id);
     },
   }));
