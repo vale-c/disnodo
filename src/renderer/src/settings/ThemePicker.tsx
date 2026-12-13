@@ -62,7 +62,8 @@ export function ThemePicker({
   const selected = picked ?? active;
   const installed = library.find(({ id }) => id === selected);
   const builtIn = themeFamilies.find(({ id }) => id === selected);
-  const file = candidate ?? installed?.file;
+  const source = installed?.file ?? builtIn?.source;
+  const file = candidate ?? source;
   const mode = file?.type ?? scheme;
   const name = file?.name ?? builtIn?.name ?? 'Disnodo';
   const base = themePalette(selected, mode, library);
@@ -146,11 +147,8 @@ export function ThemePicker({
     setBusy(true);
     setError('');
     try {
-      const initial = installed
-        ? {
-            ...installed.file,
-            name: refine ? installed.file.name : `${installed.file.name.slice(0, 75)} copy`,
-          }
+      const initial = source
+        ? { ...source, name: `${source.name.slice(0, 75)} copy` }
         : await copyBuiltIn(name, mode, base);
       if (!open.current) return;
       if (refine) onAskAgent?.({ id: selected, file: { ...initial, name } });

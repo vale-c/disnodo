@@ -3,7 +3,11 @@ import { themeFamilies } from '@shared/themes';
 
 export function themeChoices(scheme: ColourScheme, library: readonly InstalledTheme[]) {
   return [
-    ...themeFamilies.map(({ id, name }) => ({ id, name, mode: scheme })),
+    ...themeFamilies.map((family) => ({
+      id: family.id,
+      name: family.name,
+      mode: family[scheme] ? scheme : ('dark' as const),
+    })),
     ...library.map(({ id, file }) => ({ id, name: file.name, mode: file.type })),
   ];
 }

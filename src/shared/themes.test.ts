@@ -16,8 +16,9 @@ const needs = [
 describe('theme palettes', () => {
   for (const family of themeFamilies) {
     for (const scheme of ['light', 'dark'] as const) {
+      const palette = family[scheme];
+      if (!palette) continue;
       it(`${family.name} ${scheme} is legible on its panels and its canvas`, () => {
-        const palette = family[scheme];
         const short = needs
           .flatMap(([key, need]) =>
             (['surface', 'bg'] as const).map((on) => ({

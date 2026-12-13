@@ -6,5 +6,11 @@
     "outDir": "node_modules/.cache/tsc/e2e",
     "tsBuildInfoFile": "node_modules/.cache/tsc/e2e.tsbuildinfo"
   },
-  "include": ["e2e", "src/renderer/src/env.d.ts", "src/shared", "playwright.config.ts"]
+  "include": [
+    "e2e",
+    "src/renderer/src/env.d.ts",
+    "src/shared",
+    "src/shared/**/*.json",
+    "playwright.config.ts"
+  ]
 }

@@ -1,6 +1,7 @@
 import { readFile, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
+import nordSource from '../src/shared/nord-color-theme.json' with { type: 'json' };
 import { launchApp } from './launch';
 import { listSessions, openDockTab, typeInTerminal, waitForTerminal } from './ui';
 import { choose, launchWorkspace } from './workspace';
@@ -17,6 +18,50 @@ const diffHasColour = (page: Page, colour: string) =>
       (span) => span.textContent.includes('ink') && getComputedStyle(span).color === colour,
     );
   }, colour);
+
+test('built-in Nord previews in light mode, applies to dark mode and duplicates its source', async () => {
+  const launched = await launchApp();
+  const { window: page } = launched;
+  const root = page.locator('html');
+  const nord = page.getByRole('button', { name: /^Nord\b/ });
+  const surface = () => token(page, '--surface-work');
+  try {
+    await openSettings(page);
+    await page.getByRole('radio', { name: 'Light', exact: true }).click();
+    await expect.poll(surface).toBe('#f6f5f1');
+
+    await nord.click();
+    await expect(root).toHaveAttribute('data-scheme', 'dark');
+    await expect.poll(surface).toBe('#2e3440');
+    expect(await token(page, '--terminal-bright-cyan')).toBe('#8fbcbb');
+
+    await page.getByRole('button', { name: 'Use for Dark' }).click();
+    await expect.poll(surface).toBe('#f6f5f1');
+    await expect(page.getByRole('radio', { name: 'Light', exact: true })).toBeChecked();
+    const appearance = await page.evaluate(
+      async () => (await window.disnodo.settings.get()).appearance,
+    );
+    expect(appearance).toMatchObject({
+      lightTheme: 'disnodo',
+      darkTheme: 'nord',
+      themeLibrary: [],
+    });
+
+    await page.getByRole('radio', { name: 'Dark', exact: true }).click();
+    await expect.poll(surface).toBe('#2e3440');
+    await expect(page.getByRole('heading', { name: 'Nord', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Duplicate theme' }).click();
+    const json = page.getByLabel('Theme JSON');
+    await expect(json).toHaveValue(/Nord copy/);
+    const duplicate: unknown = JSON.parse(await json.inputValue());
+    expect(duplicate).toEqual({ ...nordSource, name: 'Nord copy' });
+    await page.getByRole('button', { name: 'Preview theme' }).click();
+    await expect(page.getByRole('heading', { name: 'Nord copy', exact: true })).toBeVisible();
+    expect(await token(page, '--terminal-bright-cyan')).toBe('#8fbcbb');
+  } finally {
+    await launched.close();
+  }
+});
 
 test('a theme previews, repaints an active agent, survives restart and can be exported or removed', async () => {
   const profile = test.info().outputPath('profile');

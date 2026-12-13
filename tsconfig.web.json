@@ -9,5 +9,5 @@
     "outDir": "node_modules/.cache/tsc/web",
     "tsBuildInfoFile": "node_modules/.cache/tsc/web.tsbuildinfo"
   },
-  "include": ["src/renderer", "src/shared"]
+  "include": ["src/renderer", "src/shared", "src/shared/**/*.json"]
 }
