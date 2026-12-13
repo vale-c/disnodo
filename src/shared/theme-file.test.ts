@@ -84,7 +84,7 @@ describe('theme files', () => {
 
   it('migrates the old family setting and recovers from missing or damaged theme entries', () => {
     const legacy = parseAppearance({ family: 'gruvbox' });
-    expect(legacy.lightTheme).toBe('gruvbox');
+    expect(legacy.lightTheme).toBe('disnodo');
     expect(legacy.darkTheme).toBe('gruvbox');
     const file = parseThemeImport('{"type":"dark","colors":{"editor.background":"#0d131b"}}');
     const library = [

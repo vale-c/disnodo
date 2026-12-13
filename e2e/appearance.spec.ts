@@ -1,3 +1,5 @@
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { expect, test, type Page } from '@playwright/test';
 import { launchApp, sameState } from './launch';
 import { typeInTerminal } from './ui';
@@ -76,7 +78,7 @@ test('keyboard navigation switches Settings sections and abandons an unsaved the
   }
 });
 
-test('only curated themes are offered by default and retired choices survive restart', async () => {
+test('retired bundled choices fall back to Disnodo and imported themes survive restart', async () => {
   const state = sameState();
   const openSettings = (page: Page) =>
     page.getByRole('button', { name: 'Settings', exact: true }).click();
@@ -95,26 +97,47 @@ test('only curated themes are offered by default and retired choices survive res
     await expect(libraryNames(first.window)).toHaveText(['Disnodo', 'Flexoki']);
     await expect(first.window.getByRole('heading', { name: 'Disnodo', exact: true })).toBeVisible();
     await expect(first.window.locator('html')).not.toHaveAttribute('data-theme-preview');
-    const saved = await first.window.evaluate(() =>
-      window.disnodo.settings.set({
-        theme: 'dark',
-        appearance: { darkTheme: 'catppuccin', lightTheme: 'gruvbox' },
-      }),
-    );
-    expect(saved.ok).toBe(true);
     await first.close();
+    const db = new DatabaseSync(join(first.userDataDir, 'state.db'));
+    try {
+      const store = db.prepare('INSERT OR REPLACE INTO preferences (key, value) VALUES (?, ?)');
+      store.run('theme', 'dark');
+      store.run(
+        'appearance',
+        JSON.stringify({
+          darkTheme: 'catppuccin',
+          lightTheme: 'gruvbox',
+          themeLibrary: [
+            {
+              id: 'custom-c25f31fd-6e86-43ba-9de7-edec36ed440f',
+              file: {
+                name: 'Catppuccin copy',
+                type: 'dark',
+                colors: { 'editor.background': '#1e1e2e' },
+              },
+            },
+          ],
+        }),
+      );
+    } finally {
+      db.close();
+    }
 
     const { window: page } = await state.launch();
-    await expect(page.locator('html')).toHaveCSS('--surface-work', '#1e1e2e');
+    await expect(page.locator('html')).toHaveCSS('--surface-work', '#111116');
     await openSettings(page);
-    await expect(libraryNames(page)).toHaveText(['Disnodo', 'Night Owl', 'Catppuccin', 'Gruvbox']);
-    await expect(page.getByRole('heading', { name: 'Catppuccin', exact: true })).toBeVisible();
+    await expect(libraryNames(page)).toHaveText([
+      'Disnodo',
+      'Night Owl',
+      'Gruvbox',
+      'Catppuccin copy',
+    ]);
     await mode(page, 'Light');
-    await expect(page.locator('html')).toHaveCSS('--surface-work', '#f9f1cf');
-    await expect(libraryNames(page)).toHaveText(['Disnodo', 'Flexoki', 'Gruvbox']);
-    await expect(page.getByRole('heading', { name: 'Gruvbox', exact: true })).toBeVisible();
-    await page.getByRole('button', { name: 'Duplicate theme' }).click();
-    await expect(page.getByLabel('Theme JSON')).toHaveValue(/Gruvbox copy/);
+    await expect(page.locator('html')).toHaveCSS('--surface-work', '#eeeef2');
+    await expect(libraryNames(page)).toHaveText(['Disnodo', 'Flexoki', 'Catppuccin copy']);
+    await mode(page, 'Dark');
+    await page.getByRole('button', { name: 'Catppuccin copy', exact: true }).click();
+    await expect(page.locator('html')).toHaveCSS('--surface-work', '#1e1e2e');
   } finally {
     await state.dispose();
   }

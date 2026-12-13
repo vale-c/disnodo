@@ -64,7 +64,7 @@ export function AppPalette({
     }
   }
 
-  const themes = themeChoices(scheme, active, themeLibrary)
+  const themes = themeChoices(scheme, themeLibrary)
     .filter(({ mode }) => mode === scheme)
     .sort((a, b) => Number(b.id === active) - Number(a.id === active))
     .map(({ id, name }) => ({

@@ -32,7 +32,6 @@ export interface Palette {
 export interface ThemeFamily {
   readonly id: string;
   readonly name: string;
-  readonly bundledModes: readonly ColourScheme[];
   readonly light?: Palette;
   readonly dark?: Palette;
 }
