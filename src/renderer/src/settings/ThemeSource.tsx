@@ -1,5 +1,5 @@
 import { ClipboardCopy, FileUp } from 'lucide-react';
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import {
   parseThemeImport,
   themeFileLimit,
@@ -39,7 +39,7 @@ export function ThemeSource({
   workspaceId,
   onPreview,
   onCancel,
-  focusOnMount = false,
+  editing,
 }: {
   readonly mode: ThemeEditor['mode'];
   readonly scheme: ColourScheme;
@@ -47,7 +47,7 @@ export function ThemeSource({
   readonly workspaceId: WorkspaceId | null;
   readonly onPreview: (file: ThemeFile) => void;
   readonly onCancel: () => void;
-  readonly focusOnMount?: boolean;
+  readonly editing: boolean;
 }) {
   const [source, setSource] = useState(() =>
     mode === 'import' ? '' : JSON.stringify(initial ?? starter(scheme), null, 2),
@@ -55,6 +55,11 @@ export function ThemeSource({
   const [problem, setProblem] = useState('');
   const [reading, setReading] = useState(false);
   const [copied, setCopied] = useState(false);
+  const field = useRef<HTMLTextAreaElement>(null);
+
+  useLayoutEffect(() => {
+    if (editing) field.current?.focus();
+  }, [editing]);
 
   function preview(text: string) {
     try {
@@ -110,7 +115,7 @@ export function ThemeSource({
       </div>
       <textarea
         id="theme-source"
-        autoFocus={focusOnMount}
+        ref={field}
         value={source}
         disabled={reading}
         maxLength={themeFileLimit}

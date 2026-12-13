@@ -22,7 +22,8 @@ test('the packaged app runs a real shell and quits cleanly', async () => {
     await waitForTerminal(page, /packaged-42/);
     if (process.platform === 'linux' && !process.env['DISNODO_PACKAGED_EXECUTABLE']) {
       await page.getByRole('button', { name: 'Settings', exact: true }).click();
-      const about = page.getByRole('region', { name: 'About' });
+      await page.getByRole('tab', { name: 'About' }).click();
+      const about = page.getByRole('tabpanel', { name: 'About' });
       await expect(about).toBeVisible();
       await expect(about.getByRole('button', { name: 'Check for updates' })).toHaveCount(0);
     }

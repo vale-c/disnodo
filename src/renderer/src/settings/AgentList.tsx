@@ -91,32 +91,28 @@ export function AgentList(props: AgentListProps) {
           {fix}
         </p>
       ))}
-      {missing.length > 0 && (
-        <div className={styles.footer}>
-          {props.agents.length > 0 && (
-            <button
-              type="button"
-              className={styles.toggle}
-              aria-expanded={showMissing}
-              onClick={() => {
-                setShowMissing((shown) => !shown);
-              }}
-            >
-              {showMissing ? 'Hide' : 'Show'} {missing.length} not installed
-            </button>
-          )}
-          {missingShown && (
-            <button
-              type="button"
-              className={styles.toggle}
-              disabled={checking}
-              onClick={() => void checkAgain()}
-            >
-              {checking ? 'Checking…' : 'Check again'}
-            </button>
-          )}
-        </div>
-      )}
+      <div className={styles.footer}>
+        {missing.length > 0 && props.agents.length > 0 && (
+          <button
+            type="button"
+            className={styles.toggle}
+            aria-expanded={showMissing}
+            onClick={() => {
+              setShowMissing((shown) => !shown);
+            }}
+          >
+            {showMissing ? 'Hide' : 'Show'} {missing.length} not installed
+          </button>
+        )}
+        <button
+          type="button"
+          className={styles.toggle}
+          disabled={checking || !report}
+          onClick={() => void checkAgain()}
+        >
+          {checking ? 'Checking…' : 'Check again'}
+        </button>
+      </div>
     </div>
   );
 }

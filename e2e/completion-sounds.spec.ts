@@ -26,9 +26,14 @@ function observeAudio() {
 
 const played = (page: Page) =>
   page.evaluate(() => (window as unknown as { played: string[] }).played);
-const openSettings = (page: Page) =>
-  page.getByRole('button', { name: 'Settings', exact: true }).click();
-const closeSettings = (page: Page) => page.getByRole('button', { name: 'Close settings' }).click();
+const openSettings = async (page: Page) => {
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('tab', { name: 'Notifications' }).click();
+};
+const closeSettings = async (page: Page) => {
+  await page.getByRole('button', { name: 'Close settings' }).click();
+  await expect(page.getByRole('button', { name: 'Settings', exact: true })).toBeFocused();
+};
 const sound = (page: Page) => page.getByRole('combobox', { name: 'Completion sound' });
 const preview = (page: Page) => page.getByRole('button', { name: 'Preview completion sound' });
 
@@ -239,10 +244,12 @@ test('replaces a custom sound only after validation and plays its saved copy aft
     await preview(page).click();
     await expect.poll(async () => (await played(page))[0]).toMatch(/^blob:/);
 
-    const row = page.getByRole('region', { name: 'Notifications' });
+    const row = page.getByRole('tabpanel', { name: 'Notifications' });
     for (const theme of ['Light', 'Dark']) {
+      await page.getByRole('tab', { name: 'Appearance' }).click();
       await page.getByRole('radio', { name: theme, exact: true }).click();
       await expect(page.locator('html')).toHaveCSS('color-scheme', theme.toLowerCase());
+      await page.getByRole('tab', { name: 'Notifications' }).click();
       const path = info.outputPath(`custom-sound-${theme.toLowerCase()}.png`);
       await row.screenshot({ path });
       await info.attach(`custom-sound-${theme.toLowerCase()}`, { path });

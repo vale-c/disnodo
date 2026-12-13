@@ -1,19 +1,16 @@
 import { Dialog } from '@base-ui/react/dialog';
-import { Minus, Plus, X } from 'lucide-react';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Tabs } from '@base-ui/react/tabs';
+import { Bell, Bot, Info, Palette, X } from 'lucide-react';
+import { useRef } from 'react';
 import type { SettingsChange } from '@shared/ipc';
-import type { Settings, Theme } from '@shared/settings';
+import type { Settings } from '@shared/settings';
 import type { AgentId, AgentInfo } from '@shared/agents';
-import { fontFamilyFor, isFontName, monoFonts, uiFonts } from '@shared/appearance-fonts';
-import { monoSizeRange, uiSizeRange, type Appearance } from '@shared/appearance';
-import { useFontFallback } from '../theme';
 import { IconButton } from '../ui/IconButton';
-import { Select } from '../ui/Select';
 import { AgentList } from './AgentList';
 import { AboutRows } from './AppUpdates';
 import type { WorkspaceId } from '@shared/workspace';
 import { ThemePicker } from './ThemePicker';
-import { TaskArtworkRow } from './TaskArtworkRow';
+import { InterfaceSettings } from './InterfaceSettings';
 import { NotificationRows } from './NotificationRows';
 import { Row, Segmented } from './controls';
 import styles from './SettingsDialog.module.css';
@@ -30,7 +27,18 @@ interface SettingsDialogProps {
   readonly onAgentsChanged: () => void;
 }
 
-const themeNames: Record<Theme, string> = { system: 'System', light: 'Light', dark: 'Dark' };
+const sections = [
+  { title: 'Appearance', Icon: Palette },
+  { title: 'Agents', Icon: Bot },
+  { title: 'Notifications', Icon: Bell },
+  { title: 'About', Icon: Info },
+];
+
+const themeNames = [
+  { value: 'system', label: 'System' },
+  { value: 'light', label: 'Light' },
+  { value: 'dark', label: 'Dark' },
+] as const;
 
 export function SettingsDialog(props: SettingsDialogProps) {
   const { settings, agents } = props;
@@ -63,38 +71,60 @@ export function SettingsDialog(props: SettingsDialogProps) {
               }
             />
           </header>
-          <div className={styles.body}>
-            <Section title="Appearance">
-              <Row label="Colour mode">
-                <Segmented
-                  label="Colour mode"
-                  options={(['system', 'light', 'dark'] as const).map((theme) => ({
-                    value: theme,
-                    label: themeNames[theme],
-                  }))}
-                  value={settings.theme}
-                  onChange={(theme) => void props.onChange({ theme })}
-                />
-              </Row>
-              <ThemePicker
-                workspaceId={props.workspaceId}
-                appearance={settings.appearance}
-                onChange={props.onChange}
-                onAskAgent={
-                  agents.length
-                    ? (prompt) => {
-                        askingAgent.current = true;
-                        props.onClose(prompt);
-                      }
-                    : undefined
-                }
-              />
-              <AppearanceRows
-                appearance={settings.appearance}
-                onChange={(appearance) => void props.onChange({ appearance })}
-              />
-            </Section>
-            <Section title="Agents">
+          <Tabs.Root defaultValue="Appearance" orientation="vertical" className={styles.layout}>
+            <Tabs.List className={styles.navigation} aria-label="Settings sections" activateOnFocus>
+              {sections.map(({ title, Icon }) => (
+                <Tabs.Tab key={title} value={title} className={styles.navItem}>
+                  <Icon aria-hidden />
+                  {title}
+                </Tabs.Tab>
+              ))}
+            </Tabs.List>
+            <Tabs.Panel value="Appearance" className={styles.page}>
+              <h2 className={styles.pageTitle}>Appearance</h2>
+              <Tabs.Root defaultValue="Themes">
+                <Tabs.List
+                  className={styles.subnav}
+                  aria-label="Appearance sections"
+                  activateOnFocus
+                >
+                  <Tabs.Tab value="Themes">Themes</Tabs.Tab>
+                  <Tabs.Tab value="Interface">Interface</Tabs.Tab>
+                </Tabs.List>
+                <Tabs.Panel value="Themes">
+                  <ThemePicker
+                    workspaceId={props.workspaceId}
+                    appearance={settings.appearance}
+                    onChange={props.onChange}
+                    onAskAgent={
+                      agents.length
+                        ? (prompt) => {
+                            askingAgent.current = true;
+                            props.onClose(prompt);
+                          }
+                        : undefined
+                    }
+                  >
+                    <Row label="Colour mode">
+                      <Segmented
+                        label="Colour mode"
+                        options={themeNames}
+                        value={settings.theme}
+                        onChange={(theme) => void props.onChange({ theme })}
+                      />
+                    </Row>
+                  </ThemePicker>
+                </Tabs.Panel>
+                <Tabs.Panel value="Interface">
+                  <InterfaceSettings
+                    appearance={settings.appearance}
+                    onChange={(appearance) => void props.onChange({ appearance })}
+                  />
+                </Tabs.Panel>
+              </Tabs.Root>
+            </Tabs.Panel>
+            <Tabs.Panel value="Agents" className={styles.page}>
+              <h2 className={styles.pageTitle}>Agents</h2>
               <AgentList
                 agents={agents}
                 defaultAgent={defaultAgent}
@@ -106,250 +136,18 @@ export function SettingsDialog(props: SettingsDialogProps) {
                 onInstall={props.onInstall}
                 onAgentsChanged={props.onAgentsChanged}
               />
-            </Section>
-            <Section title="Notifications">
+            </Tabs.Panel>
+            <Tabs.Panel value="Notifications" className={styles.page}>
+              <h2 className={styles.pageTitle}>Notifications</h2>
               <NotificationRows settings={settings.notify} onChange={props.onChange} />
-            </Section>
-            <Section title="About">
+            </Tabs.Panel>
+            <Tabs.Panel value="About" className={styles.page}>
+              <h2 className={styles.pageTitle}>About</h2>
               <AboutRows />
-            </Section>
-          </div>
+            </Tabs.Panel>
+          </Tabs.Root>
         </Dialog.Popup>
       </Dialog.Portal>
     </Dialog.Root>
-  );
-}
-
-function AppearanceRows({
-  appearance,
-  onChange,
-}: {
-  appearance: Appearance;
-  onChange: (change: Partial<Appearance>) => void;
-}) {
-  const uiFallback = useFontFallback('font-ui');
-  const monoFallback = useFontFallback('font-mono');
-  return (
-    <>
-      <TaskArtworkRow
-        value={appearance.taskArtwork}
-        onChange={(taskArtwork) => {
-          onChange({ taskArtwork });
-        }}
-      />
-      <Row label="Density">
-        <Segmented
-          label="Density"
-          options={[
-            { value: 'compact', label: 'Compact' },
-            { value: 'cozy', label: 'Cozy' },
-          ]}
-          value={appearance.density}
-          onChange={(density) => {
-            onChange({ density });
-          }}
-        />
-      </Row>
-      <Row
-        label="Interface font"
-        hint={uiFallback && <span role="status">Using {uiFallback} for standard text.</span>}
-      >
-        <div className={styles.fontPair}>
-          <FontField
-            label="Interface font"
-            value={appearance.uiFont}
-            fonts={uiFonts}
-            onChange={(uiFont) => {
-              onChange({ uiFont });
-            }}
-          />
-          <SizeStepper
-            label="Interface text size"
-            value={appearance.uiSize}
-            range={uiSizeRange}
-            onChange={(uiSize) => {
-              onChange({ uiSize });
-            }}
-          />
-        </div>
-      </Row>
-      <Row
-        label="Code font"
-        hint={
-          monoFallback ? (
-            <span role="status">Using {monoFallback} for standard text.</span>
-          ) : (
-            'The terminal, diffs and editor.'
-          )
-        }
-      >
-        <div className={styles.fontPair}>
-          <FontField
-            label="Code font"
-            value={appearance.monoFont}
-            fonts={monoFonts}
-            onChange={(monoFont) => {
-              onChange({ monoFont });
-            }}
-          />
-          <SizeStepper
-            label="Code font size"
-            value={appearance.monoSize}
-            range={monoSizeRange}
-            onChange={(monoSize) => {
-              onChange({ monoSize });
-            }}
-          />
-        </div>
-      </Row>
-    </>
-  );
-}
-
-function SizeStepper(props: {
-  label: string;
-  value: number;
-  range: { readonly min: number; readonly max: number };
-  onChange: (size: number) => void;
-}) {
-  const { label, value, range, onChange } = props;
-  const step = (by: number) => {
-    const next = Math.min(range.max, Math.max(range.min, value + by));
-    if (next !== value) onChange(next);
-  };
-  return (
-    <div
-      className={styles.stepper}
-      role="spinbutton"
-      tabIndex={0}
-      aria-label={label}
-      aria-valuenow={value}
-      aria-valuemin={range.min}
-      aria-valuemax={range.max}
-      aria-valuetext={`${value} pixels`}
-      onKeyDown={(event) => {
-        const by = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1 }[event.key];
-        if (by === undefined) return;
-        event.preventDefault();
-        step(by);
-      }}
-    >
-      <button
-        type="button"
-        tabIndex={-1}
-        aria-label={`Smaller ${label.toLowerCase()}`}
-        disabled={value <= range.min}
-        onClick={() => {
-          step(-1);
-        }}
-      >
-        <Minus aria-hidden />
-      </button>
-      <span className={styles.stepperValue}>{value}</span>
-      <button
-        type="button"
-        tabIndex={-1}
-        aria-label={`Larger ${label.toLowerCase()}`}
-        disabled={value >= range.max}
-        onClick={() => {
-          step(1);
-        }}
-      >
-        <Plus aria-hidden />
-      </button>
-    </div>
-  );
-}
-
-const otherFont = ':other\n';
-
-function FontField(props: {
-  label: string;
-  value: string;
-  fonts: readonly { readonly name: string; readonly label: string; readonly family: string }[];
-  onChange: (font: string) => void;
-}) {
-  const [typing, setTyping] = useState(false);
-  const [draft, setDraft] = useState('');
-  const [invalid, setInvalid] = useState(false);
-  const field = useRef<HTMLInputElement>(null);
-  // Wait for the closing list to hand focus back, or it takes the focus away again.
-  useEffect(() => {
-    if (!typing) return;
-    const timer = setTimeout(() => field.current?.focus(), 30);
-    return () => {
-      clearTimeout(timer);
-    };
-  }, [typing]);
-  const shipped = props.fonts.some((font) => font.name === props.value);
-  if (typing) {
-    const commit = () => {
-      const font = draft.trim();
-      if (font && !isFontName(font)) {
-        setInvalid(true);
-        return;
-      }
-      if (font && font !== props.value) props.onChange(font);
-      setTyping(false);
-    };
-    return (
-      <div>
-        <input
-          ref={field}
-          className={styles.input}
-          aria-label={`${props.label}, an installed family`}
-          aria-invalid={invalid || undefined}
-          placeholder="Installed family name"
-          spellCheck={false}
-          value={draft}
-          onChange={(event) => {
-            setDraft(event.target.value);
-            setInvalid(false);
-          }}
-          onBlur={commit}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter') commit();
-            if (event.key === 'Escape') {
-              event.stopPropagation();
-              setTyping(false);
-            }
-          }}
-        />
-        {invalid && (
-          <div className={styles.hint} role="status">
-            Use 1–80 printable characters.
-          </div>
-        )}
-      </div>
-    );
-  }
-  return (
-    <Select
-      label={props.label}
-      value={props.value}
-      options={[
-        ...props.fonts.map((font) => ({ value: font.name, label: font.label, font: font.family })),
-        ...(shipped
-          ? []
-          : [{ value: props.value, label: props.value, font: fontFamilyFor(props.value) }]),
-        { value: otherFont, label: 'Other installed font…' },
-      ]}
-      onChange={(font) => {
-        if (font === otherFont) {
-          setDraft(shipped ? '' : props.value);
-          setInvalid(false);
-          setTyping(true);
-        } else props.onChange(font);
-      }}
-    />
-  );
-}
-
-function Section({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <section className={styles.section} aria-label={title}>
-      <h3 className={styles.sectionTitle}>{title}</h3>
-      {children}
-    </section>
   );
 }

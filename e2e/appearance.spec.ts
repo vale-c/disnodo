@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { launchApp } from './launch';
 import { typeInTerminal } from './ui';
 import { choose, launchWorkspace } from './workspace';
 
@@ -26,12 +27,62 @@ async function renderedFonts(page: Page, selector: string) {
 
 const firstTerminalGlyph = '.xterm-rows > div:first-child > span';
 
+test('keyboard navigation switches Settings sections and abandons an unsaved theme', async () => {
+  const launched = await launchApp();
+  const { app, window: page } = launched;
+  try {
+    await app.evaluate(({ BrowserWindow }) => {
+      BrowserWindow.getAllWindows()[0]!.setContentSize(760, 480);
+    });
+    const settings = page.getByRole('button', { name: 'Settings', exact: true });
+    const closeSettings = page.getByRole('button', { name: 'Close settings' });
+    const appearance = page.getByRole('tab', { name: 'Appearance' });
+    const themes = page.getByRole('tab', { name: 'Themes' });
+    const root = page.locator('html');
+
+    await settings.focus();
+    await page.keyboard.press('Enter');
+    await expect(closeSettings).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(appearance).toBeFocused();
+    await page.keyboard.press('ArrowDown');
+    await expect(page.getByRole('tabpanel', { name: 'Agents' })).toBeVisible();
+    await page.keyboard.press('ArrowDown');
+    await expect(page.getByRole('tabpanel', { name: 'Notifications' })).toBeVisible();
+    await page.keyboard.press('End');
+    await expect(page.getByRole('tabpanel', { name: 'About' })).toBeVisible();
+    await page.keyboard.press('Home');
+    await expect(appearance).toBeFocused();
+
+    const system = page.getByRole('radio', { name: 'System', exact: true });
+    await system.focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(page.getByRole('radio', { name: 'Light', exact: true })).toBeChecked();
+    await expect(root).toHaveAttribute('data-scheme', 'light');
+
+    await page.getByRole('button', { name: 'Tokyo Night', exact: true }).press('Enter');
+    await expect(root).toHaveAttribute('data-theme-preview', '');
+    await expect(page.getByRole('button', { name: 'Apply theme' })).toBeInViewport();
+    await themes.focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(page.getByRole('tabpanel', { name: 'Interface' })).toBeVisible();
+    await expect(root).not.toHaveAttribute('data-theme-preview');
+    await expect(root).toHaveAttribute('data-scheme', 'light');
+
+    await page.keyboard.press('Escape');
+    await expect(settings).toBeFocused();
+  } finally {
+    await launched.close();
+  }
+});
+
 test('interface fonts change Settings live with no running terminal', async () => {
   const launched = await launchWorkspace({}, { session: false });
   const { window: page } = launched;
   try {
     await page.getByRole('button', { name: 'Settings', exact: true }).click();
-    const heading = 'section[aria-label="Appearance"] h3';
+    await page.getByRole('tab', { name: 'Interface' }).click();
+    const heading = '[role="tabpanel"] h2';
     await expect
       .poll(() => renderedFonts(page, heading))
       .toEqual([{ familyName: 'Inter', isCustomFont: true }]);
@@ -58,6 +109,7 @@ test('an open terminal renders the selected bundled font, including extended Cyr
   const firstLine = page.locator('.xterm-rows > div').first();
   try {
     await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    await page.getByRole('tab', { name: 'Interface' }).click();
     await choose(page, 'Code font', 'IBM Plex Mono');
     await page.keyboard.press('Escape');
     // Clear the visible screen and write a marker to its first line.
@@ -68,6 +120,7 @@ test('an open terminal renders the selected bundled font, including extended Cyr
       .toEqual([{ familyName: 'IBM Plex Mono', isCustomFont: true }]);
 
     await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    await page.getByRole('tab', { name: 'Interface' }).click();
     await choose(page, 'Code font', 'JetBrains Mono');
     await page.keyboard.press('Escape');
     await expect
@@ -111,6 +164,7 @@ test('an open terminal measures IBM Plex Sans after its delayed face loads', asy
     await typeInTerminal(page, "printf '\\033[2J\\033[HgW01\\033[3;1H'");
     await expect(firstLine).toHaveText('gW01');
     await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    await page.getByRole('tab', { name: 'Interface' }).click();
     await choose(page, 'Code font', 'Other installed font…');
     const custom = page.getByRole('textbox', { name: 'Code font, an installed family' });
     await custom.fill('IBM Plex Sans Variable');

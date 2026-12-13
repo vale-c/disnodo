@@ -1,12 +1,12 @@
-import { Bot, Copy, Download, FileUp, Globe, Pencil, Plus, Trash2 } from 'lucide-react';
-import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { ArrowUpRight, Bot, Copy, Download, Pencil, Trash2 } from 'lucide-react';
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Appearance } from '@shared/appearance';
 import type { SettingsChange } from '@shared/ipc';
 import { resolveTheme } from '@shared/resolve-theme';
 import { themeLibraryLimit, type ThemeFile } from '@shared/theme-file';
 import { themeFamilies, themeIdFor, themePalette, type Accent } from '@shared/themes';
 import type { WorkspaceId } from '@shared/workspace';
-import { refinementPrompt, themePrompt } from '@shared/theme-prompt';
+import { refinementPrompt } from '@shared/theme-prompt';
 import { previewTheme, useSavedScheme } from '../theme';
 import { Button } from '../ui/Button';
 import { IconButton } from '../ui/IconButton';
@@ -15,6 +15,7 @@ import { CommunityThemes } from './CommunityThemes';
 import { copyBuiltIn, exportTheme } from './theme-copy';
 import { assignTheme } from './theme-choices';
 import { ThemeLibrary, ThemeRemoval } from './ThemeLibrary';
+import { ThemeManageMenu } from './ThemeManageMenu';
 import { ThemeSource, type ThemeEditor } from './ThemeSource';
 import styles from './ThemePicker.module.css';
 
@@ -23,8 +24,10 @@ export function ThemePicker({
   workspaceId,
   onChange,
   onAskAgent,
+  children,
 }: {
   readonly appearance: Appearance;
+  readonly children: ReactNode;
   readonly workspaceId: WorkspaceId | null;
   readonly onAskAgent?: ((prompt: string) => void) | undefined;
   readonly onChange: (change: SettingsChange) => Promise<string | undefined>;
@@ -41,8 +44,10 @@ export function ThemePicker({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const picker = useRef<HTMLDivElement>(null);
   const caption = useRef<HTMLHeadingElement>(null);
   const browseButton = useRef<HTMLButtonElement>(null);
+  const manageButton = useRef<HTMLButtonElement>(null);
   const variantButton = useRef<HTMLButtonElement>(null);
   const open = useRef(false);
 
@@ -81,7 +86,6 @@ export function ThemePicker({
   }, []);
 
   function reset() {
-    if (browsing) browseButton.current?.focus();
     setPicked(undefined);
     setEditor(undefined);
     setCandidate(undefined);
@@ -92,12 +96,26 @@ export function ThemePicker({
   }
 
   function cancelPreview() {
+    if (browsing && !editing) variantButton.current?.focus();
+    else if (!browsing && !editing) caption.current?.focus();
+    else picker.current?.focus({ preventScroll: true });
     reset();
-    if (browsing) requestAnimationFrame(() => variantButton.current?.focus());
+    if (editing) {
+      requestAnimationFrame(() => {
+        if (browsing) variantButton.current?.focus();
+        else manageButton.current?.focus();
+      });
+    }
+  }
+
+  function backToLibrary() {
+    picker.current?.focus({ preventScroll: true });
+    reset();
+    setBrowsing(false);
+    requestAnimationFrame(() => browseButton.current?.focus());
   }
 
   function showPreview(file: ThemeFile) {
-    if (browsing && editing) browseButton.current?.focus();
     setError('');
     setCandidate(file);
     requestAnimationFrame(() => {
@@ -106,17 +124,17 @@ export function ThemePicker({
   }
 
   async function persist(change: Partial<Appearance>, message = '') {
-    if (browsing) browseButton.current?.focus();
+    if (browsing) picker.current?.focus({ preventScroll: true });
+    else caption.current?.focus({ preventScroll: true });
     setBusy(true);
     setError('');
     try {
       const problem = await onChange({ appearance: change });
       if (problem) setError(problem);
       else {
-        reset();
-        setBrowsing(false);
+        if (browsing) backToLibrary();
+        else reset();
         setNotice(message);
-        if (browsing) requestAnimationFrame(() => browseButton.current?.focus());
       }
     } catch {
       setError('The theme settings could not be saved. Try again.');
@@ -168,61 +186,40 @@ export function ThemePicker({
   }
 
   return (
-    <div className={styles.picker}>
-      <div className={styles.toolbar}>
-        <h4>{browsing ? 'Community themes' : 'Colour theme'}</h4>
-        <div className={styles.tools}>
-          {!browsing && (
-            <>
+    <div className={styles.picker} ref={picker} tabIndex={-1}>
+      {!browsing && (
+        <>
+          {children}
+          <div className={styles.toolbar}>
+            <h3>Theme library</h3>
+            <div className={styles.tools}>
+              <ThemeManageMenu
+                ref={manageButton}
+                disabled={busy || !!editor}
+                full={full}
+                onEdit={(mode) => {
+                  setEditor({ mode });
+                }}
+                onAskAgent={onAskAgent}
+              />
               <Button
-                variant="quiet"
-                disabled={busy || !!editor || !onAskAgent}
-                title={onAskAgent ? 'Open a theme task' : 'Install an agent to use this option'}
-                onClick={() => onAskAgent?.(themePrompt)}
-              >
-                <Bot /> Ask an agent
-              </Button>
-              <Button
-                variant="quiet"
+                ref={browseButton}
                 disabled={busy || !!editor}
                 onClick={() => {
-                  setEditor({ mode: 'import' });
+                  reset();
+                  setBrowsing(true);
                 }}
               >
-                <FileUp /> Import…
+                Browse themes <ArrowUpRight aria-hidden />
               </Button>
-              <Button
-                variant="quiet"
-                disabled={busy || !!editor || full}
-                onClick={() => {
-                  setEditor({ mode: 'create' });
-                }}
-              >
-                <Plus /> Create…
-              </Button>
-            </>
-          )}
-          <Button
-            ref={browseButton}
-            disabled={busy || (!!editor && !browsing)}
-            onClick={() => {
-              reset();
-              setBrowsing(!browsing);
-            }}
-          >
-            {browsing ? (
-              'Back to library'
-            ) : (
-              <>
-                <Globe /> Browse themes
-              </>
-            )}
-          </Button>
-        </div>
-      </div>
+            </div>
+          </div>
+        </>
+      )}
       {browsing ? (
         <div hidden={editing}>
           <CommunityThemes
+            onBackToLibrary={backToLibrary}
             scheme={scheme}
             candidate={candidate}
             disabled={busy}
@@ -256,7 +253,7 @@ export function ThemePicker({
             workspaceId={workspaceId}
             onCancel={cancelPreview}
             onPreview={showPreview}
-            focusOnMount={browsing}
+            editing={editing}
           />
         </div>
       )}
@@ -279,7 +276,6 @@ export function ThemePicker({
                   disabled={busy}
                   onClick={() => {
                     if (browsing) {
-                      browseButton.current?.focus();
                       setEditor({ mode: 'import', initial: candidate });
                     }
                     setCandidate(undefined);
@@ -340,38 +336,38 @@ export function ThemePicker({
             </div>
           </div>
           <AccentField palette={palette} accent={accent} onChange={setAccent} disabled={busy} />
-          {activePreview && (
-            <div className={styles.previewActions}>
-              <Button variant="quiet" disabled={busy} onClick={cancelPreview}>
-                Cancel preview
-              </Button>
-              {candidate && !duplicate && editor?.mode !== 'edit' && (
-                <Button
-                  variant="quiet"
-                  disabled={busy || !canSave}
-                  onClick={() => {
-                    apply(true);
-                  }}
-                >
-                  Add only
-                </Button>
-              )}
-              {changing && (
-                <Button
-                  variant="primary"
-                  disabled={busy || !canSave}
-                  onClick={() => {
-                    apply();
-                  }}
-                >
-                  {mode !== scheme
-                    ? `Use for ${mode === 'light' ? 'Light' : 'Dark'}`
-                    : candidate
-                      ? 'Save & apply'
-                      : 'Apply theme'}
-                </Button>
-              )}
-            </div>
+        </div>
+      )}
+      {!editing && activePreview && (
+        <div className={styles.previewActions}>
+          <Button variant="quiet" disabled={busy} onClick={cancelPreview}>
+            Cancel preview
+          </Button>
+          {candidate && !duplicate && editor?.mode !== 'edit' && (
+            <Button
+              variant="quiet"
+              disabled={busy || !canSave}
+              onClick={() => {
+                apply(true);
+              }}
+            >
+              Add only
+            </Button>
+          )}
+          {changing && (
+            <Button
+              variant="primary"
+              disabled={busy || !canSave}
+              onClick={() => {
+                apply();
+              }}
+            >
+              {mode !== scheme
+                ? `Use for ${mode === 'light' ? 'Light' : 'Dark'}`
+                : candidate
+                  ? 'Save & apply'
+                  : 'Apply theme'}
+            </Button>
           )}
         </div>
       )}

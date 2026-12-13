@@ -12,7 +12,10 @@ export const openVsxId = z.string().regex(/^[a-z\d][a-z\d-]{0,127}$/i);
 export const themeSearchQuery = z.string().max(160).trim();
 
 const packId = z.object({ namespace: openVsxId, name: openVsxId });
-const searchResult = packId.extend({ displayName: z.string().nullish() });
+const searchResult = packId.extend({
+  displayName: z.string().nullish(),
+  files: z.object({ icon: z.unknown() }).optional().catch(undefined),
+});
 const searchResponse = z.object({ extensions: z.array(z.unknown()) });
 const latestRelease = packId.extend({
   version: z.string().min(1).max(128),
@@ -37,7 +40,7 @@ export async function searchThemes(query: string): Promise<readonly CommunityThe
   for (const candidate of response.data.extensions) {
     const parsed = searchResult.safeParse(candidate);
     if (!parsed.success) continue;
-    const { namespace, name, displayName } = parsed.data;
+    const { namespace, name, displayName, files } = parsed.data;
     const title =
       (displayName ?? '')
         .replace(/[\p{Cc}\p{Cf}]/gu, '')
@@ -47,10 +50,21 @@ export async function searchThemes(query: string): Promise<readonly CommunityThe
     if (iconName && !/\b(?:colou?r themes?|themes? (?:and|[&+]) icons?)\b/i.test(title)) continue;
     const id = `${namespace}.${name}`.toLowerCase();
     if (packs.has(id)) continue;
-    packs.set(id, { namespace, name, title });
+    const iconUrl = themeIconUrl(files?.icon, namespace, name);
+    packs.set(id, { namespace, name, title, ...(iconUrl && { iconUrl }) });
     if (packs.size === searchResults) break;
   }
   return [...packs.values()];
+}
+
+function themeIconUrl(raw: unknown, namespace: string, name: string): string | undefined {
+  if (typeof raw !== 'string' || raw.length > 1024) return;
+  const url = URL.parse(raw);
+  if (url?.origin !== registry || url.username || url.password || url.search || url.hash) return;
+  const prefix = `/api/${namespace}/${name}/`.toLowerCase();
+  if (!url.pathname.toLowerCase().startsWith(prefix)) return;
+  const file = url.pathname.slice(prefix.length);
+  if (/^[^/]+\/file\/[^/]+\.(?:png|jpe?g|gif|webp|svg|ico)$/i.test(file)) return url.href;
 }
 
 export async function loadThemePack(namespace: string, name: string): Promise<ThemePack> {
