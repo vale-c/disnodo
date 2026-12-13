@@ -11,6 +11,12 @@ import type { WorkspaceId } from '@shared/workspace';
 import { Button } from '../ui/Button';
 import styles from './ThemePicker.module.css';
 
+export interface ThemeEditor {
+  readonly mode: 'create' | 'import' | 'edit' | 'copy';
+  readonly initial?: ThemeFile;
+  readonly id?: string;
+}
+
 function starter(type: ColourScheme): ThemeFile {
   return {
     name: 'My theme',
@@ -33,13 +39,15 @@ export function ThemeSource({
   workspaceId,
   onPreview,
   onCancel,
+  focusOnMount = false,
 }: {
-  readonly mode: 'create' | 'import' | 'edit' | 'copy';
+  readonly mode: ThemeEditor['mode'];
   readonly scheme: ColourScheme;
   readonly initial: ThemeFile | undefined;
   readonly workspaceId: WorkspaceId | null;
   readonly onPreview: (file: ThemeFile) => void;
   readonly onCancel: () => void;
+  readonly focusOnMount?: boolean;
 }) {
   const [source, setSource] = useState(() =>
     mode === 'import' ? '' : JSON.stringify(initial ?? starter(scheme), null, 2),
@@ -102,6 +110,7 @@ export function ThemeSource({
       </div>
       <textarea
         id="theme-source"
+        autoFocus={focusOnMount}
         value={source}
         disabled={reading}
         maxLength={themeFileLimit}

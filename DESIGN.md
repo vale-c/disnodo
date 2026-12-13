@@ -26,7 +26,7 @@ Disnodo is calm, compact and responsive for daily use. Use the tokens in `src/re
 - **Search** stays visible when the sidebar is collapsed. Its shortcut and the palette’s command hints come from the shared keymap. `⌘K` on macOS and `Ctrl+Shift+P` on Linux and Windows leave `Ctrl+K` available to the terminal.
 - Start with frequent actions and task switching. Search ranks exact text and word starts above fuzzy matches, includes project names for tasks, and offers actions for the current task and terminal. The default agent has one entry with its actual name and shortcut.
 - Dismissal restores focus. Opening a dock tab from the palette focuses its tab so the next Tab or arrow key stays in the dock. App shortcuts dismiss the command palette before running. Settings and confirmation dialogs keep the current task in place.
-- **Change theme** uses the palette to preview themes for the current colour mode. Enter commits the selection, and Escape or clicking outside restores the saved appearance. Settings also lets you assign a theme to the other colour mode and manage your library.
+- **Change theme** uses the palette to preview themes for the current colour mode. Enter commits the selection, and Escape or clicking outside restores the saved appearance. Settings also lets you assign a theme to the other colour mode and manage your library. **Browse themes** opens community packs within the Appearance picker. Selecting a variant uses the same live preview and save controls as a local theme.
 
 ## Layout
 

@@ -1,9 +1,9 @@
-import { Bot, Check, Copy, Download, FileUp, Pencil, Plus, Trash2 } from 'lucide-react';
+import { Bot, Copy, Download, FileUp, Globe, Pencil, Plus, Trash2 } from 'lucide-react';
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Appearance } from '@shared/appearance';
 import type { SettingsChange } from '@shared/ipc';
 import { resolveTheme } from '@shared/resolve-theme';
-import { themeLibraryLimit, type InstalledTheme, type ThemeFile } from '@shared/theme-file';
+import { themeLibraryLimit, type ThemeFile } from '@shared/theme-file';
 import { themeFamilies, themeIdFor, themePalette, type Accent } from '@shared/themes';
 import type { WorkspaceId } from '@shared/workspace';
 import type { ThemeRefinement } from '../workspace/task-template';
@@ -11,28 +11,12 @@ import { previewTheme, useSavedScheme } from '../theme';
 import { Button } from '../ui/Button';
 import { IconButton } from '../ui/IconButton';
 import { AccentField } from './AccentField';
-import { copyBuiltIn } from './theme-copy';
-import { assignTheme, themeChoices } from './theme-choices';
-import { ThemeSource } from './ThemeSource';
+import { CommunityThemes } from './CommunityThemes';
+import { copyBuiltIn, exportTheme } from './theme-copy';
+import { assignTheme } from './theme-choices';
+import { ThemeLibrary, ThemeRemoval } from './ThemeLibrary';
+import { ThemeSource, type ThemeEditor } from './ThemeSource';
 import styles from './ThemePicker.module.css';
-
-function exportTheme(file: ThemeFile) {
-  const blob = new Blob([JSON.stringify(file, null, 2) + '\n'], { type: 'application/json' });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = `${file.name.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '') || 'theme'}.json`;
-  link.click();
-  setTimeout(() => {
-    URL.revokeObjectURL(url);
-  }, 1000);
-}
-
-interface Editor {
-  readonly mode: 'create' | 'import' | 'edit' | 'copy';
-  readonly initial?: ThemeFile;
-  readonly id?: string;
-}
 
 export function ThemePicker({
   appearance,
@@ -48,8 +32,9 @@ export function ThemePicker({
   const scheme = useSavedScheme();
   const active = themeIdFor(appearance, scheme);
   const library = appearance.themeLibrary;
+  const [browsing, setBrowsing] = useState(false);
   const [picked, setPicked] = useState<string>();
-  const [editor, setEditor] = useState<Editor>();
+  const [editor, setEditor] = useState<ThemeEditor>();
   const [candidate, setCandidate] = useState<ThemeFile>();
   const [accentChoice, setAccent] = useState<Accent>();
   const [removing, setRemoving] = useState(false);
@@ -57,6 +42,8 @@ export function ThemePicker({
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const caption = useRef<HTMLHeadingElement>(null);
+  const browseButton = useRef<HTMLButtonElement>(null);
+  const variantButton = useRef<HTMLButtonElement>(null);
   const open = useRef(false);
 
   const selected = picked ?? active;
@@ -75,7 +62,11 @@ export function ThemePicker({
   const activePreview = !!candidate || !assigned || mode !== scheme || accent !== appearance.accent;
   const changing = !!candidate || !assigned || accent !== appearance.accent;
   const full = library.length >= themeLibraryLimit;
-  const canSave = !candidate || editor?.mode === 'edit' || !full;
+  const duplicate =
+    editor?.mode === 'import' && candidate
+      ? library.find(({ file }) => JSON.stringify(file) === JSON.stringify(candidate))
+      : undefined;
+  const canSave = !candidate || !!duplicate || editor?.mode === 'edit' || !full;
   const editing = !!editor && !candidate;
 
   useLayoutEffect(() => {
@@ -90,6 +81,7 @@ export function ThemePicker({
   }, []);
 
   function reset() {
+    if (browsing) browseButton.current?.focus();
     setPicked(undefined);
     setEditor(undefined);
     setCandidate(undefined);
@@ -99,7 +91,22 @@ export function ThemePicker({
     setNotice('');
   }
 
+  function cancelPreview() {
+    reset();
+    if (browsing) requestAnimationFrame(() => variantButton.current?.focus());
+  }
+
+  function showPreview(file: ThemeFile) {
+    if (browsing && editing) browseButton.current?.focus();
+    setError('');
+    setCandidate(file);
+    requestAnimationFrame(() => {
+      caption.current?.focus();
+    });
+  }
+
   async function persist(change: Partial<Appearance>, message = '') {
+    if (browsing) browseButton.current?.focus();
     setBusy(true);
     setError('');
     try {
@@ -107,7 +114,9 @@ export function ThemePicker({
       if (problem) setError(problem);
       else {
         reset();
+        setBrowsing(false);
         setNotice(message);
+        if (browsing) requestAnimationFrame(() => browseButton.current?.focus());
       }
     } catch {
       setError('The theme settings could not be saved. Try again.');
@@ -117,10 +126,6 @@ export function ThemePicker({
   }
 
   function apply(addOnly = false) {
-    const duplicate =
-      editor?.mode === 'import' && candidate
-        ? library.find(({ file }) => JSON.stringify(file) === JSON.stringify(candidate))
-        : undefined;
     const id = candidate
       ? (editor?.id ?? duplicate?.id ?? `custom-${crypto.randomUUID()}`)
       : selected;
@@ -162,92 +167,100 @@ export function ThemePicker({
     }
   }
 
-  function remove(theme: InstalledTheme) {
-    void persist({ themeLibrary: library.filter(({ id }) => id !== theme.id) });
-  }
-
   return (
     <div className={styles.picker}>
       <div className={styles.toolbar}>
-        <h4>Colour theme</h4>
+        <h4>{browsing ? 'Community themes' : 'Colour theme'}</h4>
         <div className={styles.tools}>
+          {!browsing && (
+            <>
+              <Button
+                variant="quiet"
+                disabled={busy || !!editor || !onAskAgent}
+                title={onAskAgent ? 'Open a theme task' : 'Install an agent to use this option'}
+                onClick={() => onAskAgent?.()}
+              >
+                <Bot /> Ask an agent
+              </Button>
+              <Button
+                variant="quiet"
+                disabled={busy || !!editor}
+                onClick={() => {
+                  setEditor({ mode: 'import' });
+                }}
+              >
+                <FileUp /> Import…
+              </Button>
+              <Button
+                variant="quiet"
+                disabled={busy || !!editor || full}
+                onClick={() => {
+                  setEditor({ mode: 'create' });
+                }}
+              >
+                <Plus /> Create…
+              </Button>
+            </>
+          )}
           <Button
-            disabled={busy || !!editor || !onAskAgent}
-            title={onAskAgent ? 'Open a theme task' : 'Install an agent to use this option'}
+            ref={browseButton}
+            disabled={busy || (!!editor && !browsing)}
             onClick={() => {
-              onAskAgent?.();
+              reset();
+              setBrowsing(!browsing);
             }}
           >
-            <Bot /> Ask an agent
-          </Button>
-          <Button
-            variant="quiet"
-            disabled={busy || !!editor}
-            onClick={() => {
-              setEditor({ mode: 'import' });
-            }}
-          >
-            <FileUp /> Import…
-          </Button>
-          <Button
-            variant="quiet"
-            disabled={busy || !!editor || full}
-            onClick={() => {
-              setEditor({ mode: 'create' });
-            }}
-          >
-            <Plus /> Create…
+            {browsing ? (
+              'Back to library'
+            ) : (
+              <>
+                <Globe /> Browse themes
+              </>
+            )}
           </Button>
         </div>
       </div>
-      <div className={styles.shelf} aria-label="Theme library" role="group">
-        {themeChoices(scheme, library).map((item) => {
-          const colours = themePalette(item.id, item.mode, library);
-          return (
-            <button
-              type="button"
-              className={styles.choice}
-              key={item.id}
-              aria-pressed={!candidate && selected === item.id}
-              disabled={busy || !!editor}
-              title={item.name}
-              onClick={() => {
-                setPicked(item.id);
-                setRemoving(false);
-                setNotice('');
-              }}
-            >
-              <span
-                className={styles.chip}
-                aria-hidden
-                style={{ background: colours.bg, color: colours.accent }}
-              />
-              <span className={styles.choiceName}>{item.name}</span>
-              {themeIdFor(appearance, item.mode) === item.id && (
-                <Check className={styles.check} aria-label={`Assigned to ${item.mode} mode`} />
-              )}
-            </button>
-          );
-        })}
-      </div>
-      {editor && (
-        <div hidden={!editing}>
-          <ThemeSource
-            mode={editor.mode}
-            scheme={mode}
-            initial={editor.initial}
-            workspaceId={workspaceId}
-            onCancel={reset}
-            onPreview={(file) => {
-              setCandidate(file);
-              requestAnimationFrame(() => {
-                caption.current?.focus();
-              });
+      {browsing ? (
+        <div hidden={editing}>
+          <CommunityThemes
+            scheme={scheme}
+            candidate={candidate}
+            disabled={busy}
+            onClear={reset}
+            onPreview={(file, trigger) => {
+              variantButton.current = trigger;
+              setEditor({ mode: 'import', initial: file });
+              showPreview(file);
             }}
           />
         </div>
+      ) : (
+        <ThemeLibrary
+          appearance={appearance}
+          scheme={scheme}
+          selected={candidate ? undefined : selected}
+          disabled={busy || !!editor}
+          onSelect={(id) => {
+            setPicked(id);
+            setRemoving(false);
+            setNotice('');
+          }}
+        />
       )}
-      {!editing && (
+      {editor && (!browsing || editing) && (
+        <div hidden={!editing}>
+          <ThemeSource
+            mode={browsing ? 'edit' : editor.mode}
+            scheme={mode}
+            initial={editor.initial}
+            workspaceId={workspaceId}
+            onCancel={cancelPreview}
+            onPreview={showPreview}
+            focusOnMount={browsing}
+          />
+        </div>
+      )}
+      {!editing && (!browsing || candidate) && (
         <div className={styles.detail}>
           <div className={styles.caption}>
             <div className={styles.identity}>
@@ -265,6 +278,10 @@ export function ThemePicker({
                   label="Edit theme JSON"
                   disabled={busy}
                   onClick={() => {
+                    if (browsing) {
+                      browseButton.current?.focus();
+                      setEditor({ mode: 'import', initial: candidate });
+                    }
                     setCandidate(undefined);
                   }}
                 >
@@ -325,10 +342,10 @@ export function ThemePicker({
           <AccentField palette={palette} accent={accent} onChange={setAccent} disabled={busy} />
           {activePreview && (
             <div className={styles.previewActions}>
-              <Button variant="quiet" disabled={busy} onClick={reset}>
+              <Button variant="quiet" disabled={busy} onClick={cancelPreview}>
                 Cancel preview
               </Button>
-              {candidate && editor?.mode !== 'edit' && (
+              {candidate && !duplicate && editor?.mode !== 'edit' && (
                 <Button
                   variant="quiet"
                   disabled={busy || !canSave}
@@ -364,28 +381,16 @@ export function ThemePicker({
         </p>
       )}
       {removing && installed && (
-        <div className={styles.removal} role="group" aria-label="Confirm theme removal">
-          <span>Remove {installed.file.name} from this library?</span>
-          <div className={styles.tools}>
-            <Button
-              variant="quiet"
-              disabled={busy}
-              onClick={() => {
-                setRemoving(false);
-              }}
-            >
-              Cancel
-            </Button>
-            <Button
-              disabled={busy}
-              onClick={() => {
-                remove(installed);
-              }}
-            >
-              Remove
-            </Button>
-          </div>
-        </div>
+        <ThemeRemoval
+          name={installed.file.name}
+          disabled={busy}
+          onCancel={() => {
+            setRemoving(false);
+          }}
+          onRemove={() => {
+            void persist({ themeLibrary: library.filter(({ id }) => id !== installed.id) });
+          }}
+        />
       )}
       {error && (
         <p className={styles.problem} role="alert">

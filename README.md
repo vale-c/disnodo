@@ -28,7 +28,7 @@ Click **Search** or press **⌘K** on macOS and **Ctrl+Shift+P** on Linux and Wi
 
 Run **Change theme** from Search to browse themes for the current colour mode. Moving through the results previews the theme across Disnodo. **Enter** applies it and **Esc** restores the saved theme.
 
-In **Settings → Appearance**, preview and import VS Code colour themes or create your own. See the [theme format and sharing guide](docs/themes.md).
+Open **Settings → Appearance → Browse themes** to find and preview VS Code themes from Open VSX. Save a theme to use it offline, or import, edit, and export your own theme JSON from Appearance. See the [theme format and sharing guide](docs/themes.md).
 
 ## Contribute
 
