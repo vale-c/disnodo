@@ -1,6 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { z } from 'zod';
-import { agentProvider, canResume, isAgentId } from '@shared/agents';
+import { canResume, isAgentId } from '@shared/agents';
 import type { TerminalSessionId, TerminalSessionInfo, TerminalStatus } from '@shared/terminal';
 import type { WorkspaceId } from '@shared/workspace';
 import { finishedRecords, unfinishedAgentState } from './program-status';
@@ -10,13 +10,17 @@ export type PastSessionInfo = TerminalSessionInfo & {
 };
 
 /** `lastSeen` is only for an agent still unfinished, which Disnodo has not seen end. */
-export function remainsOf(info: TerminalSessionInfo): PastSessionInfo | undefined {
+export function remainsOf(
+  info: TerminalSessionInfo,
+  { keepAgent = false } = {},
+): PastSessionInfo | undefined {
   const programs = finishedRecords(info.programs);
   const lastSeen = info.endedDuring === undefined ? unfinishedAgentState(info.programs) : undefined;
   if (
     programs.length === 0 &&
     info.endedDuring === undefined &&
     lastSeen === undefined &&
+    !(keepAgent && info.agent !== undefined) &&
     !canResume(info)
   ) {
     return undefined;
@@ -33,6 +37,7 @@ export function remainsOf(info: TerminalSessionInfo): PastSessionInfo | undefine
     ...(info.name !== undefined && { name: info.name }),
     ...(info.agent !== undefined && { agent: info.agent }),
     ...(info.resumeId !== undefined && { resumeId: info.resumeId }),
+    ...(info.resumeFrom !== undefined && { resumeFrom: info.resumeFrom }),
     ...(info.endedDuring !== undefined && { endedDuring: info.endedDuring }),
     ...(info.endedAt !== undefined && { endedAt: info.endedAt }),
     programs,
@@ -46,6 +51,7 @@ export function remainsSignature(left: PastSessionInfo): string {
     left.endedAt,
     left.status.lastSeen,
     left.resumeId,
+    left.resumeFrom,
     left.name,
   ]);
 }
@@ -85,6 +91,7 @@ const keptInfo = z
     name: z.string().exactOptional(),
     agent: z.string().exactOptional(),
     resumeId: z.string().max(200).exactOptional(),
+    resumeFrom: z.string().exactOptional(),
     endedDuring: z.enum(['working', 'blocked']).exactOptional(),
     endedAt: z.number().exactOptional(),
     programs: z.array(programRecord),
@@ -95,8 +102,7 @@ const keptInfo = z
       info.endedDuring !== undefined ||
       info.status.lastSeen !== undefined ||
       // Older records can consist solely of a conversation reference.
-      (info.agent !== undefined &&
-        (!isAgentId(info.agent) || agentProvider(info.agent).resume !== undefined)),
+      info.agent !== undefined,
     'leaves nothing',
   )
   // Keep the original row on disk. Only supported agents get launch and resume controls.

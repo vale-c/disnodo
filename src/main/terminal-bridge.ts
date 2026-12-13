@@ -4,7 +4,7 @@ import type { CreateTerminalOptions, TerminalHost } from '../core/terminal/termi
 import { ipc } from '@shared/ipc';
 import type { TerminalSessionId, TerminalServer, TerminalSize } from '@shared/terminal';
 import type { WorkspaceId } from '@shared/workspace';
-import { agentIds, canResume, type AgentId } from '@shared/agents';
+import { agentIds, canResumeIn, type AgentId } from '@shared/agents';
 import { handoffLimit, hasHandoffSource, type HandoffSource } from '@shared/handoff';
 import { sessionListeners } from '../core/environment/listeners';
 import { WorkspaceError } from '../core/workspace/errors';
@@ -51,14 +51,15 @@ export type TerminalLauncher = (request: {
   readonly install?: AgentId | undefined;
   readonly handoffFrom?: TerminalSessionId | undefined;
   /** `session` is the past record whose place the new one takes; `id` is the agent's own. */
-  readonly resume?: { readonly session: TerminalSessionId; readonly id: string } | undefined;
+  readonly resume?:
+    { readonly session: TerminalSessionId; readonly id: string; readonly cwd: string } | undefined;
 }) => Promise<CreateTerminalOptions>;
 
 export interface TerminalBridge {
   /** True once everything the session started has ended. */
   close(id: TerminalSessionId): Promise<boolean>;
   /** The same, keeping what it leaves, to reopen. */
-  endKeeping(id: TerminalSessionId): Promise<boolean>;
+  endKeeping(id: TerminalSessionId, options?: { keepAgent: boolean }): Promise<boolean>;
 }
 
 /** Each web contents holds at most one attachment per session, dropped when its page goes. */
@@ -68,6 +69,7 @@ export function registerTerminalBridge(
   launch: TerminalLauncher,
   files: AttachmentBridge,
   readHandoff: (source: HandoffSource) => Promise<string | null>,
+  taskPath: (id: WorkspaceId) => string,
 ): TerminalBridge {
   const attachments = new Map<WebContents, Map<TerminalSessionId, StreamingAttachment>>();
 
@@ -122,12 +124,12 @@ export function registerTerminalBridge(
     return ended;
   };
 
-  const endKeeping = (id: TerminalSessionId): Promise<boolean> => {
+  const endKeeping: TerminalBridge['endKeeping'] = (id, options) => {
     const current = closing.get(id) ?? keeping.get(id);
     if (current) return current;
     detach(id);
     const ended = host
-      .endKeeping(id)
+      .endKeeping(id, options)
       .then(async (ended) => {
         if (ended && !findSession(id)) await files.close(id);
         return ended;
@@ -171,7 +173,7 @@ export function registerTerminalBridge(
             !hasHandoffSource(source) ||
             source.workspaceId !== request.workspaceId ||
             request.agent === undefined ||
-            request.agent === source.agent ||
+            (request.agent === source.agent && source.cwd === taskPath(request.workspaceId)) ||
             resume !== undefined ||
             request.install !== undefined ||
             !request.prompt?.trim() ||
@@ -183,7 +185,12 @@ export function registerTerminalBridge(
         }
         if (request.install !== undefined && (request.agent !== undefined || resume !== undefined))
           throw new Error('An install runs on its own.');
-        if (resume === undefined) return host.create(await launch(request));
+        if (resume === undefined) {
+          const options = await launch(request);
+          if (options.cwd !== taskPath(request.workspaceId))
+            throw new WorkspaceError('The task folder changed. Start the terminal again.');
+          return host.create(options);
+        }
         const before = findSession(resume);
         if (
           reopening.has(resume) ||
@@ -191,22 +198,25 @@ export function registerTerminalBridge(
           before.status.kind === 'running' ||
           before.agent === undefined ||
           before.workspaceId !== request.workspaceId ||
-          !canResume(before)
+          !canResumeIn(before, taskPath(request.workspaceId))
         ) {
           throw new Error('That conversation cannot be reopened.');
         }
         reopening.add(resume);
         try {
           detach(resume);
-          const info = await host.reopen(
-            resume,
-            await launch({
-              ...request,
-              agent: before.agent,
-              resume: { session: before.id, id: before.resumeId },
-            }),
-          );
-          return info;
+          const options = await launch({
+            ...request,
+            agent: before.agent,
+            resume: {
+              session: before.id,
+              id: before.resumeId,
+              cwd: before.resumeFrom ?? before.cwd,
+            },
+          });
+          if (options.cwd !== taskPath(request.workspaceId))
+            throw new WorkspaceError('The task folder changed. Reopen the conversation again.');
+          return await host.reopen(resume, options);
         } finally {
           reopening.delete(resume);
         }

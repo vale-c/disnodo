@@ -3,17 +3,27 @@ import { agentName, canResume } from '@shared/agents';
 import { needKinds, sessionNeeds, sortNeeds } from '@shared/attention';
 import type { TerminalSessionInfo } from '@shared/terminal';
 import { Button } from '../ui/Button';
+import type { RowAction } from '../ui/RowMenu';
 import styles from './Placeholder.module.css';
 
 interface PastSessionNoteProps {
   readonly session: TerminalSessionInfo;
   readonly onClose: () => void;
   readonly onReopen?: (() => void) | undefined;
+  readonly moved?: boolean;
+  readonly handoff?: RowAction<'handoff'> | undefined;
   readonly children: ReactNode;
 }
 
 /** No control takes focus, so a key typed on arrival closes nothing; Enter reopens, which sends nothing. */
-export function PastSessionNote({ session, onClose, onReopen, children }: PastSessionNoteProps) {
+export function PastSessionNote({
+  session,
+  onClose,
+  onReopen,
+  moved,
+  handoff,
+  children,
+}: PastSessionNoteProps) {
   const needs = sortNeeds(sessionNeeds(session));
   const heading = useRef<HTMLHeadingElement>(null);
   // Focus left on the body is lost to the keyboard and screen readers.
@@ -35,10 +45,16 @@ export function PastSessionNote({ session, onClose, onReopen, children }: PastSe
         </h1>
         <p className={styles.detail}>
           {onReopen
-            ? 'Not running. Reopening brings the conversation back where it left off, without sending anything.'
-            : canResume(session)
-              ? 'Not running. Its conversation is kept, to reopen once the task is back.'
-              : 'Not running. What it left stays here until you close it.'}
+            ? moved
+              ? 'Reopen this conversation in the new worktree. Disnodo sends nothing when it reopens.'
+              : 'Not running. Reopening brings the conversation back where it left off, without sending anything.'
+            : moved
+              ? handoff
+                ? 'This conversation belongs to the original folder. Review a handoff to carry its saved messages into a new conversation.'
+                : 'This conversation belongs to the original folder. Start a new conversation to work in the new worktree.'
+              : canResume(session)
+                ? 'Not running. Its conversation is kept, to reopen once the task is back.'
+                : 'Not running. What it left stays here until you close it.'}
         </p>
         <ul className={styles.needs} aria-label={`Left by ${session.title}`}>
           {needs.map((need, index) => {
@@ -59,6 +75,11 @@ export function PastSessionNote({ session, onClose, onReopen, children }: PastSe
           {onReopen && (
             <Button variant="primary" onClick={onReopen}>
               Reopen {session.agent ? agentName(session.agent) : 'agent'}
+            </Button>
+          )}
+          {moved && !onReopen && handoff && (
+            <Button variant="primary" onClick={handoff.run}>
+              {handoff.title}
             </Button>
           )}
           <Button onClick={onClose}>Close</Button>

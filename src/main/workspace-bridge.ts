@@ -1,5 +1,4 @@
 import { shell, type WebContents } from 'electron';
-import { z } from 'zod';
 import type { TerminalHost } from '../core/terminal/terminal-host';
 import { availableAgents } from '../core/agents/agents';
 import { diagnoseProviders } from '../core/agents/diagnostics';
@@ -9,76 +8,16 @@ import { WorkspaceError } from '../core/workspace/errors';
 import type { Refusal, WorkspaceManager } from '../core/workspace/manager';
 import type { SetupResult, StartResult } from '../core/environment/environment';
 import type { ProviderReport } from '@shared/agents';
-import { editorIds, editorNames } from '@shared/editor';
+import { editorNames } from '@shared/editor';
 import { ipc, type StartOutcome } from '@shared/ipc';
-import {
-  workspaceNameLimit,
-  type ProjectId,
-  type ProjectInfo,
-  type WorkspaceId,
-} from '@shared/workspace';
+import type { ProjectInfo, WorkspaceId } from '@shared/workspace';
 import { archiveWorkspace } from './archive-workspace';
 import { openInBrowser } from './browser';
 import { chooseFolder } from './choose-folder';
 import { confirmEnding } from './confirmation';
 import { attempt, broadcast, coalesce, type IpcRouter } from './ipc';
 import type { TerminalBridge } from './terminal-bridge';
-
-const workspaceId = z.uuid().transform((id) => id as WorkspaceId);
-const projectId = z.uuid().transform((id) => id as ProjectId);
-const fingerprint = z.string().regex(/^[0-9a-f]{64}$/);
-const command = z.string().max(4_096);
-// Never a command or a file.
-const editor = z.enum(editorIds);
-
-const filePath = z.string().min(1).max(4_096);
-const branchName = z.string().min(1).max(4_096);
-
-const schemas = {
-  none: z.tuple([]),
-  diagnose: z.tuple([z.boolean().optional()]),
-  workspace: z.tuple([workspaceId]),
-  ship: z.tuple([workspaceId, z.string().max(20_000).nullable()]),
-  // The manager refuses a path that leaves the checkout.
-  file: z.tuple([workspaceId, filePath]),
-  writeFile: z.tuple([workspaceId, filePath, z.string().max(4 * 1024 * 1024), fingerprint]),
-  // The fingerprint of the changes the user agreed to lose.
-  delete: z.tuple([workspaceId, z.string().max(128).nullable()]),
-  project: z.tuple([projectId]),
-  clone: z.tuple([z.string().min(1).max(2048)]),
-  create: z.tuple([z.string().min(1).max(100)]),
-  rename: z.tuple([workspaceId, z.string().max(workspaceNameLimit)]),
-  move: z.tuple([workspaceId, z.enum(['start', 'end'])]),
-  openInEditor: z.tuple([workspaceId, editor]),
-  newWorkspace: z.tuple([
-    projectId.nullable(),
-    z.strictObject({
-      name: z.string().max(workspaceNameLimit),
-      named: z.boolean().optional(),
-      branch: z
-        .discriminatedUnion('kind', [
-          z.strictObject({
-            kind: z.literal('new'),
-            name: branchName.optional(),
-            from: branchName.optional(),
-          }),
-          z.strictObject({ kind: z.literal('existing'), name: branchName }),
-        ])
-        .optional(),
-    }),
-  ]),
-  save: z.tuple([
-    projectId,
-    z.object({
-      setup: command,
-      run: command,
-      files: z.array(z.string().max(1_024)).max(100),
-    }),
-    fingerprint.nullable(),
-  ]),
-  approve: z.tuple([projectId, fingerprint]),
-  output: z.tuple([workspaceId, z.number().int().nonnegative()]),
-};
+import { schemas } from './workspace-schemas';
 
 interface WorkspaceBridgeOptions {
   readonly manager: WorkspaceManager;
@@ -170,6 +109,21 @@ export function registerWorkspaceBridge(router: IpcRouter, options: WorkspaceBri
   router.handle(ipc.workspaces.list, schemas.none, () => manager.workspaces());
   router.handle(ipc.workspaces.create, schemas.newWorkspace, ([projectId, request]) =>
     attempt(() => manager.createWorkspace(projectId, request)),
+  );
+  router.handle(ipc.workspaces.moveToProject, schemas.moveToProject, ([id, projectId]) =>
+    attempt(() =>
+      manager.moveToProject(id, projectId, async () => {
+        const ended = await Promise.all(
+          terminals
+            .list()
+            .filter((session) => session.workspaceId === id && terminals.get(session.id))
+            .map((session) => terminalBridge.endKeeping(session.id, { keepAgent: true })),
+        );
+        if (ended.includes(false) || !(await terminals.waitForWorkspaceTerminals(id))) {
+          throw new WorkspaceError('A program in the task’s terminals did not end.');
+        }
+      }),
+    ),
   );
   router.handle(ipc.workspaces.branches, schemas.project, ([id]) =>
     attempt(() => manager.branches(id)),

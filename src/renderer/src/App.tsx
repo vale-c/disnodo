@@ -17,7 +17,6 @@ import {
   nameRefusals,
   type ProjectId,
   type ProjectInfo,
-  type Removal,
   type WorkspaceId,
   type WorkspaceInfo,
 } from '@shared/workspace';
@@ -61,7 +60,7 @@ import { PastSessionNote } from './workspace/PastSessionNote';
 import { noTrail, previousOf, trailTo } from './workspace/previous';
 import { resolveSelection, useSelection, type Selection } from './workspace/selection';
 import { slotOrder } from './workspace/slots';
-import { DeleteWorkspace } from './workspace/DeleteWorkspace';
+import { TaskDialogs, type TaskDialog } from './workspace/TaskDialogs';
 import { useAttending } from './workspace/useAttending';
 import { sessionArrivals, useAgentNotifications } from './workspace/notify';
 import { useSeen, withoutSeen } from './workspace/seen';
@@ -121,9 +120,7 @@ export function App() {
   const [focusRequest, setFocusRequest] = useState(0);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [editorPick, setEditorPick] = useState<EditorPick>();
-  const [deleting, setDeleting] = useState<{ workspace: WorkspaceInfo; removal: Removal } | null>(
-    null,
-  );
+  const [taskDialog, setTaskDialog] = useState<TaskDialog | null>(null);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const sidebarRef = usePanelRef();
   const previewRef = usePanelRef();
@@ -545,6 +542,10 @@ export function App() {
       case 'move-down':
         await attempt(api.workspaces.move(id, 'end'));
         break;
+      case 'move-to-project':
+        rowMenus.dismiss();
+        setTaskDialog({ kind: 'move', workspace: target });
+        break;
       case 'reveal':
         await attempt(api.workspaces.reveal(id));
         break;
@@ -581,7 +582,7 @@ export function App() {
         break;
       case 'delete': {
         const removal = await attempt(api.workspaces.removal(id));
-        if (removal) setDeleting({ workspace: target, removal });
+        if (removal) setTaskDialog({ kind: 'delete', workspace: target, removal });
         break;
       }
     }
@@ -728,6 +729,7 @@ export function App() {
         projects.find(({ id }) => id === target.projectId),
         order.filter((listed) => listed.projectId === target.projectId),
         editors,
+        projects.some(({ gone }) => !gone),
       ).map((action) => ({
         id: typeof action === 'string' ? action : action.id,
         title: typeof action === 'string' ? workspaceActionTitles[action] : action.title,
@@ -766,7 +768,7 @@ export function App() {
   };
 
   const onCommand = useEffectEvent((command: CommandId) => {
-    if (settingsOpen || usageOpen || addingProject || deleting || handoffDialog) return;
+    if (settingsOpen || usageOpen || addingProject || taskDialog || handoffDialog) return;
     if ((paletteOpen || editorPick) && command !== 'palette.toggle') {
       const dialog = document.querySelector<HTMLDialogElement>('dialog:modal');
       dialog?.requestClose();
@@ -1010,6 +1012,8 @@ export function App() {
                 session={activeSession}
                 onClose={() => void closeSession(activeSession.id)}
                 onReopen={reopenOf(activeSession)}
+                moved={workspace.path !== activeSession.cwd}
+                handoff={handoffActions(activeSession)[0]}
               >
                 <WorkspaceNext
                   workspace={workspace}
@@ -1123,7 +1127,7 @@ export function App() {
                 editorPick ||
                 runSetupOpen ||
                 rowMenus.row ||
-                deleting ||
+                taskDialog ||
                 settingsOpen ||
                 usageOpen ||
                 addingProject ||
@@ -1178,19 +1182,15 @@ export function App() {
         onInstall={usable ? (agent) => void installAgent(agent) : undefined}
         onAgentsChanged={refreshAgents}
       />
-      <DeleteWorkspace
-        target={deleting}
+      <TaskDialogs
+        target={taskDialog}
+        projects={projects}
         onClose={() => {
-          setDeleting(null);
+          setTaskDialog(null);
         }}
-        onDelete={async (target, discard) => {
-          const result = await api.workspaces.delete(target.id, discard);
-          setDeleting(null);
-          setNotice(
-            result.ok
-              ? { tone: 'done', text: `Deleted ${target.name}. Its branch stays.` }
-              : { tone: 'failure', text: result.error },
-          );
+        onDone={(result) => {
+          setTaskDialog(null);
+          setNotice(result);
         }}
       />
     </div>

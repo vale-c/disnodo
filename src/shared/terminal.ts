@@ -73,6 +73,8 @@ export interface TerminalSessionInfo {
   readonly name?: string | undefined;
   readonly agent?: AgentId;
   readonly resumeId?: string;
+  /** The provider's saved directory when its conversation has already reopened elsewhere. */
+  readonly resumeFrom?: string;
   /** Kept until the session closes. */
   readonly endedDuring?: 'working' | 'blocked';
   readonly endedAt?: number;
