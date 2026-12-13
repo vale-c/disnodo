@@ -22,9 +22,6 @@ jobs:
     name: Check and test (${{ inputs.os }})
     runs-on: ${{ inputs.os }}
     timeout-minutes: 40
-    env:
-      # An unsigned macOS build runs on the runner.
-      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
     steps:
       - uses: actions/checkout@v5
 
@@ -45,7 +42,16 @@ jobs:
         run: pnpm test:e2e
 
       - name: Package and run the packaged app
-        run: pnpm electron-builder --dir --publish never && DISNODO_TEST_PACKAGED=1 pnpm playwright test e2e/packaged.spec.ts
+        env:
+          DISNODO_PACKAGED_EXECUTABLE: ${{ runner.os == 'macOS' && './release/mac-universal/Disnodo.app/Contents/MacOS/Disnodo' || '' }}
+        run: |
+          if [ "$RUNNER_OS" = macOS ]; then
+            pnpm electron-builder --mac --universal --publish never
+            codesign --verify --deep --strict release/mac-universal/Disnodo.app
+          else
+            pnpm electron-builder --dir --publish never
+          fi
+          DISNODO_TEST_PACKAGED=1 pnpm playwright test e2e/packaged.spec.ts
 
       - name: Upload end-to-end results
         if: failure()
