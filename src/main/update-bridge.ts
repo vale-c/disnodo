@@ -1,7 +1,6 @@
-import { accessSync, constants, statSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
-import { app, autoUpdater } from 'electron';
-import { MacUpdater, type AppUpdater } from 'electron-updater';
+import { statSync } from 'node:fs';
+import { join } from 'node:path';
+import { app } from 'electron';
 import { z } from 'zod';
 import { ipc } from '@shared/ipc';
 import type { UpdateState } from '@shared/updates';
@@ -14,107 +13,41 @@ import {
 import { broadcast, type IpcRouter } from './ipc';
 import type { RestartForUpdate, UpdateRestart } from './quit';
 
-function releasedUpdater(): { updater: AppUpdater; restart: UpdateRestart } | undefined {
-  if (!app.isPackaged || /^0\.0\.0(?:$|-dev\.)/.test(app.getVersion())) return undefined;
+function releasedUpdater(): { updater: AtomicAppImageUpdater; restart: UpdateRestart } | undefined {
+  if (
+    process.platform !== 'linux' ||
+    !app.isPackaged ||
+    /^0\.0\.0(?:$|-dev\.)/.test(app.getVersion())
+  )
+    return undefined;
   try {
     if (!statSync(join(process.resourcesPath, 'app-update.yml')).isFile()) return undefined;
   } catch {
     return undefined;
   }
-  if (process.platform === 'linux') {
-    const image = runningAppImage();
-    if (!image) return undefined;
-    const updater = new AtomicAppImageUpdater(image);
-    let installed = false;
-    return {
-      updater,
-      restart: {
-        kind: 'appimage',
-        schedule: async () => {
-          if (!installed) await updater.installVerified();
-          installed = true;
-          await relaunchAppImage(image);
-        },
-      },
-    };
-  }
-  if (process.platform === 'darwin' && writableMacBundle()) {
-    const updater = new MacUpdater();
-    let prepared = false;
-    return {
-      updater,
-      restart: {
-        kind: 'mac',
-        prepare: async () => {
-          if (!prepared) await prepareMacUpdate();
-          prepared = true;
-        },
-        quitAndInstall: (onError) => {
-          autoUpdater.once('error', onError);
-          try {
-            updater.quitAndInstall();
-          } catch (error) {
-            autoUpdater.removeListener('error', onError);
-            throw error;
-          }
-        },
-      },
-    };
-  }
-  return undefined;
+  const image = runningAppImage();
+  if (!image) return undefined;
+  const updater = new AtomicAppImageUpdater(image);
+  let installed = false;
+  return {
+    updater,
+    restart: async () => {
+      if (!installed) await updater.installVerified();
+      installed = true;
+      await relaunchAppImage(image);
+    },
+  };
 }
 
-function writableMacBundle(): boolean {
-  const bundle = resolve(process.resourcesPath, '../..');
-  if (!bundle.endsWith('.app') || bundle.includes('/AppTranslocation/')) return false;
-  try {
-    accessSync(dirname(bundle), constants.W_OK);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-function prepareMacUpdate(): Promise<void> {
-  // MacUpdater has verified the ZIP checksum and started its local feed. Squirrel verifies
-  // the app's signature and stages it on demand, from the feed set up by MacUpdater.
-  return new Promise((resolve, reject) => {
-    const cleanup = () => {
-      autoUpdater.removeListener('update-downloaded', downloaded);
-      autoUpdater.removeListener('update-not-available', unavailable);
-      autoUpdater.removeListener('error', failed);
-    };
-    const downloaded = () => {
-      cleanup();
-      resolve();
-    };
-    const unavailable = () => {
-      cleanup();
-      reject(new Error('macOS did not stage the downloaded update.'));
-    };
-    const failed = (error: Error) => {
-      cleanup();
-      reject(error);
-    };
-    autoUpdater.once('update-downloaded', downloaded);
-    autoUpdater.once('update-not-available', unavailable);
-    autoUpdater.once('error', failed);
-    try {
-      autoUpdater.checkForUpdates();
-    } catch (error) {
-      cleanup();
-      reject(error instanceof Error ? error : new Error(String(error)));
-    }
-  });
-}
-
-export function registerUpdateBridge(
-  router: IpcRouter,
-  restartForUpdate: RestartForUpdate,
-  reopenWindow: () => void,
-): void {
+export function registerUpdateBridge(router: IpcRouter, restartForUpdate: RestartForUpdate): void {
   const release = releasedUpdater();
-  let state: UpdateState = { kind: release ? 'idle' : 'disabled' };
+  let state: UpdateState = {
+    kind: release
+      ? 'idle'
+      : app.isPackaged && process.platform === 'darwin'
+        ? 'manual'
+        : 'disabled',
+  };
   const none = z.tuple([]);
   const update = (next: UpdateState) => {
     state = next;
@@ -196,7 +129,6 @@ export function registerUpdateBridge(
         release.restart,
         () => router.hasPendingWork(ipc.updates.restart),
         () => router.suspend(),
-        reopenWindow,
       );
       update({ kind: 'ready', version });
     } catch (error) {

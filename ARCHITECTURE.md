@@ -85,6 +85,6 @@ Agent status comes from OSC 7501, the Program Status Protocol, which Claude Code
 
 ## Distribution
 
-The [release workflow](.github/workflows/release.yml) accepts version tags on `master` and prepares a draft with Linux AppImages, signed and notarized macOS packages, and update metadata. A manual run builds Linux development artifacts. Review the draft assets before publishing. See the workflow for signing and notarization secrets.
+The [release workflow](.github/workflows/release.yml) accepts version tags on `master` and prepares a draft with Linux AppImages and their update metadata, a universal ad hoc signed macOS DMG, and SHA-256 checksums. A manual run builds Linux development artifacts. Review the draft assets before publishing.
 
-**Settings → About** checks for newer releases in packaged AppImage and macOS builds. The GitHub update feed requires a public release repository. Downloads are checked against the feed’s SHA-512 digest, and macOS also checks the app signature. Keep the bundle ID and Developer ID signing identity stable across releases.
+**Settings → About** checks for updates in release AppImages. The GitHub update feed requires a public release repository. Disnodo verifies AppImage downloads against the feed's SHA-512 digest. On macOS, Squirrel requires a stable signing identity across versions. Ad hoc signatures lack that identity, so About links to GitHub Releases for manual installation. See the [macOS installation instructions](README.md#install-on-macos).

@@ -30,6 +30,7 @@ export function AboutRows() {
 function controlFor(state: UpdateState): UpdateControl | undefined {
   switch (state.kind) {
     case 'disabled':
+    case 'manual':
       return undefined;
     case 'idle':
       return { label: 'Check for updates', action: 'check' };
@@ -78,6 +79,18 @@ function AppUpdates() {
       stop();
     };
   }, [updates]);
+
+  if (state?.kind === 'manual') {
+    return (
+      <Row label="Updates" hint="Download and install macOS updates manually.">
+        <Button
+          onClick={() => void window.disnodo.openLink('https://github.com/vale-c/disnodo/releases')}
+        >
+          Open GitHub Releases
+        </Button>
+      </Row>
+    );
+  }
 
   const control = state && controlFor(state);
   if (!control) return null;
