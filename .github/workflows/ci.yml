@@ -9,6 +9,10 @@ on:
         type: choice
         options: [ubuntu-24.04, macos-15]
         default: ubuntu-24.04
+      smoke_only:
+        description: Run the smoke specs and packaged app check
+        type: boolean
+        default: false
 
 concurrency:
   group: ci-${{ inputs.os }}-${{ github.ref }}
@@ -39,7 +43,7 @@ jobs:
         run: pnpm check
 
       - name: End-to-end tests
-        run: pnpm test:e2e
+        run: ${{ inputs.smoke_only && 'pnpm test:smoke' || 'pnpm test:e2e' }}
 
       - name: Package and run the packaged app
         env:
@@ -47,7 +51,9 @@ jobs:
         run: |
           if [ "$RUNNER_OS" = macOS ]; then
             pnpm electron-builder --mac --universal --publish never
-            codesign --verify --deep --strict release/mac-universal/Disnodo.app
+            app=release/mac-universal/Disnodo.app
+            codesign --verify --deep --strict "$app"
+            codesign --display --verbose=2 "$app" 2>&1 | grep -Fx 'Signature=adhoc'
           else
             pnpm electron-builder --dir --publish never
           fi
