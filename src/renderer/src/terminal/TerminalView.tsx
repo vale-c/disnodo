@@ -93,7 +93,8 @@ export function TerminalView(props: TerminalViewProps) {
       low: event.clientY > (top + bottom) / 2,
     });
   });
-  const { appearance, version: paintVersion } = usePalette();
+  const { palette, appearance, version: paintVersion } = usePalette();
+  const minimumContrast = palette.terminal ? 4.5 : 1;
   const refit = useRef<(() => boolean) | null>(null);
 
   useEffect(() => {
@@ -218,10 +219,11 @@ export function TerminalView(props: TerminalViewProps) {
     const terminal = terminalRef.current;
     if (!terminal) return;
     terminal.options.theme = readTheme();
+    terminal.options.minimumContrastRatio = minimumContrast;
     terminal.options.fontFamily = monoFamily();
     terminal.options.fontSize = appearance.monoSize;
     refit.current?.();
-  }, [paintVersion, appearance.monoSize]);
+  }, [paintVersion, appearance.monoSize, minimumContrast, sessionId]);
 
   // Chromium drops focus from a hidden element only next frame; keys before then would reach this session.
   useLayoutEffect(() => {

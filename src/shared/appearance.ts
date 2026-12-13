@@ -1,16 +1,12 @@
 import { isFontName, monoFonts, uiFonts } from './appearance-fonts';
+import { parseThemeLibrary, type ColourScheme, type InstalledTheme } from './theme-file';
 import { taskArtworks, type TaskArtwork } from './task-artwork';
-import {
-  accentNames,
-  densities,
-  themeFamilies,
-  type AccentName,
-  type Density,
-  type ThemeFamilyId,
-} from './themes';
+import { accentNames, densities, themeFamilies, type AccentName, type Density } from './themes';
 
 export interface Appearance {
-  readonly family: ThemeFamilyId;
+  readonly lightTheme: string;
+  readonly darkTheme: string;
+  readonly themeLibrary: readonly InstalledTheme[];
   readonly accent: AccentName;
   readonly density: Density;
   readonly taskArtwork: TaskArtwork;
@@ -23,7 +19,9 @@ export interface Appearance {
 }
 
 export const defaultAppearance: Appearance = {
-  family: 'disnodo',
+  lightTheme: 'disnodo',
+  darkTheme: 'disnodo',
+  themeLibrary: [],
   accent: 'theme',
   density: 'cozy',
   taskArtwork: 'unravel',
@@ -43,13 +41,19 @@ export function parseAppearance(value: unknown): Appearance {
   >;
   const pick = <T>(key: string, valid: (candidate: unknown) => candidate is T, fallback: T): T =>
     valid(stored[key]) ? stored[key] : fallback;
+  const themeLibrary = parseThemeLibrary(stored['themeLibrary']);
+  const selected = (scheme: ColourScheme): string => {
+    const id = stored[`${scheme}Theme`] ?? stored['family'];
+    return typeof id === 'string' &&
+      (themeFamilies.some((family) => family.id === id) ||
+        themeLibrary.some((theme) => theme.id === id && theme.file.type === scheme))
+      ? id
+      : defaultAppearance.lightTheme;
+  };
   return {
-    family: pick(
-      'family',
-      (candidate): candidate is ThemeFamilyId =>
-        themeFamilies.some((family) => family.id === candidate),
-      defaultAppearance.family,
-    ),
+    lightTheme: selected('light'),
+    darkTheme: selected('dark'),
+    themeLibrary,
     accent: pick(
       'accent',
       (candidate): candidate is AccentName => accentNames.includes(candidate as AccentName),

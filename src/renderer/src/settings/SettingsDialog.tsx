@@ -6,12 +6,13 @@ import type { Settings, Theme } from '@shared/settings';
 import type { AgentId, AgentInfo } from '@shared/agents';
 import { fontFamilyFor, isFontName, monoFonts, uiFonts } from '@shared/appearance-fonts';
 import { monoSizeRange, uiSizeRange, type Appearance } from '@shared/appearance';
-import { accentNames, themeFamilies, type AccentName } from '@shared/themes';
+import { accentNames, themeIdFor, themePalette, withAccent } from '@shared/themes';
 import { useColorScheme, useFontFallback } from '../theme';
 import { IconButton } from '../ui/IconButton';
 import { Select } from '../ui/Select';
 import { AgentList } from './AgentList';
 import { AboutRows } from './AppUpdates';
+import { ThemePicker } from './ThemePicker';
 import { TaskArtworkRow } from './TaskArtworkRow';
 import { NotificationRows } from './NotificationRows';
 import { Row, Segmented } from './controls';
@@ -55,9 +56,9 @@ export function SettingsDialog(props: SettingsDialogProps) {
           </header>
           <div className={styles.body}>
             <Section title="Appearance">
-              <Row label="Theme">
+              <Row label="Colour mode">
                 <Segmented
-                  label="Theme"
+                  label="Colour mode"
                   options={(['system', 'light', 'dark'] as const).map((theme) => ({
                     value: theme,
                     label: themeNames[theme],
@@ -66,6 +67,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
                   onChange={(theme) => void props.onChange({ theme })}
                 />
               </Row>
+              <ThemePicker appearance={settings.appearance} onChange={props.onChange} />
               <AppearanceRows
                 appearance={settings.appearance}
                 onChange={(appearance) => void props.onChange({ appearance })}
@@ -107,39 +109,12 @@ function AppearanceRows({
   const scheme = useColorScheme();
   const uiFallback = useFontFallback('font-ui');
   const monoFallback = useFontFallback('font-mono');
-  const palette = themeFamilies.find((family) => family.id === appearance.family)?.[scheme];
+  const palette = themePalette(themeIdFor(appearance, scheme), scheme, appearance.themeLibrary);
   return (
     <>
-      <div className={styles.themes} role="radiogroup" aria-label="Colour theme">
-        {themeFamilies.map((family) => {
-          const colours = family[scheme];
-          return (
-            <button
-              key={family.id}
-              type="button"
-              role="radio"
-              aria-checked={appearance.family === family.id}
-              className={styles.themeCard}
-              style={{ background: colours.bg, color: colours.fg }}
-              onClick={() => {
-                onChange({ family: family.id });
-              }}
-            >
-              <span className={styles.themeName}>{family.name}</span>
-              <span className={styles.themeSwatches} aria-hidden>
-                {[colours.accent, colours.red, colours.yellow, colours.green, colours.blue].map(
-                  (colour) => (
-                    <span key={colour} style={{ background: colour }} />
-                  ),
-                )}
-              </span>
-            </button>
-          );
-        })}
-      </div>
-      <Row label="Accent" hint="Controls, focus and the caret. Code keeps its colours.">
+      <Row label="Accent" hint="Controls, focus, selections and the caret.">
         <div className={styles.accents} role="radiogroup" aria-label="Accent">
-          {accentNames.map((name: AccentName) => (
+          {accentNames.map((name) => (
             <button
               key={name}
               type="button"
@@ -148,7 +123,7 @@ function AppearanceRows({
               aria-label={name === 'theme' ? 'Theme accent' : name}
               title={name === 'theme' ? 'Theme accent' : name}
               className={styles.accent}
-              style={{ background: palette?.[name === 'theme' ? 'accent' : name] }}
+              style={{ background: withAccent(palette, name).accent }}
               onClick={() => {
                 onChange({ accent: name });
               }}

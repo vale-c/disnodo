@@ -85,7 +85,8 @@ test('capture the README hero', async () => {
           theme: 'dark',
           agent: 'claude',
           appearance: {
-            family: 'catppuccin',
+            lightTheme: 'catppuccin',
+            darkTheme: 'catppuccin',
             accent: 'orange',
             taskArtwork: 'orrery',
             density: 'compact',
