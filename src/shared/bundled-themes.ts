@@ -1,43 +1,13 @@
+import { disnodoDark, disnodoLight, flexokiLight, gruvboxDark, nightOwl } from './curated-palettes';
 import { resolveTheme } from './resolve-theme';
 import type { ThemeFamily } from './themes';
 
 const disnodo = {
   id: 'disnodo',
   name: 'Disnodo',
-  dark: {
-    bg: '#0b0c10',
-    surface: '#15171d',
-    fg: '#e4e6ec',
-    dim: '#a7acb8',
-    faint: '#767b88',
-    line: '#262931',
-    accent: '#b9a6ff',
-    red: '#ff6b7d',
-    green: '#7fe0a3',
-    yellow: '#f4c76e',
-    blue: '#82b6ff',
-    magenta: '#e39cff',
-    cyan: '#6fe0dc',
-    orange: '#ffa868',
-    syntax: 'pierre-dark',
-  },
-  light: {
-    bg: '#f6f5f1',
-    surface: '#ffffff',
-    fg: '#16171b',
-    dim: '#4c5059',
-    faint: '#7a7e88',
-    line: '#e3e1db',
-    accent: '#5b3fd8',
-    red: '#c4273b',
-    green: '#17794a',
-    yellow: '#8f5c00',
-    blue: '#1f5fc4',
-    magenta: '#9a32b5',
-    cyan: '#08767f',
-    orange: '#b5510c',
-    syntax: 'pierre-light',
-  },
+  bundledModes: ['light', 'dark'],
+  dark: disnodoDark,
+  light: disnodoLight,
 } as const satisfies ThemeFamily;
 
 const tokyoNightLight = resolveTheme(
@@ -74,11 +44,14 @@ const tokyoNightLight = resolveTheme(
   'tokyo-night-light',
 );
 
-export const themeFamilies = [
+export const themeFamilies: readonly [typeof disnodo, ...ThemeFamily[]] = [
   disnodo,
+  { id: 'night-owl', name: 'Night Owl', bundledModes: ['dark'], dark: nightOwl },
+  { id: 'flexoki', name: 'Flexoki', bundledModes: ['light'], light: flexokiLight },
   {
     id: 'github',
     name: 'GitHub',
+    bundledModes: [],
     dark: {
       bg: '#0d1117',
       surface: '#161b22',
@@ -117,6 +90,7 @@ export const themeFamilies = [
   {
     id: 'tokyo-night',
     name: 'Tokyo Night',
+    bundledModes: [],
     dark: {
       bg: '#1a1b26',
       surface: '#202233',
@@ -139,6 +113,7 @@ export const themeFamilies = [
   {
     id: 'catppuccin',
     name: 'Catppuccin',
+    bundledModes: [],
     dark: {
       bg: '#1e1e2e',
       surface: '#262637',
@@ -177,23 +152,8 @@ export const themeFamilies = [
   {
     id: 'gruvbox',
     name: 'Gruvbox',
-    dark: {
-      bg: '#1d2021',
-      surface: '#262828',
-      fg: '#ebdbb2',
-      dim: '#c4b598',
-      faint: '#8f8277',
-      line: '#363332',
-      accent: '#8ec07c',
-      red: '#fb4934',
-      green: '#b8bb26',
-      yellow: '#fabd2f',
-      blue: '#83a598',
-      magenta: '#d3869b',
-      cyan: '#8ec07c',
-      orange: '#fe8019',
-      syntax: 'gruvbox-dark-hard',
-    },
+    bundledModes: ['dark'],
+    dark: gruvboxDark,
     light: {
       bg: '#f9f1cf',
       surface: '#fbf5dc',
@@ -215,6 +175,7 @@ export const themeFamilies = [
   {
     id: 'rose-pine',
     name: 'Rosé Pine',
+    bundledModes: [],
     dark: {
       bg: '#191724',
       surface: '#211f30',
@@ -250,4 +211,4 @@ export const themeFamilies = [
       syntax: 'rose-pine-dawn',
     },
   },
-] as const satisfies readonly ThemeFamily[];
+];

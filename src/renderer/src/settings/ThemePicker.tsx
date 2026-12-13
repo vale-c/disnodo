@@ -3,7 +3,7 @@ import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'reac
 import type { Appearance } from '@shared/appearance';
 import type { SettingsChange } from '@shared/ipc';
 import { resolveTheme } from '@shared/resolve-theme';
-import { themeLibraryLimit, type ThemeFile } from '@shared/theme-file';
+import { themeLibraryLimit, type ColourScheme, type ThemeFile } from '@shared/theme-file';
 import { themeFamilies, themeIdFor, themePalette, type Accent } from '@shared/themes';
 import type { WorkspaceId } from '@shared/workspace';
 import { refinementPrompt } from '@shared/theme-prompt';
@@ -36,7 +36,7 @@ export function ThemePicker({
   const active = themeIdFor(appearance, scheme);
   const library = appearance.themeLibrary;
   const [browsing, setBrowsing] = useState(false);
-  const [picked, setPicked] = useState<string>();
+  const [picked, setPicked] = useState<{ id: string; scheme: ColourScheme }>();
   const [editor, setEditor] = useState<ThemeEditor>();
   const [candidate, setCandidate] = useState<ThemeFile>();
   const [accentChoice, setAccent] = useState<Accent>();
@@ -51,7 +51,8 @@ export function ThemePicker({
   const variantButton = useRef<HTMLButtonElement>(null);
   const open = useRef(false);
 
-  const selected = picked ?? active;
+  const pickedImport = library.find(({ id }) => id === picked?.id);
+  const selected = picked && (picked.scheme === scheme || pickedImport) ? picked.id : active;
   const installed = library.find(({ id }) => id === selected);
   const builtIn = themeFamilies.find(({ id }) => id === selected);
   const file = candidate ?? installed?.file;
@@ -238,7 +239,7 @@ export function ThemePicker({
           selected={candidate ? undefined : selected}
           disabled={busy || !!editor}
           onSelect={(id) => {
-            setPicked(id);
+            setPicked({ id, scheme });
             setRemoving(false);
             setNotice('');
           }}

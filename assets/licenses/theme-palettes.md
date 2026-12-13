@@ -1,9 +1,11 @@
 # Bundled theme credits
 
-Disnodo adapts these upstream palettes for its interface, editor, diffs, and terminal. Each family has a light and dark variant.
+Disnodo adapts these upstream palettes for its interface, editor, diffs, and terminal. These credits cover the current collection and earlier variants that users can still have assigned.
 
 | Family | Upstream source and license | Copyright |
 | --- | --- | --- |
+| Flexoki | [Flexoki by Steph Ango](https://stephango.com/flexoki) · [License](https://github.com/kepano/flexoki/blob/8d723bac4a9ac46adfdf99d42155286977aac72a/LICENSE), MIT | Copyright (c) 2023 Steph Ango |
+| Night Owl | [Night Owl for VS Code](https://github.com/sdras/night-owl-vscode-theme/blob/cc291eba7976b20d7c66bde6883c27b902196b07/LICENSE.md), MIT | Copyright (c) 2018 Sarah Drasner |
 | GitHub | [Primer GitHub Theme](https://github.com/primer/github-vscode-theme/blob/ea6333326821e05eabdce55927450c3ba75b3f55/LICENSE), MIT | Copyright (c) 2020 Primer |
 | Tokyo Night | [Tokyo Night for VS Code](https://github.com/tokyo-night/tokyo-night-vscode-theme/blob/7c0f11eaef322f293621ca7befe462214b7ea468/LICENSE.txt), MIT | Copyright (c) 2018-present Enkia |
 | Catppuccin | [Catppuccin for VS Code](https://github.com/catppuccin/vscode/blob/befc9e6fc41980f4241408f7049755d47c06ff45/LICENSE), MIT | Copyright (c) 2021 Catppuccin |

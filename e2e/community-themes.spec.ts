@@ -75,7 +75,7 @@ test('community themes recover from search and download errors and save as local
     await page.getByRole('button', { name: 'Cancel preview' }).click();
     await expect(lightVariant).toBeFocused();
     await expect(root).toHaveAttribute('data-scheme', 'dark');
-    await expect(root).toHaveCSS('--surface-work', '#0b0c10');
+    await expect(root).toHaveCSS('--surface-work', '#111116');
     expect(
       (await page.evaluate(() => window.disnodo.settings.get())).appearance.themeLibrary,
     ).toEqual([]);

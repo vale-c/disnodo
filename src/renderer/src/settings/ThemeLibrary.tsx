@@ -21,9 +21,10 @@ export function ThemeLibrary({
   readonly onSelect: (id: string) => void;
 }) {
   const { themeLibrary } = appearance;
+  const choices = themeChoices(scheme, themeIdFor(appearance, scheme), themeLibrary);
   return (
     <div className={styles.shelf} aria-label="Theme library" role="group">
-      {themeChoices(scheme, themeLibrary).map(({ id, name, mode }) => (
+      {choices.map(({ id, name, mode }) => (
         <button
           type="button"
           className={styles.choice}

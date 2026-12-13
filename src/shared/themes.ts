@@ -32,8 +32,9 @@ export interface Palette {
 export interface ThemeFamily {
   readonly id: string;
   readonly name: string;
-  readonly light: Palette;
-  readonly dark: Palette;
+  readonly bundledModes: readonly ColourScheme[];
+  readonly light?: Palette;
+  readonly dark?: Palette;
 }
 
 export { themeFamilies };
@@ -65,8 +66,8 @@ export function themePalette(
   scheme: ColourScheme,
   library: readonly InstalledTheme[],
 ): Palette {
-  const builtIn = themeFamilies.find((family) => family.id === id);
-  if (builtIn) return builtIn[scheme];
+  const builtIn = themeFamilies.find((family) => family.id === id)?.[scheme];
+  if (builtIn) return builtIn;
   const theme = library.find((item) => item.id === id && item.file.type === scheme);
   const fallback = themeFamilies[0][scheme];
   if (!theme) return fallback;
