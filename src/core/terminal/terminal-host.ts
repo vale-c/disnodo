@@ -3,7 +3,8 @@ import { statSync } from 'node:fs';
 import type { TerminalSessionId, TerminalSessionInfo, TerminalSize } from '@shared/terminal';
 import type { WorkspaceId } from '@shared/workspace';
 import type { AgentId } from '@shared/agents';
-import { childEnvironment } from '../process/environment';
+import { defaultShell, terminalEnvironment } from './environment';
+export { defaultShell, terminalEnvironment } from './environment';
 import {
   remainsOf,
   remainsSignature,
@@ -24,6 +25,7 @@ export interface CreateTerminalOptions {
   };
   readonly agent?: AgentId;
   readonly resumeId?: string | undefined;
+  readonly resumeFrom?: string;
   /** Undefined until exactly one unclaimed session started `since` matches. */
   readonly findResumeId?: ResumeIdFinder | undefined;
   readonly createdAt?: number | undefined;
@@ -55,7 +57,8 @@ export class TerminalHost {
     { readonly find: ResumeIdFinder; triedAt: number }
   >();
   readonly #listeners = new Set<() => void>();
-  readonly #ending = new Set<Promise<boolean>>();
+  readonly #ending = new Map<Promise<boolean>, WorkspaceId>();
+  readonly #remainingJobs = new Map<() => boolean, WorkspaceId>();
   readonly #options: TerminalHostOptions;
   /** Once quitting starts, nothing new starts. */
   #shutDown = false;
@@ -82,6 +85,7 @@ export class TerminalHost {
         name: command.name,
         agent: options.agent,
         resumeId: options.resumeId,
+        resumeFrom: options.resumeFrom,
         createdAt: options.createdAt,
         givenName: options.givenName,
         cwd: options.cwd,
@@ -167,13 +171,13 @@ export class TerminalHost {
   }
 
   /** Ends its process as quitting does: what it leaves stays listed, to reopen. */
-  endKeeping(id: TerminalSessionId): Promise<boolean> {
+  endKeeping(id: TerminalSessionId, { keepAgent = false } = {}): Promise<boolean> {
     const session = this.#sessions.get(id);
     if (!session) return Promise.resolve(true);
     this.#identify(id, { now: true });
-    this.#keep(id, { evenIfUnchanged: true });
+    this.#keep(id, { evenIfUnchanged: true, keepAgent });
     // Taken first: an agent that clears its records on hangup must not empty what is kept.
-    const left = remainsOf(session.info);
+    const left = remainsOf(session.info, { keepAgent });
     this.#sessions.delete(id);
     this.#unidentified.delete(id);
     if (left) this.#past.set(id, left);
@@ -199,10 +203,34 @@ export class TerminalHost {
 
   /** Tracked, so a quit right after a close still waits for it. */
   #end(session: TerminalSession, graceMs: number): Promise<boolean> {
-    const ended = session.end(graceMs);
-    this.#ending.add(ended);
-    void ended.finally(() => this.#ending.delete(ended));
+    const { workspaceId } = session.info;
+    const ended = session.end(graceMs, (stillRunning) => {
+      this.#remainingJobs.set(stillRunning, workspaceId);
+    });
+    this.#ending.set(ended, workspaceId);
+    void ended.then(
+      () => {
+        this.#ending.delete(ended);
+      },
+      () => {
+        this.#remainingJobs.set(() => true, workspaceId);
+        this.#ending.delete(ended);
+      },
+    );
     return ended;
+  }
+
+  /** Includes terminals that Close already removed from the list. */
+  async waitForWorkspaceTerminals(id: WorkspaceId): Promise<boolean> {
+    const ending = [...this.#ending].filter(([, workspace]) => workspace === id);
+    await Promise.allSettled(ending.map(([ended]) => ended));
+    for (const [stillRunning] of this.#remainingJobs) {
+      if (!stillRunning()) this.#remainingJobs.delete(stillRunning);
+    }
+    return (
+      ![...this.#remainingJobs.values()].includes(id) &&
+      ![...this.#sessions.values()].some((session) => session.info.workspaceId === id)
+    );
   }
 
   onChange(listener: () => void): () => void {
@@ -221,7 +249,10 @@ export class TerminalHost {
     // Forgotten first: an agent that clears its records on hangup must not empty what was stored.
     this.#sessions.clear();
     this.#listeners.clear();
-    await Promise.all([...sessions.map((session) => this.#end(session, graceMs)), ...this.#ending]);
+    await Promise.all([
+      ...sessions.map((session) => this.#end(session, graceMs)),
+      ...this.#ending.keys(),
+    ]);
   }
 
   /** The first id found is kept for good. */
@@ -245,10 +276,10 @@ export class TerminalHost {
     this.#unidentified.delete(id);
   }
 
-  #keep(id: TerminalSessionId, { evenIfUnchanged = false } = {}): void {
+  #keep(id: TerminalSessionId, { evenIfUnchanged = false, keepAgent = false } = {}): void {
     const session = this.#sessions.get(id);
     if (!session) return;
-    const left = remainsOf(session.info);
+    const left = remainsOf(session.info, { keepAgent });
     const signature = left && remainsSignature(left);
     const unchanged = this.#storedSignatures.get(id) === signature;
     if (unchanged && !(evenIfUnchanged && left)) return;
@@ -277,71 +308,6 @@ export class TerminalHost {
   #emitChange(): void {
     for (const listener of this.#listeners) listener();
   }
-}
-
-/** With an inherited TMUX, Claude Code expects tmux and warns. */
-const parentTerminalVariables = new Set([
-  'TMUX',
-  'TMUX_PANE',
-  'STY',
-  'ZELLIJ',
-  'ZELLIJ_PANE_ID',
-  'ZELLIJ_SESSION_NAME',
-  'TERM_PROGRAM_VERSION',
-  'TERM_SESSION_ID',
-  'LC_TERMINAL',
-  'LC_TERMINAL_VERSION',
-  'TERMINAL_EMULATOR',
-  'COLORFGBG',
-  'WINDOWID',
-  'VTE_VERSION',
-  'WT_SESSION',
-  'WT_PROFILE_ID',
-  'ConEmuPID',
-  'ConEmuBuild',
-  'GNOME_TERMINAL_SCREEN',
-  'GNOME_TERMINAL_SERVICE',
-  'TERMINATOR_UUID',
-  'ITERM_SESSION_ID',
-  'ITERM_PROFILE',
-  'KITTY_PID',
-  'KITTY_WINDOW_ID',
-  'KITTY_LISTEN_ON',
-  'KITTY_INSTALLATION_DIR',
-  'WEZTERM_EXECUTABLE',
-  'WEZTERM_EXECUTABLE_DIR',
-  'WEZTERM_PANE',
-  'WEZTERM_UNIX_SOCKET',
-  'WEZTERM_VERSION',
-  'GHOSTTY_RESOURCES_DIR',
-  'GHOSTTY_SHELL_FEATURES',
-  'KONSOLE_VERSION',
-  'KONSOLE_DBUS_SERVICE',
-  'KONSOLE_DBUS_SESSION',
-  'KONSOLE_DBUS_WINDOW',
-  'ALACRITTY_LOG',
-  'ALACRITTY_SOCKET',
-  'ALACRITTY_WINDOW_ID',
-]);
-
-export function terminalEnvironment(base: NodeJS.ProcessEnv): Record<string, string> {
-  const env = Object.fromEntries(
-    Object.entries(childEnvironment(base)).filter(([key]) => !parentTerminalVariables.has(key)),
-  );
-  env['TERM'] = 'xterm-256color';
-  env['COLORTERM'] = 'truecolor';
-  env['TERM_PROGRAM'] = 'disnodo';
-  env['LANG'] ??= 'en_US.UTF-8';
-  return env;
-}
-
-export function defaultShell(
-  env: NodeJS.ProcessEnv,
-  platform: NodeJS.Platform,
-): { file: string; args: string[] } {
-  const file = env['SHELL'] ?? (platform === 'darwin' ? '/bin/zsh' : '/bin/bash');
-  // GUI apps on macOS do not inherit the profile's environment otherwise.
-  return { file, args: platform === 'darwin' ? ['-l'] : [] };
 }
 
 function isDirectory(path: string): boolean {

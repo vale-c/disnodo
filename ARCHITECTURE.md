@@ -27,6 +27,8 @@ Creating a project workspace claims the folder and branch atomically and adds th
 
 A workspace without a project starts in an empty directory under `tasks/<workspace-id>` in Electron’s user-data folder. Disnodo creates it with owner-only permissions on POSIX and refuses to launch there if it has been replaced by a symlink. The same agent permissions apply in either kind of task. Archive and restore keep the directory. Forget removes the task and its saved sessions from Disnodo and leaves the directory and its files on disk.
 
+**Move to project** gives a standalone task an existing project's worktree and keeps its ID, name and session records. Git creates a fresh branch from the main checkout's current commit. Disnodo checks for file conflicts, waits for managed terminals to end, then copies the files without replacing project files. Embedded Git repositories, symbolic links and special files are refused. The catalog changes only after the copy succeeds. The original directory stays on disk, and the project's recipe can be run separately. If cleanup would remove changes, Disnodo gives the path of the new checkout for recovery.
+
 Each service gets a block of 10 ports, with `PORT` first. A hash of the workspace's ID picks the first block to try. Run walks upward from there and wraps around, skipping blocks that another service of this app holds or that have a port in use. Stop releases the block after the process group ends. Run after an exit cleans up the old group and chooses a block again. A probe cannot reserve a port.
 
 The chart shows the lifecycle of one task's service.
@@ -74,6 +76,8 @@ The `kept_sessions` table stores what a session still owes the developer: a fini
 The new-task composer and agent terminal use the same local attachment preparation. Main checks file references before delivery. Only clipboard images and transient screenshots need an app-owned copy, outside the worktree. Draft copies are removed when discarded. Copies used by an agent stay available to that conversation while it can reopen. Closing the conversation removes those copies after its process ends. The terminal inserts paths through bracketed paste and leaves submission to the developer.
 
 **Hand off to…** reads saved messages from the selected Claude Code, Codex, or Grok Build session by its provider ID. The developer can edit the excerpt before sending it as the first prompt of a new agent session in the same task and worktree.
+
+After moving a task, Codex reopens the same conversation with an explicit working directory. Claude Code and Grok Build use the original folder's saved messages for a handoff, which can start a new conversation with the same provider. Antigravity keeps its stopped session record, and Disnodo currently has no Antigravity transcript reader.
 
 An agent reopens only when it can resume exactly one conversation by ID and fails visibly if that conversation is gone. Claude Code and Grok Build start under an ID that Disnodo gives them. Codex takes no ID at start, so Disnodo reads the ID back from Codex's session files once the conversation begins. Antigravity currently has launch support. Saved sessions from removed providers remain visible as stopped records with their titles and results. Their original rows, preferences and provider-owned transcripts stay on disk.
 

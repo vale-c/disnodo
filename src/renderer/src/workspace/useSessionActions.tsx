@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { canResume, type AgentId, type AgentInfo } from '@shared/agents';
+import { canResumeIn, type AgentId, type AgentInfo } from '@shared/agents';
 import { hasHandoffSource } from '@shared/handoff';
 import type { CommandResult, CreateTerminalRequest } from '@shared/ipc';
 import type { TerminalSessionInfo } from '@shared/terminal';
@@ -34,7 +34,8 @@ export function useSessionActions({
   onOpenHandOff,
 }: SessionActionsOptions) {
   const [source, setSource] = useState<TerminalSessionInfo>();
-  const targets = (agent: AgentId) => agents.filter(({ id }) => id !== agent);
+  const targets = (session: TerminalSessionInfo, owner: WorkspaceInfo) =>
+    agents.filter(({ id }) => id !== session.agent || session.cwd !== owner.path);
 
   const create = async (
     workspaceId: WorkspaceId,
@@ -59,7 +60,7 @@ export function useSessionActions({
   };
 
   const reopenOf = (session: TerminalSessionInfo) =>
-    workspace && session.status.kind !== 'running' && canResume(session)
+    workspace && session.status.kind !== 'running' && canResumeIn(session, workspace.path)
       ? () => {
           void startSession(workspace.id, { resume: session.id }).then((started) => {
             if (started) onFocus();
@@ -74,7 +75,7 @@ export function useSessionActions({
       !owner ||
       owner.archived ||
       owner.checkout.kind !== 'ready' ||
-      !targets(session.agent).length
+      !targets(session, owner).length
     ) {
       return [];
     }
@@ -90,11 +91,12 @@ export function useSessionActions({
     ];
   };
 
-  const handoffDialog = hasHandoffSource(source) && (
+  const owner = workspaces.find(({ id }) => id === source?.workspaceId);
+  const handoffDialog = hasHandoffSource(source) && owner && (
     <HandOff
       source={source.id}
       from={source.agent}
-      targets={targets(source.agent)}
+      targets={targets(source, owner)}
       onStart={async (agent, prompt) => {
         const result = await create(source.workspaceId, { agent, prompt, handoffFrom: source.id });
         if (result.ok) {

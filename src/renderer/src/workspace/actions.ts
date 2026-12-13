@@ -9,6 +9,7 @@ export const workspaceActionTitles = {
   rename: 'Rename task',
   'move-up': 'Move task up',
   'move-down': 'Move task down',
+  'move-to-project': 'Move to project',
   reveal: 'Open task folder',
   'open-page': 'Open page in browser',
   'copy-path': 'Copy path',
@@ -48,6 +49,7 @@ export function workspaceActions(
   project: ProjectInfo | undefined,
   listed: readonly WorkspaceInfo[],
   editors: EditorAvailability = { found: [], preferred: null },
+  hasDestination = false,
 ): WorkspaceAction[] {
   const place = listed.findIndex((other) => other.id === workspace.id);
   const hasFolder = workspace.checkout.kind === 'ready';
@@ -63,6 +65,7 @@ export function workspaceActions(
     rename: !workspace.archived,
     'move-up': place > 0,
     'move-down': place !== -1 && place < listed.length - 1,
+    'move-to-project': usable && workspace.projectId === null && hasDestination,
     reveal: usable,
     'open-page':
       usable && workspace.environment.phase === 'running' && workspace.environment.page !== null,
