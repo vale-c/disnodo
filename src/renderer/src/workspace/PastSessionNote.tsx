@@ -10,7 +10,7 @@ interface PastSessionNoteProps {
   readonly session: TerminalSessionInfo;
   readonly onClose: () => void;
   readonly onReopen?: (() => void) | undefined;
-  readonly moved?: boolean;
+  readonly otherDirectory?: boolean;
   readonly handoff?: RowAction<'handoff'> | undefined;
   readonly children: ReactNode;
 }
@@ -20,7 +20,7 @@ export function PastSessionNote({
   session,
   onClose,
   onReopen,
-  moved,
+  otherDirectory,
   handoff,
   children,
 }: PastSessionNoteProps) {
@@ -45,13 +45,11 @@ export function PastSessionNote({
         </h1>
         <p className={styles.detail}>
           {onReopen
-            ? moved
-              ? 'Reopen this conversation in the new worktree. Disnodo sends nothing when it reopens.'
-              : 'Not running. Reopening brings the conversation back where it left off, without sending anything.'
-            : moved
+            ? 'Not running. Reopening brings the conversation back where it left off, without sending anything.'
+            : otherDirectory
               ? handoff
-                ? 'This conversation belongs to the original folder. Review a handoff to carry its saved messages into a new conversation.'
-                : 'This conversation belongs to the original folder. Start a new conversation to work in the new worktree.'
+                ? 'This conversation was saved in a different folder. A handoff carries its saved messages into a new conversation here.'
+                : 'This conversation was saved in a different folder. Start a new conversation to work here.'
               : canResume(session)
                 ? 'Not running. Its conversation is kept, to reopen once the task is back.'
                 : 'Not running. What it left stays here until you close it.'}
@@ -77,7 +75,7 @@ export function PastSessionNote({
               Reopen {session.agent ? agentName(session.agent) : 'agent'}
             </Button>
           )}
-          {moved && !onReopen && handoff && (
+          {otherDirectory && !onReopen && handoff && (
             <Button variant="primary" onClick={handoff.run}>
               {handoff.title}
             </Button>

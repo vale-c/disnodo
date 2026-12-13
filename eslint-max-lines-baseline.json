@@ -4,11 +4,11 @@
   "src/core/git/git.ts": 337,
   "src/core/terminal/program-status.ts": 336,
   "src/core/terminal/terminal-host.test.ts": 691,
-  "src/core/terminal/terminal-session.ts": 423,
+  "src/core/terminal/terminal-session.ts": 416,
   "src/core/workspace/manager.test.ts": 510,
-  "src/core/workspace/manager.ts": 858,
+  "src/core/workspace/manager.ts": 834,
   "src/main/preview-inspect.ts": 349,
   "src/main/preview.ts": 340,
-  "src/renderer/src/App.tsx": 1130,
+  "src/renderer/src/App.tsx": 1124,
   "src/renderer/src/run/RunPane.tsx": 427
 }

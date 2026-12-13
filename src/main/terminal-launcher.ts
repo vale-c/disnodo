@@ -33,16 +33,6 @@ export function terminalLauncher(
       throw new WorkspaceError(`${agentName(agent)} is no longer available.`);
     }
     const cwd = workspaces.taskPath(workspaceId);
-    const resumeFrom = resume && resume.cwd !== cwd ? resume.cwd : undefined;
-    const directory =
-      resumeFrom && agent !== undefined ? agentProvider(agent).resume?.directory?.(cwd) : undefined;
-    if (resumeFrom && !directory)
-      throw new WorkspaceError('This conversation needs a handoff to continue in the new folder.');
-    const extra = agent === undefined ? [] : agentWords(preferences, agent);
-    if (directory && extra.some((word) => /^(-C|--cd(?:=|$))/.test(word)))
-      throw new WorkspaceError(
-        'Remove the custom Codex working directory in Settings or use a handoff.',
-      );
     const shell = defaultShell(baseEnv, process.platform);
     // An agent that takes its session id from us starts under one, to be resumed by it.
     const assigns = agent !== undefined && agentProvider(agent).resume?.assign !== undefined;
@@ -64,14 +54,13 @@ export function terminalLauncher(
         : {
             command: agentLaunch(agent, shell, {
               command: command ?? undefined,
-              extra: [...extra, ...(directory ?? [])],
+              extra: agentWords(preferences, agent),
               prompt,
               sessionId,
               resume: resume !== undefined,
             }),
             agent,
             ...(sessionId !== undefined && { resumeId: sessionId }),
-            ...(resumeFrom !== undefined && { resumeFrom }),
             ...(agent === 'codex' &&
               sessionId === undefined && {
                 findResumeId: ({ since, claimed }) =>

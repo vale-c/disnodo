@@ -51,15 +51,14 @@ export type TerminalLauncher = (request: {
   readonly install?: AgentId | undefined;
   readonly handoffFrom?: TerminalSessionId | undefined;
   /** `session` is the past record whose place the new one takes; `id` is the agent's own. */
-  readonly resume?:
-    { readonly session: TerminalSessionId; readonly id: string; readonly cwd: string } | undefined;
+  readonly resume?: { readonly session: TerminalSessionId; readonly id: string } | undefined;
 }) => Promise<CreateTerminalOptions>;
 
 export interface TerminalBridge {
   /** True once everything the session started has ended. */
   close(id: TerminalSessionId): Promise<boolean>;
   /** The same, keeping what it leaves, to reopen. */
-  endKeeping(id: TerminalSessionId, options?: { keepAgent: boolean }): Promise<boolean>;
+  endKeeping(id: TerminalSessionId): Promise<boolean>;
 }
 
 /** Each web contents holds at most one attachment per session, dropped when its page goes. */
@@ -124,12 +123,12 @@ export function registerTerminalBridge(
     return ended;
   };
 
-  const endKeeping: TerminalBridge['endKeeping'] = (id, options) => {
+  const endKeeping = (id: TerminalSessionId): Promise<boolean> => {
     const current = closing.get(id) ?? keeping.get(id);
     if (current) return current;
     detach(id);
     const ended = host
-      .endKeeping(id, options)
+      .endKeeping(id)
       .then(async (ended) => {
         if (ended && !findSession(id)) await files.close(id);
         return ended;
@@ -173,7 +172,8 @@ export function registerTerminalBridge(
             !hasHandoffSource(source) ||
             source.workspaceId !== request.workspaceId ||
             request.agent === undefined ||
-            (request.agent === source.agent && source.cwd === taskPath(request.workspaceId)) ||
+            (request.agent === source.agent &&
+              (source.resumeFrom ?? source.cwd) === taskPath(request.workspaceId)) ||
             resume !== undefined ||
             request.install !== undefined ||
             !request.prompt?.trim() ||
@@ -185,12 +185,7 @@ export function registerTerminalBridge(
         }
         if (request.install !== undefined && (request.agent !== undefined || resume !== undefined))
           throw new Error('An install runs on its own.');
-        if (resume === undefined) {
-          const options = await launch(request);
-          if (options.cwd !== taskPath(request.workspaceId))
-            throw new WorkspaceError('The task folder changed. Start the terminal again.');
-          return host.create(options);
-        }
+        if (resume === undefined) return host.create(await launch(request));
         const before = findSession(resume);
         if (
           reopening.has(resume) ||
@@ -205,18 +200,14 @@ export function registerTerminalBridge(
         reopening.add(resume);
         try {
           detach(resume);
-          const options = await launch({
-            ...request,
-            agent: before.agent,
-            resume: {
-              session: before.id,
-              id: before.resumeId,
-              cwd: before.resumeFrom ?? before.cwd,
-            },
-          });
-          if (options.cwd !== taskPath(request.workspaceId))
-            throw new WorkspaceError('The task folder changed. Reopen the conversation again.');
-          return await host.reopen(resume, options);
+          return await host.reopen(
+            resume,
+            await launch({
+              ...request,
+              agent: before.agent,
+              resume: { session: before.id, id: before.resumeId },
+            }),
+          );
         } finally {
           reopening.delete(resume);
         }

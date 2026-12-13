@@ -25,7 +25,6 @@ export interface CreateTerminalOptions {
   };
   readonly agent?: AgentId;
   readonly resumeId?: string | undefined;
-  readonly resumeFrom?: string;
   /** Undefined until exactly one unclaimed session started `since` matches. */
   readonly findResumeId?: ResumeIdFinder | undefined;
   readonly createdAt?: number | undefined;
@@ -57,8 +56,7 @@ export class TerminalHost {
     { readonly find: ResumeIdFinder; triedAt: number }
   >();
   readonly #listeners = new Set<() => void>();
-  readonly #ending = new Map<Promise<boolean>, WorkspaceId>();
-  readonly #remainingJobs = new Map<() => boolean, WorkspaceId>();
+  readonly #ending = new Set<Promise<boolean>>();
   readonly #options: TerminalHostOptions;
   /** Once quitting starts, nothing new starts. */
   #shutDown = false;
@@ -85,7 +83,6 @@ export class TerminalHost {
         name: command.name,
         agent: options.agent,
         resumeId: options.resumeId,
-        resumeFrom: options.resumeFrom,
         createdAt: options.createdAt,
         givenName: options.givenName,
         cwd: options.cwd,
@@ -171,13 +168,13 @@ export class TerminalHost {
   }
 
   /** Ends its process as quitting does: what it leaves stays listed, to reopen. */
-  endKeeping(id: TerminalSessionId, { keepAgent = false } = {}): Promise<boolean> {
+  endKeeping(id: TerminalSessionId): Promise<boolean> {
     const session = this.#sessions.get(id);
     if (!session) return Promise.resolve(true);
     this.#identify(id, { now: true });
-    this.#keep(id, { evenIfUnchanged: true, keepAgent });
+    this.#keep(id, { evenIfUnchanged: true });
     // Taken first: an agent that clears its records on hangup must not empty what is kept.
-    const left = remainsOf(session.info, { keepAgent });
+    const left = remainsOf(session.info);
     this.#sessions.delete(id);
     this.#unidentified.delete(id);
     if (left) this.#past.set(id, left);
@@ -203,34 +200,13 @@ export class TerminalHost {
 
   /** Tracked, so a quit right after a close still waits for it. */
   #end(session: TerminalSession, graceMs: number): Promise<boolean> {
-    const { workspaceId } = session.info;
-    const ended = session.end(graceMs, (stillRunning) => {
-      this.#remainingJobs.set(stillRunning, workspaceId);
-    });
-    this.#ending.set(ended, workspaceId);
-    void ended.then(
-      () => {
-        this.#ending.delete(ended);
-      },
-      () => {
-        this.#remainingJobs.set(() => true, workspaceId);
-        this.#ending.delete(ended);
-      },
-    );
+    const ended = session.end(graceMs);
+    this.#ending.add(ended);
+    const untrack = () => {
+      this.#ending.delete(ended);
+    };
+    void ended.then(untrack, untrack);
     return ended;
-  }
-
-  /** Includes terminals that Close already removed from the list. */
-  async waitForWorkspaceTerminals(id: WorkspaceId): Promise<boolean> {
-    const ending = [...this.#ending].filter(([, workspace]) => workspace === id);
-    await Promise.allSettled(ending.map(([ended]) => ended));
-    for (const [stillRunning] of this.#remainingJobs) {
-      if (!stillRunning()) this.#remainingJobs.delete(stillRunning);
-    }
-    return (
-      ![...this.#remainingJobs.values()].includes(id) &&
-      ![...this.#sessions.values()].some((session) => session.info.workspaceId === id)
-    );
   }
 
   onChange(listener: () => void): () => void {
@@ -249,10 +225,7 @@ export class TerminalHost {
     // Forgotten first: an agent that clears its records on hangup must not empty what was stored.
     this.#sessions.clear();
     this.#listeners.clear();
-    await Promise.all([
-      ...sessions.map((session) => this.#end(session, graceMs)),
-      ...this.#ending.keys(),
-    ]);
+    await Promise.all([...sessions.map((session) => this.#end(session, graceMs)), ...this.#ending]);
   }
 
   /** The first id found is kept for good. */
@@ -276,10 +249,10 @@ export class TerminalHost {
     this.#unidentified.delete(id);
   }
 
-  #keep(id: TerminalSessionId, { evenIfUnchanged = false, keepAgent = false } = {}): void {
+  #keep(id: TerminalSessionId, { evenIfUnchanged = false } = {}): void {
     const session = this.#sessions.get(id);
     if (!session) return;
-    const left = remainsOf(session.info, { keepAgent });
+    const left = remainsOf(session.info);
     const signature = left && remainsSignature(left);
     const unchanged = this.#storedSignatures.get(id) === signature;
     if (unchanged && !(evenIfUnchanged && left)) return;

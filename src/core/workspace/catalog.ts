@@ -103,29 +103,6 @@ export class Catalog {
     });
   }
 
-  promoteWorkspace(workspace: WorkspaceRecord): boolean {
-    let updated = false;
-    const available = unlessTaken(() => {
-      updated =
-        this.#db
-          .prepare(
-            `UPDATE workspaces SET project_id = ?, branch = ?, path = ?, base_commit = ?,
-            position = (SELECT COALESCE(MAX(position) + 1, 0) FROM workspaces WHERE project_id = ?)
-          WHERE id = ? AND project_id IS NULL AND archived_at IS NULL AND name = ?`,
-          )
-          .run(
-            workspace.projectId,
-            workspace.branch,
-            workspace.path,
-            workspace.baseCommit,
-            workspace.projectId,
-            workspace.id,
-            workspace.name,
-          ).changes === 1;
-    });
-    return available && updated;
-  }
-
   /** The name counts as chosen from then on. */
   renameWorkspace(id: WorkspaceId, name: string): boolean {
     return unlessTaken(() => {
