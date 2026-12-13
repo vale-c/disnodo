@@ -2,13 +2,13 @@
 
 Open **Search** and run **Change theme** to browse the built-in and installed themes for your current colour mode. Move through the results with the arrow keys to preview, press **Enter** to apply, or press **Escape** to keep your saved theme.
 
-Open **Settings → Appearance** and select a theme to preview it across the app. **Cancel preview**, Escape, or closing Settings restores your saved appearance. **Apply theme** keeps the preview. Switch independently between **System**, **Light**, and **Dark** using **Colour mode**.
+Open **Settings → Appearance → Themes** and select a theme to preview it across the app. **Cancel preview**, Escape, or closing Settings restores your saved appearance. **Apply theme** keeps the preview. Switch independently between **System**, **Light**, and **Dark** using **Colour mode**.
 
 System uses your saved choice for the operating system’s current mode. You can try a theme from the opposite mode, then use **Use for Light** or **Use for Dark** to save that assignment. The app returns to the current mode when the preview ends.
 
 ## Browse community themes
 
-1. Open **Settings → Appearance → Browse themes**. Pick a featured pack or search Open VSX.
+1. Open **Settings → Appearance → Themes → Browse themes**. Pick a featured pack or search Open VSX.
 2. Select a light or dark variant to preview it across Disnodo. Try another variant or use **Cancel preview** to return to your saved appearance.
 3. Choose **Save & apply** to use the theme now, **Use for Light** or **Use for Dark** to assign it to the other mode, or **Add only** to keep it for later.
 
@@ -20,8 +20,8 @@ The bundled library includes Disnodo's original palette and [five upstream theme
 
 - **Accent** offers presets, a colour picker, a hex field, and **Restore theme accent**. Use **Apply theme** to keep an accent change. Disnodo adjusts its rendered colour for contrast.
 - **Edit theme JSON** revises an installed theme in place. **Duplicate theme** starts an editable copy of any theme, including built-ins. Preview valid JSON, then **Save & apply**. For a new theme, **Add only** keeps it in the library for later.
-- **Import** opens a file picker and a place to paste JSON. If you have a task open, **Choose file** starts in its folder. **Create** gives you a starter theme and a copyable prompt for other agents.
-- **Ask an agent** opens the New task composer with an editable theme request. You can choose a project or leave it set to No project, and attach reference files. **Refine with an agent** starts with the selected theme’s JSON, or its colours if the syntax rules would exceed the prompt budget. Describe the result you want and start the task. When the agent saves the JSON, open **Appearance → Import → Choose file** from that task, preview it, then decide whether to apply it.
+- Open **Manage → Import** to choose a file or paste JSON. If you have a task open, **Choose file** starts in its folder. **Create** gives you a starter theme and a copyable prompt for other agents.
+- **Ask an agent** opens the New task composer with an editable theme request. You can choose a project or leave it set to No project, and attach reference files. **Refine with an agent** starts with the selected theme’s JSON, or its colours if the syntax rules would exceed the prompt budget. Describe the result you want and start the task. When the agent saves the JSON, open **Appearance → Themes → Manage → Import → Choose file** from that task, preview it, then decide whether to apply it.
 - **Export theme JSON** saves a portable copy. **Remove theme** removes the library entry and restores the Disnodo default for any mode that used it. Your original file is untouched.
 
 ## File format
