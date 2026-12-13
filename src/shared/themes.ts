@@ -32,6 +32,7 @@ export interface Palette {
 export interface ThemeFamily {
   readonly id: string;
   readonly name: string;
+  readonly collection?: 'atmospheric';
   readonly light?: Palette;
   readonly dark?: Palette;
 }

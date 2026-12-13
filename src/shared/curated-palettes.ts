@@ -1,7 +1,7 @@
 import { codeScopes, type SyntaxColours } from './resolve-theme';
 import type { Palette } from './themes';
 
-function withSyntax(palette: Palette, syntaxColours: SyntaxColours): Palette {
+export function withSyntax(palette: Palette, syntaxColours: SyntaxColours): Palette {
   const roles = Object.keys(codeScopes) as (keyof SyntaxColours)[];
   return {
     ...palette,
