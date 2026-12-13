@@ -71,7 +71,6 @@ import { WorkspaceError } from './errors';
 import { worktreeEntry, changeState } from './removal';
 import { createStandalone, standaloneFolder } from './standalone';
 import { branchHolders, currentBase, observeCheckouts, resolveRepository } from './repository';
-import { numberedSlug, promoteWorkspace } from './promote';
 
 export interface WorkspaceManagerOptions {
   readonly db: DatabaseSync;
@@ -87,7 +86,10 @@ const numberedLimit = 20;
 
 type Part = 'name' | 'branch' | 'folder';
 
-type Closing = 'archived' | 'forgotten' | 'deleted' | 'moved';
+const numberedSlug = (slug: string, count: number) =>
+  count === 0 ? slug : `${slug.slice(0, 50).replace(/[-.]+$/, '')}-${String(count + 1)}`;
+
+type Closing = 'archived' | 'forgotten' | 'deleted';
 
 export type Refusal = { readonly kind: 'no-recipe' } | { readonly kind: 'needs-approval' };
 
@@ -447,33 +449,8 @@ export class WorkspaceManager {
     throw new WorkspaceError(`No free name was found for ${name}. ${rename}`);
   }
 
-  async moveToProject(
-    id: WorkspaceId,
-    projectId: ProjectId,
-    stopTerminals: () => Promise<void>,
-  ): Promise<void> {
-    const source = this.#record(id);
-    if (source.projectId !== null)
-      throw new WorkspaceError('Only a task without a project can be moved.');
-    this.taskPath(id);
-    const project = this.#project(projectId);
-    await this.#closingAs(id, 'moved', async () => {
-      const record = await promoteWorkspace(
-        this.#catalog,
-        source,
-        project,
-        this.#options.workspacesRoot,
-        await this.#gitEnv,
-        stopTerminals,
-      );
-      this.#checkouts.set(id, { kind: 'ready', branch: record.branch });
-    });
-    this.#emitChange();
-  }
-
   rename(id: WorkspaceId, name: string): void {
     const record = this.#record(id);
-    if (this.#closing.get(id) === 'moved') throw new WorkspaceError('The task is being moved.');
     const trimmed = name.trim();
     if (trimmed === record.name && record.named) return;
     if (trimmed === '') throw new WorkspaceError(nameRefusals.empty);
@@ -489,7 +466,6 @@ export class WorkspaceManager {
 
   /** A better title for a name Disnodo made up; a chosen or taken name stays. */
   retitle(id: WorkspaceId, title: string): void {
-    if (this.#closing.get(id) === 'moved') return;
     const trimmed = title.trim().slice(0, workspaceNameLimit);
     if (trimmed === '') return;
     if (this.#catalog.retitleWorkspace(id, trimmed)) this.#emitChange();

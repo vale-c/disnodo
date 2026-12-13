@@ -15,29 +15,18 @@ export interface SelectOption<Value extends string> {
 
 interface SelectProps<Value extends string> {
   readonly label: string;
-  readonly value: Value | null;
+  readonly value: Value;
   readonly options: readonly SelectOption<Value>[];
   readonly onChange: (value: Value) => void;
   readonly variant?: 'chip' | 'field';
   readonly icon?: ReactNode | undefined;
   readonly disabled?: boolean | undefined;
-  readonly placeholder?: string;
   /** Where the keyboard goes when the list closes. */
   readonly returnFocus?: RefObject<HTMLElement | null> | undefined;
 }
 
 export function Select<Value extends string>(props: SelectProps<Value>) {
-  const {
-    label,
-    value,
-    options,
-    onChange,
-    variant = 'field',
-    icon,
-    disabled,
-    placeholder,
-    returnFocus,
-  } = props;
+  const { label, value, options, onChange, variant = 'field', icon, disabled, returnFocus } = props;
   const trigger = useRef<HTMLButtonElement>(null);
   const popup = useRef<HTMLDivElement>(null);
   return (
@@ -72,7 +61,7 @@ export function Select<Value extends string>(props: SelectProps<Value>) {
         }}
       >
         {options.find((option) => option.value === value)?.mark ?? icon}
-        <Base.Value className={styles.value} placeholder={placeholder} />
+        <Base.Value className={styles.value} />
         <Base.Icon className={styles.icon}>
           <ChevronsUpDown aria-hidden />
         </Base.Icon>
