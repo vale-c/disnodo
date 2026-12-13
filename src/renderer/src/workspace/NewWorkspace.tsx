@@ -19,7 +19,7 @@ import { AgentLogo } from '../ui/AgentLogo';
 import { AttachmentButton, AttachmentList, useDraftAttachments } from './DraftAttachments';
 import { DestinationPicker } from './Destination';
 import { usePalette } from '../theme';
-import type { Destination } from './destination';
+import type { Destination } from './destination-picker-model';
 import type { TaskPrefill } from './selection';
 import { TaskProjectPicker } from './TaskProjectPicker';
 import { Ambient } from './Ambient';

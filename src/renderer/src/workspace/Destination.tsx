@@ -2,7 +2,7 @@ import { Popover } from '@base-ui/react/popover';
 import { ChevronDown, GitBranch, GitBranchPlus, PanelsTopLeft, Plus } from 'lucide-react';
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import type { BranchInfo, WorkspaceId, WorkspaceInfo } from '@shared/workspace';
-import { ago, localName, pickerRows, type Destination, type Row } from './destination';
+import { ago, localName, pickerRows, type Destination, type Row } from './destination-picker-model';
 import styles from './Destination.module.css';
 
 interface DestinationPickerProps {
