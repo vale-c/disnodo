@@ -4,7 +4,7 @@ import type { CreateTerminalOptions, TerminalHost } from '../core/terminal/termi
 import { ipc } from '@shared/ipc';
 import type { TerminalSessionId, TerminalServer, TerminalSize } from '@shared/terminal';
 import type { WorkspaceId } from '@shared/workspace';
-import { agentIds, canResumeIn, type AgentId } from '@shared/agents';
+import { agentIds, canResume, type AgentId } from '@shared/agents';
 import { handoffLimit, hasHandoffSource, type HandoffSource } from '@shared/handoff';
 import { sessionListeners } from '../core/environment/listeners';
 import { WorkspaceError } from '../core/workspace/errors';
@@ -68,7 +68,6 @@ export function registerTerminalBridge(
   launch: TerminalLauncher,
   files: AttachmentBridge,
   readHandoff: (source: HandoffSource) => Promise<string | null>,
-  taskPath: (id: WorkspaceId) => string,
 ): TerminalBridge {
   const attachments = new Map<WebContents, Map<TerminalSessionId, StreamingAttachment>>();
 
@@ -172,8 +171,7 @@ export function registerTerminalBridge(
             !hasHandoffSource(source) ||
             source.workspaceId !== request.workspaceId ||
             request.agent === undefined ||
-            (request.agent === source.agent &&
-              (source.resumeFrom ?? source.cwd) === taskPath(request.workspaceId)) ||
+            request.agent === source.agent ||
             resume !== undefined ||
             request.install !== undefined ||
             !request.prompt?.trim() ||
@@ -193,7 +191,7 @@ export function registerTerminalBridge(
           before.status.kind === 'running' ||
           before.agent === undefined ||
           before.workspaceId !== request.workspaceId ||
-          !canResumeIn(before, taskPath(request.workspaceId))
+          !canResume(before)
         ) {
           throw new Error('That conversation cannot be reopened.');
         }

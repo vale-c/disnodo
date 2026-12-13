@@ -73,8 +73,6 @@ export interface TerminalSessionInfo {
   readonly name?: string | undefined;
   readonly agent?: AgentId;
   readonly resumeId?: string;
-  /** Original transcript directory, read from older kept sessions. */
-  readonly resumeFrom?: string;
   /** Kept until the session closes. */
   readonly endedDuring?: 'working' | 'blocked';
   readonly endedAt?: number;

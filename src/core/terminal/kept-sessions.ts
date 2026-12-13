@@ -1,6 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { z } from 'zod';
-import { canResume, isAgentId } from '@shared/agents';
+import { agentProvider, canResume, isAgentId } from '@shared/agents';
 import type { TerminalSessionId, TerminalSessionInfo, TerminalStatus } from '@shared/terminal';
 import type { WorkspaceId } from '@shared/workspace';
 import { finishedRecords, unfinishedAgentState } from './program-status';
@@ -85,7 +85,6 @@ const keptInfo = z
     name: z.string().exactOptional(),
     agent: z.string().exactOptional(),
     resumeId: z.string().max(200).exactOptional(),
-    resumeFrom: z.string().exactOptional(),
     endedDuring: z.enum(['working', 'blocked']).exactOptional(),
     endedAt: z.number().exactOptional(),
     programs: z.array(programRecord),
@@ -96,7 +95,8 @@ const keptInfo = z
       info.endedDuring !== undefined ||
       info.status.lastSeen !== undefined ||
       // Older records can consist solely of a conversation reference.
-      info.agent !== undefined,
+      (info.agent !== undefined &&
+        (!isAgentId(info.agent) || agentProvider(info.agent).resume !== undefined)),
     'leaves nothing',
   )
   // Keep the original row on disk. Only supported agents get launch and resume controls.

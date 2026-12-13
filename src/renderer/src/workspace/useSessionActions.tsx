@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { canResumeIn, type AgentId, type AgentInfo } from '@shared/agents';
+import { canResume, type AgentId, type AgentInfo } from '@shared/agents';
 import { hasHandoffSource } from '@shared/handoff';
 import type { CommandResult, CreateTerminalRequest } from '@shared/ipc';
 import type { TerminalSessionInfo } from '@shared/terminal';
@@ -34,10 +34,7 @@ export function useSessionActions({
   onOpenHandOff,
 }: SessionActionsOptions) {
   const [source, setSource] = useState<TerminalSessionInfo>();
-  const targets = (session: TerminalSessionInfo, owner: WorkspaceInfo) =>
-    agents.filter(
-      ({ id }) => id !== session.agent || (session.resumeFrom ?? session.cwd) !== owner.path,
-    );
+  const targets = (agent: AgentId) => agents.filter(({ id }) => id !== agent);
 
   const create = async (
     workspaceId: WorkspaceId,
@@ -62,7 +59,7 @@ export function useSessionActions({
   };
 
   const reopenOf = (session: TerminalSessionInfo) =>
-    workspace && session.status.kind !== 'running' && canResumeIn(session, workspace.path)
+    workspace && session.status.kind !== 'running' && canResume(session)
       ? () => {
           void startSession(workspace.id, { resume: session.id }).then((started) => {
             if (started) onFocus();
@@ -77,7 +74,7 @@ export function useSessionActions({
       !owner ||
       owner.archived ||
       owner.checkout.kind !== 'ready' ||
-      !targets(session, owner).length
+      !targets(session.agent).length
     ) {
       return [];
     }
@@ -93,12 +90,11 @@ export function useSessionActions({
     ];
   };
 
-  const owner = workspaces.find(({ id }) => id === source?.workspaceId);
-  const handoffDialog = hasHandoffSource(source) && owner && (
+  const handoffDialog = hasHandoffSource(source) && (
     <HandOff
       source={source.id}
       from={source.agent}
-      targets={targets(source, owner)}
+      targets={targets(source.agent)}
       onStart={async (agent, prompt) => {
         const result = await create(source.workspaceId, { agent, prompt, handoffFrom: source.id });
         if (result.ok) {

@@ -270,7 +270,7 @@ export interface CreateTerminalRequest {
   readonly prompt?: string | undefined;
   readonly attachmentIds?: AttachmentId[] | undefined;
   readonly attachmentDraftId?: string | undefined;
-  /** Starts a new conversation in the same task as this source. */
+  /** Starts a different agent in the same task as this source. */
   readonly handoffFrom?: TerminalSessionId | undefined;
   /** The new session replaces it. */
   readonly resume?: TerminalSessionId | undefined;
