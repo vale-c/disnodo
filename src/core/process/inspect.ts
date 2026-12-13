@@ -134,14 +134,16 @@ interface TableRow {
 /**
  * The live processes a terminal's shell `leader` started: its session, and the descendants that
  * left it, as agents' commands do. A program that daemonized out of both is not found. macOS `ps`
- * shows no session ids, so there the tree and its process groups stand in (untested).
+ * shows no session ids, so there the tree and its process groups stand in.
  */
 export function startedBy(leader: number): number[] {
   const table = procfs ? procfsTable() : psTable();
   const children = new Map<number, number[]>();
   for (const row of table) children.set(row.ppid, [...(children.get(row.ppid) ?? []), row.pid]);
   const found = new Set(
-    table.filter((row) => row.pid === leader || row.session === leader).map(({ pid }) => pid),
+    table
+      .filter((row) => row.pid === leader || (procfs ? row.session : row.group) === leader)
+      .map(({ pid }) => pid),
   );
   const queue = [...found];
   for (let pid = queue.pop(); pid !== undefined; pid = queue.pop()) {
