@@ -6,7 +6,6 @@ import type { CommandResult, NotificationTarget } from '@shared/ipc';
 import {
   commandForKey,
   isSlotCommand,
-  slotCommand,
   slotOfCommand,
   type AppCommandId,
   type CommandId,
@@ -25,13 +24,15 @@ import {
 import type { AgentId } from '@shared/agents';
 import styles from './App.module.css';
 import { useLive } from './live';
-import { platform, shortcutLabel } from './platform';
+import { platform } from './platform';
 import { useChangeSummaries, usePullRequests } from './changes/useChanges';
 import { panelTabs, type PanelTab, type RunView } from './run/dock';
 import { RunControl } from './run/RunControl';
 import { RunPane } from './run/RunPane';
 import { useDockPreferences } from './run/useDockPreferences';
-import { CommandPalette, type PaletteCommand } from './shell/CommandPalette';
+import { AppPalette } from './shell/AppPalette';
+import { navigationCommands, orderedPaletteCommands } from './shell/app-palette-commands';
+import type { PaletteCommand } from './shell/CommandPalette';
 import { Sidebar, type RowActions } from './shell/Sidebar';
 import { TerminalPane } from './shell/TerminalPane';
 import { useRename, type RenameTarget } from './shell/useRename';
@@ -60,7 +61,7 @@ import { PastSessionNote } from './workspace/PastSessionNote';
 import { noTrail, previousOf, trailTo } from './workspace/previous';
 import { refinementTask, themeTask } from './workspace/task-template';
 import { resolveSelection, type Selection } from './workspace/selection';
-import { slotOf, slotOrder } from './workspace/slots';
+import { slotOrder } from './workspace/slots';
 import { DeleteWorkspace } from './workspace/DeleteWorkspace';
 import { useAttending } from './workspace/useAttending';
 import { sessionArrivals, useAgentNotifications } from './workspace/notify';
@@ -115,6 +116,8 @@ export function App() {
   const [trail, setTrail] = useState(noTrail);
   const changeSummaries = useChangeSummaries();
   const [runSetupOpen, setRunSetupOpen] = useState(false);
+  const dockElement = useRef<HTMLDivElement>(null);
+  const [dockFocus, setDockFocus] = useState(0);
   const [focusAddress, setFocusAddress] = useState(false);
   const [inspectRequest, setInspectRequest] = useState(0);
   const clearFocusAddress = useCallback(() => {
@@ -174,6 +177,10 @@ export function App() {
   const showDockTab = (tab: PanelTab) => {
     if (workspace) updateDock(workspace.id, { open: true, tab });
   };
+  const focusDockTab = (tab: PanelTab) => {
+    showDockTab(tab);
+    setDockFocus((request) => request + 1);
+  };
   const showBrowser = (view: RunView, id = workspace?.id) => {
     if (id) updateDock(id, { open: true, tab: 'preview', view });
   };
@@ -195,6 +202,13 @@ export function App() {
     }
   }, [dockShown, laidOut, previewRef]);
 
+  useLayoutEffect(() => {
+    if (dockFocus)
+      dockElement.current
+        ?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')
+        ?.focus();
+  }, [dockFocus]);
+
   // Through state and an effect: the palette's actions are built during render, where
   // react-hooks/refs forbids reaching a panel handle.
   const [sidebarMove, setSidebarMove] = useState<{ action: 'toggle' | 'expand' }>();
@@ -215,9 +229,8 @@ export function App() {
     if (workspace) updateDock(workspace.id, { open: false, tab: dockTab });
     focusTerminal();
   };
-  const toggleDockTab = (tab: PanelTab) => {
-    if (dockTab === tab && dockShown) hideDock();
-    else showDockTab(tab);
+  const openPalette = () => {
+    run('palette.toggle');
   };
   const rowMenus = useRowMenu(focusTerminal);
   const renaming = useRename(focusTerminal);
@@ -328,6 +341,9 @@ export function App() {
   };
 
   const [addingProject, setAddingProject] = useState(false);
+  const closeAddProject = () => {
+    setAddingProject(false);
+  };
   const addProject = () => {
     setAddingProject(true);
   };
@@ -574,13 +590,14 @@ export function App() {
     }
   };
 
-  const commands: Record<AppCommandId, { title: string; offered: unknown; run: () => void }> = {
+  const commands = {
     'palette.toggle': {
       title: 'Command palette',
       offered: false,
       run: () => {
-        if (editorPick) setEditorPick(undefined);
-        else setPaletteOpen((open) => !open);
+        if (paletteOpen || editorPick)
+          document.querySelector<HTMLDialogElement>('dialog:modal')?.requestClose();
+        else setPaletteOpen(true);
       },
     },
     'workspace.new': {
@@ -631,7 +648,7 @@ export function App() {
       run: attending.next,
     },
     'sidebar.toggle': {
-      title: 'Toggle sidebar',
+      title: sidebarCollapsed ? 'Show sidebar' : 'Hide sidebar',
       offered: true,
       run: () => {
         moveSidebar('toggle');
@@ -639,12 +656,12 @@ export function App() {
       },
     },
     'preview.toggle': {
-      title: 'Toggle dock',
+      title: dockShown ? 'Hide dock' : 'Show dock',
       offered: hasDock,
       run: () => {
         if (!hasDock) return;
         if (dockShown) hideDock();
-        else showDockTab(dockTab);
+        else focusDockTab(dockTab);
       },
     },
     'preview.reload': {
@@ -674,7 +691,7 @@ export function App() {
       title: 'Show changes',
       offered: hasDock,
       run: () => {
-        if (hasDock) toggleDockTab('changes');
+        if (hasDock) focusDockTab('changes');
       },
     },
     'settings.open': {
@@ -685,13 +702,13 @@ export function App() {
       },
     },
     'agent.new': {
-      title: 'New agent',
-      offered: true,
+      title: defaultAgent ? `Start ${defaultAgent.name}` : 'New agent',
+      offered: usable && defaultAgent,
       run: () => {
         if (defaultAgent) void newSession(defaultAgent.id);
       },
     },
-  };
+  } satisfies Record<AppCommandId, { title: string; offered: unknown; run: () => void }>;
 
   const rowActions: RowActions = {
     project: (target) => [
@@ -738,24 +755,28 @@ export function App() {
   };
 
   const run = (command: CommandId) => {
-    if (handoffDialog || usageOpen) return;
     // A command leaves no menu open over what it changes, and no name half edited.
     rowMenus.dismiss();
     renaming.end('done');
-    if (command !== 'palette.toggle') setEditorPick(undefined);
     if (isSlotCommand(command)) {
       const slot = slotOfCommand(command);
       const target = slot && order[slot - 1];
       if (!target) return;
-      setPaletteOpen(false);
       visitWorkspace(target.id);
       return;
     }
-    if (command !== 'palette.toggle') setPaletteOpen(false);
     commands[command].run();
   };
 
-  const onCommand = useEffectEvent(run);
+  const onCommand = useEffectEvent((command: CommandId) => {
+    if (settingsOpen || usageOpen || addingProject || deleting || handoffDialog) return;
+    if ((paletteOpen || editorPick) && command !== 'palette.toggle') {
+      const dialog = document.querySelector<HTMLDialogElement>('dialog:modal');
+      dialog?.requestClose();
+      if (dialog?.open) return;
+    }
+    run(command);
+  });
   /** Ctrl+Shift+C reaches the terminal as before unless inspecting can start or stop. */
   const inspectKeyActs = useEffectEvent(
     () => Boolean(usable && preview?.target) || (preview?.inspect.kind ?? 'off') !== 'off',
@@ -783,7 +804,7 @@ export function App() {
         },
         platform,
       );
-      if (!command) return;
+      if (!command || event.isComposing) return;
       if (command === 'preview.inspect' && !inspectKeyActs()) return;
       // A terminal's selection is copied with the same chord outside macOS.
       if (
@@ -796,7 +817,7 @@ export function App() {
       }
       event.preventDefault();
       event.stopPropagation();
-      onCommand(command);
+      if (!event.repeat || command !== 'palette.toggle') onCommand(command);
     };
     window.addEventListener('keydown', onKeyDown, { capture: true });
     const stopNativeCommands = api.onCommand((command) => {
@@ -816,22 +837,28 @@ export function App() {
     when(enabled, { id: title, title, run });
 
   const paletteCommands: PaletteCommand[] = [
-    ...(Object.keys(commands) as AppCommandId[])
-      .filter((command) => commands[command].offered)
-      .map((command) => ({
-        id: command,
-        title: commands[command].title,
-        shortcut: shortcutLabel(command),
-        run: () => {
-          run(command);
-        },
-      })),
+    ...orderedPaletteCommands(
+      commands,
+      run,
+      navigationCommands(
+        order,
+        workspace,
+        projects,
+        multipleSessions ? workspaceSessions : [],
+        visitWorkspace,
+        selectSession,
+      ),
+    ),
     { id: 'usage.open', title: 'Usage', run: openUsage },
     ...contextual(startInBackground, selection.kind === 'new' && hasOtherWork, () => {
       setBackgroundRequest((request) => request + 1);
     }),
     ...agents.flatMap((agent) =>
-      contextual(`Start ${agent.name}`, usable, () => void newSession(agent.id)),
+      contextual(
+        `Start ${agent.name}`,
+        usable && agent !== defaultAgent,
+        () => void newSession(agent.id),
+      ),
     ),
     ...(workspace ? rowActions.workspace(workspace) : []).map(({ id, title, run: act }) => ({
       id: `workspace.${id}`,
@@ -845,10 +872,10 @@ export function App() {
       .filter(({ id }) => id === 'forget')
       .map(({ id, title, run: act }) => ({ id: `project.${id}`, title, run: act })),
     ...contextual('Show files', hasDock, () => {
-      toggleDockTab('files');
+      focusDockTab('files');
     }),
     ...contextual('Show browser', hasDock, () => {
-      toggleDockTab('preview');
+      focusDockTab('preview');
     }),
     ...contextual('Open an address in the browser', hasDock, () => {
       showBrowser('page');
@@ -865,55 +892,9 @@ export function App() {
       },
     ),
     { id: 'project.add', title: 'Add project', run: addProject },
-    ...order
-      .filter((candidate) => candidate.id !== workspace?.id)
-      .map((candidate) => {
-        const slot = slotOf(order, candidate.id);
-        return {
-          id: `workspace:${candidate.id}`,
-          title: `Task: ${candidate.name}`,
-          shortcut: slot && shortcutLabel(slotCommand(slot)),
-          run: () => {
-            selectWorkspace(candidate.id);
-          },
-        };
-      }),
-    ...(multipleSessions ? workspaceSessions : []).map((session) => ({
-      id: `terminal:${session.id}`,
-      title: `Terminal: ${session.title}`,
-      run: () => {
-        selectSession(session.id);
-      },
-    })),
   ];
 
-  const palette = (
-    <CommandPalette
-      open={paletteOpen}
-      commands={paletteCommands}
-      onClose={() => {
-        setPaletteOpen(false);
-      }}
-    />
-  );
-
-  const addDialog = (
-    <AddProject
-      open={addingProject}
-      onClose={() => {
-        setAddingProject(false);
-      }}
-      onAdded={added}
-    />
-  );
   const handoff = usageOpen && activeSession?.agent && handoffActions(activeSession)[0];
-  const usageDialog = (
-    <UsageDialog
-      open={usageOpen}
-      onOpenChange={setUsageOpen}
-      handoff={handoff ? { agent: activeSession.agent, run: handoff.run } : undefined}
-    />
-  );
 
   if (!catalog) return null;
   return (
@@ -965,9 +946,7 @@ export function App() {
               newWorkspace(null);
             }}
             onAddProject={addProject}
-            onOpenPalette={() => {
-              setPaletteOpen(true);
-            }}
+            onOpenPalette={openPalette}
             onOpenSettings={() => {
               setSettingsOpen(true);
             }}
@@ -985,6 +964,7 @@ export function App() {
             docket={attending.docket}
             onNext={attending.next}
             onFocusTerminal={focusTerminal}
+            onOpenPalette={openPalette}
             onOpenLink={(address) => void openLink(address)}
             sidebarCollapsed={sidebarCollapsed}
             previewCollapsed={Boolean(hasDock) && !dockShown}
@@ -1109,6 +1089,7 @@ export function App() {
           id="preview-panel"
           style={panelStyle}
           panelRef={previewRef}
+          elementRef={dockElement}
           inert={!dockShown}
           aria-hidden={!dockShown}
           defaultSize={0}
@@ -1160,7 +1141,15 @@ export function App() {
           )}
         </Panel>
       </Group>
-      {palette}
+      <AppPalette
+        open={paletteOpen}
+        onClose={() => {
+          setPaletteOpen(false);
+        }}
+        commands={paletteCommands}
+        appearance={settings.appearance}
+        onChange={changeSettings}
+      />
       <EditorPicker
         pick={editorPick}
         onChoose={(id, editor) => void openInEditor(id, editor)}
@@ -1169,8 +1158,12 @@ export function App() {
           if (editorPick) returnKeyboard(editorPick.returnFocus, focusTerminal);
         }}
       />
-      {addDialog}
-      {usageDialog}
+      <AddProject open={addingProject} onClose={closeAddProject} onAdded={added} />
+      <UsageDialog
+        open={usageOpen}
+        onOpenChange={setUsageOpen}
+        handoff={handoff ? { agent: activeSession.agent, run: handoff.run } : undefined}
+      />
       {handoffDialog}
       <SettingsDialog
         open={settingsOpen}
@@ -1180,7 +1173,7 @@ export function App() {
           if (next) {
             setThemeTemplate(next.refinement ? refinementTask(next.refinement) : themeTask);
             choose({ kind: 'new', projectId: null, themeRequest: true });
-          } else focusTerminal();
+          }
         }}
         settings={settings}
         onChange={changeSettings}

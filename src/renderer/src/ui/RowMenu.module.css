@@ -38,3 +38,9 @@
   background: var(--surface-selected);
   color: var(--text-primary);
 }
+
+.separator {
+  height: 1px;
+  margin: var(--space-1) var(--space-2);
+  background: var(--border-subtle);
+}

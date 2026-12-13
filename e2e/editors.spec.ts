@@ -176,7 +176,9 @@ test('a choice is contextual, survives restart, and can be changed from another 
 
     await restarted.keyboard.press(chords.palette);
     await restarted.getByRole('combobox').fill('use cursor as the editor');
-    await expect(restarted.getByText('No matching commands')).toBeVisible();
+    await expect(
+      restarted.getByRole('status').filter({ hasText: 'No matching tasks or commands' }),
+    ).toBeVisible();
     await restarted.keyboard.press('Escape');
 
     await rowOf(restarted, secondTask).click({ button: 'right' });

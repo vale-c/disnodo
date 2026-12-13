@@ -1,5 +1,7 @@
 # Themes
 
+Open **Search** and run **Change theme** to browse the built-in and installed themes for your current colour mode. Move through the results with the arrow keys to preview, press **Enter** to apply, or press **Escape** to keep your saved theme.
+
 Open **Settings → Appearance** and select a theme to preview it across the app. **Cancel preview**, Escape, or closing Settings restores your saved appearance. **Apply theme** keeps the preview. Switch independently between **System**, **Light**, and **Dark** using **Colour mode**.
 
 System uses your saved choice for the operating system’s current mode. You can try a theme from the opposite mode, then use **Use for Light** or **Use for Dark** to save that assignment. The app returns to the current mode when the preview ends.
