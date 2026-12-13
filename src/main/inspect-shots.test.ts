@@ -1,4 +1,13 @@
-import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  readdir,
+  realpath,
+  rm,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -22,7 +31,7 @@ describe('saveShot', () => {
   it('writes into a folder that ignores itself, inside the checkout', async () => {
     const checkout = await folder();
     const file = await saveShot(checkout, 'button', png);
-    expect(file.startsWith(join(checkout, '.disnodo', 'inspect'))).toBe(true);
+    expect(file.startsWith(join(await realpath(checkout), '.disnodo', 'inspect'))).toBe(true);
     expect(await readFile(join(checkout, '.disnodo', 'inspect', '.gitignore'), 'utf8')).toBe('*\n');
   });
 
