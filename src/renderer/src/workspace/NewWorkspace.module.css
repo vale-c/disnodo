@@ -32,6 +32,12 @@
   white-space: nowrap;
 }
 
+.hint {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+}
+
 .composer {
   display: flex;
   flex-direction: column;

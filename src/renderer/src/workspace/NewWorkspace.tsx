@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
 import {
   workspaceNameLimit,
   workspaceSlug,
@@ -8,6 +8,7 @@ import {
   type WorkspaceId,
   type WorkspaceInfo,
 } from '@shared/workspace';
+import { themeInstructions, themeRequestTitle } from '@shared/theme-prompt';
 import type { AttachmentId } from '@shared/attachments';
 import { isAgentId, type AgentId, type AgentInfo, type LaunchChoices } from '@shared/agents';
 import { Bot, Folder } from 'lucide-react';
@@ -31,6 +32,7 @@ export interface Task {
 
 interface NewWorkspaceProps {
   readonly project: ProjectInfo | undefined;
+  readonly themeRequest?: true | undefined;
   readonly projects: readonly ProjectInfo[];
   readonly onProjectChange: (id: ProjectId | null) => void;
   /** The project's own. */
@@ -61,10 +63,11 @@ interface Draft {
 }
 
 /** Unsent text per project, kept while the developer looks at other work. */
-const drafts = new Map<ProjectId | null, Draft>();
+const drafts = new Map<ProjectId | 'theme' | null, Draft>();
 
 export function NewWorkspace({
   project,
+  themeRequest,
   projects,
   onProjectChange,
   workspaces,
@@ -80,15 +83,23 @@ export function NewWorkspace({
   backgroundRequest,
 }: NewWorkspaceProps) {
   const projectId = project?.id ?? null;
-  const [draft, setDraft] = useState(() => drafts.get(projectId) ?? { prompt: '', manualName: '' });
+  const draftKey = themeRequest ? 'theme' : projectId;
+  const [draft, setDraft] = useState(
+    () =>
+      drafts.get(draftKey) ?? {
+        prompt: themeRequest ? `${themeRequestTitle}\n\n` : '',
+        manualName: '',
+      },
+  );
   const saveDraft = (next: Draft) => {
-    drafts.set(projectId, next);
+    drafts.set(draftKey, next);
     setDraft(next);
     setError(undefined);
   };
-  const attachments = useDraftAttachments(projectId);
+  const attachments = useDraftAttachments(projectId, draftKey);
   const [picked, setAgent] = useState<AgentId | null>();
   const agent = picked === undefined ? (defaultAgent ?? null) : picked;
+  const promptLimit = 32_000 - (themeRequest ? themeInstructions.length + 2 : 0);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string>();
   const [ownName, setOwnName] = useState('');
@@ -96,6 +107,10 @@ export function NewWorkspace({
   const [branches, setBranches] = useState<readonly BranchInfo[] | 'reading'>('reading');
   const nameField = useRef<HTMLTextAreaElement>(null);
   const form = useRef<HTMLFormElement>(null);
+  useLayoutEffect(() => {
+    const field = nameField.current;
+    if (themeRequest && field) field.setSelectionRange(field.value.length, field.value.length);
+  }, [themeRequest]);
   const { appearance } = usePalette();
   const mounted = useRef(true);
   useEffect(() => {
@@ -126,6 +141,7 @@ export function NewWorkspace({
   const madeUp = workspaceSlug(name);
   const ownBranch = destination.kind === 'new' ? destination.branch : undefined;
   const ready =
+    (!themeRequest || agent !== null) &&
     name !== '' &&
     (projectId === null || madeUp !== '' || destination.kind === 'existing' || ownBranch);
   const chosenAgent = agents.find((option) => option.id === agent);
@@ -148,9 +164,10 @@ export function NewWorkspace({
           return;
         }
       }
+      const taskPrompt = themeRequest ? `${prompt}\n\n${themeInstructions}` : prompt;
       const task =
         agent && (prompt || ids.length > 0)
-          ? { agent, prompt: prompt || undefined, attachmentIds: ids.length ? ids : undefined }
+          ? { agent, prompt: taskPrompt || undefined, attachmentIds: ids.length ? ids : undefined }
           : undefined;
       const creating = window.disnodo.workspaces.create(projectId, {
         name,
@@ -168,10 +185,10 @@ export function NewWorkspace({
         const launched = onCreated(result.value, mounted.current, task);
         const sent = ids.length === 0 || (await launched);
         if (ids.length > 0) attachments.finish(sent);
-        if (sent && drafts.get(projectId) === draft) {
+        if (sent && drafts.get(draftKey) === draft) {
           const remaining = agent ? { ...draft, prompt: '' } : { ...draft, manualName: '' };
-          if (remaining.prompt || remaining.manualName) drafts.set(projectId, remaining);
-          else drafts.delete(projectId);
+          if (remaining.prompt || remaining.manualName) drafts.set(draftKey, remaining);
+          else drafts.delete(draftKey);
         }
       } else {
         if (ids.length > 0) attachments.finish(false);
@@ -240,8 +257,8 @@ export function NewWorkspace({
         }}
       >
         <header className={styles.context}>
-          <h1 className={styles.title}>New task</h1>
-          {projects.length > 0 ? (
+          <h1 className={styles.title}>{themeRequest ? 'Design a theme' : 'New task'}</h1>
+          {!themeRequest && projects.length > 0 ? (
             <Select
               label="Project"
               variant="chip"
@@ -258,6 +275,12 @@ export function NewWorkspace({
             <span className={styles.project}>No project</span>
           )}
         </header>
+        {themeRequest && (
+          <p id="theme-task-hint" className={styles.hint}>
+            Add the colours or mood you want. Disnodo tells the agent how to save a theme you can
+            import from Appearance.
+          </p>
+        )}
         <div
           className={styles.composer}
           onPaste={(event) => {
@@ -278,10 +301,11 @@ export function NewWorkspace({
             ref={nameField}
             className={styles.input}
             aria-label={agent ? 'Prompt' : 'Task name'}
+            aria-describedby={themeRequest ? 'theme-task-hint' : undefined}
             placeholder={agent ? 'Describe the task' : 'Task name'}
             value={agent ? draft.prompt : draft.manualName}
             rows={agent ? 3 : 1}
-            maxLength={agent ? 32_000 : workspaceNameLimit}
+            maxLength={agent ? promptLimit : workspaceNameLimit}
             spellCheck={agent !== null}
             autoComplete="off"
             autoFocus
@@ -327,7 +351,15 @@ export function NewWorkspace({
                 value={agent ?? 'none'}
                 options={[
                   ...agentOptions,
-                  { value: 'none', label: 'Choose an agent later', short: 'Choose later' },
+                  ...(!themeRequest
+                    ? [
+                        {
+                          value: 'none' as const,
+                          label: 'Choose an agent later',
+                          short: 'Choose later',
+                        },
+                      ]
+                    : []),
                 ]}
                 returnFocus={nameField}
                 onChange={(id) => {

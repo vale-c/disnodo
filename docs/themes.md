@@ -5,7 +5,8 @@ Open **Settings → Appearance** to browse the built-in themes and your local li
 ## Import, create and share
 
 - **Import** opens a file picker and a place to paste JSON. Choose a self-contained VS Code colour-theme file, usually a `*-color-theme.json` file in the extension's source.
-- **Create** gives you a small starter theme to edit. Use **Copy prompt for an agent** to ask an agent to make a theme in this format, then paste its result or import its file. Preview the result and use **Edit theme JSON** to iterate.
+- **Ask an agent** opens a new task in a separate folder with an editable theme request. Pick an agent, add the style you want and click **Start task**. When the agent gives you the path to its JSON file, come back to **Import** and choose it.
+- **Create** opens a starter JSON file for hand editing. **Copy agent prompt** copies the same request for use in another conversation. Preview the JSON and use **Edit theme JSON** to iterate.
 - **Add & apply** saves and switches to the previewed theme. If it belongs to the other colour mode, Disnodo switches to that mode so you can see it immediately. **Add only** keeps it in the library for later.
 - Select an imported theme and click **Export theme JSON** to save a portable copy. **Remove theme** removes the library entry and restores the Disnodo default for any mode that used it. Your original file is untouched.
 

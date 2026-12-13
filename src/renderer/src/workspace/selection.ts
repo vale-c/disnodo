@@ -3,7 +3,7 @@ import { slotOrder } from './slots';
 
 export type Selection =
   | { readonly kind: 'workspace'; readonly id: WorkspaceId }
-  | { readonly kind: 'new'; readonly projectId: ProjectId | null };
+  | { readonly kind: 'new'; readonly projectId: ProjectId | null; readonly themeRequest?: true };
 
 export function resolveSelection(
   chosen: Selection | undefined,
