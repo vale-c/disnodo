@@ -73,6 +73,7 @@ test('browse themes in the existing palette and restore or apply the preview', a
     const preview = page.locator('html[data-theme-preview]');
     const appearance = () =>
       page.evaluate(async () => (await window.disnodo.settings.get()).appearance);
+    await page.emulateMedia({ colorScheme: 'light' });
     const before = await appearance();
     const background = () =>
       page
@@ -99,13 +100,13 @@ test('browse themes in the existing palette and restore or apply the preview', a
 
     await search.click();
     await changeTheme();
-    await themePicker.getByRole('combobox').fill('rose pine');
-    await expect(themePicker.getByRole('option', { selected: true })).toHaveText('Rosé Pine');
+    await themePicker.getByRole('combobox').fill('flexoki');
+    await expect(themePicker.getByRole('option', { selected: true })).toHaveText('Flexoki');
     await page.keyboard.press('Enter');
     await expect(themePicker).toBeHidden();
     await expect(preview).toHaveCount(0);
     const after = await appearance();
-    expect([after.lightTheme, after.darkTheme]).toContain('rose-pine');
+    expect([after.lightTheme, after.darkTheme]).toContain('flexoki');
 
     const settings = page.getByRole('button', { name: 'Settings', exact: true });
     await settings.click();
