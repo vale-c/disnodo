@@ -20,7 +20,7 @@ import styles from './SettingsDialog.module.css';
 
 interface SettingsDialogProps {
   readonly open: boolean;
-  readonly onClose: () => void;
+  readonly onClose: (next?: 'theme') => void;
   readonly settings: Settings;
   readonly onChange: (change: SettingsChange) => Promise<string | undefined>;
   readonly agents: readonly AgentInfo[];
@@ -33,6 +33,7 @@ const themeNames: Record<Theme, string> = { system: 'System', light: 'Light', da
 
 export function SettingsDialog(props: SettingsDialogProps) {
   const { settings, agents } = props;
+  const askingAgent = useRef(false);
   const defaultAgent = settings.agent ?? agents[0]?.id ?? null;
   return (
     <Dialog.Root
@@ -43,7 +44,14 @@ export function SettingsDialog(props: SettingsDialogProps) {
     >
       <Dialog.Portal>
         <Dialog.Backdrop className={styles.backdrop} />
-        <Dialog.Popup className={styles.popup}>
+        <Dialog.Popup
+          className={styles.popup}
+          finalFocus={() => {
+            const restore = !askingAgent.current;
+            askingAgent.current = false;
+            return restore;
+          }}
+        >
           <header className={styles.header}>
             <Dialog.Title className={styles.title}>Settings</Dialog.Title>
             <Dialog.Close
@@ -67,7 +75,18 @@ export function SettingsDialog(props: SettingsDialogProps) {
                   onChange={(theme) => void props.onChange({ theme })}
                 />
               </Row>
-              <ThemePicker appearance={settings.appearance} onChange={props.onChange} />
+              <ThemePicker
+                appearance={settings.appearance}
+                onChange={props.onChange}
+                onAskAgent={
+                  agents.length
+                    ? () => {
+                        askingAgent.current = true;
+                        props.onClose('theme');
+                      }
+                    : undefined
+                }
+              />
               <AppearanceRows
                 appearance={settings.appearance}
                 onChange={(appearance) => void props.onChange({ appearance })}

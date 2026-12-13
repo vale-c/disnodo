@@ -1,4 +1,4 @@
-import { Check, Download, FileUp, Pencil, Plus, Trash2 } from 'lucide-react';
+import { Bot, Check, Download, FileUp, Pencil, Plus, Trash2 } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
 import type { Appearance } from '@shared/appearance';
 import type { SettingsChange } from '@shared/ipc';
@@ -29,8 +29,10 @@ function exportTheme(file: ThemeFile) {
 export function ThemePicker({
   appearance,
   onChange,
+  onAskAgent,
 }: {
   readonly appearance: Appearance;
+  readonly onAskAgent?: (() => void) | undefined;
   readonly onChange: (change: SettingsChange) => Promise<string | undefined>;
 }) {
   const scheme = useColorScheme();
@@ -126,6 +128,17 @@ export function ThemePicker({
       <div className={styles.toolbar}>
         <h4>Colour theme</h4>
         <div className={styles.tools}>
+          <Button
+            disabled={busy || !onAskAgent}
+            title={
+              onAskAgent
+                ? 'Open a new task with a theme request'
+                : 'Install an agent to use this option'
+            }
+            onClick={onAskAgent}
+          >
+            <Bot /> Ask an agent
+          </Button>
           <Button
             variant="quiet"
             disabled={busy}

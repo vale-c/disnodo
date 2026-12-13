@@ -1,7 +1,6 @@
 import { backgroundTaskNotice } from './workspace/background-task-notice';
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
 import { Group, Panel, Separator, useDefaultLayout, usePanelRef } from 'react-resizable-panels';
-import type { PanelImperativeHandle } from 'react-resizable-panels';
 import type { EditorId } from '@shared/editor';
 import type { CommandResult, NotificationTarget } from '@shared/ipc';
 import {
@@ -90,15 +89,6 @@ type SessionMap = Partial<Record<WorkspaceId, TerminalSessionId>>;
 /** Panes scroll themselves; a panel scrollbar would steal space from the terminal. */
 const panelStyle = { overflow: 'hidden', position: 'relative' } as const;
 const dockSize = '42%';
-
-function movePanel(
-  panel: PanelImperativeHandle | null,
-  action: 'toggle' | 'expand' | 'collapse',
-): void {
-  if (!panel) return;
-  if (action === 'expand' || (action === 'toggle' && panel.isCollapsed())) panel.expand();
-  else panel.collapse();
-}
 
 const when = <const T,>(condition: unknown, item: T): T[] => (condition ? [item] : []);
 
@@ -234,7 +224,10 @@ export function App() {
   // react-hooks/refs forbids reaching a panel handle.
   const [sidebarMove, setSidebarMove] = useState<{ action: 'toggle' | 'expand' }>();
   useEffect(() => {
-    if (sidebarMove) movePanel(sidebarRef.current, sidebarMove.action);
+    const panel = sidebarRef.current;
+    if (!sidebarMove || !panel) return;
+    if (sidebarMove.action === 'expand' || panel.isCollapsed()) panel.expand();
+    else panel.collapse();
   }, [sidebarMove, sidebarRef]);
   const moveSidebar = (action: 'toggle' | 'expand') => {
     setSidebarMove({ action });
@@ -1077,7 +1070,8 @@ export function App() {
               </PastSessionNote>
             ) : selection.kind === 'new' ? (
               <NewWorkspace
-                key={selection.projectId ?? 'none'}
+                key={selection.themeRequest ? 'theme' : (selection.projectId ?? 'none')}
+                themeRequest={selection.themeRequest}
                 project={project}
                 projects={projects}
                 onProjectChange={newWorkspace}
@@ -1091,7 +1085,7 @@ export function App() {
                 onAbandonedFailure={creationFailed}
                 onBackground={hasOtherWork ? leaveForm : undefined}
                 backgroundRequest={backgroundRequest}
-                onCancel={hasOtherWork ? leaveForm : undefined}
+                onCancel={hasOtherWork || selection.themeRequest ? leaveForm : undefined}
               />
             ) : (
               workspace && (
@@ -1205,9 +1199,10 @@ export function App() {
       {handoffDialog}
       <SettingsDialog
         open={settingsOpen}
-        onClose={() => {
+        onClose={(next) => {
           setSettingsOpen(false);
-          focusTerminal();
+          if (next === 'theme') choose({ kind: 'new', projectId: null, themeRequest: true });
+          else focusTerminal();
         }}
         settings={settings}
         onChange={changeSettings}
