@@ -110,21 +110,6 @@ export function registerWorkspaceBridge(router: IpcRouter, options: WorkspaceBri
   router.handle(ipc.workspaces.create, schemas.newWorkspace, ([projectId, request]) =>
     attempt(() => manager.createWorkspace(projectId, request)),
   );
-  router.handle(ipc.workspaces.moveToProject, schemas.moveToProject, ([id, projectId]) =>
-    attempt(() =>
-      manager.moveToProject(id, projectId, async () => {
-        const ended = await Promise.all(
-          terminals
-            .list()
-            .filter((session) => session.workspaceId === id && terminals.get(session.id))
-            .map((session) => terminalBridge.endKeeping(session.id, { keepAgent: true })),
-        );
-        if (ended.includes(false) || !(await terminals.waitForWorkspaceTerminals(id))) {
-          throw new WorkspaceError('A program in the task’s terminals did not end.');
-        }
-      }),
-    ),
-  );
   router.handle(ipc.workspaces.branches, schemas.project, ([id]) =>
     attempt(() => manager.branches(id)),
   );

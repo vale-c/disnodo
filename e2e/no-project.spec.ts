@@ -2,6 +2,7 @@ import { appendFile, glob, readFile, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { createAgentShim } from './agent-shim';
+import { chords } from './keys';
 import { answerConfirmations, quitApp, sameState } from './launch';
 import { listSessions, rowOf, runFromPalette, waitForTerminal } from './ui';
 import { addProject, choose, createRepo } from './workspace';
@@ -84,9 +85,16 @@ test('a task without a project starts, resumes and hands off in the same folder'
     await expect(second.window.getByRole('form', { name: 'New task' })).not.toContainText(
       'New branch',
     );
+    await rowOf(second.window, title).click();
+    await second.window.keyboard.press(chords.palette);
+    const palette = second.window.getByRole('dialog', { name: 'Command palette' });
+    await palette.getByRole('combobox').fill('Move to project');
+    await expect(palette.getByRole('option', { name: 'Move to project' })).toHaveCount(0);
+    await second.window.keyboard.press('Escape');
     await rowOf(second.window, title).click({ button: 'right' });
     const menu = second.window.getByRole('menu');
     await expect(menu.getByRole('menuitem', { name: 'Copy branch name' })).toHaveCount(0);
+    await expect(menu.getByRole('menuitem', { name: 'Move to project' })).toHaveCount(0);
     await answerConfirmations(second.app, 0);
     await menu.getByRole('menuitem', { name: 'Forget task' }).click();
     await expect(rowOf(second.window, title)).toHaveCount(0);

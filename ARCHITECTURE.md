@@ -10,7 +10,7 @@ Disnodo uses Electron, React, strict TypeScript, Vite and pnpm. xterm.js and nod
 - `src/main` owns windows, preview views and platform facilities. Its IPC handlers stay thin.
 - `src/core` owns projects, workspaces, ports, processes, sessions and durable state. It never imports Electron or React.
 
-The code calls a task a workspace. A stable workspace ID identifies a working directory and its sessions. The workspace may belong to a project.
+The code calls a task a workspace. A stable workspace ID identifies a working directory and its sessions. The task's working directory and project membership are fixed at creation.
 
 ## Invariants
 
@@ -26,8 +26,6 @@ These rules never bend. A change to one needs a test at a real boundary that fai
 Creating a project workspace claims the folder and branch atomically and adds the worktree. If the project has an approved recipe, Disnodo copies the recipe’s untracked files, runs setup and starts the service. A failed creation removes only what it can prove that it made.
 
 A workspace without a project starts in an empty directory under `tasks/<workspace-id>` in Electron’s user-data folder. Disnodo creates it with owner-only permissions on POSIX and refuses to launch there if it has been replaced by a symlink. The same agent permissions apply in either kind of task. Archive and restore keep the directory. Forget removes the task and its saved sessions from Disnodo and leaves the directory and its files on disk.
-
-**Move to project** gives a standalone task an existing project's worktree and keeps its ID, name and session records. Git creates a fresh branch from the main checkout's current commit. Disnodo checks for file conflicts, waits for managed terminals to end, then copies the files without replacing project files. Embedded Git repositories, symbolic links and special files are refused. The catalog changes only after the copy succeeds. The original directory stays on disk, and the project's recipe can be run separately. If cleanup would remove changes, Disnodo gives the path of the new checkout for recovery.
 
 Each service gets a block of 10 ports, with `PORT` first. A hash of the workspace's ID picks the first block to try. Run walks upward from there and wraps around, skipping blocks that another service of this app holds or that have a port in use. Stop releases the block after the process group ends. Run after an exit cleans up the old group and chooses a block again. A probe cannot reserve a port.
 
@@ -77,7 +75,7 @@ The new-task composer and agent terminal use the same local attachment preparati
 
 **Hand off to…** reads saved messages from the selected Claude Code, Codex, or Grok Build session by its provider ID. The developer can edit the excerpt before sending it as the first prompt of a new agent session in the same task and worktree.
 
-After moving a task, Codex reopens the same conversation with an explicit working directory. Claude Code and Grok Build use the original folder's saved messages for a handoff, which can start a new conversation with the same provider. Antigravity keeps its stopped session record, and Disnodo currently has no Antigravity transcript reader.
+Older conversations saved in a different directory stay listed under their task. For providers with a transcript reader, a handoff reads the saved messages from that directory and can start a new conversation with the same provider in the task's worktree.
 
 An agent reopens only when it can resume exactly one conversation by ID and fails visibly if that conversation is gone. Claude Code and Grok Build start under an ID that Disnodo gives them. Codex takes no ID at start, so Disnodo reads the ID back from Codex's session files once the conversation begins. Antigravity currently has launch support. Saved sessions from removed providers remain visible as stopped records with their titles and results. Their original rows, preferences and provider-owned transcripts stay on disk.
 

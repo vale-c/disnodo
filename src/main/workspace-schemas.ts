@@ -27,7 +27,6 @@ export const schemas = {
   create: z.tuple([z.string().min(1).max(100)]),
   rename: z.tuple([workspaceId, z.string().max(workspaceNameLimit)]),
   move: z.tuple([workspaceId, z.enum(['start', 'end'])]),
-  moveToProject: z.tuple([workspaceId, projectId]),
   openInEditor: z.tuple([workspaceId, editor]),
   newWorkspace: z.tuple([
     projectId.nullable(),

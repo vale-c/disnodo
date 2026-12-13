@@ -42,7 +42,6 @@ export interface LaunchSpec {
   readonly name?: string | undefined;
   readonly agent?: AgentId | undefined;
   readonly resumeId?: string | undefined;
-  readonly resumeFrom?: string | undefined;
   /** A reopened session keeps its place and the name it was given. */
   readonly createdAt?: number | undefined;
   readonly givenName?: string | undefined;
@@ -166,7 +165,6 @@ export class TerminalSession {
       ...(this.#givenName !== undefined && { name: this.#givenName }),
       ...(spec.agent !== undefined && { agent: spec.agent }),
       ...(spec.resumeId !== undefined && { resumeId: spec.resumeId }),
-      ...(spec.resumeFrom !== undefined && { resumeFrom: spec.resumeFrom }),
       programs: [],
     };
     // A command the new shell `exec`s later could end with the launch arguments again.
@@ -373,10 +371,7 @@ export class TerminalSession {
    * Hangs up the shell and ends everything it started, even after the shell itself exited; by force
    * after `graceMs`. False when something outlived even that, such as a process run as root.
    */
-  async end(
-    graceMs: number,
-    trackRemaining?: (stillRunning: () => boolean) => void,
-  ): Promise<boolean> {
+  async end(graceMs: number): Promise<boolean> {
     const ending = new Set<number>();
     // Before the hangup: an agent that dies orphans the commands it ran in sessions of their own.
     const terminate = () => {
@@ -401,8 +396,6 @@ export class TerminalSession {
       signalJobs([...ending], 'SIGKILL');
       await Promise.race([this.#ended, delay(1_000, undefined, { ref: false })]);
     }
-    if (this.#running()) ending.add(this.#pty.pid);
-    if (left()) trackRemaining?.(() => stillLive([...ending]).length > 0);
     this.dispose();
     return !left();
   }

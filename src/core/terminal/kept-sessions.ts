@@ -10,17 +10,13 @@ export type PastSessionInfo = TerminalSessionInfo & {
 };
 
 /** `lastSeen` is only for an agent still unfinished, which Disnodo has not seen end. */
-export function remainsOf(
-  info: TerminalSessionInfo,
-  { keepAgent = false } = {},
-): PastSessionInfo | undefined {
+export function remainsOf(info: TerminalSessionInfo): PastSessionInfo | undefined {
   const programs = finishedRecords(info.programs);
   const lastSeen = info.endedDuring === undefined ? unfinishedAgentState(info.programs) : undefined;
   if (
     programs.length === 0 &&
     info.endedDuring === undefined &&
     lastSeen === undefined &&
-    !(keepAgent && info.agent !== undefined) &&
     !canResume(info)
   ) {
     return undefined;
@@ -37,7 +33,6 @@ export function remainsOf(
     ...(info.name !== undefined && { name: info.name }),
     ...(info.agent !== undefined && { agent: info.agent }),
     ...(info.resumeId !== undefined && { resumeId: info.resumeId }),
-    ...(info.resumeFrom !== undefined && { resumeFrom: info.resumeFrom }),
     ...(info.endedDuring !== undefined && { endedDuring: info.endedDuring }),
     ...(info.endedAt !== undefined && { endedAt: info.endedAt }),
     programs,
@@ -51,7 +46,6 @@ export function remainsSignature(left: PastSessionInfo): string {
     left.endedAt,
     left.status.lastSeen,
     left.resumeId,
-    left.resumeFrom,
     left.name,
   ]);
 }

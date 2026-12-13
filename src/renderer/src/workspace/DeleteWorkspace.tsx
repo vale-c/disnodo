@@ -6,12 +6,11 @@ import styles from './DeleteWorkspace.module.css';
 
 interface DeleteWorkspaceProps {
   readonly target: { readonly workspace: WorkspaceInfo; readonly removal: Removal } | null;
-  /** `discard` fingerprints the changes the user agreed to lose. */
-  readonly onDelete: (workspace: WorkspaceInfo, discard: string | null) => Promise<void>;
+  readonly onDone: (notice: { tone: 'done' | 'failure'; text: string }) => void;
   readonly onClose: () => void;
 }
 
-export function DeleteWorkspace({ target, onDelete, onClose }: DeleteWorkspaceProps) {
+export function DeleteWorkspace({ target, onDone, onClose }: DeleteWorkspaceProps) {
   const [busy, setBusy] = useState(false);
   const workspace = target?.workspace;
   const removal = target?.removal;
@@ -23,7 +22,14 @@ export function DeleteWorkspace({ target, onDelete, onClose }: DeleteWorkspacePr
     if (!workspace || locked) return;
     setBusy(true);
     try {
-      await onDelete(workspace, changes.length > 0 ? (removal?.fingerprint ?? null) : null);
+      const discard = changes.length > 0 ? (removal?.fingerprint ?? null) : null;
+      const result = await window.disnodo.workspaces.delete(workspace.id, discard);
+      onClose();
+      onDone(
+        result.ok
+          ? { tone: 'done', text: `Deleted ${workspace.name}. Its branch stays.` }
+          : { tone: 'failure', text: result.error },
+      );
     } finally {
       setBusy(false);
     }

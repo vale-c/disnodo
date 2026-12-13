@@ -35,7 +35,9 @@ export function useSessionActions({
 }: SessionActionsOptions) {
   const [source, setSource] = useState<TerminalSessionInfo>();
   const targets = (session: TerminalSessionInfo, owner: WorkspaceInfo) =>
-    agents.filter(({ id }) => id !== session.agent || session.cwd !== owner.path);
+    agents.filter(
+      ({ id }) => id !== session.agent || (session.resumeFrom ?? session.cwd) !== owner.path,
+    );
 
   const create = async (
     workspaceId: WorkspaceId,

@@ -197,9 +197,6 @@ export const ipc = {
     rename: invoke<[id: WorkspaceId, name: string], CommandResult>('workspace:rename'),
     retitle: invoke<[id: WorkspaceId, title: string], CommandResult>('workspace:retitle'),
     move: invoke<[id: WorkspaceId, towards: 'start' | 'end'], CommandResult>('workspace:move'),
-    moveToProject: invoke<[id: WorkspaceId, projectId: ProjectId], CommandResult>(
-      'workspace:move-to-project',
-    ),
     reveal: invoke<[id: WorkspaceId], CommandResult>('workspace:reveal'),
     openPage: invoke<[id: WorkspaceId], CommandResult>('workspace:open-page'),
     /** A successful launch remembers the editor. */
@@ -273,7 +270,7 @@ export interface CreateTerminalRequest {
   readonly prompt?: string | undefined;
   readonly attachmentIds?: AttachmentId[] | undefined;
   readonly attachmentDraftId?: string | undefined;
-  /** Starts a different agent in the same task as this source. */
+  /** Starts a new conversation in the same task as this source. */
   readonly handoffFrom?: TerminalSessionId | undefined;
   /** The new session replaces it. */
   readonly resume?: TerminalSessionId | undefined;
