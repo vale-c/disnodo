@@ -24,6 +24,8 @@ On Linux, [`scripts/install.sh`](scripts/install.sh) builds the latest `master` 
 
 Use a local repository for a project task, or choose **No project** to start in an empty folder. Disnodo launches Claude Code, Codex, Antigravity and Grok Build through their installed CLIs. You can also use the task terminal with your own tools.
 
+In **Settings → Appearance**, preview and import VS Code colour themes or create your own. See the [theme format and sharing guide](docs/themes.md).
+
 ## Contribute
 
 Run `pnpm check` for types, lint, formatting and unit tests, and `pnpm test:e2e` for Electron tests. Regenerate the hero on Linux with `pnpm screenshots`.

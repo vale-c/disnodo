@@ -1,7 +1,10 @@
 import type { Appearance } from './appearance';
+import { readableColour } from './theme-colour';
+import type { ColourScheme, InstalledTheme, TokenRule } from './theme-file';
+import { resolveTheme, type SyntaxColours, type TerminalColours } from './resolve-theme';
 
 export interface Palette {
-  /** The terminal's background, which the panels float over. */
+  /** Work area and editor background. */
   readonly bg: string;
   readonly surface: string;
   readonly fg: string;
@@ -18,8 +21,11 @@ export interface Palette {
   readonly magenta: string;
   readonly cyan: string;
   readonly orange: string;
-  /** A bundled Shiki theme. */
+  /** A bundled or imported Shiki theme name. */
   readonly syntax: string;
+  readonly syntaxColours?: SyntaxColours;
+  readonly tokenColors?: readonly TokenRule[];
+  readonly terminal?: TerminalColours;
 }
 
 export interface ThemeFamily {
@@ -222,8 +228,6 @@ export const themeFamilies = [
   },
 ] as const satisfies readonly ThemeFamily[];
 
-export type ThemeFamilyId = (typeof themeFamilies)[number]['id'];
-
 export const accentNames = [
   'theme',
   'red',
@@ -239,13 +243,37 @@ export type AccentName = (typeof accentNames)[number];
 export const densities = ['compact', 'cozy'] as const;
 export type Density = (typeof densities)[number];
 
-export function themeFamily(id: string): ThemeFamily {
-  return themeFamilies.find((family) => family.id === id) ?? themeFamilies[0];
+export function themeIdFor(appearance: Appearance, scheme: ColourScheme): string {
+  return scheme === 'light' ? appearance.lightTheme : appearance.darkTheme;
 }
 
-export function paletteFor(appearance: Appearance, scheme: 'light' | 'dark'): Palette {
-  const palette = themeFamily(appearance.family)[scheme];
-  return appearance.accent === 'theme'
-    ? palette
-    : { ...palette, accent: palette[appearance.accent] };
+const resolvedThemes = new WeakMap<InstalledTheme['file'], Palette>();
+
+export function themePalette(
+  id: string,
+  scheme: ColourScheme,
+  library: readonly InstalledTheme[],
+): Palette {
+  const builtIn = themeFamilies.find((family) => family.id === id);
+  if (builtIn) return builtIn[scheme];
+  const theme = library.find((item) => item.id === id && item.file.type === scheme);
+  const fallback = themeFamilies[0][scheme];
+  if (!theme) return fallback;
+  const cached = resolvedThemes.get(theme.file);
+  if (cached) return cached;
+  const palette = resolveTheme(theme.file, fallback, theme.id);
+  resolvedThemes.set(theme.file, palette);
+  return palette;
+}
+
+export function withAccent(palette: Palette, accent: AccentName): Palette {
+  if (accent === 'theme') return palette;
+  return { ...palette, accent: readableColour(palette[accent], [palette.bg, palette.surface], 3) };
+}
+
+export function paletteFor(appearance: Appearance, scheme: ColourScheme): Palette {
+  return withAccent(
+    themePalette(themeIdFor(appearance, scheme), scheme, appearance.themeLibrary),
+    appearance.accent,
+  );
 }

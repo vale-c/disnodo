@@ -25,22 +25,28 @@ import { tags as t } from '@lezer/highlight';
 const highlight = HighlightStyle.define([
   {
     tag: [t.keyword, t.modifier, t.controlKeyword, t.operatorKeyword],
-    color: 'var(--palette-magenta)',
+    color: 'var(--syntax-keyword, var(--palette-magenta))',
   },
-  { tag: [t.string, t.special(t.string), t.character], color: 'var(--palette-green)' },
-  { tag: [t.number, t.bool, t.null, t.atom, t.unit], color: 'var(--palette-orange)' },
-  { tag: [t.regexp, t.escape, t.url], color: 'var(--palette-cyan)' },
-  { tag: t.comment, color: 'var(--text-faint)', fontStyle: 'italic' },
+  {
+    tag: [t.string, t.special(t.string), t.character],
+    color: 'var(--syntax-string, var(--palette-green))',
+  },
+  {
+    tag: [t.number, t.bool, t.null, t.atom, t.unit],
+    color: 'var(--syntax-constant, var(--palette-orange))',
+  },
+  { tag: [t.regexp, t.escape, t.url], color: 'var(--syntax-escape, var(--palette-cyan))' },
+  { tag: t.comment, color: 'var(--syntax-comment, var(--text-faint))', fontStyle: 'italic' },
   {
     tag: [t.function(t.variableName), t.function(t.propertyName), t.macroName],
-    color: 'var(--palette-blue)',
+    color: 'var(--syntax-function, var(--palette-blue))',
   },
   {
     tag: [t.typeName, t.className, t.namespace, t.definition(t.typeName)],
-    color: 'var(--palette-yellow)',
+    color: 'var(--syntax-type, var(--palette-yellow))',
   },
-  { tag: [t.tagName, t.labelName], color: 'var(--palette-red)' },
-  { tag: [t.attributeName, t.propertyName], color: 'var(--palette-cyan)' },
+  { tag: [t.tagName, t.labelName], color: 'var(--syntax-tag, var(--palette-red))' },
+  { tag: [t.attributeName, t.propertyName], color: 'var(--syntax-property, var(--palette-cyan))' },
   { tag: [t.heading], color: 'var(--palette-blue)', fontWeight: '600' },
   { tag: t.link, color: 'var(--accent)', textDecoration: 'underline' },
   { tag: t.emphasis, fontStyle: 'italic' },
