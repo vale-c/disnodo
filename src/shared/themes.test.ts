@@ -32,13 +32,7 @@ describe('theme palettes', () => {
           .filter(({ got, need }) => got < need);
         expect(short).toEqual([]);
       });
-    }
-  }
-
-  for (const { name, bundledModes, ...palettes } of themeFamilies) {
-    for (const scheme of bundledModes) {
-      it(`${name} ${scheme} keeps syntax and terminal colours readable`, () => {
-        const palette = palettes[scheme]!;
+      it(`${family.name} ${scheme} keeps syntax and terminal colours readable`, () => {
         const diff = diffBackgrounds(palette);
         const activeLine = mixColour(palette.surface, palette.fg, 0.04);
         expect(palette.syntaxColours).toBeDefined();
