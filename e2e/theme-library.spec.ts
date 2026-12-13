@@ -70,7 +70,7 @@ test('a theme previews, repaints an active agent, survives restart and can be ex
     expect(await token(page, '--terminal-background')).toBe('#0b111a');
     await expect.poll(() => diffHasColour(page, 'rgb(189, 237, 200)')).toBe(true);
     await page.keyboard.press('Escape');
-    await expect.poll(() => token(page, '--surface-work')).toBe('#0b0c10');
+    await expect.poll(() => token(page, '--surface-work')).toBe('#111116');
     expect(
       (await page.evaluate(() => window.disnodo.settings.get())).appearance.themeLibrary,
     ).toEqual([]);
@@ -119,7 +119,7 @@ test('a theme previews, repaints an active agent, survives restart and can be ex
     await expect.poll(() => token(page, '--accent')).toBe('#fcdc7a');
     await page.getByRole('button', { name: 'Restore theme accent' }).click();
     await page.getByRole('button', { name: 'Apply theme' }).click();
-    await expect.poll(() => token(page, '--accent')).toBe('#b9a6ff');
+    await expect.poll(() => token(page, '--accent')).toBe('#b7a5ef');
     await page.getByRole('button', { name: 'Duplicate theme' }).click();
     await expect(page.getByLabel('Theme JSON')).toHaveValue(/Ink copy/);
     await page.getByRole('button', { name: 'Preview theme' }).click();
@@ -142,7 +142,7 @@ test('a theme previews, repaints an active agent, survives restart and can be ex
       .getByRole('group', { name: 'Confirm theme removal' })
       .getByRole('button', { name: 'Remove', exact: true })
       .click();
-    await expect.poll(() => token(page, '--surface-work')).toBe('#0b0c10');
+    await expect.poll(() => token(page, '--surface-work')).toBe('#111116');
     await expect(page.getByRole('heading', { name: 'Disnodo', exact: true })).toBeVisible();
     await themeAction(page, 'Create…');
     await page.getByRole('button', { name: 'Copy agent prompt' }).click();
@@ -160,13 +160,13 @@ test('a theme previews, repaints an active agent, survives restart and can be ex
     await page.getByRole('button', { name: 'Preview theme' }).click();
     await page.getByRole('button', { name: 'Add only' }).click();
     await expect(page.getByRole('button', { name: 'Daybreak' })).toBeVisible();
-    expect(await token(page, '--surface-work')).toBe('#0b0c10');
+    expect(await token(page, '--surface-work')).toBe('#111116');
     await page.emulateMedia({ colorScheme: 'dark' });
     await page.getByRole('radio', { name: 'System', exact: true }).click();
     await page.getByRole('button', { name: 'Daybreak', exact: true }).click();
     await expect.poll(() => token(page, '--surface-work')).toBe('#f3ece0');
     await page.getByRole('button', { name: 'Use for Light' }).click();
-    await expect.poll(() => token(page, '--surface-work')).toBe('#0b0c10');
+    await expect.poll(() => token(page, '--surface-work')).toBe('#111116');
     await expect(page.getByRole('radio', { name: 'System', exact: true })).toBeChecked();
     await page.emulateMedia({ colorScheme: 'light' });
     await expect.poll(() => token(page, '--surface-work')).toBe('#f3ece0');

@@ -53,7 +53,7 @@ export function parseAppearance(value: unknown): Appearance {
   const selected = (scheme: ColourScheme): string => {
     const id = stored[`${scheme}Theme`] ?? stored['family'];
     return typeof id === 'string' &&
-      (themeFamilies.some((family) => family.id === id) ||
+      (themeFamilies.some((family) => family.id === id && family[scheme]) ||
         themeLibrary.some((theme) => theme.id === id && theme.file.type === scheme))
       ? id
       : defaultAppearance.lightTheme;

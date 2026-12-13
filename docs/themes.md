@@ -14,7 +14,7 @@ System uses your saved choice for the operating system’s current mode. You can
 
 Browsing needs an internet connection. Once saved, a theme works offline and you can edit, duplicate, or export its JSON. Disnodo reads colour theme data from the package and resolves supported relative references inside it. Disnodo never installs or runs extension code.
 
-The bundled library includes Disnodo's original palette and [five upstream theme adaptations](../assets/licenses/theme-palettes.md).
+The bundled library offers Disnodo in light and dark, Gruvbox and Night Owl in dark, and Flexoki in light. If you already use an earlier bundled variant, it stays active and available in your picker for that mode. Use **Duplicate theme** and **Add only** to keep a copy in your library before switching. See the [upstream palette credits](../assets/licenses/theme-palettes.md).
 
 ## Make it yours
 

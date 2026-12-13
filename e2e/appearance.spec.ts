@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { launchApp } from './launch';
+import { launchApp, sameState } from './launch';
 import { typeInTerminal } from './ui';
 import { choose, launchWorkspace } from './workspace';
 
@@ -60,7 +60,7 @@ test('keyboard navigation switches Settings sections and abandons an unsaved the
     await expect(page.getByRole('radio', { name: 'Light', exact: true })).toBeChecked();
     await expect(root).toHaveAttribute('data-scheme', 'light');
 
-    await page.getByRole('button', { name: 'Tokyo Night', exact: true }).press('Enter');
+    await page.getByRole('button', { name: 'Flexoki', exact: true }).press('Enter');
     await expect(root).toHaveAttribute('data-theme-preview', '');
     await expect(page.getByRole('button', { name: 'Apply theme' })).toBeInViewport();
     await themes.focus();
@@ -73,6 +73,50 @@ test('keyboard navigation switches Settings sections and abandons an unsaved the
     await expect(settings).toBeFocused();
   } finally {
     await launched.close();
+  }
+});
+
+test('only curated themes are offered by default and retired choices survive restart', async () => {
+  const state = sameState();
+  const openSettings = (page: Page) =>
+    page.getByRole('button', { name: 'Settings', exact: true }).click();
+  const libraryNames = (page: Page) =>
+    page.getByRole('group', { name: 'Theme library' }).getByRole('button');
+  const mode = (page: Page, name: string) => page.getByRole('radio', { name, exact: true }).click();
+
+  try {
+    const first = await state.launch();
+    await openSettings(first.window);
+    await mode(first.window, 'Dark');
+    await expect(libraryNames(first.window)).toHaveText(['Disnodo', 'Night Owl', 'Gruvbox']);
+    await first.window.getByRole('button', { name: 'Night Owl', exact: true }).click();
+    await expect(first.window.locator('html')).toHaveCSS('--surface-work', '#011627');
+    await mode(first.window, 'Light');
+    await expect(libraryNames(first.window)).toHaveText(['Disnodo', 'Flexoki']);
+    await expect(first.window.getByRole('heading', { name: 'Disnodo', exact: true })).toBeVisible();
+    await expect(first.window.locator('html')).not.toHaveAttribute('data-theme-preview');
+    const saved = await first.window.evaluate(() =>
+      window.disnodo.settings.set({
+        theme: 'dark',
+        appearance: { darkTheme: 'catppuccin', lightTheme: 'gruvbox' },
+      }),
+    );
+    expect(saved.ok).toBe(true);
+    await first.close();
+
+    const { window: page } = await state.launch();
+    await expect(page.locator('html')).toHaveCSS('--surface-work', '#1e1e2e');
+    await openSettings(page);
+    await expect(libraryNames(page)).toHaveText(['Disnodo', 'Night Owl', 'Catppuccin', 'Gruvbox']);
+    await expect(page.getByRole('heading', { name: 'Catppuccin', exact: true })).toBeVisible();
+    await mode(page, 'Light');
+    await expect(page.locator('html')).toHaveCSS('--surface-work', '#f9f1cf');
+    await expect(libraryNames(page)).toHaveText(['Disnodo', 'Flexoki', 'Gruvbox']);
+    await expect(page.getByRole('heading', { name: 'Gruvbox', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Duplicate theme' }).click();
+    await expect(page.getByLabel('Theme JSON')).toHaveValue(/Gruvbox copy/);
+  } finally {
+    await state.dispose();
   }
 });
 
