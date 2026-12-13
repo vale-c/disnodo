@@ -4,6 +4,7 @@ import { ipc } from '@shared/ipc';
 import type { WorkspaceId } from '@shared/workspace';
 import type { WorkspaceManager } from '../core/workspace/manager';
 import { readTheme } from './read-theme';
+import { loadThemePack, openVsxId, searchThemes, themeSearchQuery } from './open-vsx-themes';
 import { attempt, type IpcRouter } from './ipc';
 
 const workspace = z
@@ -12,6 +13,12 @@ const workspace = z
   .nullable();
 
 export function registerThemePicker(router: IpcRouter, workspaces: WorkspaceManager): void {
+  router.handle(ipc.settings.searchThemes, z.tuple([themeSearchQuery]), ([query]) =>
+    attempt(() => searchThemes(query)),
+  );
+  router.handle(ipc.settings.loadThemePack, z.tuple([openVsxId, openVsxId]), ([namespace, name]) =>
+    attempt(() => loadThemePack(namespace, name)),
+  );
   router.handle(ipc.settings.pickTheme, z.tuple([workspace]), ([id], contents) =>
     attempt(async () => {
       const window = BrowserWindow.fromWebContents(contents);
