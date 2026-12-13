@@ -75,7 +75,11 @@ export async function registerAttachmentBridge(
   const focused = new WeakMap<WebContents, Focus>();
   const pasting = new Set<TerminalSessionId>();
 
-  const scope = (contents: WebContents, target: AttachmentTarget) => {
+  const scope = (contents: WebContents, destination: AttachmentTarget) => {
+    const target =
+      destination.kind === 'draft' && destination.draftId !== undefined
+        ? { ...destination, projectId: null }
+        : destination;
     let page = pages.get(contents);
     if (!page?.open) {
       page = { open: true };

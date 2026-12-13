@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import {
   workspaceNameLimit,
   workspaceSlug,
@@ -20,7 +20,7 @@ import { AttachmentButton, AttachmentList, useDraftAttachments } from './DraftAt
 import { DestinationPicker } from './Destination';
 import { usePalette } from '../theme';
 import type { Destination } from './destination';
-import type { TaskTemplate } from './task-template';
+import type { TaskPrefill } from './selection';
 import { TaskProjectPicker } from './TaskProjectPicker';
 import { Ambient } from './Ambient';
 import styles from './NewWorkspace.module.css';
@@ -34,7 +34,7 @@ export interface Task {
 
 interface NewWorkspaceProps {
   readonly project: ProjectInfo | undefined;
-  readonly template?: TaskTemplate | undefined;
+  readonly prefill: TaskPrefill | undefined;
   readonly projects: readonly ProjectInfo[];
   readonly onProjectChange: (id: ProjectId | null) => void;
   /** The project's own. */
@@ -65,11 +65,51 @@ interface Draft {
 }
 
 /** Unsent text per project, kept while the developer looks at other work. */
-const drafts = new Map<string | null, Draft>();
+const drafts = new Map<ProjectId | null, Draft>();
 
-export function NewWorkspace({
+export function NewWorkspace({ prefill, ...props }: NewWorkspaceProps) {
+  const projectId = props.project?.id ?? null;
+  const [draft, setDraft] = useState(
+    () =>
+      (prefill ? undefined : drafts.get(projectId)) ?? {
+        prompt: prefill?.prompt ?? '',
+        manualName: '',
+      },
+  );
+  const attachments = useDraftAttachments(projectId, prefill?.id);
+  return (
+    <WorkspaceForm
+      key={projectId ?? 'none'}
+      {...props}
+      draft={draft}
+      attachments={attachments}
+      onDraftChange={(next) => {
+        if (!prefill) drafts.set(projectId, next);
+        setDraft(next);
+      }}
+      onSent={(agent) => {
+        if (prefill || drafts.get(projectId) !== draft) return;
+        const remaining = agent ? { ...draft, prompt: '' } : { ...draft, manualName: '' };
+        if (remaining.prompt || remaining.manualName) drafts.set(projectId, remaining);
+        else drafts.delete(projectId);
+      }}
+    />
+  );
+}
+
+interface WorkspaceFormProps extends Omit<NewWorkspaceProps, 'prefill'> {
+  readonly draft: Draft;
+  readonly attachments: ReturnType<typeof useDraftAttachments>;
+  readonly onDraftChange: (draft: Draft) => void;
+  readonly onSent: (agent: AgentId | null) => void;
+}
+
+function WorkspaceForm({
   project,
-  template,
+  draft,
+  attachments,
+  onDraftChange,
+  onSent,
   projects,
   onProjectChange,
   workspaces,
@@ -83,25 +123,10 @@ export function NewWorkspace({
   onCancel,
   onBackground,
   backgroundRequest,
-}: NewWorkspaceProps) {
+}: WorkspaceFormProps) {
   const projectId = project?.id ?? null;
-  const draftKey = template?.id ?? projectId;
-  const [draft, setDraft] = useState(
-    () =>
-      drafts.get(draftKey) ?? {
-        prompt: template?.prompt ?? '',
-        manualName: '',
-      },
-  );
-  const saveDraft = (next: Draft) => {
-    drafts.set(draftKey, next);
-    setDraft(next);
-    setError(undefined);
-  };
-  const attachments = useDraftAttachments(projectId, template?.id);
   const [picked, setAgent] = useState<AgentId | null>();
   const agent = picked === undefined ? (defaultAgent ?? null) : picked;
-  const promptLimit = 32_000 - (template ? template.instructions.length + 2 : 0);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string>();
   const [ownName, setOwnName] = useState('');
@@ -109,10 +134,6 @@ export function NewWorkspace({
   const [branches, setBranches] = useState<readonly BranchInfo[] | 'reading'>('reading');
   const nameField = useRef<HTMLTextAreaElement>(null);
   const form = useRef<HTMLFormElement>(null);
-  useLayoutEffect(() => {
-    const field = nameField.current;
-    if (template && field) field.setSelectionRange(field.value.length, field.value.length);
-  }, [template]);
   const { appearance } = usePalette();
   const mounted = useRef(true);
   useEffect(() => {
@@ -143,7 +164,6 @@ export function NewWorkspace({
   const madeUp = workspaceSlug(name);
   const ownBranch = destination.kind === 'new' ? destination.branch : undefined;
   const ready =
-    (!template || agent !== null) &&
     name !== '' &&
     (projectId === null || madeUp !== '' || destination.kind === 'existing' || ownBranch);
   const chosenAgent = agents.find((option) => option.id === agent);
@@ -158,7 +178,7 @@ export function NewWorkspace({
     setError(undefined);
     try {
       if (ids.length > 0) {
-        const checked = await window.disnodo.attachments.check(projectId, ids, template?.id);
+        const checked = await attachments.check(ids);
         if (!checked.ok) {
           attachments.finish(false);
           if (mounted.current) setError(checked.error);
@@ -166,14 +186,13 @@ export function NewWorkspace({
           return;
         }
       }
-      const taskPrompt = template ? `${prompt}\n\n${template.instructions}` : prompt;
       const task =
         agent && (prompt || ids.length > 0)
           ? {
               agent,
-              prompt: taskPrompt || undefined,
+              prompt: prompt || undefined,
               attachmentIds: ids.length ? ids : undefined,
-              attachmentDraftId: template?.id,
+              attachmentDraftId: attachments.draftId,
             }
           : undefined;
       const creating = window.disnodo.workspaces.create(projectId, {
@@ -189,14 +208,9 @@ export function NewWorkspace({
       if (mounted.current) leave?.();
       const result = await creating;
       if (result.ok) {
-        const launched = onCreated(result.value, mounted.current, task);
-        const sent = ids.length === 0 || (await launched);
+        const sent = await onCreated(result.value, mounted.current, task);
         if (ids.length > 0) attachments.finish(sent);
-        if (sent && drafts.get(draftKey) === draft) {
-          const remaining = agent ? { ...draft, prompt: '' } : { ...draft, manualName: '' };
-          if (remaining.prompt || remaining.manualName) drafts.set(draftKey, remaining);
-          else drafts.delete(draftKey);
-        }
+        if (sent) onSent(agent);
       } else {
         if (ids.length > 0) attachments.finish(false);
         if (mounted.current) setError(result.error);
@@ -253,20 +267,15 @@ export function NewWorkspace({
         }}
       >
         <header className={styles.context}>
-          <h1 className={styles.title}>{template?.title ?? 'New task'}</h1>
+          <h1 className={styles.title}>New task</h1>
           <TaskProjectPicker
-            projects={template ? [] : projects}
+            projects={projects}
             projectId={projectId}
             onChange={onProjectChange}
-            disabled={pending}
+            disabled={pending || attachments.busy}
             prompt={nameField}
           />
         </header>
-        {template && (
-          <p id="task-template-hint" className={styles.hint}>
-            {template.hint}
-          </p>
-        )}
         <div
           className={styles.composer}
           onPaste={(event) => {
@@ -287,17 +296,17 @@ export function NewWorkspace({
             ref={nameField}
             className={styles.input}
             aria-label={agent ? 'Prompt' : 'Task name'}
-            aria-describedby={template ? 'task-template-hint' : undefined}
             placeholder={agent ? 'Describe the task' : 'Task name'}
             value={agent ? draft.prompt : draft.manualName}
             rows={agent ? 3 : 1}
-            maxLength={agent ? promptLimit : workspaceNameLimit}
+            maxLength={agent ? 32_000 : workspaceNameLimit}
             spellCheck={agent !== null}
             autoComplete="off"
             autoFocus
             onChange={(event) => {
               const value = event.target.value;
-              saveDraft(
+              setError(undefined);
+              onDraftChange(
                 agent
                   ? { ...draft, prompt: value }
                   : { ...draft, manualName: value.replace(/\s*\n\s*/g, ' ') },
@@ -337,15 +346,7 @@ export function NewWorkspace({
                 value={agent ?? 'none'}
                 options={[
                   ...agentOptions,
-                  ...(!template
-                    ? [
-                        {
-                          value: 'none' as const,
-                          label: 'Choose an agent later',
-                          short: 'Choose later',
-                        },
-                      ]
-                    : []),
+                  { value: 'none', label: 'Choose an agent later', short: 'Choose later' },
                 ]}
                 returnFocus={nameField}
                 onChange={(id) => {

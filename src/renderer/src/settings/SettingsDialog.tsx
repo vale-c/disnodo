@@ -12,7 +12,6 @@ import { Select } from '../ui/Select';
 import { AgentList } from './AgentList';
 import { AboutRows } from './AppUpdates';
 import type { WorkspaceId } from '@shared/workspace';
-import type { ThemeRefinement } from '../workspace/task-template';
 import { ThemePicker } from './ThemePicker';
 import { TaskArtworkRow } from './TaskArtworkRow';
 import { NotificationRows } from './NotificationRows';
@@ -22,7 +21,7 @@ import styles from './SettingsDialog.module.css';
 interface SettingsDialogProps {
   readonly open: boolean;
   readonly workspaceId: WorkspaceId | null;
-  readonly onClose: (next?: { refinement: ThemeRefinement | undefined }) => void;
+  readonly onClose: (prompt?: string) => void;
   readonly settings: Settings;
   readonly onChange: (change: SettingsChange) => Promise<string | undefined>;
   readonly agents: readonly AgentInfo[];
@@ -83,9 +82,9 @@ export function SettingsDialog(props: SettingsDialogProps) {
                 onChange={props.onChange}
                 onAskAgent={
                   agents.length
-                    ? (refinement) => {
+                    ? (prompt) => {
                         askingAgent.current = true;
-                        props.onClose({ refinement });
+                        props.onClose(prompt);
                       }
                     : undefined
                 }

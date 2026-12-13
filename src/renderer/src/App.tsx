@@ -59,8 +59,7 @@ import { EditorPicker, type EditorPick } from './workspace/EditorPicker';
 import { NewWorkspace, startInBackground, type Task } from './workspace/NewWorkspace';
 import { PastSessionNote } from './workspace/PastSessionNote';
 import { noTrail, previousOf, trailTo } from './workspace/previous';
-import { refinementTask, themeTask } from './workspace/task-template';
-import { resolveSelection, type Selection } from './workspace/selection';
+import { resolveSelection, useSelection, type Selection } from './workspace/selection';
 import { slotOrder } from './workspace/slots';
 import { DeleteWorkspace } from './workspace/DeleteWorkspace';
 import { useAttending } from './workspace/useAttending';
@@ -87,7 +86,6 @@ export function App() {
   const { agents, refresh: refreshAgents } = useAgents();
   const { settings, change: changeSettings } = useSettings();
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [themeTemplate, setThemeTemplate] = useState(themeTask);
   const [usageOpen, setUsageOpen] = useState(false);
   const openUsage = () => {
     setUsageOpen(true);
@@ -102,11 +100,7 @@ export function App() {
     () => api.preview.state(),
     (changed) => api.preview.onChanged(changed),
   );
-  const [chosen, setChosen] = useStored<Selection | undefined>(
-    localStorage,
-    'disnodo:workspace',
-    undefined,
-  );
+  const [chosen, setChosen] = useSelection();
   // A session keeps its id when it reopens, so the one last shown is there after a relaunch too.
   const [activeSessions, setActiveSessions] = useStored<SessionMap>(
     localStorage,
@@ -374,16 +368,19 @@ export function App() {
 
   const created = async (made: WorkspaceInfo, waited: boolean, task: Task | undefined) => {
     await refresh();
+    const started = task && (await startSession(made.id, task));
+    if (task && !started) return false;
     const now = onScreen.current;
-    const shown = waited && now.kind === 'new' && now.projectId === made.projectId;
+    const shown =
+      waited &&
+      now.kind === 'new' &&
+      now.projectId === made.projectId &&
+      selection.kind === 'new' &&
+      now.prefill === selection.prefill;
     if (shown) selectWorkspace(made.id);
-    // The task was asked for, so its agent starts even if the form was left meanwhile.
-    if (!task) return true;
-    const started = await startSession(made.id, task);
-    if (!started) return false;
+    if (!started) return true;
     nameFromAgent(made, started, task.prompt ?? '');
-    if (shown) focusTerminal();
-    else
+    if (!shown)
       setNotice(
         backgroundTaskNotice(
           made.name,
@@ -1025,11 +1022,13 @@ export function App() {
               </PastSessionNote>
             ) : selection.kind === 'new' ? (
               <NewWorkspace
-                key={selection.themeRequest ? themeTemplate.id : (selection.projectId ?? 'none')}
-                template={selection.themeRequest ? themeTemplate : undefined}
+                key={selection.prefill?.id ?? selection.projectId ?? 'none'}
+                prefill={selection.prefill}
                 project={project}
                 projects={projects}
-                onProjectChange={newWorkspace}
+                onProjectChange={(projectId) => {
+                  choose({ ...selection, projectId });
+                }}
                 workspaces={workspaces.filter((each) => each.projectId === selection.projectId)}
                 onGoTo={visitWorkspace}
                 agents={agents}
@@ -1040,7 +1039,7 @@ export function App() {
                 onAbandonedFailure={creationFailed}
                 onBackground={hasOtherWork ? leaveForm : undefined}
                 backgroundRequest={backgroundRequest}
-                onCancel={hasOtherWork || selection.themeRequest ? leaveForm : undefined}
+                onCancel={hasOtherWork || selection.prefill ? leaveForm : undefined}
               />
             ) : (
               workspace && (
@@ -1168,12 +1167,10 @@ export function App() {
       <SettingsDialog
         open={settingsOpen}
         workspaceId={shownWorkspace}
-        onClose={(next) => {
+        onClose={(prompt) => {
           setSettingsOpen(false);
-          if (next) {
-            setThemeTemplate(next.refinement ? refinementTask(next.refinement) : themeTask);
-            choose({ kind: 'new', projectId: null, themeRequest: true });
-          }
+          if (prompt)
+            choose({ kind: 'new', projectId: null, prefill: { id: crypto.randomUUID(), prompt } });
         }}
         settings={settings}
         onChange={changeSettings}

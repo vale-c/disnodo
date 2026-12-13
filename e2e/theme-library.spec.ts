@@ -162,7 +162,7 @@ test('a theme previews, repaints an active agent, survives restart and can be ex
   }
 });
 
-test('Ask an agent starts an isolated theme task with the edited request', async () => {
+test('theme requests use the ordinary composer and preserve its drafts', async () => {
   const app = await launchWorkspace({}, { session: false });
   const page = app.window;
   const ask = () => page.getByRole('button', { name: 'Ask an agent' }).click();
@@ -181,26 +181,52 @@ test('Ask an agent starts an isolated theme task with the edited request', async
 
     await openSettings(page);
     await ask();
-    await expect(page.getByRole('heading', { name: 'Design a theme' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'New task' })).toBeVisible();
     await expect(prompt).toBeFocused();
     await expect(prompt).toHaveValue(/Design a Disnodo theme/);
     await expect(notes).toBeHidden();
     expect(await listSessions(page)).toEqual([]);
-    const idea = 'Use a warm charcoal background with amber accents.';
-    await prompt.fill(`${await prompt.inputValue()}\n\n${idea}`);
-
-    await page.getByRole('button', { name: 'New task', exact: true }).click();
+    const newTask = () => page.getByRole('button', { name: 'New task', exact: true }).click();
+    const reference = join(app.shim.dir, 'reference.txt');
+    await writeFile(reference, 'amber colour references');
+    await app.app.evaluate(({ dialog }, path) => {
+      dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [path] });
+    }, reference);
+    const attachedReference = page.getByRole('button', { name: 'Remove reference.txt' });
+    const attachReference = async () => {
+      await page.getByRole('button', { name: 'Attach files' }).click();
+      await expect(attachedReference).toBeVisible();
+    };
+    await attachReference();
+    await prompt.fill('Cancelled theme idea');
+    await prompt.press('Escape');
+    await newTask();
     await expect(prompt).toHaveValue('A different unsent task');
     await expect(notes).toBeVisible();
+    await expect(attachedReference).toBeHidden();
+
     await openSettings(page);
     await ask();
-    await expect(prompt).toHaveValue(new RegExp(idea));
+    await expect(prompt).toHaveValue(/Design a Disnodo theme/);
+    await expect(attachedReference).toBeHidden();
+    await prompt.fill('Abandoned theme idea');
+    await page.getByText('Fixture work', { exact: true }).click();
+    await expect(prompt).toBeHidden();
+
+    await openSettings(page);
+    await ask();
+    await expect(prompt).toHaveValue(/VS Code colour-theme JSON/);
+    const idea = 'Use a warm charcoal background with amber accents.';
+    const request = `${await prompt.inputValue()}\n\n${idea}`;
+    await prompt.fill(request);
+    await attachReference();
     await choose(page, 'Agent', 'Codex');
     await page.getByRole('button', { name: 'Start task' }).click();
 
     const sent = async () => (await app.shim.codexRuns())[0]?.at(-1);
-    await expect.poll(sent).toContain(idea);
-    expect(await sent()).toContain('VS Code colour-theme JSON');
+    await expect.poll(sent).toContain('reference.txt');
+    expect(await sent()).toMatch(/^Design a Disnodo theme/);
+    expect((await sent())?.split('\n\nAttachments:')[0]).toBe(request);
     expect(await sent()).not.toContain('notes.txt');
     const tasks = await page.evaluate(() => window.disnodo.workspaces.list());
     const task = tasks.find((task) => task.name === 'Design a Disnodo theme');
@@ -236,13 +262,36 @@ test('Ask an agent starts an isolated theme task with the edited request', async
     await page.getByRole('button', { name: 'Add only' }).click();
     await page.getByRole('button', { name: 'Amber', exact: true }).click();
     await page.getByRole('button', { name: 'Refine with an agent' }).click();
-    await expect(page.getByRole('heading', { name: 'Refine a theme' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'New task' })).toBeVisible();
     await expect(prompt).toHaveValue(/Refine Amber/);
+    await expect(prompt).toHaveValue(/"editor.background":"#211b14"/);
+    await app.app.evaluate(({ dialog }, path) => {
+      dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [path] });
+    }, reference);
+    await attachReference();
+    await choose(page, 'Project', app.project.name);
+    await expect(prompt).toHaveValue(/Refine Amber/);
+    await expect(attachedReference).toBeVisible();
+    await choose(page, 'Agent', 'Choose an agent later');
+    await expect(page.getByRole('textbox', { name: 'Task name' })).toBeVisible();
     await choose(page, 'Agent', 'Codex');
+    await expect(prompt).toHaveValue(/Refine Amber/);
+    await prompt.fill('Review the attached design notes');
     await page.getByRole('button', { name: 'Start task' }).click();
     await expect
       .poll(async () => (await app.shim.codexRuns())[1]?.at(-1))
-      .toContain('"editor.background":"#211b14"');
+      .toContain('reference.txt');
+    expect((await app.shim.codexRuns())[1]?.at(-1)).toMatch(
+      /^Review the attached design notes\n\nAttachments:\n/,
+    );
+    const made = await page.evaluate(() => window.disnodo.workspaces.list());
+    expect(made.find((task) => task.name === 'Review the attached design notes')?.projectId).toBe(
+      app.project.id,
+    );
+    await newTask();
+    await expect(prompt).toHaveValue('A different unsent task');
+    await expect(notes).toBeVisible();
+    await expect(attachedReference).toBeHidden();
   } finally {
     await app.close();
   }
