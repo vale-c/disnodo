@@ -1,0 +1,245 @@
+.picker {
+  margin-bottom: var(--space-3);
+}
+
+.toolbar,
+.caption,
+.sourceHead,
+.removal {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.toolbar h4,
+.identity h4 {
+  margin: 0;
+  font-size: inherit;
+  font-weight: 600;
+}
+
+.tools,
+.actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.tools svg,
+.sourceHead svg {
+  width: 14px;
+  height: 14px;
+}
+
+.shelf {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(126px, 100%), 1fr));
+  gap: 4px;
+  max-height: 144px;
+  overflow-y: auto;
+  padding: 2px;
+  margin: var(--space-1) -2px var(--space-2);
+}
+
+.choice {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-width: 0;
+  min-height: 31px;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  color: var(--text-secondary);
+  background: var(--surface-work);
+  font: inherit;
+  text-align: left;
+}
+
+.choice:hover {
+  background: var(--surface-hover);
+}
+
+.choice[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: var(--surface-selected);
+  color: var(--text-primary);
+}
+
+.chip {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  border: 1px solid color-mix(in srgb, currentColor 50%, transparent);
+  border-radius: 4px;
+  box-shadow: inset 0 0 0 3px transparent;
+  background-image: linear-gradient(135deg, transparent 48%, currentColor 52%);
+}
+
+.choiceName,
+.identity h4 {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.check {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  margin-left: auto;
+  color: var(--accent);
+}
+
+.detail,
+.source,
+.removal {
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  background: var(--surface-work);
+}
+
+.detail {
+  overflow: hidden;
+}
+
+.caption,
+.source,
+.removal {
+  padding: var(--space-2) var(--space-3);
+}
+
+.identity {
+  display: grid;
+  flex: 1;
+  min-width: min(120px, 100%);
+}
+
+.identity > span {
+  color: var(--text-tertiary);
+  font-size: var(--text-xs);
+}
+
+.preview {
+  display: grid;
+  grid-template-columns: minmax(0, 27%) minmax(0, 1fr);
+  border-bottom: 1px solid var(--preview-border);
+  background: var(--preview-bg);
+  font-size: var(--text-xs);
+  user-select: none;
+}
+
+.miniSidebar {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  border-right: 1px solid var(--preview-border);
+  background: var(--preview-surface);
+}
+
+.miniSidebar > span,
+.miniTab,
+.miniTerminal {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.miniSidebar svg,
+.miniTab svg,
+.miniTerminal svg {
+  flex: none;
+  width: 12px;
+  height: 12px;
+}
+
+.miniTask {
+  overflow: hidden;
+  white-space: nowrap;
+  padding: 2px 6px;
+  border: 1px solid;
+  border-radius: var(--radius-sm);
+}
+
+.miniTab,
+.miniTerminal,
+.miniDiff {
+  overflow: hidden;
+  padding: 3px var(--space-3);
+  white-space: nowrap;
+}
+
+.miniTab,
+.miniTerminal {
+  background: var(--preview-surface);
+}
+
+.miniTerminal {
+  border-top: 1px solid var(--preview-border);
+}
+
+.miniDiff {
+  display: grid;
+  grid-template-columns: 2ch 1fr;
+  padding-block: 2px;
+  font-family: var(--font-mono);
+}
+
+.miniDiff b {
+  font-weight: inherit;
+}
+
+.miniDiff code,
+.miniTerminal code,
+.ansi {
+  font: inherit;
+  font-family: var(--font-mono);
+}
+
+.ansi {
+  margin-left: auto;
+}
+
+.source {
+  display: grid;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+}
+
+.sourceHead label {
+  font-weight: 600;
+}
+
+.source textarea {
+  width: 100%;
+  min-height: 126px;
+  resize: vertical;
+  padding: var(--space-2);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface-base);
+  color: var(--text-primary);
+  font: inherit;
+  font-family: var(--font-mono);
+  user-select: text;
+}
+
+.actions {
+  justify-content: end;
+}
+
+.removal {
+  margin-top: var(--space-2);
+  overflow-wrap: anywhere;
+}
+
+.problem {
+  margin: var(--space-1) 0;
+  color: var(--text-primary);
+}

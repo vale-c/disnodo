@@ -3,6 +3,13 @@
   min-height: 0;
   overflow-y: auto;
   padding-bottom: var(--space-6);
+  --diffs-bg-context-override: var(--surface-work);
+  --diffs-addition-color-override: var(--state-success);
+  --diffs-deletion-color-override: var(--state-danger);
+  --diffs-modified-color-override: var(--state-activity);
+  --diffs-selection-color-override: var(--accent);
+  --diffs-bg-addition-override: var(--diff-added);
+  --diffs-bg-deletion-override: var(--diff-removed);
   --diffs-font-family: var(--font-mono);
   --diffs-header-font-family: var(--font-ui);
   --diffs-font-size: calc(var(--mono-size) - 1px);

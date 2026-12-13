@@ -1,5 +1,5 @@
 import { parsePatchFiles, type DiffLineAnnotation, type FileDiffMetadata } from '@pierre/diffs';
-import { usePalette } from '../theme';
+import { useColorScheme, usePalette } from '../theme';
 import { FileDiff } from '@pierre/diffs/react';
 import { ChevronRight } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -68,6 +68,7 @@ function Changes({
   const [discarding, setDiscarding] = useState<{ path: string; error?: string }>();
   const [draft, setDraft] = useState<Draft>();
   const { palette } = usePalette();
+  const scheme = useColorScheme();
   const diffs = useMemo(() => {
     const byName = new Map<string, FileDiffMetadata>();
     for (const parsed of parsePatchFiles(changes.patch)) {
@@ -308,6 +309,7 @@ function Changes({
                     },
                     diffStyle,
                     theme: palette.syntax,
+                    themeType: scheme,
                     disableFileHeader: true,
                     overflow: 'wrap',
                     lineDiffType: 'word',

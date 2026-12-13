@@ -1,14 +1,17 @@
 import { useSyncExternalStore } from 'react';
 import { fontFamilyFor, monoFonts, uiFonts } from '@shared/appearance-fonts';
 import { defaultAppearance, parseAppearance, type Appearance } from '@shared/appearance';
-import { paletteFor, type Palette } from '@shared/themes';
+import { paletteFor, themeIdFor, type Palette } from '@shared/themes';
 import type { Theme } from '@shared/settings';
+import { registerDiffTheme } from './changes/diff-theme';
+import { paintPalette } from './paint-palette';
 
 const darkQuery = window.matchMedia('(prefers-color-scheme: dark)');
 const cacheKey = 'disnodo.appearance';
 
-let appearance: Appearance = readCached();
-let theme: Theme = 'system';
+const cached = readCached();
+let appearance = cached.appearance;
+let theme = cached.theme;
 let version = 0;
 const listeners = new Set<() => void>();
 
@@ -25,11 +28,18 @@ const fontSelections: Record<FontToken, FontSelection> = {
   'font-mono': { defaultFont: monoFonts[0], systemLabel: 'system monospace' },
 };
 
-function readCached(): Appearance {
+function readCached(): { appearance: Appearance; theme: Theme } {
   try {
-    return parseAppearance(JSON.parse(localStorage.getItem(cacheKey) ?? 'null'));
+    const data = JSON.parse(localStorage.getItem(cacheKey) ?? 'null') as {
+      appearance?: unknown;
+      theme?: unknown;
+    } | null;
+    return {
+      appearance: parseAppearance(data?.appearance ?? data),
+      theme: data?.theme === 'light' || data?.theme === 'dark' ? data.theme : 'system',
+    };
   } catch {
-    return defaultAppearance;
+    return { appearance: defaultAppearance, theme: 'system' };
   }
 }
 
@@ -66,7 +76,13 @@ export function setAppearance(next: Appearance, nextTheme: Theme): void {
   appearance = next;
   theme = nextTheme;
   try {
-    localStorage.setItem(cacheKey, JSON.stringify(next));
+    const themeLibrary = next.themeLibrary.filter(
+      ({ id }) => id === themeIdFor(next, 'light') || id === themeIdFor(next, 'dark'),
+    );
+    localStorage.setItem(
+      cacheKey,
+      JSON.stringify({ appearance: { ...next, themeLibrary }, theme }),
+    );
   } catch {
     // The next launch starts from the defaults until the settings arrive.
   }
@@ -74,73 +90,18 @@ export function setAppearance(next: Appearance, nextTheme: Theme): void {
 }
 
 function paint(): void {
-  const palette = paletteFor(appearance, scheme());
   const root = document.documentElement;
-  const set = (name: string, value: string) => {
-    root.style.setProperty(`--${name}`, value);
-  };
-  const mix = (one: string, share: number, other: string) =>
-    `color-mix(in oklab, ${one} ${share}%, ${other})`;
-  const dark = scheme() === 'dark';
-
-  for (const [key, value] of Object.entries(palette) as [string, string][]) {
-    if (key !== 'syntax') set(`palette-${key}`, value);
-  }
-  set('accent', palette.accent);
-  set('on-accent', dark ? palette.bg : '#ffffff');
-
-  set('surface-work', palette.bg);
-  set('surface-base', palette.surface);
-  set('surface-raised', mix(palette.fg, dark ? 5 : 2, palette.surface));
-  set('surface-hover', mix(palette.fg, dark ? 7 : 5, palette.surface));
-  set('surface-selected', mix(palette.accent, dark ? 16 : 12, palette.surface));
-  set('surface-panel', mix(palette.surface, dark ? 90 : 88, 'transparent'));
-  set('border-subtle', palette.line);
-  set('border-strong', mix(palette.fg, dark ? 14 : 16, palette.line));
-  set('text-primary', palette.fg);
-  set('text-secondary', mix(palette.fg, 30, palette.dim));
-  set('text-tertiary', palette.dim);
-  set('text-faint', palette.faint);
-  set('text-attention', palette.yellow);
-  set('focus-ring', palette.accent);
-  set('state-attention', dark ? palette.yellow : palette.orange);
-  set('state-activity', palette.blue);
-  set('state-success', palette.green);
-  set('state-danger', palette.red);
-  set(
-    'shadow-panel',
-    dark
-      ? '0 0 0 1px oklch(0 0 0 / 0.35), 0 12px 32px oklch(0 0 0 / 0.35)'
-      : '0 0 0 1px oklch(0.2 0.02 260 / 0.06), 0 10px 28px oklch(0.2 0.02 260 / 0.08)',
-  );
-
-  set('terminal-background', palette.bg);
-  set('terminal-foreground', palette.fg);
-  set('terminal-cursor', palette.accent);
-  set('terminal-selection', `${palette.accent}4d`);
-  const ansi = {
-    black: dark ? palette.line : palette.fg,
-    red: palette.red,
-    green: palette.green,
-    yellow: palette.yellow,
-    blue: palette.blue,
-    magenta: palette.magenta,
-    cyan: palette.cyan,
-    white: dark ? palette.dim : palette.faint,
-  };
-  for (const [name, value] of Object.entries(ansi)) {
-    set(`terminal-${name}`, value);
-    set(`terminal-bright-${name}`, value);
-  }
-  set('terminal-bright-black', palette.faint);
-  set('terminal-bright-white', dark ? palette.fg : palette.dim);
+  const mode = scheme();
+  const palette = paletteFor(appearance, mode);
+  registerDiffTheme(palette, mode);
+  paintPalette(root, palette, mode, appearance.accent);
 
   selectFont('font-ui', appearance.uiFont);
   selectFont('font-mono', appearance.monoFont);
-  set('mono-size', `${appearance.monoSize}px`);
-  set('ui-size', `${appearance.uiSize}px`);
+  root.style.setProperty('--mono-size', `${appearance.monoSize}px`);
+  root.style.setProperty('--ui-size', `${appearance.uiSize}px`);
   root.dataset.density = appearance.density;
-  root.style.colorScheme = scheme();
+  root.style.colorScheme = mode;
 
   publish();
 }
