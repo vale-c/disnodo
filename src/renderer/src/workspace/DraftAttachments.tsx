@@ -12,7 +12,7 @@ interface DraftFiles {
 }
 
 const emptyDraft: DraftFiles = { items: [], busy: false };
-const drafts = new Map<ProjectId | 'theme' | null, DraftFiles>();
+const drafts = new Map<string | null, DraftFiles>();
 const listeners = new Set<() => void>();
 
 function subscribe(listener: () => void) {
@@ -20,14 +20,12 @@ function subscribe(listener: () => void) {
   return () => listeners.delete(listener);
 }
 
-export function useDraftAttachments(
-  projectId: ProjectId | null,
-  draftKey: ProjectId | 'theme' | null = projectId,
-) {
+export function useDraftAttachments(projectId: ProjectId | null, draftId?: string) {
+  const draftKey = draftId ? `${projectId ?? ''}:${draftId}` : projectId;
   const snapshot = () => drafts.get(draftKey) ?? emptyDraft;
   const draft = useSyncExternalStore(subscribe, snapshot);
   const api = window.disnodo.attachments;
-  const target = { kind: 'draft', projectId } as const;
+  const target = { kind: 'draft', projectId, draftId } as const;
 
   const update = (draft: DraftFiles) => {
     if (draft.items.length || draft.busy) drafts.set(draftKey, draft);
@@ -53,7 +51,7 @@ export function useDraftAttachments(
 
   return {
     ...draft,
-    pick: () => add(() => api.pick(projectId)),
+    pick: () => add(() => api.pick(projectId, draftId)),
     transfer: () => add(() => window.disnodo.attachTransfer(target)),
     remove: async (id: AttachmentId) => {
       const current = snapshot();

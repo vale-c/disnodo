@@ -365,14 +365,12 @@
   }
 }
 
-@media (prefers-color-scheme: dark) {
-  .tabs {
-    background: var(--surface-work);
-  }
+:global(:root[data-scheme='dark']) .tabs {
+  background: var(--surface-work);
+}
 
-  .tab[aria-selected='true'] {
-    background: var(--surface-selected);
-  }
+:global(:root[data-scheme='dark']) .tab[aria-selected='true'] {
+  background: var(--surface-selected);
 }
 
 .surface[data-framed] {

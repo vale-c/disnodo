@@ -9,7 +9,7 @@ import { handoffLimit, hasHandoffSource, type HandoffSource } from '@shared/hand
 import { sessionListeners } from '../core/environment/listeners';
 import { WorkspaceError } from '../core/workspace/errors';
 import { confirmEnding } from './confirmation';
-import { attachmentIds, type AttachmentBridge } from './attachment-bridge';
+import { attachmentIds, draftIdSchema, type AttachmentBridge } from './attachment-bridge';
 import { StreamingAttachment } from './terminal-stream';
 import { attempt, broadcast, coalesce, type IpcRouter } from './ipc';
 
@@ -24,6 +24,7 @@ const schemas = {
       agent: z.enum(agentIds).optional(),
       prompt: z.string().min(1).max(32_000).optional(),
       attachmentIds: attachmentIds.optional(),
+      attachmentDraftId: draftIdSchema,
       resume: sessionId.optional(),
       handoffFrom: sessionId.optional(),
       // Installs by the command Disnodo keeps for the agent: never text from the window.
@@ -150,7 +151,7 @@ export function registerTerminalBridge(
   router.handle(
     ipc.terminal.create,
     schemas.create,
-    ([{ resume, attachmentIds, ...request }], contents) =>
+    ([{ resume, attachmentIds, attachmentDraftId, ...request }], contents) =>
       attempt(async () => {
         if (attachmentIds !== undefined) {
           if (
@@ -162,7 +163,7 @@ export function registerTerminalBridge(
           ) {
             throw new WorkspaceError('Attachments require a new agent conversation.');
           }
-          return files.start(contents, attachmentIds, request, launch);
+          return files.start(contents, attachmentIds, attachmentDraftId, request, launch);
         }
         if (request.handoffFrom !== undefined) {
           const source = findSession(request.handoffFrom);

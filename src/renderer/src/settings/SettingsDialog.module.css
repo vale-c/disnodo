@@ -2,6 +2,10 @@
   composes: backdrop from '../ui/Dialog.module.css';
 }
 
+:global(:root[data-theme-preview][data-scheme]) .backdrop {
+  background: oklch(0.2 0.01 260 / 0.09);
+}
+
 .popup {
   composes: popup from '../ui/Dialog.module.css';
   top: 12vh;
@@ -146,32 +150,12 @@
   outline-offset: -1px;
 }
 
-@media (prefers-color-scheme: dark) {
-  .segmented {
-    background: var(--surface-base);
-  }
-
-  .segment[aria-checked='true'] {
-    background: var(--surface-selected);
-  }
+:global(:root[data-scheme='dark']) .segmented {
+  background: var(--surface-base);
 }
 
-.accents {
-  display: flex;
-  gap: 6px;
-}
-
-.accent {
-  width: 18px;
-  height: 18px;
-  padding: 0;
-  border: none;
-  border-radius: 50%;
-}
-
-.accent[aria-checked='true'] {
-  outline: 2px solid var(--text-primary);
-  outline-offset: 2px;
+:global(:root[data-scheme='dark']) .segment[aria-checked='true'] {
+  background: var(--surface-selected);
 }
 
 .fontPair {

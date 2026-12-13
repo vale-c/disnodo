@@ -124,86 +124,67 @@
   font-size: var(--text-xs);
 }
 
-.preview {
-  display: grid;
-  grid-template-columns: minmax(0, 27%) minmax(0, 1fr);
-  border-bottom: 1px solid var(--preview-border);
-  background: var(--preview-bg);
-  font-size: var(--text-xs);
-  user-select: none;
-}
-
-.miniSidebar {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  padding: var(--space-2);
-  border-right: 1px solid var(--preview-border);
-  background: var(--preview-surface);
-}
-
-.miniSidebar > span,
-.miniTab,
-.miniTerminal {
+.accentRow,
+.previewActions {
   display: flex;
   align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
   gap: var(--space-2);
-  min-width: 0;
+  padding: var(--space-2) var(--space-3);
+  border-top: 1px solid var(--border-subtle);
 }
 
-.miniSidebar svg,
-.miniTab svg,
-.miniTerminal svg {
-  flex: none;
-  width: 12px;
-  height: 12px;
+.accentLabel {
+  color: var(--text-secondary);
 }
 
-.miniTask {
-  overflow: hidden;
-  white-space: nowrap;
-  padding: 2px 6px;
-  border: 1px solid;
-  border-radius: var(--radius-sm);
+.accentRow .tools {
+  flex-wrap: wrap;
 }
 
-.miniTab,
-.miniTerminal,
-.miniDiff {
-  overflow: hidden;
-  padding: 3px var(--space-3);
-  white-space: nowrap;
+.swatch {
+  width: 15px;
+  height: 15px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
 }
 
-.miniTab,
-.miniTerminal {
-  background: var(--preview-surface);
+.swatch[aria-pressed='true'] {
+  outline: 1px solid var(--text-primary);
+  outline-offset: 2px;
 }
 
-.miniTerminal {
-  border-top: 1px solid var(--preview-border);
+.colourPicker {
+  width: 25px;
+  height: 24px;
+  padding: 3px;
+  margin-left: var(--space-2);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface-base);
+  cursor: pointer;
 }
 
-.miniDiff {
-  display: grid;
-  grid-template-columns: 2ch 1fr;
-  padding-block: 2px;
+.hexInput {
+  width: calc(7ch + 12px);
+  height: 24px;
+  padding: 0 4px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface-work);
+  color: var(--text-primary);
   font-family: var(--font-mono);
+  font-size: var(--text-sm);
 }
 
-.miniDiff b {
-  font-weight: inherit;
+.hexInput[aria-invalid='true'] {
+  border-color: var(--state-danger);
 }
 
-.miniDiff code,
-.miniTerminal code,
-.ansi {
-  font: inherit;
-  font-family: var(--font-mono);
-}
-
-.ansi {
-  margin-left: auto;
+.previewActions {
+  justify-content: flex-end;
 }
 
 .source {

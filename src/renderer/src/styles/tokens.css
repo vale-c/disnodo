@@ -40,10 +40,8 @@
   --shadow-popover: 0 12px 32px oklch(0.2 0.02 260 / 0.14), 0 2px 6px oklch(0.2 0.02 260 / 0.08);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --shadow-popover: 0 16px 40px oklch(0 0 0 / 0.5), 0 2px 8px oklch(0 0 0 / 0.3);
-  }
+:root[data-scheme='dark'] {
+  --shadow-popover: 0 16px 40px oklch(0 0 0 / 0.5), 0 2px 8px oklch(0 0 0 / 0.3);
 }
 
 :root[data-density='compact'] {

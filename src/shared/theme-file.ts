@@ -152,7 +152,7 @@ function themeFile(value: unknown, fallbackName: string): ThemeFile {
   };
 }
 
-export function parseThemeImport(source: string, filename = 'Untitled theme'): ThemeFile {
+export function readThemeJson(source: string): Record<string, unknown> {
   if (source.length > themeFileLimit || new TextEncoder().encode(source).length > themeFileLimit)
     throw new Error('Choose a theme file under 256 KB.');
   const errors: ParseError[] = [];
@@ -162,7 +162,14 @@ export function parseThemeImport(source: string, filename = 'Untitled theme'): T
     const line = source.slice(0, firstError.offset).split('\n').length;
     throw new Error(`Check the JSON near line ${line}.`);
   }
-  const file = themeFile(value, filename.replace(/(?:-color-theme)?\.jsonc?$/i, ''));
+  return record(value);
+}
+
+export function parseThemeImport(source: string, filename = 'Untitled theme'): ThemeFile {
+  const file = themeFile(
+    readThemeJson(source),
+    filename.replace(/(?:-color-theme)?\.jsonc?$/i, ''),
+  );
   if (new TextEncoder().encode(JSON.stringify(file, null, 2)).length > themeFileLimit)
     throw new Error('The theme is too large to share. Shorten its tokenColors rules.');
   return file;

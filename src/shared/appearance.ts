@@ -1,13 +1,21 @@
 import { isFontName, monoFonts, uiFonts } from './appearance-fonts';
 import { parseThemeLibrary, type ColourScheme, type InstalledTheme } from './theme-file';
 import { taskArtworks, type TaskArtwork } from './task-artwork';
-import { accentNames, densities, themeFamilies, type AccentName, type Density } from './themes';
+import {
+  accentNames,
+  densities,
+  isCustomAccent,
+  themeFamilies,
+  type Accent,
+  type AccentName,
+  type Density,
+} from './themes';
 
 export interface Appearance {
   readonly lightTheme: string;
   readonly darkTheme: string;
   readonly themeLibrary: readonly InstalledTheme[];
-  readonly accent: AccentName;
+  readonly accent: Accent;
   readonly density: Density;
   readonly taskArtwork: TaskArtwork;
   readonly uiFont: string;
@@ -56,7 +64,9 @@ export function parseAppearance(value: unknown): Appearance {
     themeLibrary,
     accent: pick(
       'accent',
-      (candidate): candidate is AccentName => accentNames.includes(candidate as AccentName),
+      (candidate): candidate is Accent =>
+        typeof candidate === 'string' &&
+        (isCustomAccent(candidate) || accentNames.includes(candidate as AccentName)),
       defaultAppearance.accent,
     ),
     density: pick(

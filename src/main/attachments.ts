@@ -187,7 +187,9 @@ function matches(entry: Entry, scope: Scope): boolean {
   if (entry.page !== scope.page) return false;
   const { target } = entry;
   return target.kind === 'draft'
-    ? scope.target.kind === 'draft' && target.projectId === scope.target.projectId
+    ? scope.target.kind === 'draft' &&
+        target.projectId === scope.target.projectId &&
+        target.draftId === scope.target.draftId
     : scope.target.kind === 'terminal' && target.sessionId === scope.target.sessionId;
 }
 

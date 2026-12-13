@@ -7,6 +7,7 @@ import { agentCommand, agentLaunch, installLaunch } from '../core/agents/agents'
 import { findCodexSession } from '../core/agents/codex-sessions';
 import { handoffNote } from '../core/agents/handoff';
 import { agentName, agentProvider } from '@shared/agents';
+import { registerThemePicker } from './theme-picker';
 import { agentWords, applyTheme, registerSettingsBridge } from './settings-bridge';
 import { loginShellEnvironment } from '../core/process/shell-environment';
 import { openDatabase } from '../core/storage/database';
@@ -209,6 +210,7 @@ if (!app.requestSingleInstanceLock()) {
     const attachmentBridge = await registerAttachmentBridge(router, db, host, workspaces);
     registerAppBridge(router, () => mainWindow);
     registerSettingsBridge(router, preferences);
+    registerThemePicker(router, workspaces);
     stopUsage = registerUsageBridge(router, () => environment);
     router.on(
       ipc.workspaces.reportUnsaved,
