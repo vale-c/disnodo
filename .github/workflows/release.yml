@@ -164,4 +164,4 @@ jobs:
           gh release create "$GITHUB_REF_NAME" packages/* \
             --repo "$GITHUB_REPOSITORY" --verify-tag --draft --prerelease="$prerelease" \
             --title "Disnodo ${GITHUB_REF_NAME#v}" --generate-notes \
-            --notes "On Linux, download the AppImage for your architecture and make it executable. Use Settings → About to check for updates. Verify a Linux download with \`sha256sum --check --ignore-missing SHA256SUMS.txt\`. For macOS, see the [installation and manual update instructions](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/README.md#install-on-macos)."
+            --notes "On Linux, download the AppImage for your architecture and make it executable. Use Settings → About to check for updates. Verify a Linux download with \`sha256sum --check --ignore-missing SHA256SUMS.txt\`. For macOS, see the [installation and manual update instructions](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/README.md#macos)."
