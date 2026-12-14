@@ -5,6 +5,8 @@ directories:
   output: release
 # The desktop icon; electron-builder converts the SVG.
 icon: assets/brand/app-icon.svg
+# electron-builder matches a platform's `files` list on its own, and a list of
+# exclusions alone means everything, so each platform repeats the two inclusions.
 files:
   - out/**
   - package.json
@@ -25,7 +27,7 @@ npmRebuild: false
 linux:
   target: AppImage
   artifactName: ${productName}-${version}-linux-${arch}.${ext}
-  files: ['!node_modules/node-pty/prebuilds/{darwin,win32}-*/**']
+  files: [out/**, package.json, '!node_modules/node-pty/prebuilds/{darwin,win32}-*/**']
   category: Development
   executableName: disnodo
 mac:
@@ -34,7 +36,7 @@ mac:
   hardenedRuntime: false
   notarize: false
   publish: null
-  files: ['!node_modules/node-pty/prebuilds/{linux,win32}-*/**']
+  files: [out/**, package.json, '!node_modules/node-pty/prebuilds/{linux,win32}-*/**']
   x64ArchFiles: '**/node-pty/prebuilds/**'
   category: public.app-category.developer-tools
 dmg:
