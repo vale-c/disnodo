@@ -22,9 +22,13 @@ function buildInfo(): { version: string; commit: string } {
 
 const build = buildInfo();
 
+/** Lists every bundled package's licence next to the code it ships in. */
+const license = { fileName: 'third-party-licenses.md' };
+
 export default defineConfig({
   main: {
     resolve: { alias: { '@shared': shared } },
+    build: { license },
   },
   preload: {
     resolve: { alias: { '@shared': shared } },
@@ -38,6 +42,7 @@ export default defineConfig({
     plugins: [react()],
     define: { __DISNODO_BUILD__: JSON.stringify(build) },
     build: {
+      license,
       // electron-vite leaves output unminified; the renderer parses it on every launch.
       minify: true,
       // Font URLs must stay on the app origin to pass the renderer's CSP.
