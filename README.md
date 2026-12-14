@@ -19,10 +19,10 @@ Agent CLIs are good at writing code. The work around them, such as keeping paral
 - **Review and ship.** Read the diff, make quick fixes in the file editor, then commit, push and open a pull request with the GitHub CLI, or open the task in your own editor.
 - **Made to be lived in.** Search and commands from the keyboard, themes for the interface, terminal and code together, including VS Code themes from Open VSX, and a choice of fonts.
 
-Disnodo runs locally. It has no account, no cloud service and no telemetry. It goes online only when you browse community themes or check for updates. It keeps its state in a local SQLite file and leaves agent credentials and transcripts with each agent.
+Disnodo runs locally. It has no account, no cloud service and no telemetry. Disnodo itself goes online only when you browse community themes, check for updates, install an agent or push your work. Agents use the network as they always do. Disnodo keeps its state in a local SQLite file and leaves agent credentials and transcripts with each agent.
 
 > [!IMPORTANT]
-> By default Disnodo starts agents with their own full-access switch, such as `--dangerously-skip-permissions`, so they don't stop to ask. Choose **Ask first** in the composer to keep each agent's approval prompts. Worktrees keep tasks apart, but they are not a sandbox: agents run as you. See [SECURITY.md](SECURITY.md).
+> By default Disnodo starts agents with their own full-access switch, such as `--dangerously-skip-permissions`, so they don't stop to ask. Choose **Ask first** for an agent in **Settings → Agents** to keep each agent's approval prompts. Worktrees keep tasks apart, but they are not a sandbox: agents run as you. See [SECURITY.md](SECURITY.md).
 
 ## Install
 
@@ -81,4 +81,4 @@ Disnodo is a small project with one maintainer, built for daily use. Bug reports
 
 ## License
 
-Disnodo is [MIT licensed](LICENSE). Bundled fonts, theme palettes and other third-party work keep their own licenses, listed in [`assets/licenses`](assets/licenses).
+Disnodo is [MIT licensed](LICENSE). Bundled fonts, theme palettes and other third-party work keep their own licenses, listed in [`assets/licenses`](assets/licenses). Product names and logos are trademarks of their owners. Disnodo is not affiliated with them.
