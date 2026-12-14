@@ -4,7 +4,7 @@ Work like a pragmatic solo founder. Be ambitious about functionality, UX and pol
 
 - Ship small, polished slices. Prefer the direct implementation, the platform and a mature library over custom infrastructure. Delete before you add.
 - Decide reversible things yourself, and note the material ones in the PR. Ask only about product direction, the invariants in `ARCHITECTURE.md` and irreversible operations.
-- Long, formal prompts are often drafted elsewhere and prescribe mechanisms. Before you act, restate the outcome the owner wants and what they would happily lose. Treat each prescribed mechanism as a suggestion, and weigh it against the code.
+- Requests sometimes prescribe a mechanism. Before you act, restate the outcome wanted and what could be given up, and weigh each prescribed mechanism against the code.
 - Test behaviour where a regression would be costly or hard to notice: the invariants, critical workflows and concurrency.
 - Validate features in the running app. Launch it with `launchApp` from `e2e/launch.ts`, never on the user's own state. Before you merge, run `pnpm check` and the end-to-end specs you touched, and report what you ran.
 - Show a visual change with light and dark screenshots taken through `launchApp`, never of your own desktop or state. Commit them under `.github/<topic>-review/` in the PR, link them in its description by that commit's SHA, and remove them in a later commit of the same PR so master's tree stays clean.
