@@ -10,7 +10,7 @@ Disnodo runs coding agents on your machine, as you. Read this before you point a
 
 ### Agents run with your full access
 
-- By default Disnodo starts each agent with its own switch for skipping approval prompts: `--dangerously-skip-permissions` for Claude Code and Antigravity, `--dangerously-bypass-approvals-and-sandbox` for Codex and `--always-approve` for Grok Build. Choose **Ask first** to leave that switch out, so the agent asks before it acts and uses its own sandbox, if it has one. Disnodo adds no restriction of its own in either mode.
+- By default Disnodo starts each agent with its own switch for skipping approval prompts: `--dangerously-skip-permissions` for Claude Code and Antigravity, `--dangerously-bypass-approvals-and-sandbox` for Codex and `--always-approve` for Grok Build. Choose **Ask first** in **Settings → Agents** to leave that switch out, so the agent asks before it acts and uses its own sandbox, if it has one. Disnodo adds no restriction of its own in either mode.
 - Agents, their commands and the project's setup and run commands run as your user, with your login shell's environment. API keys and tokens in that environment reach them.
 - An agent can be steered by what it reads: repository files, web pages, issue text or page text you send it from a preview. With full access, that text can run commands as you.
 - A Git worktree gives each task its own working directory. It is not a sandbox. Worktrees share the repository's `.git` folder, including its config and hooks, and an agent with full access can write anywhere your user can.
