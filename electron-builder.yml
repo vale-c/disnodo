@@ -11,7 +11,12 @@ files:
   # node-pty ships sources and other platforms' binaries the app never loads.
   - '!node_modules/node-pty/{binding.gyp,deps,scripts,src,third_party,typings}/**'
   - '!node_modules/node-pty/node-addon-api*/**'
-  - assets/licenses/**
+# Third-party notices, readable beside the app.
+extraResources:
+  - { from: LICENSE, to: licenses/LICENSE }
+  - { from: assets/licenses, to: licenses }
+  - { from: out/main/third-party-licenses.md, to: licenses/npm-main.md }
+  - { from: out/renderer/third-party-licenses.md, to: licenses/npm-renderer.md }
 # Native code must live on disk, outside the asar archive, to be loaded or executed.
 asarUnpack:
   - node_modules/node-pty/**
