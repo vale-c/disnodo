@@ -1,7 +1,15 @@
 name: CI
 
-# By hand only while the repository is private: `gh workflow run CI --ref <branch> [-f os=macos-15]`.
+# Pull requests and pushes to master run the checks, unit tests and the smoke specs on Linux,
+# once the repository is public.
+# Run it by hand for every end-to-end test and the packaged app, on Linux or macOS:
+# `gh workflow run CI --ref <branch> [-f os=macos-15]`.
 on:
+  pull_request:
+    paths-ignore: ['**.md', 'docs/**', '.github/readme/**', 'LICENSE']
+  push:
+    branches: [master]
+    paths-ignore: ['**.md', 'docs/**', '.github/readme/**', 'LICENSE']
   workflow_dispatch:
     inputs:
       os:
@@ -15,7 +23,7 @@ on:
         default: false
 
 concurrency:
-  group: ci-${{ inputs.os }}-${{ github.ref }}
+  group: ci-${{ inputs.os || 'ubuntu-24.04' }}-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -23,15 +31,20 @@ permissions:
 
 jobs:
   check:
-    name: Check and test (${{ inputs.os }})
-    runs-on: ${{ inputs.os }}
+    name: Check and test (${{ inputs.os || 'ubuntu-24.04' }})
+    if: github.event_name == 'workflow_dispatch' || !github.event.repository.private
+    runs-on: ${{ inputs.os || 'ubuntu-24.04' }}
     timeout-minutes: 40
+    env:
+      FULL: ${{ github.event_name == 'workflow_dispatch' }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
 
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
           node-version: 24
           cache: pnpm
@@ -43,9 +56,10 @@ jobs:
         run: pnpm check
 
       - name: End-to-end tests
-        run: ${{ inputs.smoke_only && 'pnpm test:smoke' || 'pnpm test:e2e' }}
+        run: ${{ (env.FULL == 'true' && !inputs.smoke_only) && 'pnpm test:e2e' || 'pnpm test:smoke' }}
 
       - name: Package and run the packaged app
+        if: env.FULL == 'true'
         env:
           DISNODO_PACKAGED_EXECUTABLE: ${{ runner.os == 'macOS' && './release/mac-universal/Disnodo.app/Contents/MacOS/Disnodo' || '' }}
         run: |
@@ -61,8 +75,8 @@ jobs:
 
       - name: Upload end-to-end results
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: e2e-results-${{ inputs.os }}
+          name: e2e-results-${{ inputs.os || 'ubuntu-24.04' }}
           path: test-results/
           retention-days: 3
