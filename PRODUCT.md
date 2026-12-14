@@ -16,6 +16,6 @@ Improve this loop where daily use shows friction. Each addition should earn its 
 
 Disnodo is a local desktop app with a terminal for each conversation and a file editor for quick fixes. Its core workflow runs without a Disnodo account or cloud service. The developer directs and verifies the work, and each agent CLI controls its own permissions. Task isolation keeps working directories apart.
 
-Agent delegation, agent comparison, queued follow-ups and sending pull request review or checks to an agent remain retired. Revisit them only with evidence from daily use and the owner’s approval.
+Agent delegation, agent comparison, queued follow-ups and sending pull request review or checks to an agent remain retired. Revisit them only with evidence from daily use and the maintainer’s approval.
 
 Remote tasks are a future direction. They would use the system SSH client with strict host verification and keep credentials with the client.
