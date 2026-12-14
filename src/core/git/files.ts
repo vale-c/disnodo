@@ -37,7 +37,8 @@ const versionOf = (bytes: Uint8Array) => createHash('sha256').update(bytes).dige
 
 export async function readWorkspaceFile(root: string, path: string): Promise<FileContent> {
   const real = await resolveInside(root, path);
-  const handle = await open(real, 'r');
+  // A FIFO would block an ordinary open until something writes to it.
+  const handle = await open(real, constants.O_RDONLY | constants.O_NONBLOCK);
   try {
     const stats = await handle.stat();
     if (!stats.isFile()) throw new Error(`${path} is not a file.`);

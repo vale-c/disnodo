@@ -11,6 +11,7 @@ import {
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { afterEach, expect, it } from 'vitest';
 import { gitEnv } from '../environment/fixture';
 import { listFiles, readWorkspaceFile, writeWorkspaceFile } from './files';
@@ -128,4 +129,10 @@ it('reads and saves nothing outside the checkout', async () => {
     );
   }
   expect(await readFile(join(dir, 'outside.txt'), 'utf8')).toBe('not yours\n');
+});
+
+it('refuses a FIFO without waiting for a writer', async () => {
+  const root = await checkout();
+  execFileSync('mkfifo', [join(root, 'pipe')]);
+  await expect(readWorkspaceFile(root, 'pipe')).rejects.toThrow('pipe is not a file.');
 });
