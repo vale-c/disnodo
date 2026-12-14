@@ -5,13 +5,57 @@
   </picture>
 </h1>
 
-Disnodo is a local desktop workspace for coding with agents. Start a task in a real terminal, review the diff, and try the running app in the same window. Project tasks can have their own Git worktree and dev server, so you can switch tasks without disturbing the work in progress.
+Disnodo is a desktop app for working with coding agents. Each task gets its own Git worktree, a real terminal running the agent of your choice, its own dev server on its own ports, a preview of the running app and the diff, all in one window. You can run several tasks side by side without them stepping on each other, and review each one before you ship it.
+
+Agent CLIs are good at writing code. The work around them, such as keeping parallel changes apart, starting each branch's app, checking the result and sending feedback, still happens across terminals, editors and browser tabs. Disnodo keeps that loop in one place and leaves the agents as they are.
 
 ![Disnodo’s new-task composer for an audio project, with a draft about waveform scrubbing and the Orrery artwork below it.](.github/readme/hero.png)
 
-## Try it
+## What it does
 
-Run from source on Linux or macOS with Git, Node.js 22.12 or later and pnpm 10. Building `node-pty` from source also needs Python, `make` and a C++ toolchain.
+- **Tasks in their own worktree.** A project task gets a branch and a Git worktree. A task with **No project** starts in an empty folder.
+- **Your agents, unchanged.** Disnodo launches [Claude Code](https://docs.anthropic.com/en/docs/claude-code), [Codex](https://github.com/openai/codex), Antigravity and Grok Build through the CLIs you already have installed and signed in to. It shows when Claude Code or Codex waits for you or has finished, and it reopens Claude Code, Codex and Grok Build conversations after a restart. The task terminal runs any other tool too.
+- **The running app beside the code.** Describe how a project sets up and runs in `.disnodo/environment.json`. Each task's service gets its own block of ports, and its app shows in a preview next to the terminal.
+- **Review and ship.** Read the diff, make quick fixes in the file editor, then commit, push and open a pull request with the GitHub CLI, or open the task in your own editor.
+- **Made to be lived in.** Search and commands from the keyboard, themes for the interface, terminal and code together, including VS Code themes from Open VSX, and a choice of fonts.
+
+Disnodo runs locally. It has no account, no cloud service and no telemetry. It goes online only when you browse community themes or check for updates. It keeps its state in a local SQLite file and leaves agent credentials and transcripts with each agent.
+
+> [!IMPORTANT]
+> By default Disnodo starts agents with their own full-access switch, such as `--dangerously-skip-permissions`, so they don't stop to ask. Choose **Ask first** in the composer to keep each agent's approval prompts. Worktrees keep tasks apart, but they are not a sandbox: agents run as you. See [SECURITY.md](SECURITY.md).
+
+## Install
+
+Disnodo runs on Linux (x64 and ARM64) and macOS (Apple silicon and Intel). It needs Git, and at least one supported agent CLI on your `PATH` for agent tasks. Shipping a pull request also needs the [GitHub CLI](https://cli.github.com).
+
+### Linux
+
+Download the AppImage for your architecture from [GitHub Releases](https://github.com/vale-c/disnodo/releases), make it executable and run it. Check it first against `SHA256SUMS.txt` from the same release:
+
+```sh
+sha256sum --check --ignore-missing SHA256SUMS.txt
+chmod +x Disnodo-*.AppImage
+./Disnodo-*.AppImage
+```
+
+**Settings → About** checks for and installs updates to an AppImage.
+
+To build from source and get a desktop launcher instead, run [`scripts/install.sh`](scripts/install.sh). It builds the latest `master` for your machine in a separate clone, under `~/.local/share/disnodo`. Run it again to update.
+
+### macOS
+
+The universal DMG works on Apple silicon and Intel Macs. It is ad hoc signed and not notarized by Apple, so Gatekeeper may block the first launch.
+
+1. Download the DMG and `SHA256SUMS.txt` from the same [release](https://github.com/vale-c/disnodo/releases).
+2. Run `shasum -a 256 ~/Downloads/Disnodo-*.dmg` and check that the hash matches the DMG's line in `SHA256SUMS.txt`. Continue only if it does.
+3. Open the DMG, drag Disnodo to **Applications** and open it from there.
+4. If macOS blocks it because it cannot verify the developer, open **System Settings → Privacy & Security**, click **Open Anyway** for Disnodo and confirm. If macOS says the app is damaged or contains malware, stop. See [Apple's Gatekeeper guide](https://support.apple.com/en-us/102445).
+
+To update, quit Disnodo and repeat these steps with the new DMG. **Settings → About** links to the releases page.
+
+### From source
+
+You need Node.js 22.12 or later, pnpm 10, and Python, `make` and a C++ toolchain in case `node-pty` has to build from source.
 
 ```sh
 git clone https://github.com/vale-c/disnodo.git
@@ -20,31 +64,21 @@ pnpm install
 pnpm dev
 ```
 
-On Linux, [`scripts/install.sh`](scripts/install.sh) builds the latest `master` in a separate checkout and adds a desktop launcher.
+## Getting started
 
-Use a local repository for a project task, or choose **No project** to start in an empty folder. Disnodo launches Claude Code, Codex, Antigravity and Grok Build through their installed CLIs. You can also use the task terminal with your own tools.
+1. Choose **Add project** at the top of the sidebar and pick a local Git repository. Or skip this and start with **No project**.
+2. Type what you want in **New task**, pick an agent and press **Enter**. Disnodo creates the branch and worktree and starts the agent.
+3. Choose **Set up how it runs** to tell Disnodo how the project sets up and starts. It saves this in `.disnodo/environment.json` and asks you to approve the exact commands before it runs them.
+4. Review the changes and the running app, reply to the agent in its terminal, and ship when you are happy.
 
-Click **Search** or press **⌘K** on macOS and **Ctrl+Shift+P** on Linux and Windows to find a task or command. Search can match a task by name and project. Use **↑ / ↓** to move, **Enter** to run the selected command, and **Esc** to return to your work. In the terminal, **Ctrl+K** still goes to the shell or agent. Right-click a task or terminal row, or press **Shift+F10** while the row has focus, to see its actions.
+Press **⌘K** on macOS or **Ctrl+Shift+P** on Linux to search tasks and commands. Right-click a task or terminal, or press **Shift+F10**, for its actions. Themes and the theme file format are described in [docs/themes.md](docs/themes.md).
 
-Run **Change theme** from Search to browse themes for the current colour mode. Moving through the results previews the theme across Disnodo. **Enter** applies it and **Esc** restores the saved theme.
+## Contributing
 
-Open **Settings → Appearance → Browse themes** to find and preview VS Code themes from Open VSX. Save a theme to use it offline, or import, edit, and export your own theme JSON from Appearance. See the [theme format and sharing guide](docs/themes.md).
+Disnodo is a small project with one maintainer, built for daily use. Bug reports and focused pull requests are welcome. For a larger change, open an issue first.
 
-## Install on macOS
+`pnpm check` runs types, lint, formatting and unit tests, and `pnpm test:e2e` runs the Electron tests. The [engineering guide](AGENTS.md), [product principles](PRODUCT.md), [architecture](ARCHITECTURE.md) and [design guide](DESIGN.md) explain how the project works. Report security issues as described in [SECURITY.md](SECURITY.md).
 
-The universal DMG works on both Apple silicon and Intel Macs. Disnodo uses ad hoc signing and ships without Apple notarization. Gatekeeper may block the first launch because macOS cannot verify the developer.
+## License
 
-1. Download the DMG and `SHA256SUMS.txt` from the same [Disnodo GitHub release](https://github.com/vale-c/disnodo/releases).
-2. In Terminal, run `shasum -a 256` followed by a space and the path to the downloaded DMG. Compare the output with the entry for that DMG in `SHA256SUMS.txt`. Continue only if the hashes match.
-3. Open the DMG, drag Disnodo to **Applications**, and open Disnodo from there.
-4. If Gatekeeper blocks Disnodo because Apple cannot verify it, go to **System Settings → Privacy & Security**. Click **Open Anyway** for Disnodo, then confirm **Open**. This exception applies only to Disnodo. If macOS reports damage or malware, or your Mac's policy disallows an exception, stop. [Apple's Gatekeeper instructions](https://support.apple.com/en-us/102445)
-
-To update on macOS, quit Disnodo, repeat these steps with the new DMG, and replace the old app in **Applications**. **Settings → About** links to GitHub Releases. Automatic updates are available for release AppImages on Linux.
-
-## Contribute
-
-Run `pnpm check` for types, lint, formatting and unit tests, and `pnpm test:e2e` for Electron tests. Regenerate the hero on Linux with `pnpm screenshots`.
-
-See the [engineering guide](AGENTS.md), [product principles](PRODUCT.md), [architecture](ARCHITECTURE.md) and [design guide](DESIGN.md).
-
-[MIT License](LICENSE)
+Disnodo is [MIT licensed](LICENSE). Bundled fonts, theme palettes and other third-party work keep their own licenses, listed in [`assets/licenses`](assets/licenses).
