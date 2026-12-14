@@ -19,7 +19,7 @@ These rules never bend. A change to one needs a test at a real boundary that fai
 - **User data.** The state file has ordered migrations. Before it migrates, Disnodo copies the file to `state.db.schema-<version>.bak`. Disnodo never silently resets damaged or newer data. A save in Files names the digest that the file was edited from, and main writes only while the file still has that digest.
 - **Git integrity.** Removal acts only on a folder that Git lists as the workspace's worktree. It refuses staged, unstaged, untracked, unmerged and locked work, unless the developer discards exactly what the question named. It never forces. Shipping pushes with plain `git push`.
 - **Process ownership.** Disnodo tracks processes by process group, never by PID alone. Stop sends `SIGTERM`, sends `SIGKILL` after 5 seconds, and confirms that the group is gone. Every supervised group, such as a recipe service, holds a lifeline pipe, so the group ends when its owner dies. Disnodo never stops a listener or a process that it did not start. The editor it opens is the one process that it starts and does not own.
-- **Security.** Each workspace's previews get their own partition. They load only `http` and `https` on loopback, and they run sandboxed with no Node and no preload. IPC validates the sender and the payload, and no endpoint runs arbitrary shell commands. Disnodo reads recipes from the main checkout, never from a workspace, and runs a recipe only after the developer approves its exact fingerprint. File copies and Files reads stay inside the checkout after symlinks resolve. Disnodo never reads, proxies or stores credentials.
+- **Security.** Each workspace's previews get their own partition. Their pages load only `http` and `https` on loopback, though a page may embed remote content, and they run sandboxed with no Node and no preload. IPC validates the sender and the payload. The window is trusted: terminal input and recipe approval reach a shell, and no other endpoint takes a command to run. Disnodo reads recipes from the main checkout, never from a workspace, and runs a recipe only after the developer approves its exact fingerprint. File copies and Files reads stay inside the checkout after symlinks resolve. Disnodo never reads, proxies or stores credentials, though agents and recipes inherit the developer's environment. [SECURITY.md](SECURITY.md) states what this does and does not isolate.
 
 ## Workspaces
 
@@ -55,7 +55,7 @@ An occupied port only affects which block Run chooses. A process that leaves the
 
 The preview shows a listener that answers HTTP among the ports that the service's own process group holds, `PORT` first. Process group ownership keeps the preview tied to the task’s service, even when it listens somewhere other than `PORT`.
 
-Two races are accepted. Node has no directory-relative file lookups. So a workspace process that swaps a checked directory for a symlink during a copy can redirect the copy (`src/core/environment/files.ts`). A write that lands between the last check in Files and its replace is lost.
+Some races are accepted. Node has no directory-relative file lookups. So a workspace process that swaps a checked directory for a symlink between a check and an open can redirect a recipe's copy (`src/core/environment/files.ts`) or a read or save in Files (`src/core/git/files.ts`). A write that lands between the last check in Files and its replace is lost.
 
 ## Terminals and sessions
 
