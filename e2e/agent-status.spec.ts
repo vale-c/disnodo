@@ -1,8 +1,8 @@
 import { expect, test, type Page } from '@playwright/test';
 import { statusAgentCommand } from './agent-shim';
 import { chords } from './keys';
-import { typeInTerminal, waitForTerminal } from './ui';
-import { launchWorkspace } from './workspace';
+import { rowOf, typeInTerminal, waitForTerminal } from './ui';
+import { createWorkspace, launchWorkspace } from './workspace';
 
 const sessions = (page: Page) =>
   page.getByRole('list', { name: 'Fixture work terminals' }).getByRole('listitem');
@@ -36,6 +36,28 @@ test('an agent sees status support, and what it reports reaches the sidebar and 
     await page.reload();
     await page.locator('[data-testid="terminal"] textarea').waitFor();
     await expect(workspaceRow(page)).toContainText('working 40%');
+  } finally {
+    await launched.close();
+  }
+});
+
+test('a report does not move the tasks below', async () => {
+  const launched = await launchWorkspace({}, { session: 'Claude Code' });
+  try {
+    const { window: page, project } = launched;
+    await createWorkspace(page, project, 'Below');
+    await typeInTerminal(page, 'after 4000 state=blocked:kind=permission:app=fixture');
+    // With a second terminal, the row has no agent logo to keep its second line open.
+    await page.keyboard.press(chords.newTerminal);
+    await expect(sessions(page)).toHaveCount(2);
+    const below = rowOf(page, 'Below');
+    await below.click();
+    await expect(sessions(page)).toHaveCount(0);
+    const before = await below.boundingBox();
+    await expect(workspaceRow(page)).toHaveAttribute('data-needs', 'none');
+
+    await expect(workspaceRow(page)).toHaveAttribute('data-needs', 'blocked');
+    expect(await below.boundingBox()).toEqual(before);
   } finally {
     await launched.close();
   }
