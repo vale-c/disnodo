@@ -6,8 +6,9 @@
   composes: popup from '../ui/Dialog.module.css';
   top: 10vh;
   flex-direction: column;
-  width: min(520px, calc(100vw - 2 * var(--space-4)));
+  width: min(47em, calc(100vw - 2 * var(--space-4)));
   max-height: 80vh;
+  font-size: var(--text-sm);
 }
 
 .header {
@@ -28,98 +29,237 @@
 
 .status,
 .description,
-.hint {
+.hint,
+.missing,
+.footer,
+.reset,
+.credits,
+.tokens dt,
+.name small {
   color: var(--text-secondary);
 }
 
-.status,
-.description,
-.hint,
-.restriction {
-  font-size: var(--text-sm);
+.refresh[aria-disabled='true'] svg {
+  animation: turn 1s linear infinite;
 }
 
 .body {
+  flex: 1;
+  min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 0 var(--space-4) var(--space-3);
+  padding: 0 calc(var(--space-4) - 10px) 0 var(--space-4);
+  scrollbar-gutter: stable;
 }
 
-.description {
-  margin: var(--space-3) 0;
+.description,
+.missing {
+  margin: 0;
+  padding: var(--space-2) 0;
 }
 
 .provider,
-.billing {
-  padding: var(--space-3) 0;
+.missing {
   border-top: 1px solid var(--border-subtle);
 }
 
-.provider h2,
-.group h3 {
+.provider {
+  padding: var(--space-2) 0 var(--space-3);
+}
+
+.heading {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 24px;
+  white-space: nowrap;
+}
+
+.heading h2 {
   margin: 0;
   font-size: var(--text-md);
   font-weight: 600;
 }
 
-.group {
-  margin-top: var(--space-2);
+.heading .link {
+  color: var(--text-tertiary);
+}
+
+.heading .link:hover {
+  color: var(--text-primary);
+}
+
+.outdated,
+.restricted {
+  color: var(--state-attention);
+}
+
+/* Gives way first: a failed refresh moves nothing. */
+.outdated {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.activity,
+.credits {
+  margin: 0 0 0 auto;
+}
+
+.activity {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-secondary);
+  font: inherit;
+}
+
+.activity:hover {
+  color: var(--text-primary);
+}
+
+.activity svg {
+  width: 12px;
+  height: 12px;
+}
+
+.activity[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+
+.credits,
+.credits div {
+  display: flex;
+  gap: var(--space-1) var(--space-3);
+}
+
+.credits div {
+  gap: var(--space-1);
+}
+
+.credits dd,
+.tokens dd {
+  margin: 0;
+  font-family: var(--font-mono);
+}
+
+.tokens {
+  margin: var(--space-2) 0 0;
+  columns: 2;
+  column-gap: var(--space-5);
+}
+
+.tokens div {
+  display: flex;
+  justify-content: space-between;
 }
 
 .group h3 {
-  margin-bottom: var(--space-1);
+  margin: var(--space-1) 0 0;
   color: var(--text-secondary);
-  font-size: var(--text-sm);
+  font-size: inherit;
+  font-weight: 550;
 }
 
+/* Fixed columns, so every bar and number lines up from one provider to the next. */
 .window {
   display: grid;
-  grid-template-columns: minmax(0, 0.9fr) minmax(36px, 1fr) minmax(8ch, auto) minmax(14ch, auto);
+  grid-template-columns: 7em minmax(40px, 1fr) 7.5em 9.5em;
   align-items: center;
   gap: var(--space-3);
-  min-height: 25px;
-  font-size: var(--text-sm);
+  min-height: 22px;
 }
 
+.name {
+  overflow-wrap: anywhere;
+}
+
+.name small {
+  font-size: inherit;
+}
+
+/* 20 cells of 5% each, in whole pixels so they stay even. */
 .track {
-  display: block;
-  height: 4px;
-  overflow: hidden;
-  border-radius: 2px;
-  background: var(--surface-hover);
+  position: relative;
+  width: round(down, 100%, 20px);
+  height: 8px;
+  mask: repeating-linear-gradient(90deg, #000 0 calc(5% - 2px), transparent 0 5%);
 }
 
-.fill,
-.lowFill {
-  display: block;
-  height: 100%;
-  border-radius: inherit;
+.track::before {
+  position: absolute;
+  inset: 0;
+  background: color-mix(in srgb, var(--border-strong) 70%, transparent);
+  content: '';
+}
+
+.fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  min-width: 2px;
   background: var(--accent);
 }
 
-.lowFill {
-  background: var(--state-attention);
-}
-
-.reading,
-.tokens dd {
+.reading {
+  color: var(--text-secondary);
   font-family: var(--font-mono);
   text-align: right;
 }
 
-.reading[data-low='true'],
-.restriction {
-  color: var(--state-attention);
+.reading b {
+  color: var(--text-primary);
+  font-weight: 600;
 }
 
 .reset {
-  color: var(--text-secondary);
   text-align: right;
 }
 
+.window[data-level] {
+  --level: var(--state-attention);
+}
+
+.window[data-level='empty'] {
+  --level: var(--state-danger);
+}
+
+.window[data-level] .fill {
+  background: var(--level);
+}
+
+.window[data-level] .reading b {
+  color: var(--level);
+}
+
+.window[data-level] .reading b::before {
+  content: '! ' / '';
+}
+
+.placeholder {
+  display: inline-block;
+  height: 8px;
+  background: color-mix(in srgb, var(--border-strong) 70%, transparent);
+}
+
+.window > .placeholder:nth-child(n + 3) {
+  justify-self: end;
+}
+
+/* The same pulse says "being read" for a first check and for a refresh over known numbers. */
+.provider[data-checking] .track::before,
+.placeholder {
+  animation: pulse 1.6s ease-in-out infinite;
+}
+
 .hint,
-.restricted {
-  margin: var(--space-1) 0 0;
+.restricted p {
+  margin: 0;
+}
+
+.hint {
+  line-height: 22px;
 }
 
 .restricted {
@@ -128,82 +268,54 @@
   align-items: center;
   justify-content: space-between;
   column-gap: var(--space-2);
-}
-
-.restriction {
-  margin: 0;
-}
-
-.details,
-.billing {
-  font-size: var(--text-sm);
-}
-
-.details {
-  margin-top: var(--space-2);
-}
-
-.details summary,
-.billing summary {
-  width: fit-content;
-  max-width: 100%;
-  color: var(--text-secondary);
-  cursor: pointer;
-}
-
-.details[open] summary,
-.billing[open] summary {
-  margin-bottom: var(--space-2);
+  min-height: 22px;
 }
 
 .link {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
   color: var(--text-secondary);
   text-underline-offset: 3px;
-  white-space: normal;
+}
+
+.link:hover {
+  color: var(--text-primary);
 }
 
 .link svg {
   width: 12px;
   height: 12px;
-  margin-left: var(--space-1);
-  vertical-align: text-bottom;
 }
 
-.link:hover,
-.details summary:hover,
-.billing summary:hover {
-  color: var(--text-primary);
-}
-
-.tokens {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  gap: var(--space-1) var(--space-3);
-  max-width: 250px;
-  margin: var(--space-2) 0;
-}
-
-.tokens dd {
-  margin: 0;
-}
-
-.billing {
-  padding-bottom: 0;
-}
-
-.billingBody {
+.footer {
   display: flex;
+  flex: none;
   flex-wrap: wrap;
   gap: var(--space-1) var(--space-4);
+  padding: var(--space-2) var(--space-4);
+  border-top: 1px solid var(--border-subtle);
 }
 
-.billingBody p {
-  width: 100%;
+.footer > span {
+  margin-right: auto;
 }
 
-@media (max-width: 420px) {
+@keyframes pulse {
+  50% {
+    opacity: 0.45;
+  }
+}
+
+@keyframes turn {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+@media (max-width: 480px) {
   .window {
-    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr) 9.5em;
     gap: 0 var(--space-2);
     padding: var(--space-1) 0;
   }

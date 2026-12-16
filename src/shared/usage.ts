@@ -51,3 +51,12 @@ export interface AgentUsage {
   readonly tokenActivity?: AccountTokenActivity;
   readonly creditActivity?: AccountCreditActivity;
 }
+
+/** What Disnodo last read for one agent. No `usage` yet means that it never answered. */
+export interface UsageReading {
+  readonly agent: AgentId;
+  readonly checking: boolean;
+  readonly usage?: AgentUsage;
+  /** Why the latest check failed, when `usage` is still the answer from before it. */
+  readonly refreshFailure?: UnavailableQuota;
+}
