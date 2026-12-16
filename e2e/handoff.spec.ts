@@ -167,6 +167,7 @@ test('a Grok Build handoff reads the selected worktree conversation after a rewi
     await expect(dialog.getByRole('alert')).toHaveText(
       'No saved messages were found for this conversation.',
     );
+    await expect(dialog.getByRole('combobox')).toBeFocused();
     await window.keyboard.press('Escape');
     await expect(dialog).toBeHidden();
 

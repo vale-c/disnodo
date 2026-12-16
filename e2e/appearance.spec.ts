@@ -204,6 +204,7 @@ test('an open terminal renders the selected bundled font, including extended Cyr
     await page.getByRole('tab', { name: 'Interface' }).click();
     await choose(page, 'Code font', 'IBM Plex Mono');
     await page.keyboard.press('Escape');
+    await expect(page.getByRole('button', { name: 'Settings', exact: true })).toBeFocused();
     // Clear the visible screen and write a marker to its first line.
     await typeInTerminal(page, "printf '\\033[2J\\033[HgW01\\033[3;1H'");
     await expect(firstLine).toHaveText('gW01');
