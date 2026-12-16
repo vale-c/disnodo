@@ -56,7 +56,7 @@
   margin: 0;
   overflow: hidden;
   font-size: var(--text-md);
-  font-weight: 600;
+  font-weight: 550;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -165,7 +165,8 @@
   color: color-mix(in oklch, var(--state-danger) 80%, var(--text-tertiary));
 }
 
-.tree:has([data-slot='2']) .itemButton[data-slot]::before {
+/* :where keeps the states below strong enough to override this. */
+:where(.tree:has([data-slot='2'])) .itemButton[data-slot]::before {
   grid-area: slot;
   min-width: 16px;
   padding: 0 3px;
@@ -185,6 +186,10 @@
 .itemButton[data-slot]:focus-visible::before,
 .itemButton[aria-current]::before {
   opacity: 1;
+}
+
+.itemButton[aria-current]::before {
+  color: var(--text-tertiary);
 }
 
 .lead {
@@ -226,7 +231,7 @@
 .word {
   flex: none;
   margin-right: var(--space-1);
-  font-weight: 600;
+  font-weight: 550;
 }
 
 .word[data-level='blocked'] {

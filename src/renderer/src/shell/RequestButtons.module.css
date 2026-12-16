@@ -38,7 +38,7 @@
 
 .count {
   color: var(--text-primary);
-  font-weight: 600;
+  font-weight: 550;
 }
 
 @container pane-header (max-width: 460px) {

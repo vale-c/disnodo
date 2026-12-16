@@ -1,6 +1,6 @@
 # Design
 
-Disnodo is calm, compact and responsive for daily use. Use the tokens in `src/renderer/src/styles/tokens.css`, flat panels, opaque surfaces, hairline dividers, compact headings and monospace for technical values. Convey state through text or shape as well as colour. The optional new-task artwork uses the active palette and stays clear of the composer. It holds still with reduced motion.
+Disnodo is calm, compact and responsive for daily use. Use the tokens in `src/renderer/src/styles/tokens.css`, flat panels, opaque surfaces, hairline dividers, compact headings and monospace for technical values. Interface text has two weights, 400 and 550. Convey state through text or shape as well as colour. The optional new-task artwork uses the active palette and stays clear of the composer. It holds still with reduced motion.
 
 ## Attention
 
