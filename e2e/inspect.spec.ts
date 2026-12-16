@@ -1,6 +1,6 @@
 import { once } from 'node:events';
 import { existsSync } from 'node:fs';
-import { readFile } from 'node:fs/promises';
+import { readFile, realpath } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
@@ -102,7 +102,8 @@ test('an element picked in the preview reaches the agent with its context and a 
     expect(prompt).toContain('data-inspector-relative-path="src/Plans.tsx" (on section, 1 up)');
     expect(prompt).toMatch(/Accessibility: role button, name "Upgrade now"/);
     const shot = /Screenshot: (.+\.png)/.exec(prompt)?.[1];
-    expect(shot?.startsWith(join(launched.worktree, '.disnodo', 'inspect'))).toBe(true);
+    const worktree = await realpath(launched.worktree);
+    expect(shot?.startsWith(join(worktree, '.disnodo', 'inspect'))).toBe(true);
     expect(existsSync(shot!)).toBe(true);
     const status = await ui.evaluate(
       (id) => window.disnodo.workspaces.changes(id),

@@ -1,4 +1,4 @@
-import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { testShellEnv } from './launch';
@@ -29,7 +29,8 @@ export async function createAgentShim({
   claude = statusAgentCommand,
   commands = {},
 }: AgentShimOptions = {}): Promise<AgentShim> {
-  const dir = await mkdtemp(join(tmpdir(), 'disnodo-bin-'));
+  // The app names attached files by their real path, and macOS's temporary folder is behind a symlink.
+  const dir = await realpath(await mkdtemp(join(tmpdir(), 'disnodo-bin-')));
   const codexLog = join(dir, 'codex-args.jsonl');
   try {
     const script = async (file: string, body: string) => {
