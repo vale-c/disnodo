@@ -1,5 +1,6 @@
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
+import { promisify } from 'node:util';
 
 /** Arguments (procfs), one joined line (`ps`), or why there are none; `unreadable` means the process may still be there. */
 export type LaunchRead = 'exited' | 'unreadable' | readonly string[] | { readonly command: string };
@@ -136,8 +137,10 @@ interface TableRow {
  * left it, as agents' commands do. A program that daemonized out of both is not found. macOS `ps`
  * shows no session ids, so there the tree and its process groups stand in.
  */
-export function startedBy(leader: number): number[] {
-  const table = procfs ? procfsTable() : psTable();
+export function startedBy(
+  leader: number,
+  table: readonly TableRow[] = procfs ? procfsTable() : psTable(),
+): number[] {
   const children = new Map<number, number[]>();
   for (const row of table) children.set(row.ppid, [...(children.get(row.ppid) ?? []), row.pid]);
   const found = new Set(
@@ -195,21 +198,34 @@ function procfsTable(): TableRow[] {
   });
 }
 
+const psTableArgs = ['-A', '-o', 'pid=,ppid=,pgid=,stat='];
+
 function psTable(): TableRow[] {
   try {
-    const out = execFileSync('/bin/ps', ['-A', '-o', 'pid=,ppid=,pgid=,stat='], {
-      encoding: 'utf8',
-      timeout: psTimeoutMs,
-      stdio: ['ignore', 'pipe', 'ignore'],
-    });
-    return out.split('\n').flatMap((line) => {
-      const [pid, ppid, group, stat] = line.trim().split(/\s+/);
-      if (stat === undefined || stat.startsWith('Z')) return [];
-      return [{ pid: Number(pid), ppid: Number(ppid), group: Number(group) }];
-    });
+    return parsePsTable(
+      execFileSync('/bin/ps', psTableArgs, {
+        encoding: 'utf8',
+        timeout: psTimeoutMs,
+        stdio: ['ignore', 'pipe', 'ignore'],
+      }),
+    );
   } catch {
     return [];
   }
+}
+
+/** `startedBy` where `ps` stands in for procfs, without blocking the main process. */
+export async function startedByPs(leader: number): Promise<number[]> {
+  const { stdout } = await promisify(execFile)('/bin/ps', psTableArgs, { timeout: psTimeoutMs });
+  return startedBy(leader, parsePsTable(stdout));
+}
+
+function parsePsTable(out: string): TableRow[] {
+  return out.split('\n').flatMap((line) => {
+    const [pid, ppid, group, stat] = line.trim().split(/\s+/);
+    if (stat === undefined || stat.startsWith('Z')) return [];
+    return [{ pid: Number(pid), ppid: Number(ppid), group: Number(group) }];
+  });
 }
 
 /** Whether a process (or, given `-pgid`, a process group) exists; EPERM means it exists but is not ours. */

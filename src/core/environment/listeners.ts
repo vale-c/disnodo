@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { readdir, readFile, readlink } from 'node:fs/promises';
 import { promisify } from 'node:util';
-import { statFields } from '../process/inspect';
+import { startedByPs, statFields } from '../process/inspect';
 
 export interface Listener {
   readonly port: number;
@@ -10,7 +10,7 @@ export interface Listener {
 
 type Holders = { readonly group: number } | { readonly session: number } | { readonly pid: number };
 
-/** Loopback ports `group` listens on, minus Disnodo's own (inherited). The macOS lsof path is untested. */
+/** Loopback ports `group` listens on, minus Disnodo's own (inherited). */
 export function ownedListeners(group: number): Promise<Listener[]> {
   return heldListeners({ group });
 }
@@ -139,23 +139,13 @@ function loopbackHost(address: string, family: 4 | 6): string | undefined {
 
 const execFileAsync = promisify(execFile);
 
-async function sessionProcesses(session: number): Promise<number[]> {
-  try {
-    const { stdout } = await execFileAsync('pgrep', ['-s', String(session)], { timeout: 2_000 });
-    return stdout.split('\n').filter(Boolean).map(Number);
-  } catch {
-    // Exits 1 when it finds nothing.
-    return [];
-  }
-}
-
 async function lsofListeners(holders: Holders): Promise<Listener[]> {
   let selector: string[];
   if ('pid' in holders) selector = ['-p', String(holders.pid)];
   else if ('group' in holders) selector = ['-g', String(holders.group)];
   else {
-    // lsof selects no session, so its processes are found first.
-    const pids = await sessionProcesses(holders.session);
+    // lsof selects no session, and macOS shows none, so what the shell started stands in.
+    const pids = await startedByPs(holders.session);
     if (pids.length === 0) return [];
     selector = ['-p', pids.join(',')];
   }
