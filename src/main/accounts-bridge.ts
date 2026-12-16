@@ -28,13 +28,7 @@ const schemas = {
   rename: z.tuple([agent, accountId, z.string().max(accountNameLimit)]),
   signIn: z.tuple([agent, accountId.nullable()]),
   // One line: a line break would answer the CLI's next question too.
-  answer: z.tuple([
-    z
-      .string()
-      .min(1)
-      .max(4_096)
-      .regex(/^[^\r\n\0]+$/),
-  ]),
+  answer: z.tuple([z.string().regex(/^[^\r\n\0]{1,4096}$/)]),
 };
 
 interface Attempt {
@@ -109,13 +103,13 @@ export function registerAccountsBridge(
 
   const cleanups = new Set<Promise<void>>();
   /** Tracked, so a quit waits for it. */
-  const forget = (agent: AgentId, id: AccountId) => {
-    const cleanup = remove(agent, id).finally(() => cleanups.delete(cleanup));
+  const forget = (agent: AgentId, id: AccountId, base: NodeJS.ProcessEnv) => {
+    const cleanup = remove(agent, id, base).finally(() => cleanups.delete(cleanup));
     cleanups.add(cleanup);
     return cleanup;
   };
-  const remove = async (agent: AgentId, id: AccountId) => {
-    const env = accounts.environment(agent, id, await environment());
+  const remove = async (agent: AgentId, id: AccountId, base: NodeJS.ProcessEnv) => {
+    const env = accounts.environment(agent, id, base);
     await accounts.remove(agent, id, async () => {
       await Promise.all([checks.settled(agent, id), settled(agent, id)]);
       await signOut(agent, env);
@@ -161,7 +155,8 @@ export function registerAccountsBridge(
       });
     }
     // Nobody to keep: an account exists once it has signed in.
-    if (adding && !succeeded) await forget(agent, account).catch(() => undefined);
+    if (adding && !succeeded)
+      await forget(agent, account, await environment()).catch(() => undefined);
     changed();
   };
 
@@ -304,13 +299,18 @@ export function registerAccountsBridge(
         'Remove',
       );
       if (!agreed) return false;
+      const base = await environment();
+      // Nothing waits between this and the account being marked as going.
       refuseWhileUsed();
-      await forget(agent, id);
+      await forget(agent, id, base);
       return true;
     }),
   );
 
-  for (const { agent, id } of accounts.pending()) void forget(agent, id).catch(() => undefined);
+  for (const { agent, id } of accounts.pending())
+    void environment()
+      .then((base) => forget(agent, id, base))
+      .catch(() => undefined);
 
   return async () => {
     await cancel().catch(() => undefined);
