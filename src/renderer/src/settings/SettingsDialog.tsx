@@ -16,7 +16,8 @@ import { Row, Segmented } from './controls';
 import styles from './SettingsDialog.module.css';
 
 interface SettingsDialogProps {
-  readonly open: boolean;
+  /** An agent opens its part of Agents. */
+  readonly open: boolean | AgentId;
   readonly workspaceId: WorkspaceId | null;
   readonly onClose: (prompt?: string) => void;
   readonly settings: Settings;
@@ -43,10 +44,11 @@ const themeNames = [
 export function SettingsDialog(props: SettingsDialogProps) {
   const { settings, agents } = props;
   const askingAgent = useRef(false);
+  const shownAgent = typeof props.open === 'string' ? props.open : undefined;
   const defaultAgent = settings.agent ?? agents[0]?.id ?? null;
   return (
     <Dialog.Root
-      open={props.open}
+      open={props.open !== false}
       onOpenChange={(open) => {
         if (!open) props.onClose();
       }}
@@ -71,7 +73,11 @@ export function SettingsDialog(props: SettingsDialogProps) {
               }
             />
           </header>
-          <Tabs.Root defaultValue="Appearance" orientation="vertical" className={styles.layout}>
+          <Tabs.Root
+            defaultValue={shownAgent ? 'Agents' : 'Appearance'}
+            orientation="vertical"
+            className={styles.layout}
+          >
             <Tabs.List className={styles.navigation} aria-label="Settings sections" activateOnFocus>
               {sections.map(({ title, Icon }) => (
                 <Tabs.Tab key={title} value={title} className={styles.navItem}>
@@ -128,6 +134,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
               <AgentList
                 agents={agents}
                 defaultAgent={defaultAgent}
+                shownAgent={shownAgent}
                 launch={settings.agentLaunch}
                 saved={settings.agentArgs}
                 onDefault={(agent) => void props.onChange({ agent })}

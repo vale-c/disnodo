@@ -59,6 +59,19 @@ button.head:focus-visible {
   line-height: var(--leading-tight);
 }
 
+.who {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.who[data-attention] {
+  color: var(--state-attention);
+}
+
 .version {
   margin-left: auto;
   color: var(--text-tertiary);

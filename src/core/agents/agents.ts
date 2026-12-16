@@ -69,6 +69,8 @@ export function agentLaunch(
   id: AgentId,
   shell: { readonly file: string; readonly args: readonly string[] },
   options: {
+    /** Words that go before the command. */
+    readonly prefix?: readonly string[];
     readonly command?: string | undefined;
     readonly extra?: readonly string[];
     readonly prompt?: string | undefined;
@@ -94,6 +96,7 @@ export function agentLaunch(
   // A resume that fails must not leave a shell in the agent's place: the session ends instead.
   const after = resume ? 'exit' : `exec ${[shell.file, ...shell.args].map(shellQuote).join(' ')}`;
   const line = [
+    ...(options.prefix ?? []).map(shellQuote),
     options.command ?? provider.commands[0],
     ...[...(provider.leadingArgs ?? []), ...session, ...(options.extra ?? []), ...promptWords].map(
       shellQuote,

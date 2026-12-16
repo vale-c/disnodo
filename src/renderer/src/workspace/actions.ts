@@ -1,5 +1,11 @@
 import { editorNames, type EditorAvailability, type EditorId } from '@shared/editor';
-import { isForgettable, type ProjectInfo, type WorkspaceInfo } from '@shared/workspace';
+import {
+  isForgettable,
+  nameRefusals,
+  type ProjectInfo,
+  type WorkspaceId,
+  type WorkspaceInfo,
+} from '@shared/workspace';
 
 export const workspaceActionTitles = {
   start: 'Run service',
@@ -91,4 +97,19 @@ export function isProjectForgettable(
   workspaces: readonly WorkspaceInfo[],
 ): boolean {
   return project.gone || !workspaces.some((workspace) => workspace.projectId === project.id);
+}
+
+export function renameRefusal(
+  id: WorkspaceId,
+  name: string,
+  workspaces: readonly WorkspaceInfo[],
+  projects: readonly ProjectInfo[],
+): string | undefined {
+  if (name === '') return nameRefusals.empty;
+  const projectId = workspaces.find((candidate) => candidate.id === id)?.projectId;
+  const taken = workspaces.some(
+    (other) => other.projectId === projectId && other.id !== id && other.name === name,
+  );
+  const owner = projects.find((candidate) => candidate.id === projectId);
+  return taken ? nameRefusals.taken(owner?.name ?? '', name) : undefined;
 }

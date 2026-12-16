@@ -1,5 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { z } from 'zod';
+import type { AccountId } from '@shared/accounts';
 import { agentProvider, canResume, isAgentId } from '@shared/agents';
 import type { TerminalSessionId, TerminalSessionInfo, TerminalStatus } from '@shared/terminal';
 import type { WorkspaceId } from '@shared/workspace';
@@ -32,6 +33,7 @@ export function remainsOf(info: TerminalSessionInfo): PastSessionInfo | undefine
     ...(info.startedAt !== undefined && { startedAt: info.startedAt }),
     ...(info.name !== undefined && { name: info.name }),
     ...(info.agent !== undefined && { agent: info.agent }),
+    ...(info.account !== undefined && { account: info.account }),
     ...(info.resumeId !== undefined && { resumeId: info.resumeId }),
     ...(info.endedDuring !== undefined && { endedDuring: info.endedDuring }),
     ...(info.endedAt !== undefined && { endedAt: info.endedAt }),
@@ -84,6 +86,11 @@ const keptInfo = z
     startedAt: z.number().exactOptional(),
     name: z.string().exactOptional(),
     agent: z.string().exactOptional(),
+    account: z
+      .string()
+      .max(100)
+      .transform((id) => id as AccountId)
+      .exactOptional(),
     resumeId: z.string().max(200).exactOptional(),
     endedDuring: z.enum(['working', 'blocked']).exactOptional(),
     endedAt: z.number().exactOptional(),

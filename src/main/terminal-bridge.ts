@@ -4,6 +4,7 @@ import type { CreateTerminalOptions, TerminalHost } from '../core/terminal/termi
 import { ipc } from '@shared/ipc';
 import type { TerminalSessionId, TerminalServer, TerminalSize } from '@shared/terminal';
 import type { WorkspaceId } from '@shared/workspace';
+import { defaultAccount, type AccountId } from '@shared/accounts';
 import { agentIds, canResume, type AgentId } from '@shared/agents';
 import { handoffLimit, hasHandoffSource, type HandoffSource } from '@shared/handoff';
 import { sessionListeners } from '../core/environment/listeners';
@@ -16,12 +17,16 @@ import { attempt, broadcast, coalesce, type IpcRouter } from './ipc';
 const sessionId = z.uuid().transform((id) => id as TerminalSessionId);
 const size = z.object({ cols: z.number().int().positive(), rows: z.number().int().positive() });
 const workspaceId = z.uuid().transform((id) => id as WorkspaceId);
+export const accountId = z
+  .union([z.literal('default'), z.uuid()])
+  .transform((id) => id as AccountId);
 const schemas = {
   create: z.tuple([
     z.object({
       workspaceId,
       size,
       agent: z.enum(agentIds).optional(),
+      account: accountId.optional(),
       prompt: z.string().min(1).max(32_000).optional(),
       attachmentIds: attachmentIds.optional(),
       attachmentDraftId: draftIdSchema,
@@ -46,6 +51,8 @@ export type TerminalLauncher = (request: {
   readonly workspaceId: WorkspaceId;
   readonly size: TerminalSize;
   readonly agent?: AgentId | undefined;
+  /** Absent means the active one. */
+  readonly account?: AccountId | undefined;
   readonly prompt?: string | undefined;
   readonly withAttachments?: boolean;
   readonly install?: AgentId | undefined;
@@ -203,6 +210,7 @@ export function registerTerminalBridge(
             await launch({
               ...request,
               agent: before.agent,
+              account: before.account ?? defaultAccount,
               resume: { session: before.id, id: before.resumeId },
             }),
           );

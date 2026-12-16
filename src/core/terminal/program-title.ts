@@ -16,3 +16,15 @@ export function programTitle(title: string, cwd: string): string {
   }
   return text;
 }
+
+const characters = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+
+export function clipped(text: string, limit: number): string {
+  let kept = '';
+  let count = 0;
+  for (const { segment } of characters.segment(text)) {
+    if (count++ === limit) break;
+    kept += segment;
+  }
+  return kept;
+}

@@ -3,6 +3,9 @@ import { RefreshCw, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { agentIds, agentName, type AgentId } from '@shared/agents';
 import type { UsageReading } from '@shared/usage';
+import { defaultAccount } from '@shared/accounts';
+import type { TerminalSessionInfo } from '@shared/terminal';
+import { accountsOf, useAccounts } from '../accounts/useAccounts';
 import { useLive } from '../live';
 import { IconButton } from '../ui/IconButton';
 import { ProviderUsage } from './ProviderUsage';
@@ -13,7 +16,7 @@ import styles from './UsageDialog.module.css';
 const providerOrder: readonly AgentId[] = ['codex', 'claude', 'grok', 'antigravity'];
 
 interface UsageHandoff {
-  readonly agent: AgentId;
+  readonly session: TerminalSessionInfo;
   readonly run: () => void;
 }
 
@@ -21,10 +24,12 @@ export function UsageDialog({
   open,
   onOpenChange,
   handoff,
+  onManageAccounts,
 }: {
   readonly handoff: UsageHandoff | undefined;
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
+  readonly onManageAccounts: (agent: AgentId) => void;
 }) {
   // Kept here, outside the popup, so it opens on the last readings.
   const readings = useLive(
@@ -38,16 +43,23 @@ export function UsageDialog({
           <>
             <Dialog.Backdrop className={styles.backdrop} />
             <UsagePopup
-              readings={readings ?? agentIds.map((agent) => ({ agent, checking: true }))}
+              readings={
+                readings ??
+                agentIds.map((agent) => ({ agent, account: defaultAccount, checking: true }))
+              }
               handoff={
                 handoff && {
-                  agent: handoff.agent,
+                  ...handoff,
                   run: () => {
                     onOpenChange(false);
                     handoff.run();
                   },
                 }
               }
+              onManageAccounts={(agent) => {
+                onOpenChange(false);
+                onManageAccounts(agent);
+              }}
             />
           </>
         )}
@@ -62,10 +74,13 @@ const isMissing = ({ usage }: UsageReading) =>
 function UsagePopup({
   readings,
   handoff,
+  onManageAccounts,
 }: {
   readonly readings: readonly UsageReading[];
   readonly handoff: UsageHandoff | undefined;
+  readonly onManageAccounts: (agent: AgentId) => void;
 }) {
+  const state = useAccounts();
   const [tick, setTick] = useState(Date.now);
   useEffect(() => {
     void window.disnodo.usage.refresh('stale');
@@ -77,7 +92,11 @@ function UsagePopup({
     };
   }, []);
 
-  const ordered = providerOrder.flatMap((id) => readings.find(({ agent }) => agent === id) ?? []);
+  const ordered = providerOrder.flatMap((id) => readings.filter(({ agent }) => agent === id));
+  const accountLabel = ({ agent, account }: UsageReading) => {
+    const { accounts = [] } = accountsOf(state, agent) ?? {};
+    return accounts.length > 1 ? accounts.find(({ id }) => id === account)?.label : undefined;
+  };
   const missing = ordered.filter(isMissing);
   const shown = ordered.filter((reading) => !isMissing(reading));
   const checking = shown.some((reading) => reading.checking);
@@ -117,19 +136,28 @@ function UsagePopup({
       </header>
       <div className={styles.body}>
         <Dialog.Description className={styles.description}>
-          Plan limits for the default CLI accounts on this computer.
+          Plan limits for the accounts these CLIs are signed in to.
         </Dialog.Description>
         {shown.map((reading) => (
           <ProviderUsage
-            key={reading.agent}
+            key={`${reading.agent}:${reading.account}`}
             reading={reading}
+            account={accountLabel(reading)}
+            onSignIn={() => {
+              onManageAccounts(reading.agent);
+            }}
             now={now}
-            onHandoff={handoff?.agent === reading.agent ? handoff.run : undefined}
+            onHandoff={
+              handoff?.session.agent === reading.agent &&
+              (handoff.session.account ?? defaultAccount) === reading.account
+                ? handoff.run
+                : undefined
+            }
           />
         ))}
         {missing.length > 0 && (
           <p className={styles.missing}>
-            Not installed: {missing.map(({ agent }) => agentName(agent)).join(', ')}
+            Not installed: {[...new Set(missing.map(({ agent }) => agentName(agent)))].join(', ')}
           </p>
         )}
       </div>

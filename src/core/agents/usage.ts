@@ -43,12 +43,13 @@ export async function readAgentUsage(
 
 /** A check that got no answer says nothing about the quota, so the numbers before it stay. */
 export function settleUsage(before: UsageReading, answer: AgentUsage): UsageReading {
-  const { agent, quota } = answer;
+  const { agent, account } = before;
+  const { quota } = answer;
   const unanswered =
     quota.kind === 'unavailable' && (quota.reason === 'timed-out' || quota.reason === 'failed');
   return unanswered && before.usage?.quota.kind === 'available'
-    ? { agent, checking: false, usage: before.usage, refreshFailure: quota.reason }
-    : { agent, checking: false, usage: answer };
+    ? { agent, account, checking: false, usage: before.usage, refreshFailure: quota.reason }
+    : { agent, account, checking: false, usage: answer };
 }
 
 /** Anything but a recent quota is worth reading again: the developer may have just signed in. */
