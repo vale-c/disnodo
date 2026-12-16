@@ -237,8 +237,9 @@ export class TerminalSession {
     const group = foregroundGroup(this.#pty.pid);
     // Without the group, compare names: argv[0] on Linux ("/bin/zsh", "-zsh"), the executable on macOS.
     if (group === undefined) {
-      const ownProgram = [this.#file, this.#program, `-${this.#program}`].includes(name);
-      return ownProgram ? undefined : { name: basename(name) };
+      // On macOS node-pty's spawn-helper becomes the program.
+      const own = [this.#file, this.#program, `-${this.#program}`, 'spawn-helper'];
+      return own.includes(name) ? undefined : { name: basename(name) };
     }
     if (group === this.#pty.pid) return undefined;
     const ancestorGroups = processGroupsAbove(group, this.#pty.pid);
