@@ -4,9 +4,11 @@ import {
   useEffectEvent,
   useRef,
   useState,
+  type KeyboardEvent,
   type ReactElement,
   type ReactNode,
 } from 'react';
+import { platform } from '../platform';
 import styles from './RowMenu.module.css';
 
 export interface RowAction<Id extends string = string> {
@@ -66,6 +68,7 @@ export function RowMenu(props: RowMenuProps) {
         onMouseDown={(event) => {
           if (event.button === 2) event.preventDefault();
         }}
+        onKeyDown={platform === 'darwin' ? openFromKeyboard : undefined}
         onContextMenuCapture={() => {
           caret.current = document.activeElement;
         }}
@@ -84,6 +87,21 @@ export function RowMenu(props: RowMenuProps) {
         </ContextMenu.Positioner>
       </ContextMenu.Portal>
     </ContextMenu.Root>
+  );
+}
+
+/** Chromium opens a context menu from Shift+F10 everywhere but on macOS. */
+function openFromKeyboard(event: KeyboardEvent<HTMLElement>): void {
+  if (event.key !== 'F10' || !event.shiftKey) return;
+  event.preventDefault();
+  const { left, bottom } = event.currentTarget.getBoundingClientRect();
+  event.currentTarget.dispatchEvent(
+    new MouseEvent('contextmenu', {
+      bubbles: true,
+      cancelable: true,
+      clientX: left,
+      clientY: bottom,
+    }),
   );
 }
 
