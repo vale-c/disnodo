@@ -1,3 +1,6 @@
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { chords } from './keys';
 import { launchWorkspace } from './workspace';
@@ -111,19 +114,17 @@ test('compares account quota without treating tokens or disabled windows as allo
     const claudeRow = dialog.getByRole('region', { name: 'Claude Code' });
     await expect(claudeRow.getByText('80% left', { exact: true })).toBeVisible();
     await expect(claudeRow.getByText(/0[.,]4% left/)).toBeVisible();
-    await expect(claudeRow.getByText('Fable', { exact: true })).toBeVisible();
+    await expect(claudeRow.getByText('Fable Weekly', { exact: true })).toBeVisible();
     await expect(claudeRow.getByText('0% left', { exact: true })).toBeVisible();
 
     const grokRow = dialog.getByRole('region', { name: 'Grok Build' });
     await expect(grokRow.getByText('Unavailable', { exact: true })).toBeVisible();
     await expect(grokRow.getByText(/Resets in/)).toBeVisible();
     await expect(grokRow.getByText('90% left')).toHaveCount(0);
-    await grokRow.getByText('Credit activity and source').click();
-    await expect(grokRow.getByText('On-demand usage', { exact: true })).toBeVisible();
-    await expect(grokRow.getByText('Prepaid balance', { exact: true })).toBeVisible();
-    await grokRow.getByText('Credit activity and source').click();
+    await expect(grokRow.getByText('On demand', { exact: true })).toBeVisible();
+    await expect(grokRow.getByText('Prepaid', { exact: true })).toBeVisible();
 
-    const tokens = codexRow.getByText('Account token activity and source');
+    const tokens = codexRow.getByRole('button', { name: /tokens$/ });
     const lifetime = codexRow.getByText('Lifetime tokens', { exact: true });
     await expect(lifetime).toBeHidden();
     await tokens.click();
@@ -144,5 +145,77 @@ test('compares account quota without treating tokens or disabled windows as allo
     await expect(codexRow.getByText('8% left')).toBeVisible();
   } finally {
     await launched.close();
+  }
+});
+
+test('fills in each agent as it answers and keeps the numbers through a reopen and a failed refresh', async () => {
+  const switches = await mkdtemp(join(tmpdir(), 'disnodo-usage-'));
+  const turnOn = (name: string) => writeFile(join(switches, name), '');
+  const turnOff = (name: string) => rm(join(switches, name));
+  const switched = (name: string, body: string) =>
+    `while [ -e '${switches}/${name}.hold' ]; do sleep 0.05; done
+[ -e '${switches}/${name}.fail' ] && exit 1
+${body}`;
+  await turnOn('claude.hold');
+  const launched = await launchWorkspace(
+    {},
+    {
+      agents: {
+        commands: {
+          codex: switched('codex', codex),
+          claude: switched('claude', claude),
+          agy,
+          grok,
+        },
+      },
+    },
+  );
+  const { window } = launched;
+  try {
+    const button = window.getByRole('button', { name: 'Usage', exact: true });
+    const dialog = window.getByRole('dialog', { name: 'Usage' });
+    const region = (name: string) => dialog.getByRole('region', { name });
+    const tops = () =>
+      Promise.all(
+        ['Codex', 'Claude Code', 'Grok Build', 'Antigravity'].map(
+          async (name) => (await region(name).boundingBox())?.y,
+        ),
+      );
+
+    await button.click();
+    await expect(region('Codex').getByText('63% left')).toBeVisible();
+    await expect(region('Claude Code')).toHaveAttribute('aria-busy', 'true');
+    await expect(dialog.getByRole('status')).toHaveText('Checking…');
+    const loading = await tops();
+    await turnOff('claude.hold');
+    await expect(region('Claude Code').getByText('80% left')).toBeVisible();
+    await expect(dialog.getByRole('status')).toContainText('Checked');
+    expect(await tops()).toEqual(loading);
+
+    await window.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    await turnOn('codex.hold');
+    await button.click();
+    await expect(dialog).toBeVisible();
+    expect(await region('Codex').getByText('63% left').isVisible()).toBe(true);
+    await expect(dialog.getByRole('status')).toContainText('Checked');
+
+    await turnOn('claude.fail');
+    await dialog.getByRole('button', { name: 'Refresh usage' }).click();
+    await expect(region('Claude Code').getByText(/^Refresh failed, from/)).toBeVisible();
+    await expect(region('Claude Code').getByText('80% left')).toBeVisible();
+    await expect(region('Codex')).toHaveAttribute('aria-busy', 'true');
+    await expect(region('Codex').getByText('63% left')).toBeVisible();
+    expect(await tops()).toEqual(loading);
+
+    await turnOff('codex.hold');
+    await turnOff('claude.fail');
+    await expect(region('Codex')).toHaveAttribute('aria-busy', 'false');
+    await dialog.getByRole('button', { name: 'Refresh usage' }).click();
+    await expect(region('Claude Code').getByText(/^Refresh failed/)).toBeHidden();
+    await expect(region('Claude Code').getByText('80% left')).toBeVisible();
+  } finally {
+    await launched.close();
+    await rm(switches, { recursive: true, force: true });
   }
 });

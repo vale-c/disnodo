@@ -22,7 +22,7 @@ import type { ThemeFile } from './theme-file';
 import type { CommunityThemePack, ThemePack } from './community-themes';
 import type { Appearance } from './appearance';
 import type { UpdateState } from './updates';
-import type { AgentUsage } from './usage';
+import type { UsageReading } from './usage';
 import type {
   BranchInfo,
   WorkspaceRequest,
@@ -233,7 +233,11 @@ export const ipc = {
     onChanged: push<UpdateState>('updates:changed'),
   },
   usage: {
-    read: invoke<[], AgentUsage[]>('usage:read'),
+    /** The last readings. Runs no CLI. */
+    state: invoke<[], readonly UsageReading[]>('usage:state'),
+    /** Returns at once; each agent reports through `onChanged` as it answers. */
+    refresh: invoke<[scope: 'all' | 'stale']>('usage:refresh'),
+    onChanged: push('usage:changed'),
   },
   /** In the default browser; anything but http and https is refused in words for the user. */
   openLink: invoke<[address: string], CommandResult>('app:open-link'),
