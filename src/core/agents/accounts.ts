@@ -23,7 +23,7 @@ export interface AccountLaunch {
   readonly prefix: readonly string[];
 }
 
-/** Which accounts exist and where each one's CLI home is. It never opens a credential. */
+/** Which accounts exist and where each one's CLI home is. It never opens a CLI's saved sign-in. */
 export class AccountStore {
   readonly #db: DatabaseSync;
   readonly #preferences: Preferences;
@@ -66,7 +66,9 @@ export class AccountStore {
 
   /** Also while it is pending. */
   exists(agent: AgentId, id: AccountId): boolean {
-    return this.has(agent, id) || this.pending().some((each) => each.id === id);
+    return (
+      this.has(agent, id) || this.pending().some((each) => each.agent === agent && each.id === id)
+    );
   }
 
   active(agent: AgentId): AccountId {
