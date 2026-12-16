@@ -121,7 +121,7 @@ test('a choice is contextual, survives restart, and can be changed from another 
   try {
     await rowOf(page, firstTask).click();
     await runFromPalette(page, 'open in editor', /^Open in editor…$/);
-    await expect(editorPicker(page)).toBeVisible();
+    await expect(editorPicker(page).getByRole('combobox')).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(editorPicker(page)).toBeHidden();
     const first = rowOf(page, firstTask);

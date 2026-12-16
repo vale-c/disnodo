@@ -17,6 +17,7 @@ test('a solo agent gains a session list when a shell opens, and both stay in the
 
     await page.keyboard.press(chords.palette);
     const palette = page.getByRole('dialog', { name: 'Command palette' });
+    await expect(palette.getByRole('combobox')).toBeFocused();
     await expect(
       palette.getByRole('option', { name: /Next terminal|Previous terminal/ }),
     ).toHaveCount(0);
