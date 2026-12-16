@@ -93,19 +93,39 @@
   font-weight: 550;
 }
 
-/* Each dot is 2px. A narrow card cuts the twisted end and keeps the loose one. */
-.swatchPreview {
-  display: flex;
-  justify-content: flex-end;
-  overflow: hidden;
-  border: 1px solid;
-  border-radius: var(--radius-md);
+.choice .swatchPreview {
+  min-height: 36px;
 }
 
-.swatchPreview svg {
-  flex: none;
-  width: 320px;
-  height: 40px;
+.swatchPreview {
+  display: flex;
+  min-height: 46px;
+  overflow: hidden;
+  border: 1px solid var(--swatch-line);
+  border-radius: var(--radius-md);
+  background: var(--swatch-bg);
+}
+
+.swatchPreview::before {
+  width: 25%;
+  border-right: 1px solid var(--swatch-line);
+  background:
+    linear-gradient(var(--swatch-accent), var(--swatch-accent)) 50% 11px / 48% 2px no-repeat,
+    linear-gradient(var(--swatch-line), var(--swatch-line)) 50% 18px / 48% 2px no-repeat,
+    var(--swatch-surface);
+  content: '';
+}
+
+.swatchPreview > span {
+  flex: 1;
+  margin: 9px;
+  background:
+    linear-gradient(90deg, var(--swatch-blue) 30%, var(--swatch-dim) 30% 71%, transparent 71%) 0
+      2px / 65% 2px no-repeat,
+    linear-gradient(90deg, var(--swatch-dim) 38%, var(--swatch-green) 38%) 5px 9px / 48% 2px
+      no-repeat,
+    linear-gradient(var(--swatch-dim), var(--swatch-dim)) 5px 16px / 35% 2px no-repeat,
+    linear-gradient(var(--swatch-accent), var(--swatch-accent)) 0 23px / 18% 2px no-repeat;
 }
 
 .choiceName,
@@ -226,6 +246,10 @@
 @media (max-height: 580px) {
   .toolbar {
     margin-top: var(--space-2);
+  }
+
+  .swatchPreview {
+    min-height: 36px;
   }
 }
 
