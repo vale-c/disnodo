@@ -1,4 +1,4 @@
-import { readFile, readdir, unlink, writeFile } from 'node:fs/promises';
+import { readFile, readdir, realpath, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import {
@@ -125,7 +125,7 @@ test('dropping files pastes into the focused agent without submitting', async ()
     const received = () => readFile(log, 'utf8').catch(() => '');
     await expect.poll(received).toContain(JSON.stringify(notes));
     const [copy] = await readdir(attachments);
-    const image = join(attachments, copy!, 'image.png');
+    const image = await realpath(join(attachments, copy!, 'image.png'));
     const paste = (value: string) => `\x1b[200~${value}\x1b[201~`;
     expect(await received()).toBe(
       paste(JSON.stringify(image)) + paste(` ${JSON.stringify(notes)} `),
