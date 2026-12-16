@@ -247,7 +247,12 @@ function WorkspaceForm({
 
   return (
     <>
-      {appearance.taskArtwork !== 'off' && <Ambient scene={appearance.taskArtwork} around={form} />}
+      <Ambient
+        artwork={appearance.artwork}
+        project={project?.name ?? ''}
+        openTasks={workspaces.filter((workspace) => !workspace.archived).length}
+        around={form}
+      />
       <form
         ref={form}
         className={styles.view}

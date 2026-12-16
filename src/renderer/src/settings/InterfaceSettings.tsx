@@ -4,7 +4,7 @@ import { fontFamilyFor, isFontName, monoFonts, uiFonts } from '@shared/appearanc
 import { monoSizeRange, uiSizeRange, type Appearance } from '@shared/appearance';
 import { useFontFallback } from '../theme';
 import { Select } from '../ui/Select';
-import { TaskArtworkRow } from './TaskArtworkRow';
+import { ArtworkSettings } from './ArtworkSettings';
 import { Row, Segmented } from './controls';
 import styles from './SettingsDialog.module.css';
 
@@ -86,10 +86,11 @@ export function InterfaceSettings({
           }}
         />
       </Row>
-      <TaskArtworkRow
-        value={appearance.taskArtwork}
-        onChange={(taskArtwork) => {
-          onChange({ taskArtwork });
+      <h3 className={styles.groupTitle}>New task artwork</h3>
+      <ArtworkSettings
+        artwork={appearance.artwork}
+        onChange={(artwork) => {
+          onChange({ artwork });
         }}
       />
     </>

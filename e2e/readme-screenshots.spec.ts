@@ -86,7 +86,6 @@ test('capture the README hero', async () => {
           agent: 'claude',
           appearance: {
             accent: 'orange',
-            taskArtwork: 'orrery',
             density: 'compact',
             uiFont: 'Source Sans 3',
             uiSize: 16,
@@ -105,10 +104,7 @@ test('capture the README hero', async () => {
 
       await expect(input).toHaveCSS('font-family', /Source Sans 3 Variable/);
       await expect(page.getByRole('button', { name: /Start task/ })).toBeEnabled();
-      await expect(page.locator('canvas[data-artwork="orrery"]')).toHaveAttribute(
-        'data-scheme',
-        'dark',
-      );
+      await expect(page.locator('canvas[data-artwork="braid"]')).toHaveAttribute('data-tasks', '4');
       await page.screenshot({
         path: '.github/readme/hero.png',
         animations: 'disabled',

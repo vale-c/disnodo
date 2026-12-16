@@ -6,9 +6,8 @@
   height: 100%;
   pointer-events: none;
   image-rendering: pixelated;
-  opacity: 0.42;
 }
 
-.canvas[data-scheme='light'] {
-  opacity: 0.36;
+.canvas[data-texture='smooth'] {
+  image-rendering: auto;
 }
