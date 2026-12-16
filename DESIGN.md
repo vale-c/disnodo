@@ -33,6 +33,7 @@ Disnodo is calm, compact and responsive for daily use. Use the tokens in `src/re
 The default layout has a sidebar of projects and tasks, a working area for agent conversations and shells, and a dock for inspecting and verifying work. The dock has **Changes**, **Files** and **Browser** tabs. Browser also shows the task service’s logs.
 
 - An account is called by who it is, then by its plan. The composer, the terminal header and the palette show accounts only for an agent that has several, so one account looks like none. Say what a switch does where it is made: new sessions use it and running ones keep theirs.
+- The composer’s submit button keeps its place. The choices beside it share the rest: the account name shortens first, then they wrap.
 - The sidebar’s **New task** opens the composer with **No project** selected. A project’s **+** preselects that project. The project picker lets the developer choose either destination.
 - Tasks without a project have their own **No project** section after projects. Branch selection, service controls and the dock are for project tasks.
 - Each task starts with the dock closed. Its button, a tab command or **Run** opens it. **Run** shows the page in **Browser**.

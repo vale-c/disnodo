@@ -21,12 +21,15 @@ interface SelectProps<Value extends string> {
   readonly variant?: 'chip' | 'field';
   readonly icon?: ReactNode | undefined;
   readonly disabled?: boolean | undefined;
+  /** Shortens before the choices beside it. */
+  readonly yields?: boolean | undefined;
   /** Where the keyboard goes when the list closes. */
   readonly returnFocus?: RefObject<HTMLElement | null> | undefined;
 }
 
 export function Select<Value extends string>(props: SelectProps<Value>) {
   const { label, value, options, onChange, variant = 'field', icon, disabled, returnFocus } = props;
+  const chosen = options.find((option) => option.value === value);
   const trigger = useRef<HTMLButtonElement>(null);
   const popup = useRef<HTMLDivElement>(null);
   return (
@@ -45,7 +48,8 @@ export function Select<Value extends string>(props: SelectProps<Value>) {
         ref={trigger}
         className={variant === 'chip' ? styles.chip : styles.field}
         aria-label={label}
-        title={variant === 'chip' ? label : undefined}
+        title={variant === 'chip' ? `${label}: ${chosen?.label ?? value}` : undefined}
+        data-yields={props.yields ? '' : undefined}
         onKeyDown={(event) => {
           // A closed list takes a letter as an unseen choice; send it to returnFocus.
           const letter =
@@ -60,7 +64,7 @@ export function Select<Value extends string>(props: SelectProps<Value>) {
           returnFocus.current.focus();
         }}
       >
-        {options.find((option) => option.value === value)?.mark ?? icon}
+        {chosen?.mark ?? icon}
         <Base.Value className={styles.value} />
         <Base.Icon className={styles.icon}>
           <ChevronsUpDown aria-hidden />

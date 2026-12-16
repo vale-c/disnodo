@@ -34,6 +34,7 @@ export function AccountChip({
     <Select<string>
       label={`${agentName(agent)} account`}
       variant="chip"
+      yields
       icon={<CircleUser aria-hidden />}
       value={accounts.active}
       options={[

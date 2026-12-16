@@ -13,6 +13,7 @@ import {
   sameState,
 } from './launch';
 import { createAgentShim } from './agent-shim';
+import { addAccount as add, closeSettings, openAccounts } from './accounts';
 import { rowOf, runFromPalette, typeInTerminal, waitForTerminal } from './ui';
 import { addProject, createRepo, launchWorkspace } from './workspace';
 
@@ -38,24 +39,6 @@ test.afterEach(async () => {
 const launch = (session: false | 'Terminal' = false) =>
   launchWorkspace(defaults(), { session, agents: { commands: accountCommands } });
 
-const openAccounts = async (page: Page, agent: string) => {
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
-  await page.getByRole('tab', { name: 'Agents' }).click();
-  const head = page.getByRole('button', { name: new RegExp(`^${agent}`), expanded: false });
-  const list = page.getByRole('region', { name: `${agent} accounts` });
-  await expect(head.or(list)).toBeVisible();
-  if (await head.isVisible()) await head.click();
-  return list;
-};
-const closeSettings = (page: Page) => page.getByRole('button', { name: 'Close settings' }).click();
-const add = async (page: Page, agent: string, who: string) => {
-  const list = await openAccounts(page, agent);
-  await list.getByRole('button', { name: 'Add account' }).click();
-  await list.getByLabel('Code from the page').fill(who);
-  await list.getByRole('button', { name: 'Send' }).click();
-  await expect(list.getByRole('group')).toBeHidden();
-  return list;
-};
 const startTask = async (page: Page, name: string) => {
   await page.keyboard.press(chords.newTask);
   await page.getByRole('textbox', { name: 'Prompt' }).fill(name);
