@@ -23,6 +23,8 @@ test('a developer hands off saved conversation text to a new agent in the same t
     await expect(dialog.getByRole('alert')).toHaveText(
       'No saved messages were found for this conversation.',
     );
+    // Until the dialog takes focus, Escape goes to the terminal.
+    await expect(dialog.getByRole('combobox')).toBeFocused();
     await window.keyboard.press('Escape');
     await expect(dialog).toBeHidden();
     await expect(terminal).toBeFocused();
