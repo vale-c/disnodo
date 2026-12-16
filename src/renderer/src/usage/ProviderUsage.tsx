@@ -199,6 +199,20 @@ function Skeleton({ groups }: { readonly groups: readonly number[] }) {
   );
 }
 
+function Bar({ percent }: { readonly percent: number | undefined }) {
+  return (
+    <span className={styles.track} aria-hidden="true">
+      {percent !== undefined && percent > 0 && (
+        <span
+          className={styles.fill}
+          data-full={percent === 100 || undefined}
+          style={{ width: `round(${percent}%, 2px)` }}
+        />
+      )}
+    </span>
+  );
+}
+
 function WindowRow({
   window,
   model,
@@ -224,15 +238,7 @@ function WindowRow({
           window.name
         )}
       </span>
-      <span className={styles.track} aria-hidden="true">
-        {remaining !== undefined && remaining > 0 && (
-          <span
-            className={styles.fill}
-            data-full={remaining === 100 || undefined}
-            style={{ width: `round(${remaining}%, 2px)` }}
-          />
-        )}
-      </span>
+      <Bar percent={remaining} />
       <span className={styles.reading}>
         {remaining !== undefined ? (
           <>
@@ -260,26 +266,37 @@ function WindowRow({
   );
 }
 
+/** Days are drawn against the busiest of them. */
 function TokenActivity({ data }: { readonly data: AccountTokenActivity }) {
+  const days = data.daily.slice(0, 7);
+  const busiest = Math.max(1, ...days.map(({ tokens }) => tokens));
   return (
     <>
       <dl className={styles.tokens}>
         {data.lifetimeTokens !== undefined && (
           <div>
             <dt>Lifetime tokens</dt>
-            <dd>{number.format(data.lifetimeTokens)}</dd>
+            <dd>
+              <span>{number.format(data.lifetimeTokens)}</span>
+            </dd>
           </div>
         )}
-        {data.daily.slice(0, 7).map(({ date, tokens }) => (
+        {days.map(({ date, tokens }) => (
           <div key={date}>
             <dt>
               <time dateTime={date}>{shortDate.format(new Date(date))}</time>
             </dt>
-            <dd>{number.format(tokens)}</dd>
+            <dd>
+              <Bar percent={(tokens / busiest) * 100} />
+              <span>{number.format(tokens)}</span>
+            </dd>
           </div>
         ))}
       </dl>
-      <p className={styles.hint}>Reported across the ChatGPT account.</p>
+      <p className={styles.hint}>
+        Tokens used across the ChatGPT account.{' '}
+        <span className={styles.scale}>The busiest day fills its bar.</span>
+      </p>
     </>
   );
 }
