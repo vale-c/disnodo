@@ -92,8 +92,13 @@ const ended = {
 /** A note's Close deletes its record for good, so an Enter behind a slot key or the palette must not reach it. */
 async function noKeyClosesANote({ app, window: page }: LaunchedApp): Promise<void> {
   const allKept = async (where: string) => {
+    const pane = page.getByRole('region', { name: 'Terminal' });
+    // Enter may have reopened the session, which puts its terminal in the note's place.
     await expect(
-      page.getByRole('region', { name: 'Terminal' }).getByRole('button', { name: 'Close' }),
+      pane
+        .getByRole('button', { name: 'Close' })
+        .or(pane.getByRole('textbox', { name: 'Terminal input' }))
+        .first(),
       where,
     ).toBeVisible();
     await page.waitForTimeout(400);
