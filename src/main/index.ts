@@ -226,6 +226,7 @@ if (!app.requestSingleInstanceLock()) {
       onIdentityChanged: (agent, account) => {
         usage.forget(agent, account);
       },
+      settled: (agent, account) => usage.settled(agent, account),
     });
     router.on(
       ipc.workspaces.reportUnsaved,

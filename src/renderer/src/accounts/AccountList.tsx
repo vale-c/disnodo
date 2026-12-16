@@ -37,8 +37,7 @@ export function AccountList({
   };
   const own = signIn?.agent === agent ? signIn : undefined;
   const busy = signIn !== null && signIn.state !== 'failed';
-  // An account being added has no identity yet, so its sign-in stands in for it.
-  const rows = accounts.accounts.filter(({ id }) => !(own?.adding && own.account === id));
+  const rows = accounts.accounts;
   const choice = rows.length > 1;
   return (
     <section className={styles.accounts} aria-label={`${agentName(agent)} accounts`}>

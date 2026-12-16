@@ -13,6 +13,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { defaultAccount, type AccountId } from '@shared/accounts';
+import type { AgentId } from '@shared/agents';
 import { openDatabase } from '../storage/database';
 import { Preferences } from '../storage/preferences';
 import { parseAntigravityStatus, parseClaudeStatus, parseGrokStatus } from './account-status';
@@ -27,6 +28,12 @@ const homes = () => join(root, 'accounts');
 const reopen = () => {
   const db = openDatabase(join(root, 'state.db'));
   return new AccountStore(db, new Preferences(db), homes());
+};
+
+const added = (agent: AgentId) => {
+  const id = store.add(agent);
+  store.keep(agent, id);
+  return id;
 };
 
 beforeEach(() => {
@@ -53,7 +60,7 @@ describe('a single account', () => {
 
 describe('an added account', () => {
   it('gets a private home that shares setup and conversations, never a credential', async () => {
-    const { env: own } = await store.launch('claude', store.add('claude'), env);
+    const { env: own } = await store.launch('claude', added('claude'), env);
     const home = own['CLAUDE_CONFIG_DIR'] ?? '';
     expect(home.startsWith(homes())).toBe(true);
     expect(statSync(home).mode & 0o777).toBe(0o700);
@@ -63,7 +70,7 @@ describe('an added account', () => {
   });
 
   it('never replaces what the CLI wrote into its home', async () => {
-    const id = store.add('claude');
+    const id = added('claude');
     const home = (await store.launch('claude', id, env)).env['CLAUDE_CONFIG_DIR'] ?? '';
     rmSync(join(home, 'settings.json'));
     writeFileSync(join(home, 'settings.json'), 'own');
@@ -74,7 +81,7 @@ describe('an added account', () => {
   });
 
   it("wins over the shell's own variables, aliases and keys", async () => {
-    const id = store.add('claude');
+    const id = added('claude');
     const { prefix, env: own } = await store.launch('claude', id, env);
     const bin = join(root, 'bin');
     mkdirSync(bin);
@@ -103,7 +110,7 @@ alias claude='CLAUDE_CONFIG_DIR=/alias claude'\n`,
   });
 
   it('takes its links with it when removed, not what they point to', async () => {
-    const id = store.add('claude');
+    const id = added('claude');
     const home = (await store.launch('claude', id, env)).env['CLAUDE_CONFIG_DIR'] ?? '';
     store.use('claude', id);
     writeFileSync(join(home, 'projects', 'talk.jsonl'), 'kept');
@@ -122,7 +129,7 @@ alias claude='CLAUDE_CONFIG_DIR=/alias claude'\n`,
   });
 
   it('cannot be started while it is being removed', async () => {
-    const id = store.add('claude');
+    const id = added('claude');
     await store.remove('claude', id, async () => {
       await expect(store.launch('claude', id, env)).rejects.toThrow('was removed');
     });
@@ -130,8 +137,8 @@ alias claude='CLAUDE_CONFIG_DIR=/alias claude'\n`,
 });
 
 it('keeps accounts, names and the active one across a restart', () => {
-  const work = store.add('codex');
-  const other = store.add('codex');
+  const work = added('codex');
+  const other = added('codex');
   store.identify('codex', work, 'work@example.test');
   store.rename('codex', other, ' Side ');
   store.use('codex', other);
@@ -149,9 +156,69 @@ it('keeps accounts, names and the active one across a restart', () => {
   expect(again.list('codex')[2]?.label).toBe('Account 3');
 });
 
+it('offers and starts an account only once it has signed in, and finds it after a crash', async () => {
+  const id = store.add('claude');
+  expect(store.list('claude')).toHaveLength(1);
+  expect(() => {
+    store.use('claude', id);
+  }).toThrow('was removed');
+  await expect(store.launch('claude', id, env)).rejects.toThrow('was removed');
+  expect((await store.prepare('claude', id, env)).account).toBe(id);
+  expect(reopen().pending()).toEqual([{ agent: 'claude', id }]);
+  store.keep('claude', id);
+  expect(store.pending()).toEqual([]);
+  expect((await store.launch('claude', id, env)).account).toBe(id);
+});
+
+it.each([
+  ['claude', '.claude/settings.json', '{"apiKeyHelper":"./key.sh"}', 'apiKeyHelper'],
+  ['claude', '.claude/settings.json', '{"env":{"ANTHROPIC_AUTH_TOKEN":"a-secret"}}', 'AUTH_TOKEN'],
+  ['codex', '.codex/config.toml', 'model = "m"\nmodel_provider = "azure"\n', 'model_provider'],
+  ['grok', '.grok/config.toml', '[auth]\nauth_provider_command = "x"\n', 'auth_provider_command'],
+] as const)(
+  'never starts an added %s account with a credential from shared settings (%s %s)',
+  async (agent, file, text, setting) => {
+    const id = added(agent);
+    mkdirSync(join(root, 'home', file, '..'), { recursive: true });
+    writeFileSync(join(root, 'home', file), text);
+    const refusal = await store.launch(agent, id, env).then(String, String);
+    expect(refusal).toContain(setting);
+    expect(refusal).not.toContain('a-secret');
+    expect((await store.launch(agent, defaultAccount, env)).env).toBe(env);
+  },
+);
+
+it('starts with a custom provider that is only defined', async () => {
+  mkdirSync(join(root, 'home', '.codex'));
+  writeFileSync(
+    join(root, 'home', '.codex', 'config.toml'),
+    'model_provider = "openai"\n[profiles.azure]\nmodel_provider = "azure"\n',
+  );
+  const id = added('codex');
+  expect((await store.launch('codex', id, env)).account).toBe(id);
+});
+
+it('removes an account whose shared folders cannot be prepared', async () => {
+  const id = added('codex');
+  await store.launch('codex', id, env);
+  rmSync(join(root, 'home', '.codex'), { recursive: true });
+  writeFileSync(join(root, 'home', '.codex'), 'not a folder');
+  await expect(store.launch('codex', id, env)).rejects.toThrow();
+  expect(store.environment('codex', id, env)['CODEX_HOME']).toBe(join(homes(), 'codex', id));
+  await store.remove('codex', id, () => Promise.resolve());
+  expect(existsSync(join(homes(), 'codex', id))).toBe(false);
+});
+
+it('stops naming a person once the account uses a key', () => {
+  const id = added('claude');
+  store.identify('claude', id, 'me@example.test');
+  store.identify('claude', id, undefined);
+  expect(store.list('claude')[1]?.label).toBe('Account 2');
+});
+
 it('refuses a second Antigravity account, and an account of another agent', () => {
   expect(() => store.add('antigravity')).toThrow('one sign-in');
-  const codex = store.add('codex');
+  const codex = added('codex');
   expect(() => {
     store.use('claude', codex);
   }).toThrow('was removed');

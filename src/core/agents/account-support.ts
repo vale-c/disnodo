@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import type { AgentId } from '@shared/agents';
 
 export interface AccountHome {
@@ -8,6 +9,8 @@ export interface AccountHome {
   readonly overrides: readonly string[];
   /** Links to the default home, so accounts differ only in their sign-in. Never a file the CLI keeps credentials in. */
   readonly shared: { readonly folders: readonly string[]; readonly files: readonly string[] };
+  /** Names the setting in a shared file that would win over the account's own sign-in. */
+  readonly conflict: { readonly file: string; readonly find: (text: string) => string | undefined };
   /** Conversations, created in the default home if absent: they outlive the account. */
   readonly transcripts: readonly string[];
   /** Written once into a new home. */
@@ -21,6 +24,45 @@ export interface AccountSupport {
   readonly home?: AccountHome;
 }
 
+const claudeOverrides = [
+  'ANTHROPIC_API_KEY',
+  'ANTHROPIC_AUTH_TOKEN',
+  'ANTHROPIC_BASE_URL',
+  'CLAUDE_CODE_OAUTH_TOKEN',
+  'CLAUDE_CODE_OAUTH_REFRESH_TOKEN',
+  'CLAUDE_CODE_USE_BEDROCK',
+  'CLAUDE_CODE_USE_VERTEX',
+  'CLAUDE_CODE_USE_FOUNDRY',
+  'CLAUDE_CODE_USE_ANTHROPIC_AWS',
+  'CLAUDE_CODE_USE_GATEWAY',
+];
+
+const claudeSettings = z.object({
+  apiKeyHelper: z.unknown().optional(),
+  env: z.record(z.string(), z.unknown()).optional().catch(undefined),
+});
+
+function claudeConflict(text: string): string | undefined {
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+  const { data } = claudeSettings.safeParse(value);
+  if (data?.apiKeyHelper) return 'apiKeyHelper';
+  return claudeOverrides.find((name) => data?.env?.[name]);
+}
+
+/** Only above the first table, where it chooses for every session. */
+const codexConflict = (text: string) =>
+  /^\s*model_provider\s*=\s*["'](?!openai["'])/m.test(text.split(/^\s*\[/m)[0] ?? '')
+    ? 'model_provider'
+    : undefined;
+
+const grokConflict = (text: string) =>
+  /^\s*(?:auth\.)?auth_provider_command\s*=/m.test(text) ? 'auth_provider_command' : undefined;
+
 /** Checked on 2026-12-16 against Claude Code 2.1.345, Codex 0.177.1, Grok 1.0.106 and Antigravity 1.5.30. */
 export const accountSupport: Readonly<Record<AgentId, AccountSupport>> = {
   claude: {
@@ -29,18 +71,8 @@ export const accountSupport: Readonly<Record<AgentId, AccountSupport>> = {
     home: {
       variable: 'CLAUDE_CONFIG_DIR',
       folder: '.claude',
-      overrides: [
-        'ANTHROPIC_API_KEY',
-        'ANTHROPIC_AUTH_TOKEN',
-        'ANTHROPIC_BASE_URL',
-        'CLAUDE_CODE_OAUTH_TOKEN',
-        'CLAUDE_CODE_OAUTH_REFRESH_TOKEN',
-        'CLAUDE_CODE_USE_BEDROCK',
-        'CLAUDE_CODE_USE_VERTEX',
-        'CLAUDE_CODE_USE_FOUNDRY',
-        'CLAUDE_CODE_USE_ANTHROPIC_AWS',
-        'CLAUDE_CODE_USE_GATEWAY',
-      ],
+      overrides: claudeOverrides,
+      conflict: { file: 'settings.json', find: claudeConflict },
       transcripts: ['projects'],
       shared: {
         folders: [
@@ -68,6 +100,7 @@ export const accountSupport: Readonly<Record<AgentId, AccountSupport>> = {
       variable: 'CODEX_HOME',
       folder: '.codex',
       overrides: ['CODEX_API_KEY', 'CODEX_ACCESS_TOKEN'],
+      conflict: { file: 'config.toml', find: codexConflict },
       transcripts: ['sessions', 'archived_sessions'],
       shared: {
         folders: ['plugins', 'prompts', 'rules', 'skills'],
@@ -91,6 +124,7 @@ export const accountSupport: Readonly<Record<AgentId, AccountSupport>> = {
         'GROK_DEPLOYMENT_KEY',
         'XAI_API_KEY',
       ],
+      conflict: { file: 'config.toml', find: grokConflict },
       transcripts: ['sessions'],
       shared: {
         folders: [

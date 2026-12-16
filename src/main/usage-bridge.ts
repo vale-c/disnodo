@@ -11,6 +11,8 @@ import { broadcast, type IpcRouter } from './ipc';
 export interface UsageBridge {
   /** The account may be someone else now: its last numbers say nothing. */
   forget(agent: AgentId, account: AccountId): void;
+  /** Once no check of the account is under way. */
+  settled(agent: AgentId, account: AccountId): Promise<void>;
   stop(): Promise<void>;
 }
 
@@ -79,6 +81,9 @@ export function registerUsageBridge(
       readings.delete(keyOf(agent, account));
       checks.delete(keyOf(agent, account));
       if (!shutdown.signal.aborted) broadcast(ipc.usage.onChanged);
+    },
+    settled: async (agent, account) => {
+      await checks.get(keyOf(agent, account));
     },
     stop: async () => {
       shutdown.abort();
