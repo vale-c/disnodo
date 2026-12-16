@@ -221,7 +221,11 @@ function WindowRow({
       </span>
       <span className={styles.track} aria-hidden="true">
         {remaining !== undefined && remaining > 0 && (
-          <span className={styles.fill} style={{ width: `${remaining}%` }} />
+          <span
+            className={styles.fill}
+            data-full={remaining === 100 || undefined}
+            style={{ width: `round(${remaining}%, 2px)` }}
+          />
         )}
       </span>
       <span className={styles.reading}>
