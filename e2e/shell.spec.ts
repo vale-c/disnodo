@@ -22,6 +22,7 @@ const sessionCount = (page: Page) =>
 test('closing a terminal with a running job asks first', async () => {
   const { app, window: page } = launched;
   await typeInTerminal(page, 'sleep 30');
+  await expect.poll(() => processesMentioning('^sleep 30$').length).toBe(1);
   await answerConfirmations(app, 1);
   await page.keyboard.press(chords.closeTerminal);
   await expect.poll(() => askedConfirmations(app)).toEqual(['Close the terminal running sleep?']);
