@@ -2,6 +2,8 @@ import { useLayoutEffect, useState } from 'react';
 import type { Appearance } from '@shared/appearance';
 import type { SettingsChange } from '@shared/ipc';
 import { themeIdFor, themePalette } from '@shared/themes';
+import { accountCommands } from '../accounts/account-commands';
+import { useAccounts } from '../accounts/useAccounts';
 import { assignTheme, themeChoices } from '../settings/theme-choices';
 import { previewTheme, useSavedScheme } from '../theme';
 import { CommandPalette, type PaletteCommand, type PaletteWords } from './CommandPalette';
@@ -21,13 +23,18 @@ export function AppPalette({
   commands,
   appearance,
   onChange,
+  onManageAccounts,
+  onSwitched,
 }: {
   readonly open: boolean;
   readonly onClose: () => void;
   readonly commands: readonly PaletteCommand[];
   readonly appearance: Appearance;
   readonly onChange: (update: SettingsChange) => Promise<string | undefined>;
+  readonly onManageAccounts: () => void;
+  readonly onSwitched: (notice: { tone: 'done' | 'failure'; text: string }) => void;
 }) {
+  const accounts = useAccounts();
   const [choosingTheme, setChoosingTheme] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string>();
@@ -98,6 +105,7 @@ export function AppPalette({
           ? themes
           : [
               ...commands,
+              ...accountCommands(accounts, onManageAccounts, onSwitched),
               {
                 id: 'theme.change',
                 title: 'Change theme',

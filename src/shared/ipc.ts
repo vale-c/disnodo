@@ -1,3 +1,4 @@
+import type { AccountId, AccountsState } from './accounts';
 import type { AgentId, AgentInfo, ProviderReport } from './agents';
 import type {
   Attachment,
@@ -232,6 +233,30 @@ export const ipc = {
     restart: invoke('updates:restart'),
     onChanged: push<UpdateState>('updates:changed'),
   },
+  accounts: {
+    /** What is known now. Runs no CLI. */
+    state: invoke<[], AccountsState>('accounts:state'),
+    /** Returns at once; each answer comes through `onChanged`. `several`: agents with a choice to show, once. */
+    check: invoke<[scope: 'all' | 'several']>('accounts:check'),
+    /** New sessions start with it; running ones keep theirs. */
+    use: invoke<[agent: AgentId, account: AccountId], CommandResult>('accounts:use'),
+    /** '' returns to the account's identity. */
+    rename: invoke<[agent: AgentId, account: AccountId, name: string], CommandResult>(
+      'accounts:rename',
+    ),
+    /** null adds an account. False when the user chose to keep the sign-in that is there. */
+    signIn: invoke<[agent: AgentId, account: AccountId | null], CommandResult<boolean>>(
+      'accounts:sign-in',
+    ),
+    /** A code that the provider's page gave the user. Never stored or logged. */
+    answer: invoke<[code: string]>('accounts:answer'),
+    /** Also clears a failed one. */
+    cancelSignIn: invoke('accounts:cancel-sign-in'),
+    /** Of the default account. False when the user chose to keep it. */
+    signOut: invoke<[agent: AgentId], CommandResult<boolean>>('accounts:sign-out'),
+    remove: invoke<[agent: AgentId, account: AccountId], CommandResult<boolean>>('accounts:remove'),
+    onChanged: push('accounts:changed'),
+  },
   usage: {
     /** The last readings. Runs no CLI. */
     state: invoke<[], readonly UsageReading[]>('usage:state'),
@@ -270,6 +295,8 @@ export interface CreateTerminalRequest {
   readonly workspaceId: WorkspaceId;
   readonly size: TerminalSize;
   readonly agent?: AgentId | undefined;
+  /** Absent means the one active when the session starts. A resumed session keeps its own. */
+  readonly account?: AccountId | undefined;
   /** Only with `agent`. */
   readonly prompt?: string | undefined;
   readonly attachmentIds?: AttachmentId[] | undefined;

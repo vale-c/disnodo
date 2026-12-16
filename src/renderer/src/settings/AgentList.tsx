@@ -11,6 +11,9 @@ import {
   type ProviderDiagnosis,
   type ProviderReport,
 } from '@shared/agents';
+import { activeAccount, type AccountsState } from '@shared/accounts';
+import { AccountList } from '../accounts/AccountList';
+import { accountsOf, needsSignIn, useAccounts } from '../accounts/useAccounts';
 import { AgentLogo } from '../ui/AgentLogo';
 import { fastHint, LaunchSelects, offersFast } from '../workspace/LaunchChoices';
 import { Row, Segmented } from './controls';
@@ -20,6 +23,8 @@ import dialogStyles from './SettingsDialog.module.css';
 interface AgentListProps {
   readonly agents: readonly AgentInfo[];
   readonly defaultAgent: AgentId | null;
+  /** Open first, such as the one that asks for a sign-in. */
+  readonly shownAgent: AgentId | undefined;
   readonly launch: Readonly<Partial<Record<AgentId, LaunchChoices>>>;
   readonly saved: Readonly<Partial<Record<AgentId, string>>>;
   readonly onDefault: (id: AgentId) => void;
@@ -31,11 +36,13 @@ interface AgentListProps {
 
 export function AgentList(props: AgentListProps) {
   const [report, setReport] = useState<ProviderReport>();
-  const [open, setOpen] = useState<AgentId | null>(props.defaultAgent);
+  const [open, setOpen] = useState<AgentId | null>(props.shownAgent ?? props.defaultAgent);
   const [showMissing, setShowMissing] = useState(false);
   const [checking, setChecking] = useState(false);
+  const accounts = useAccounts();
   useEffect(() => {
     let current = true;
+    void window.disnodo.accounts.check('all');
     void window.disnodo.workspaces.diagnoseAgents().then((found) => {
       if (current) setReport(found);
     });
@@ -47,6 +54,7 @@ export function AgentList(props: AgentListProps) {
     setChecking(true);
     try {
       setReport(await window.disnodo.workspaces.diagnoseAgents(true));
+      void window.disnodo.accounts.check('all');
       props.onAgentsChanged();
     } catch {
       // Keep the last report; Check again stays available.
@@ -74,6 +82,7 @@ export function AgentList(props: AgentListProps) {
           key={agent.id}
           agent={agent}
           diagnosis={diagnosis(agent.id)}
+          accounts={accounts}
           isDefault={agent.id === props.defaultAgent}
           open={open === agent.id}
           onToggle={() => {
@@ -121,6 +130,7 @@ function AgentItem(
   props: AgentListProps & {
     agent: AgentInfo;
     diagnosis: ProviderDiagnosis | undefined;
+    accounts: AccountsState | undefined;
     isDefault: boolean;
     open: boolean;
     onToggle: () => void;
@@ -137,6 +147,14 @@ function AgentItem(
         ? install.version.text
         : 'Unknown version'
       : undefined;
+  const own = accountsOf(props.accounts, agent.id);
+  const account = own && activeAccount(own);
+  const signedOut = needsSignIn(own);
+  const who = signedOut
+    ? 'Not signed in'
+    : account?.status?.kind === 'signed-in' || own?.accounts.length !== 1
+      ? account?.label
+      : undefined;
   const bodyId = `agent-${agent.id}`;
   return (
     <div className={styles.item} role="listitem" data-open={open || undefined}>
@@ -150,11 +168,17 @@ function AgentItem(
         <AgentLogo agent={agent.id} className={styles.logo} />
         <span className={styles.name}>{agent.name}</span>
         {isDefault && <span className={styles.badge}>Default</span>}
+        {who && who !== 'Default' && (
+          <span className={styles.who} data-attention={signedOut || undefined} title={who}>
+            {who}
+          </span>
+        )}
         {version && <span className={styles.version}>{version}</span>}
         <ChevronRight aria-hidden className={styles.chevron} />
       </button>
       {open && (
         <div className={styles.body} id={bodyId}>
+          {own && props.accounts && <AccountList accounts={own} signIn={props.accounts.signIn} />}
           {!isDefault && (
             <Row label="Default agent" hint="New tasks start with it.">
               <button

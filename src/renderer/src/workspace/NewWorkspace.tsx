@@ -9,8 +9,11 @@ import {
   type WorkspaceInfo,
 } from '@shared/workspace';
 import type { AttachmentId } from '@shared/attachments';
+import type { AccountId } from '@shared/accounts';
 import { isAgentId, type AgentId, type AgentInfo, type LaunchChoices } from '@shared/agents';
 import { Bot } from 'lucide-react';
+import { AccountChip } from '../accounts/AccountChip';
+import { accountsOf, useAccounts } from '../accounts/useAccounts';
 import { platform } from '../platform';
 import { Button } from '../ui/Button';
 import { Select, type SelectOption } from '../ui/Select';
@@ -21,12 +24,15 @@ import { DestinationPicker } from './Destination';
 import { usePalette } from '../theme';
 import type { Destination } from './destination-picker-model';
 import type { TaskPrefill } from './selection';
+import { attachmentTaskName, taskName } from './task-title';
 import { TaskProjectPicker } from './TaskProjectPicker';
 import { Ambient } from './Ambient';
 import styles from './NewWorkspace.module.css';
 
 export interface Task {
   readonly agent: AgentId;
+  /** As it was when the developer pressed Start. */
+  readonly account: AccountId | undefined;
   readonly prompt: string | undefined;
   readonly attachmentIds: AttachmentId[] | undefined;
   readonly attachmentDraftId?: string | undefined;
@@ -44,6 +50,7 @@ interface NewWorkspaceProps {
   readonly defaultAgent: AgentId | undefined;
   readonly launch: Readonly<Partial<Record<AgentId, LaunchChoices>>>;
   readonly onLaunchChange: (change: LaunchChange) => void;
+  readonly onManageAccounts: (agent: AgentId) => void;
   readonly onCreated: (
     workspace: WorkspaceInfo,
     waited: boolean,
@@ -118,6 +125,7 @@ function WorkspaceForm({
   defaultAgent,
   launch,
   onLaunchChange,
+  onManageAccounts,
   onCreated,
   onAbandonedFailure,
   onCancel,
@@ -127,6 +135,7 @@ function WorkspaceForm({
   const projectId = project?.id ?? null;
   const [picked, setAgent] = useState<AgentId | null>();
   const agent = picked === undefined ? (defaultAgent ?? null) : picked;
+  const accounts = accountsOf(useAccounts(), agent);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string>();
   const [ownName, setOwnName] = useState('');
@@ -156,10 +165,7 @@ function WorkspaceForm({
   const prompt = agent ? draft.prompt.trim() : '';
   const chosenName = (agent ? ownName : draft.manualName).trim();
   const named = chosenName !== '';
-  const firstAttachment = attachments.items[0];
-  const attachmentName = firstAttachment
-    ? taskName(firstAttachment.name) || 'Review attachments'
-    : '';
+  const attachmentName = attachmentTaskName(attachments.items[0]?.name);
   const name = agent ? chosenName || taskName(prompt) || attachmentName : chosenName;
   const madeUp = workspaceSlug(name);
   const ownBranch = destination.kind === 'new' ? destination.branch : undefined;
@@ -190,6 +196,7 @@ function WorkspaceForm({
         agent && (prompt || ids.length > 0)
           ? {
               agent,
+              account: accounts?.active,
               prompt: prompt || undefined,
               attachmentIds: ids.length ? ids : undefined,
               attachmentDraftId: attachments.draftId,
@@ -355,13 +362,21 @@ function WorkspaceForm({
               />
             )}
             {chosenAgent && (
-              <LaunchSelects
-                agent={chosenAgent}
-                choices={launch[chosenAgent.id]}
-                variant="chip"
-                onChange={onLaunchChange}
-                returnFocus={nameField}
-              />
+              <>
+                <AccountChip
+                  accounts={accounts}
+                  onManage={onManageAccounts}
+                  onFailed={setError}
+                  returnFocus={nameField}
+                />
+                <LaunchSelects
+                  agent={chosenAgent}
+                  choices={launch[chosenAgent.id]}
+                  variant="chip"
+                  onChange={onLaunchChange}
+                  returnFocus={nameField}
+                />
+              </>
             )}
             <Button
               type="submit"
@@ -403,15 +418,4 @@ function WorkspaceForm({
       </form>
     </>
   );
-}
-
-export function taskName(prompt: string): string {
-  const line = (prompt.split('\n').find((each) => each.trim() !== '') ?? '').trim();
-  const words = line.replace(/\s+/g, ' ').split(' ');
-  let name = '';
-  for (const word of words) {
-    if (name && (name + ' ' + word).length > 40) break;
-    name = name ? `${name} ${word}` : word;
-  }
-  return name.slice(0, 40).replace(/[\s.,:;!?-]+$/, '');
 }

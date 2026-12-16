@@ -1,4 +1,5 @@
 import type { WorkspaceId } from './workspace';
+import type { AccountId } from './accounts';
 import type { AgentId } from './agents';
 
 export type TerminalSessionId = string & { readonly __brand: 'TerminalSessionId' };
@@ -72,6 +73,8 @@ export interface TerminalSessionInfo {
   /** The developer's; the title follows it. */
   readonly name?: string | undefined;
   readonly agent?: AgentId;
+  /** Fixed when the session is made. Absent means the default. */
+  readonly account?: AccountId;
   readonly resumeId?: string;
   /** Kept until the session closes. */
   readonly endedDuring?: 'working' | 'blocked';

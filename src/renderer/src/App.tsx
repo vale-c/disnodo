@@ -14,7 +14,6 @@ import type { TerminalSessionId } from '@shared/terminal';
 import { maxAddressLength } from '@shared/web-address';
 import {
   currentBranch,
-  nameRefusals,
   type ProjectId,
   type ProjectInfo,
   type Removal,
@@ -48,6 +47,7 @@ import { UsageDialog } from './usage/UsageDialog';
 import {
   isProjectForgettable,
   projectActionTitles,
+  renameRefusal,
   sessionActionTitles,
   workspaceActions,
   workspaceActionTitles,
@@ -85,7 +85,7 @@ export function App() {
   const { catalog, refresh } = useWorkspaces();
   const { agents, refresh: refreshAgents } = useAgents();
   const { settings, change: changeSettings } = useSettings();
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState<boolean | AgentId>(false);
   const [usageOpen, setUsageOpen] = useState(false);
   const openUsage = () => {
     setUsageOpen(true);
@@ -431,14 +431,7 @@ export function App() {
     const target = renaming.target;
     const name = text.trim();
     if (target?.kind === 'workspace') {
-      const renamed = workspaces.find((candidate) => candidate.id === target.id);
-      const owner = projects.find((candidate) => candidate.id === renamed?.projectId);
-      const taken = workspaces.some(
-        (other) =>
-          other.projectId === renamed?.projectId && other.id !== target.id && other.name === name,
-      );
-      const refusal =
-        name === '' ? nameRefusals.empty : taken && nameRefusals.taken(owner?.name ?? '', name);
+      const refusal = renameRefusal(target.id, name, workspaces, projects);
       if (refusal) {
         setNotice({ tone: 'failure', text: refusal });
         return false;
@@ -971,6 +964,7 @@ export function App() {
             }}
             onNewTerminal={usable ? () => void newSession() : undefined}
             onReopen={reopenOf}
+            onManageAccounts={setSettingsOpen}
             service={
               usable &&
               project && (
@@ -1035,6 +1029,7 @@ export function App() {
                 defaultAgent={defaultAgent?.id}
                 launch={settings.agentLaunch}
                 onLaunchChange={(agentLaunch) => void changeSettings({ agentLaunch })}
+                onManageAccounts={setSettingsOpen}
                 onCreated={created}
                 onAbandonedFailure={creationFailed}
                 onBackground={hasOtherWork ? leaveForm : undefined}
@@ -1148,6 +1143,10 @@ export function App() {
         commands={paletteCommands}
         appearance={settings.appearance}
         onChange={changeSettings}
+        onManageAccounts={() => {
+          setSettingsOpen(defaultAgent?.id ?? true);
+        }}
+        onSwitched={setNotice}
       />
       <EditorPicker
         pick={editorPick}
@@ -1161,7 +1160,8 @@ export function App() {
       <UsageDialog
         open={usageOpen}
         onOpenChange={setUsageOpen}
-        handoff={handoff ? { agent: activeSession.agent, run: handoff.run } : undefined}
+        handoff={handoff ? { session: activeSession, run: handoff.run } : undefined}
+        onManageAccounts={setSettingsOpen}
       />
       {handoffDialog}
       <SettingsDialog

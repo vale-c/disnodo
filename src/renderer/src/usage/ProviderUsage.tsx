@@ -49,7 +49,7 @@ const usualRows: Record<AgentId, readonly number[]> = {
 
 const quotaMessage: Record<UnavailableQuota, string> = {
   'missing-cli': 'CLI not installed.',
-  'sign-in': 'Sign in with the provider’s CLI to see plan limits.',
+  'sign-in': 'Not signed in, or the sign-in ended.',
   unsupported: 'This CLI version does not expose plan limits.',
   'no-quota': 'The CLI did not report plan limits for this account.',
   'timed-out': 'The CLI took too long to respond. Refresh to try again.',
@@ -68,9 +68,14 @@ const restrictionMessage: Record<QuotaRestriction, string> = {
 export function ProviderUsage({
   reading: { agent, checking, usage, refreshFailure },
   now,
+  account,
   onHandoff,
+  onSignIn,
 }: {
   readonly reading: UsageReading;
+  /** Where the agent has more than one. */
+  readonly account: string | undefined;
+  readonly onSignIn: () => void;
   readonly now: number;
   readonly onHandoff: (() => void) | undefined;
 }) {
@@ -79,13 +84,14 @@ export function ProviderUsage({
   return (
     <section
       className={styles.provider}
-      aria-label={agentName(agent)}
+      aria-label={account ? `${agentName(agent)}, ${account}` : agentName(agent)}
       aria-busy={checking}
       data-checking={checking || !usage ? '' : undefined}
     >
       <div className={styles.heading}>
         <AgentLogo agent={agent} />
         <h2>{agentName(agent)}</h2>
+        {account && <span className={styles.account}>{account}</span>}
         <ExternalLink url={help[agent].url} label={`Quota source: ${help[agent].source}`} />
         {usage && refreshFailure && (
           <span className={styles.outdated} title={fullDate.format(usage.checkedAt)}>
@@ -127,15 +133,14 @@ export function ProviderUsage({
           <Groups agent={agent} groups={usage.quota.groups} now={now} />
         </>
       ) : (
-        <p className={styles.hint}>
-          {agent === 'antigravity' && usage.quota.reason === 'sign-in' ? (
-            <>
-              Sign in to the local Antigravity CLI with <code>agy login</code>.
-            </>
-          ) : (
-            quotaMessage[usage.quota.reason]
+        <div className={styles.unavailable}>
+          <p className={styles.hint}>{quotaMessage[usage.quota.reason]}</p>
+          {usage.quota.reason === 'sign-in' && (
+            <Button variant="quiet" onClick={onSignIn}>
+              Sign in…
+            </Button>
           )}
-        </p>
+        </div>
       )}
       {tokens && tokensOpen && <TokenActivity data={tokens} />}
     </section>

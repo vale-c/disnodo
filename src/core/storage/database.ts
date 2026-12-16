@@ -108,6 +108,14 @@ const migrations: readonly string[] = [
    ALTER TABLE next_workspaces RENAME TO workspaces;
    ALTER TABLE next_kept_sessions RENAME TO kept_sessions;
    CREATE UNIQUE INDEX standalone_task_name ON workspaces (name) WHERE project_id IS NULL;`,
+  `CREATE TABLE agent_accounts (
+     agent TEXT NOT NULL,
+     id TEXT NOT NULL,
+     name TEXT,
+     who TEXT,
+     created_at INTEGER NOT NULL,
+     PRIMARY KEY (agent, id)
+   );`,
 ];
 
 export const schemaVersion = migrations.length;

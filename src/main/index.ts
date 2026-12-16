@@ -2,6 +2,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { BrowserWindow, app, dialog, nativeTheme } from 'electron';
 import { z } from 'zod';
+import { AccountStore } from '../core/agents/accounts';
 import { handoffNote } from '../core/agents/handoff';
 import { registerThemePicker } from './theme-picker';
 import { applyTheme, registerSettingsBridge } from './settings-bridge';
@@ -13,6 +14,7 @@ import { defaultShell, TerminalHost } from '../core/terminal/terminal-host';
 import { WorkspaceManager } from '../core/workspace/manager';
 import { ipc } from '@shared/ipc';
 import { originOf } from '@shared/origin';
+import { registerAccountsBridge } from './accounts-bridge';
 import { registerAppBridge } from './app-bridge';
 import { appOrigin, registerAppProtocol, registerAppScheme } from './app-protocol';
 import { registerAttachmentBridge } from './attachment-bridge';
@@ -158,6 +160,7 @@ if (!app.requestSingleInstanceLock()) {
   let terminals: TerminalHost | undefined;
   let manager: WorkspaceManager | undefined;
   let stopUsage: (() => Promise<void>) | undefined;
+  let stopAccounts: (() => Promise<void>) | undefined;
   let unsavedFiles: readonly string[] = [];
   const { guardWindow, canOpenWindow, restartForUpdate } = installQuitFlow({
     runningJobs: async () => (await terminals?.runningJobs()) ?? [],
@@ -167,7 +170,13 @@ if (!app.requestSingleInstanceLock()) {
     forgetUnsaved: () => {
       unsavedFiles = [];
     },
-    shutdown: () => Promise.allSettled([terminals?.shutdown(), manager?.shutdown(), stopUsage?.()]),
+    shutdown: () =>
+      Promise.allSettled([
+        terminals?.shutdown(),
+        manager?.shutdown(),
+        stopUsage?.(),
+        stopAccounts?.(),
+      ]),
     window: () => mainWindow,
   });
 
@@ -207,7 +216,17 @@ if (!app.requestSingleInstanceLock()) {
     registerAppBridge(router, () => mainWindow);
     registerSettingsBridge(router, preferences);
     registerThemePicker(router, workspaces);
-    stopUsage = registerUsageBridge(router, () => environment);
+    const accounts = new AccountStore(db, preferences, join(app.getPath('userData'), 'accounts'));
+    const usage = registerUsageBridge(router, accounts, () => environment);
+    stopUsage = () => usage.stop();
+    stopAccounts = registerAccountsBridge(router, {
+      accounts,
+      terminals: host,
+      environment: () => environment,
+      onIdentityChanged: (agent, account) => {
+        usage.forget(agent, account);
+      },
+    });
     router.on(
       ipc.workspaces.reportUnsaved,
       z.tuple([z.array(z.string().max(4_096)).max(1_000)]),
@@ -218,7 +237,7 @@ if (!app.requestSingleInstanceLock()) {
     const terminalBridge = registerTerminalBridge(
       router,
       host,
-      terminalLauncher(workspaces, preferences, () => environment),
+      terminalLauncher(workspaces, preferences, accounts, () => environment),
       attachmentBridge,
       async (source) => {
         workspaces.taskPath(source.workspaceId);

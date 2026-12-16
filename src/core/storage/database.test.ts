@@ -110,6 +110,7 @@ describe('openDatabase', () => {
         created_at INTEGER NOT NULL
       );
       INSERT INTO port_leases VALUES ('w1', 3, 2);
+      DROP TABLE agent_accounts;
       PRAGMA user_version = 10;`);
     before.close();
 

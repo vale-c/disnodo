@@ -15,3 +15,17 @@ export function titleForTask(
   if (squash(prompt).startsWith(squash(cut))) return undefined;
   return text.slice(0, workspaceNameLimit);
 }
+
+export function taskName(prompt: string): string {
+  const line = (prompt.split('\n').find((each) => each.trim() !== '') ?? '').trim();
+  const words = line.replace(/\s+/g, ' ').split(' ');
+  let name = '';
+  for (const word of words) {
+    if (name && (name + ' ' + word).length > 40) break;
+    name = name ? `${name} ${word}` : word;
+  }
+  return name.slice(0, 40).replace(/[\s.,:;!?-]+$/, '');
+}
+
+export const attachmentTaskName = (file: string | undefined) =>
+  file === undefined ? '' : taskName(file) || 'Review attachments';

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { statSync } from 'node:fs';
 import type { TerminalSessionId, TerminalSessionInfo, TerminalSize } from '@shared/terminal';
 import type { WorkspaceId } from '@shared/workspace';
+import type { AccountId } from '@shared/accounts';
 import type { AgentId } from '@shared/agents';
 import { defaultShell, terminalEnvironment } from './environment';
 export { defaultShell, terminalEnvironment } from './environment';
@@ -24,6 +25,7 @@ export interface CreateTerminalOptions {
     readonly name?: string;
   };
   readonly agent?: AgentId;
+  readonly account?: AccountId | undefined;
   readonly resumeId?: string | undefined;
   /** Undefined until exactly one unclaimed session started `since` matches. */
   readonly findResumeId?: ResumeIdFinder | undefined;
@@ -82,6 +84,7 @@ export class TerminalHost {
         args: command.args,
         name: command.name,
         agent: options.agent,
+        account: options.account,
         resumeId: options.resumeId,
         createdAt: options.createdAt,
         givenName: options.givenName,

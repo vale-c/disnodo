@@ -7,6 +7,21 @@ const fixture = (name: string) =>
   `'${process.execPath}' '${join(process.cwd(), 'e2e/fixtures', name)}'`;
 export const statusAgentCommand = fixture('status-agent.mjs');
 
+/** Every agent with a sign-in of its own to read and change; see `account-cli.mjs`. */
+export const accountCommands = Object.fromEntries(
+  Object.entries({ claude: 'claude', codex: 'codex', grok: 'grok', antigravity: 'agy' }).map(
+    ([agent, command]) => [
+      command,
+      `case "$1" in
+auth|login|logout|models|--no-daemon) exec ${fixture('account-cli.mjs')} ${agent} "$@";;
+usage|agent) echo 'Please sign in to view account usage' >&2; exit 1;;
+--version) echo '9.9.9'; exit;;
+*) exec ${statusAgentCommand} "$@";;
+esac`,
+    ],
+  ),
+);
+
 export interface AgentShimOptions {
   readonly claude?: string;
   readonly commands?: Record<string, string>;
@@ -51,7 +66,14 @@ export async function createAgentShim({
   const codexHome = join(dir, 'codex-home');
   return {
     dir,
-    env: { SHELL: join(dir, 'login-shell'), CODEX_HOME: codexHome, CODEX_ARGS_LOG: codexLog },
+    env: {
+      SHELL: join(dir, 'login-shell'),
+      CODEX_HOME: codexHome,
+      CODEX_ARGS_LOG: codexLog,
+      // A real Grok or Antigravity on PATH must find no sign-in to ask about.
+      GROK_HOME: join(dir, 'grok-home'),
+      DBUS_SESSION_BUS_ADDRESS: 'disabled:',
+    },
     codexRuns: async () =>
       (await readFile(codexLog, 'utf8').catch(() => ''))
         .split('\n')

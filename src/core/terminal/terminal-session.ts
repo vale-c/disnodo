@@ -18,6 +18,7 @@ import {
 } from '@shared/terminal';
 import { enableUnicode11 } from '@shared/unicode-widths';
 import type { WorkspaceId } from '@shared/workspace';
+import type { AccountId } from '@shared/accounts';
 import { agentName, type AgentId } from '@shared/agents';
 import {
   exists,
@@ -31,7 +32,7 @@ import {
 } from '../process/inspect';
 import { PrivateModes } from './private-modes';
 import { decideSource, type ForegroundJob, ProgramStatus } from './program-status';
-import { programTitle } from './program-title';
+import { clipped, programTitle } from './program-title';
 
 export interface LaunchSpec {
   readonly file: string;
@@ -41,6 +42,7 @@ export interface LaunchSpec {
   readonly workspaceId: WorkspaceId;
   readonly name?: string | undefined;
   readonly agent?: AgentId | undefined;
+  readonly account?: AccountId | undefined;
   readonly resumeId?: string | undefined;
   /** A reopened session keeps its place and the name it was given. */
   readonly createdAt?: number | undefined;
@@ -63,18 +65,6 @@ export interface TerminalSink {
 export interface TerminalAttachment {
   readonly ack: (chars: number) => void;
   readonly detach: () => void;
-}
-
-const characters = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
-
-function clipped(text: string, limit: number): string {
-  let kept = '';
-  let count = 0;
-  for (const { segment } of characters.segment(text)) {
-    if (count++ === limit) break;
-    kept += segment;
-  }
-  return kept;
 }
 
 interface Attached {
@@ -164,6 +154,7 @@ export class TerminalSession {
       startedAt: this.#startedAt,
       ...(this.#givenName !== undefined && { name: this.#givenName }),
       ...(spec.agent !== undefined && { agent: spec.agent }),
+      ...(spec.account !== undefined && { account: spec.account }),
       ...(spec.resumeId !== undefined && { resumeId: spec.resumeId }),
       programs: [],
     };

@@ -1,6 +1,8 @@
 import { PanelLeftOpen, PanelRightOpen, Plus } from 'lucide-react';
 import type { ReactNode } from 'react';
+import type { AgentId } from '@shared/agents';
 import type { TerminalSessionId, TerminalSessionInfo } from '@shared/terminal';
+import { SessionAccount } from '../accounts/SessionAccount';
 import { shortcutLabel } from '../platform';
 import { docketCount, type Docket } from '../workspace/docket';
 import { hasScreen } from '../terminal/session-state';
@@ -30,6 +32,7 @@ interface TerminalPaneProps {
   readonly onNewTerminal: (() => void) | undefined;
   /** Offered once a session's agent has ended. */
   readonly onReopen: (session: TerminalSessionInfo) => (() => void) | undefined;
+  readonly onManageAccounts: (agent: AgentId) => void;
   readonly service?: ReactNode;
   readonly onShowSidebar: () => void;
   readonly onShowPreview: () => void;
@@ -52,6 +55,7 @@ export function TerminalPane({
   dockHint,
   onNewTerminal,
   onReopen,
+  onManageAccounts,
   service,
   onShowSidebar,
   onShowPreview,
@@ -88,6 +92,7 @@ export function TerminalPane({
         )}
         {sidebarCollapsed && <PaletteButton className={styles.search} onClick={onOpenPalette} />}
         <span className={styles.spacer} />
+        <SessionAccount session={active} onManage={onManageAccounts} />
         {count && (
           <DocketButton
             docket={count}
