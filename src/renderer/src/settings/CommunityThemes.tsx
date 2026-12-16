@@ -41,6 +41,13 @@ const featured: readonly CommunityThemePack[] = [
     title: 'Catppuccin',
     iconUrl: 'https://open-vsx.org/api/Catppuccin/catppuccin-vsc/latest/file/icon.png',
   },
+  {
+    namespace: 'arcticicestudio',
+    name: 'nord-visual-studio-code',
+    title: 'Nord',
+    iconUrl:
+      'https://open-vsx.org/api/arcticicestudio/nord-visual-studio-code/latest/file/extension-marketplace-icon.png',
+  },
 ];
 
 type Request<T> = () => Promise<CommandResult<T>>;
