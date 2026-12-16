@@ -53,7 +53,7 @@ export class TerminalHost {
   readonly #storedSignatures = new Map<TerminalSessionId, string>();
   readonly #unidentified = new Map<
     TerminalSessionId,
-    { readonly find: ResumeIdFinder; triedAt: number }
+    { readonly find: ResumeIdFinder; triedAt: number; retry?: NodeJS.Timeout | undefined }
   >();
   readonly #listeners = new Set<() => void>();
   readonly #ending = new Set<Promise<boolean>>();
@@ -233,7 +233,18 @@ export class TerminalHost {
     const pending = this.#unidentified.get(id);
     const session = this.#sessions.get(id);
     if (!pending || !session) return;
-    if (!now && Date.now() - pending.triedAt < identifyIntervalMs) return;
+    const wait = pending.triedAt + identifyIntervalMs - Date.now();
+    if (!now && wait > 0) {
+      // The agent may go quiet after this change, so it is still looked into.
+      pending.retry ??= setTimeout(() => {
+        this.#identify(id, { now: true });
+        this.#keep(id);
+        this.#emitChange();
+      }, wait).unref();
+      return;
+    }
+    clearTimeout(pending.retry);
+    pending.retry = undefined;
     pending.triedAt = Date.now();
     const claimed = new Set(
       this.list().flatMap((other) => (other.id === id ? [] : (other.resumeId ?? []))),
