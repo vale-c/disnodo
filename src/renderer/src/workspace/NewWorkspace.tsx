@@ -164,7 +164,6 @@ function WorkspaceForm({
 
   const prompt = agent ? draft.prompt.trim() : '';
   const chosenName = (agent ? ownName : draft.manualName).trim();
-  const named = chosenName !== '';
   const attachmentName = attachmentTaskName(attachments.items[0]?.name);
   const name = agent ? chosenName || taskName(prompt) || attachmentName : chosenName;
   const madeUp = workspaceSlug(name);
@@ -204,7 +203,7 @@ function WorkspaceForm({
           : undefined;
       const creating = window.disnodo.workspaces.create(projectId, {
         name,
-        named,
+        named: chosenName !== '',
         branch:
           projectId === null
             ? undefined

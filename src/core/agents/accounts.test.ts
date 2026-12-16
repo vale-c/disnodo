@@ -196,12 +196,15 @@ describe('what each CLI says about its sign-in', () => {
 
 it('gives the last whole sign-in link to a button and keeps it out of the text', () => {
   const printed =
-    '\x1b[1mOpening\x1b[0m http://localhost:1455\r\nVisit:\r\nhttps://example.test/auth?state=abc\r\n';
+    '\x1b[1mOpening\x1b[0m\r\nServing on http://localhost:1455\r\nVisit:\r\nhttps://example.test/auth?state=abc\r\n';
   expect(signInOutput(`${printed}Paste code here if prompted >`)).toEqual({
-    text: 'Opening\nVisit:\nPaste code here if prompted >',
+    text: 'Opening',
     asksCode: true,
     link: 'https://example.test/auth?state=abc',
   });
-  expect(signInOutput('Visit https://example.test/au')).toEqual({ text: 'Visit', asksCode: false });
-  expect(signInOutput('Enter this code: ABCD-1234\n').asksCode).toBe(false);
+  expect(signInOutput('Visit https://example.test/au')).toEqual({ text: '', asksCode: false });
+  expect(signInOutput('Enter this code: ABCD-1234\n')).toEqual({
+    text: 'Enter this code: ABCD-1234',
+    asksCode: false,
+  });
 });

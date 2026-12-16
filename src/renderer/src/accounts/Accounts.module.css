@@ -18,7 +18,7 @@
 
 .label {
   flex: 0 1 auto;
-  min-width: 6ch;
+  min-width: 0;
   overflow: hidden;
   font-weight: 550;
   text-overflow: ellipsis;

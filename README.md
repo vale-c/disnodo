@@ -15,6 +15,7 @@ Agent CLIs are good at writing code. The work around them, such as keeping paral
 
 - **Tasks in their own worktree.** A project task gets a branch and a Git worktree. A task with **No project** starts in an empty folder.
 - **Your agents, unchanged.** Disnodo launches [Claude Code](https://docs.anthropic.com/en/docs/claude-code), [Codex](https://github.com/openai/codex), Antigravity and Grok Build through the CLIs you already have installed and signed in to. It shows when Claude Code or Codex waits for you or has finished, and it reopens Claude Code, Codex and Grok Build conversations after a restart. The task terminal runs any other tool too.
+- **Several accounts.** Add more Claude Code, Codex and Grok Build accounts in **Settings → Agents**, and pick one when you start a task. New sessions use it, and running ones keep theirs. Antigravity has one sign-in for the whole computer.
 - **The running app beside the code.** Describe how a project sets up and runs in `.disnodo/environment.json`. Each task's service gets its own block of ports, and its app shows in a preview next to the terminal.
 - **Review and ship.** Read the diff, make quick fixes in the file editor, then commit, push and open a pull request with the GitHub CLI, or open the task in your own editor.
 - **Made to be lived in.** Search and commands from the keyboard, themes for the interface, terminal and code together, including VS Code themes from Open VSX, and a choice of fonts.

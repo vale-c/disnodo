@@ -83,14 +83,20 @@ export function signInOutput(raw: string): SignInOutput {
   // A link still being printed would open the wrong page.
   const whole = plain.slice(0, Math.max(plain.lastIndexOf('\n'), plain.lastIndexOf(' ')) + 1);
   const link = whole.match(links)?.findLast((each) => each.startsWith('https://'));
-  const text = plain
-    .replace(links, '')
-    .split('\n')
-    .map((line) => line.trimEnd())
+  const lines = plain.split('\n').filter((line) => line.trim() !== '');
+  // Still on its line, so it waits for the answer.
+  const asksCode =
+    !plain.endsWith('\n') && /\b(?:paste|enter)\b.*\bcode\b.*[>:?]\s*$/i.test(lines.at(-1) ?? '');
+  const isLink = (line: string | undefined) => line?.trim().search(links) === 0;
+  const text = lines
+    .slice(0, asksCode ? -1 : undefined)
+    // "Visit:" says nothing once its link is a button.
+    .filter((line, index, all) => !(line.trimEnd().endsWith(':') && isLink(all[index + 1])))
+    // Nor does a line that only leads up to one.
+    .filter((line) => !/https?:\/\/\S+\s*$/.test(line))
+    .map((line) => line.replace(links, '').trimEnd())
     .filter((line) => line.trim() !== '')
     .slice(-8)
     .join('\n');
-  // Still on its line, so it waits for the answer.
-  const asksCode = /\b(?:paste|enter)\b.*\bcode\b.*[>:?]\s*$/i.test(plain.split('\n').at(-1) ?? '');
   return { text, asksCode, ...(link && { link }) };
 }
