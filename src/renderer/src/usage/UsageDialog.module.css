@@ -24,7 +24,7 @@
   margin: 0;
   margin-right: auto;
   font-size: var(--text-lg);
-  font-weight: 600;
+  font-weight: 550;
 }
 
 .status,
@@ -78,7 +78,7 @@
 .heading h2 {
   margin: 0;
   font-size: var(--text-md);
-  font-weight: 600;
+  font-weight: 550;
 }
 
 .heading .link {
@@ -210,7 +210,7 @@
 
 .reading b {
   color: var(--text-primary);
-  font-weight: 600;
+  font-weight: 550;
 }
 
 .reset {

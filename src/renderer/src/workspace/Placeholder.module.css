@@ -17,7 +17,7 @@
   margin: 0;
   overflow-wrap: anywhere;
   font-size: var(--text-lg);
-  font-weight: 600;
+  font-weight: 550;
   line-height: var(--leading-loose);
 }
 
@@ -82,7 +82,7 @@
 }
 
 .needWord {
-  font-weight: 600;
+  font-weight: 550;
 }
 
 .needWord[data-level='ready'] {
