@@ -152,7 +152,9 @@ function AgentItem(
   const signedOut = needsSignIn(own);
   const who = signedOut
     ? 'Not signed in'
-    : account?.status?.kind === 'signed-in' || own?.accounts.length !== 1
+    : own?.accounts.length !== 1 ||
+        account?.named ||
+        (account?.status?.kind === 'signed-in' && account.status.who)
       ? account?.label
       : undefined;
   const bodyId = `agent-${agent.id}`;
@@ -168,7 +170,7 @@ function AgentItem(
         <AgentLogo agent={agent.id} className={styles.logo} />
         <span className={styles.name}>{agent.name}</span>
         {isDefault && <span className={styles.badge}>Default</span>}
-        {who && who !== 'Default' && (
+        {who && (
           <span className={styles.who} data-attention={signedOut || undefined} title={who}>
             {who}
           </span>

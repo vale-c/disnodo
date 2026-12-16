@@ -31,6 +31,7 @@ test('renderer is served from the app scheme with no Node access', async () => {
       'workspaces',
       'settings',
       'updates',
+      'accounts',
       'usage',
       'openLink',
       'onCommand',
