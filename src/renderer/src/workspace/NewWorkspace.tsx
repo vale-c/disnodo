@@ -10,21 +10,18 @@ import {
 } from '@shared/workspace';
 import type { AttachmentId } from '@shared/attachments';
 import type { AccountId } from '@shared/accounts';
-import { isAgentId, type AgentId, type AgentInfo, type LaunchChoices } from '@shared/agents';
-import { Bot } from 'lucide-react';
-import { AccountChip } from '../accounts/AccountChip';
+import type { AgentId, AgentInfo, LaunchChoices } from '@shared/agents';
 import { accountsOf, useAccounts } from '../accounts/useAccounts';
 import { platform } from '../platform';
 import { Button } from '../ui/Button';
-import { Select, type SelectOption } from '../ui/Select';
-import { LaunchSelects, type LaunchChange } from './LaunchChoices';
-import { AgentLogo } from '../ui/AgentLogo';
+import type { LaunchChange } from './LaunchChoices';
 import { AttachmentButton, AttachmentList, useDraftAttachments } from './DraftAttachments';
 import { DestinationPicker } from './Destination';
 import { usePalette } from '../theme';
 import type { Destination } from './destination-picker-model';
 import type { TaskPrefill } from './selection';
 import { attachmentTaskName, taskName } from './task-title';
+import { TaskAgent } from './TaskAgent';
 import { TaskProjectPicker } from './TaskProjectPicker';
 import { Ambient } from './Ambient';
 import styles from './NewWorkspace.module.css';
@@ -171,7 +168,6 @@ function WorkspaceForm({
   const ready =
     name !== '' &&
     (projectId === null || madeUp !== '' || destination.kind === 'existing' || ownBranch);
-  const chosenAgent = agents.find((option) => option.id === agent);
 
   const background = agent !== null && onBackground !== undefined ? onBackground : undefined;
 
@@ -249,11 +245,6 @@ function WorkspaceForm({
     startBackground();
   }, [backgroundRequest]);
 
-  const agentOptions: SelectOption<AgentId>[] = agents.map((option) => ({
-    value: option.id,
-    label: option.name,
-    mark: <AgentLogo agent={option.id} />,
-  }));
   return (
     <>
       {appearance.taskArtwork !== 'off' && <Ambient scene={appearance.taskArtwork} around={form} />}
@@ -337,46 +328,26 @@ function WorkspaceForm({
             />
           )}
           <div className={styles.bar}>
-            {agent && (
-              <AttachmentButton
-                draft={attachments}
-                disabled={pending}
-                onPick={() => void attach(attachments.pick, true)}
-              />
-            )}
-            {agents.length > 0 && (
-              <Select<AgentId | 'none'>
-                label="Agent"
-                variant="chip"
-                icon={<Bot aria-hidden />}
-                value={agent ?? 'none'}
-                options={[
-                  ...agentOptions,
-                  { value: 'none', label: 'Choose an agent later', short: 'Choose later' },
-                ]}
-                returnFocus={nameField}
-                onChange={(id) => {
-                  setAgent(isAgentId(id) ? id : null);
-                }}
-              />
-            )}
-            {chosenAgent && (
-              <>
-                <AccountChip
-                  accounts={accounts}
-                  onManage={onManageAccounts}
-                  onFailed={setError}
-                  returnFocus={nameField}
+            <div className={styles.options}>
+              {agent && (
+                <AttachmentButton
+                  draft={attachments}
+                  disabled={pending}
+                  onPick={() => void attach(attachments.pick, true)}
                 />
-                <LaunchSelects
-                  agent={chosenAgent}
-                  choices={launch[chosenAgent.id]}
-                  variant="chip"
-                  onChange={onLaunchChange}
-                  returnFocus={nameField}
-                />
-              </>
-            )}
+              )}
+              <TaskAgent
+                agents={agents}
+                agent={agent}
+                onAgent={setAgent}
+                accounts={accounts}
+                onManageAccounts={onManageAccounts}
+                onFailed={setError}
+                launch={launch}
+                onLaunchChange={onLaunchChange}
+                prompt={nameField}
+              />
+            </div>
             <Button
               type="submit"
               variant="primary"

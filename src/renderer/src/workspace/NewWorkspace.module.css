@@ -71,14 +71,37 @@
 
 .bar {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 2px;
+  align-items: flex-end;
+  gap: var(--space-2);
   padding: 6px;
 }
 
-.submit {
-  margin-left: auto;
+/* Choices take what the submit button leaves. A name shortens first, then they wrap. */
+.options {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+
+.options > * {
+  max-width: 100%;
+}
+
+/* Every item here opens a list or toggles, so the arrows would only take room from the names. */
+.options > [role='combobox'] {
+  padding-right: var(--space-2);
+}
+
+.options > [role='combobox'] > [aria-hidden]:last-child {
+  display: none;
+}
+
+.options > [data-yields] {
+  flex: 1 1 6.5em;
+  max-width: max-content;
 }
 
 .bar .submit:disabled {
