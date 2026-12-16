@@ -15,10 +15,7 @@ it('finds an agent’s session id even when the agent goes quiet after the first
       agent: 'codex',
       command: {
         file: '/bin/sh',
-        args: [
-          '-c',
-          String.raw`printf '\033]0;one\007'; sleep 0.3; printf '\033]0;two\007'; sleep 30`,
-        ],
+        args: ['-c', String.raw`printf '\033]0;one\007'; sleep 30`],
       },
       findResumeId: () => (++looks === 1 ? undefined : 'recorded'),
     });

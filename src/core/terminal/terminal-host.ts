@@ -233,18 +233,8 @@ export class TerminalHost {
     const pending = this.#unidentified.get(id);
     const session = this.#sessions.get(id);
     if (!pending || !session) return;
-    const wait = pending.triedAt + identifyIntervalMs - Date.now();
-    if (!now && wait > 0) {
-      // The agent may go quiet after this change, so it is still looked into.
-      pending.retry ??= setTimeout(() => {
-        this.#identify(id, { now: true });
-        this.#keep(id);
-        this.#emitChange();
-      }, wait).unref();
-      return;
-    }
+    if (!now && Date.now() - pending.triedAt < identifyIntervalMs) return;
     clearTimeout(pending.retry);
-    pending.retry = undefined;
     pending.triedAt = Date.now();
     const claimed = new Set(
       this.list().flatMap((other) => (other.id === id ? [] : (other.resumeId ?? []))),
@@ -255,7 +245,16 @@ export class TerminalHost {
     } catch (error) {
       console.error('[sessions] looking for an agent session id failed', error);
     }
-    if (found === undefined) return;
+    if (found === undefined) {
+      // The agent may record its session later and change nothing here.
+      if (session.info.status.kind === 'running') {
+        pending.retry = setTimeout(() => {
+          this.#identify(id, { now: true });
+          if (session.info.resumeId !== undefined) this.#changed(id);
+        }, identifyIntervalMs).unref();
+      }
+      return;
+    }
     session.setResumeId(found);
     this.#unidentified.delete(id);
   }
