@@ -43,7 +43,7 @@ afterEach(() => {
 
 describe('a single account', () => {
   it('starts exactly as it did before accounts', async () => {
-    expect(store.list('claude')).toEqual([{ id: 'default', label: 'Default', named: false }]);
+    expect(store.list('claude')).toEqual([{ id: 'default', label: 'Account 1', named: false }]);
     const launch = await store.launch('claude', store.active('claude'), env);
     expect(launch.env).toBe(env);
     expect(launch.prefix).toEqual([]);
@@ -137,7 +137,7 @@ it('keeps accounts, names and the active one across a restart', () => {
   store.use('codex', other);
   const again = reopen();
   expect(again.list('codex').map(({ label }) => label)).toEqual([
-    'Default',
+    'Account 1',
     'work@example.test',
     'Side',
   ]);

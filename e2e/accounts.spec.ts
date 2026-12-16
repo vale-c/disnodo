@@ -99,7 +99,7 @@ test('signs in for the first time, and says what went wrong when it fails', asyn
   try {
     const list = await openAccounts(page, 'Claude Code');
     await expect(list.getByText('Not signed in')).toBeVisible();
-    await list.getByRole('button', { name: 'Sign in to Default' }).click();
+    await list.getByRole('button', { name: 'Sign in to Account 1' }).click();
     const panel = list.getByRole('group', { name: 'Claude Code sign-in' });
     await expect(panel).toContainText('Finish in your browser');
     await expect(panel).not.toContainText('https://');

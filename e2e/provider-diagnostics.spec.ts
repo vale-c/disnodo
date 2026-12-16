@@ -70,7 +70,7 @@ INSTALL`,
     await expect(item('Antigravity')).toHaveCount(0);
     const notInstalled = window.getByRole('button', { name: /Show \d+ not installed/ });
     await notInstalled.click();
-    await expect(list.getByRole('listitem')).toHaveCount(4);
+    await expect(list.locator(':scope > [role=listitem]')).toHaveCount(4);
     await expect(item('Antigravity')).toContainText(
       'curl -fsSL https://antigravity.google/cli/install.sh | bash',
     );

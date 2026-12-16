@@ -52,7 +52,7 @@ export class AccountStore {
       account(
         rows.find((row) => row['id'] === defaultAccount),
         defaultAccount,
-        'Default',
+        'Account 1',
       ),
       ...added.map((row, index) =>
         account(row, String(row['id']) as AccountId, `Account ${index + 2}`),
