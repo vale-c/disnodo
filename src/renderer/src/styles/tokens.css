@@ -28,6 +28,8 @@
   --space-5: 24px;
   --space-6: 32px;
 
+  /* Corners nest: an inner radius is the outer one less the gap between them, and never under 4px.
+     Panels and dialogs take panel, menus take lg, and their rows and controls take md. */
   --radius-sm: 4px;
   --radius-md: 6px;
   --radius-lg: 10px;
@@ -37,10 +39,12 @@
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --duration-fast: 120ms;
 
+  --backdrop: oklch(0.2 0.01 260 / 0.18);
   --shadow-popover: 0 12px 32px oklch(0.2 0.02 260 / 0.14), 0 2px 6px oklch(0.2 0.02 260 / 0.08);
 }
 
 :root[data-scheme='dark'] {
+  --backdrop: oklch(0 0 0 / 0.45);
   --shadow-popover: 0 16px 40px oklch(0 0 0 / 0.5), 0 2px 8px oklch(0 0 0 / 0.3);
 }
 

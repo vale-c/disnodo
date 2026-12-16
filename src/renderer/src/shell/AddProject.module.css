@@ -11,8 +11,7 @@
 }
 
 .dialog::backdrop {
-  background: oklch(0.15 0.01 260 / 0.35);
-  backdrop-filter: blur(2px);
+  background: var(--backdrop);
 }
 
 .head {
@@ -67,7 +66,7 @@
 
 .list {
   margin: 0;
-  padding: var(--space-1);
+  padding: 6px;
   list-style: none;
 }
 
@@ -85,7 +84,7 @@
 }
 
 .step {
-  margin: var(--space-1);
+  margin: 6px;
 }
 
 .optionIcon,
