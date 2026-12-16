@@ -1,5 +1,5 @@
 import { constants, unlinkSync, writeFileSync } from 'node:fs';
-import { lstat, mkdir, open, readdir, rmdir, unlink, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, open, readdir, realpath, rmdir, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { AttachmentId } from '@shared/attachments';
 import type { TerminalSessionId } from '@shared/terminal';
@@ -16,6 +16,7 @@ export class AttachmentStorage {
     this.#root = root;
   }
 
+  /** Returns the copy's real path: the app's data folder may be reached through a symlink. */
   async save(id: AttachmentId, extension: string, bytes: Uint8Array): Promise<string> {
     await mkdir(this.#root, { recursive: true, mode: 0o700 });
     if (!(await lstat(this.#root)).isDirectory())
@@ -25,7 +26,7 @@ export class AttachmentStorage {
     const path = join(directory, `image${extension}`);
     try {
       await writeFile(path, bytes, { flag: 'wx', mode: 0o600 });
-      return path;
+      return await realpath(path);
     } catch (error) {
       await this.discard(id);
       throw error;
