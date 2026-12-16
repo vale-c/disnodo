@@ -64,7 +64,10 @@ const codexReply = z.object({
   id: z.literal(2),
   error: z.unknown().optional(),
   result: z
-    .object({ account: z.object({ type: z.string(), email: word, planType: word }).nullable() })
+    .object({
+      account: z.object({ type: z.string(), email: word, planType: word }).nullable(),
+      requiresOpenaiAuth: z.boolean().optional().catch(undefined),
+    })
     .optional(),
 });
 
@@ -87,7 +90,11 @@ async function readCodexStatus(process: UsageProcess): Promise<AccountStatus> {
       if (id !== 2) return false;
       const { data } = codexReply.safeParse(message);
       if (!data?.result) status = unread;
-      else if (!data.result.account) status = { kind: 'signed-out' };
+      else if (!data.result.account)
+        status =
+          data.result.requiresOpenaiAuth === false
+            ? signedIn(undefined, 'Custom provider')
+            : { kind: 'signed-out' };
       else {
         const { type, email, planType } = data.result.account;
         status =

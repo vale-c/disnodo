@@ -66,6 +66,9 @@ export function terminalLauncher(
         resume: resume !== undefined,
       }),
       agent,
+      confirm: () => {
+        accounts.require(agent, chosen);
+      },
       ...(launch.account !== defaultAccount && { account: launch.account }),
       ...(sessionId !== undefined && { resumeId: sessionId }),
       ...(agent === 'codex' &&

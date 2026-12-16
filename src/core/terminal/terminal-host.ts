@@ -32,6 +32,8 @@ export interface CreateTerminalOptions {
   readonly createdAt?: number | undefined;
   readonly givenName?: string | undefined;
   readonly baseEnv?: NodeJS.ProcessEnv;
+  /** Throws if what the session needs went while its launch waited. */
+  readonly confirm?: (() => void) | undefined;
 }
 
 export type ResumeIdFinder = (query: {
@@ -58,7 +60,7 @@ export class TerminalHost {
     { readonly find: ResumeIdFinder; triedAt: number; retry?: NodeJS.Timeout | undefined }
   >();
   readonly #listeners = new Set<() => void>();
-  readonly #ending = new Set<Promise<boolean>>();
+  readonly #ending = new Map<Promise<boolean>, TerminalSession>();
   readonly #options: TerminalHostOptions;
   /** Once quitting starts, nothing new starts. */
   #shutDown = false;
@@ -75,6 +77,7 @@ export class TerminalHost {
     if (this.#sessions.has(id) || this.#past.has(id)) {
       throw new Error(`Session ${id} exists`);
     }
+    options.confirm?.();
     const command: NonNullable<CreateTerminalOptions['command']> =
       options.command ?? defaultShell(this.#options.baseEnv, this.#options.platform);
     const session = new TerminalSession(
@@ -132,6 +135,14 @@ export class TerminalHost {
       ...this.#past.values(),
       ...[...this.#sessions.values()].map((session) => session.info),
     ].sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id));
+  }
+
+  /** Sessions with a process: those that run, and those still ending. */
+  living(): TerminalSessionInfo[] {
+    const running = [...this.#sessions.values()].filter(
+      (session) => session.info.status.kind === 'running',
+    );
+    return [...new Set([...running, ...this.#ending.values()])].map((session) => session.info);
   }
 
   /** A session that no longer runs starts again under its id, in its place and with its name. */
@@ -204,7 +215,7 @@ export class TerminalHost {
   /** Tracked, so a quit right after a close still waits for it. */
   #end(session: TerminalSession, graceMs: number): Promise<boolean> {
     const ended = session.end(graceMs);
-    this.#ending.add(ended);
+    this.#ending.set(ended, session);
     const untrack = () => {
       this.#ending.delete(ended);
     };
@@ -228,7 +239,10 @@ export class TerminalHost {
     // Forgotten first: an agent that clears its records on hangup must not empty what was stored.
     this.#sessions.clear();
     this.#listeners.clear();
-    await Promise.all([...sessions.map((session) => this.#end(session, graceMs)), ...this.#ending]);
+    await Promise.all([
+      ...sessions.map((session) => this.#end(session, graceMs)),
+      ...this.#ending.keys(),
+    ]);
   }
 
   /** The first id found is kept for good. */

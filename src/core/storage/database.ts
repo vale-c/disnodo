@@ -113,6 +113,7 @@ const migrations: readonly string[] = [
      id TEXT NOT NULL,
      name TEXT,
      who TEXT,
+     pending INTEGER NOT NULL DEFAULT 0,
      created_at INTEGER NOT NULL,
      PRIMARY KEY (agent, id)
    );`,

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { lstat, mkdir, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readFile, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
@@ -39,7 +39,7 @@ export class AccountStore {
   list(agent: AgentId): [StoredAccount, ...StoredAccount[]] {
     const rows = this.#db
       .prepare(
-        'SELECT id, name, who FROM agent_accounts WHERE agent = ? ORDER BY created_at, rowid',
+        'SELECT id, name, who FROM agent_accounts WHERE agent = ? AND NOT pending ORDER BY created_at, rowid',
       )
       .all(agent);
     const text = (value: unknown) => (typeof value === 'string' && value ? value : undefined);
@@ -64,41 +64,70 @@ export class AccountStore {
     return this.list(agent).some((account) => account.id === id);
   }
 
+  /** Also while it is pending. */
+  exists(agent: AgentId, id: AccountId): boolean {
+    return this.has(agent, id) || this.pending().some((each) => each.id === id);
+  }
+
   active(agent: AgentId): AccountId {
     const chosen = this.#preferences.get(`agent-account:${agent}`) as AccountId | undefined;
     return chosen !== undefined && this.has(agent, chosen) ? chosen : defaultAccount;
   }
 
   use(agent: AgentId, id: AccountId): void {
-    this.#require(agent, id);
+    this.require(agent, id);
     this.#preferences.set(`agent-account:${agent}`, id);
   }
 
+  /** Pending until `keep`: nothing can choose or start an account that has not signed in. */
   add(agent: AgentId): AccountId {
     if (!accountSupport[agent].home)
       throw new WorkspaceError(`${agentName(agent)} keeps one sign-in for the whole computer.`);
     const id = randomUUID() as AccountId;
     this.#put(agent, id, {});
+    this.#db
+      .prepare('UPDATE agent_accounts SET pending = 1 WHERE agent = ? AND id = ?')
+      .run(agent, id);
     return id;
+  }
+
+  keep(agent: AgentId, id: AccountId): void {
+    this.#db
+      .prepare('UPDATE agent_accounts SET pending = 0 WHERE agent = ? AND id = ?')
+      .run(agent, id);
+  }
+
+  /** What a sign-in that never finished left behind. */
+  pending(): { agent: AgentId; id: AccountId }[] {
+    return this.#db
+      .prepare('SELECT agent, id FROM agent_accounts WHERE pending')
+      .all()
+      .map((row) => ({ agent: row['agent'] as AgentId, id: row['id'] as AccountId }));
   }
 
   /** An empty name returns to the account's identity. */
   rename(agent: AgentId, id: AccountId, text: string): void {
-    this.#require(agent, id);
+    this.require(agent, id);
     const name = text.trim().slice(0, accountNameLimit);
     if (name && this.list(agent).some((other) => other.id !== id && other.label === name))
       throw new WorkspaceError(`Another ${agentName(agent)} account is called ${name}.`);
     this.#put(agent, id, { name });
   }
 
-  /** Kept, so an account still says whose it is once its sign-in ends. */
+  /** Kept, so an account still says whose it is once its sign-in ends. A key names nobody. */
   identify(agent: AgentId, id: AccountId, who: string | undefined): void {
-    if (who !== undefined && this.has(agent, id)) this.#put(agent, id, { who });
+    if (this.exists(agent, id)) this.#put(agent, id, { who: who ?? '' });
   }
 
-  /** The environment in which the account's CLI runs. */
+  /** How a session starts as the account. */
   async launch(agent: AgentId, id: AccountId, env: NodeJS.ProcessEnv): Promise<AccountLaunch> {
-    this.#require(agent, id);
+    this.require(agent, id);
+    return this.prepare(agent, id, env);
+  }
+
+  /** As `launch`, and for a pending account too: its sign-in runs in the home it will keep. */
+  async prepare(agent: AgentId, id: AccountId, env: NodeJS.ProcessEnv): Promise<AccountLaunch> {
+    this.#requireExisting(agent, id);
     const { home } = accountSupport[agent];
     if (id === defaultAccount || !home) return { account: defaultAccount, env, prefix: [] };
     const folder = this.#folder(agent, id);
@@ -107,11 +136,10 @@ export class AccountStore {
       home,
       env[home.variable] ?? join(env['HOME'] ?? homedir(), home.folder),
     );
-    const own: NodeJS.ProcessEnv = { ...env, [home.variable]: folder };
-    for (const name of home.overrides) own[name] = undefined;
+    await refuseConflict(agent, folder, home);
     return {
       account: id,
-      env: own,
+      env: this.environment(agent, id, env),
       prefix: [
         'env',
         ...home.overrides.flatMap((name) => ['-u', name]),
@@ -120,10 +148,19 @@ export class AccountStore {
     };
   }
 
+  /** The environment in which the account's CLI runs. */
+  environment(agent: AgentId, id: AccountId, env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+    const { home } = accountSupport[agent];
+    if (id === defaultAccount || !home) return env;
+    const own: NodeJS.ProcessEnv = { ...env, [home.variable]: this.#folder(agent, id) };
+    for (const name of home.overrides) own[name] = undefined;
+    return own;
+  }
+
   /** `signOut` runs while the home still exists. Safe to repeat after a failure. */
   async remove(agent: AgentId, id: AccountId, signOut: () => Promise<void>): Promise<void> {
     if (id === defaultAccount) throw new WorkspaceError('The default account cannot be removed.');
-    this.#require(agent, id);
+    this.#requireExisting(agent, id);
     const key = `${agent}:${id}`;
     this.#removing.add(key);
     try {
@@ -143,9 +180,14 @@ export class AccountStore {
     return join(this.#root, agent, id);
   }
 
-  #require(agent: AgentId, id: AccountId): void {
-    if (!this.has(agent, id) || this.#removing.has(`${agent}:${id}`))
-      throw new WorkspaceError(`That ${agentName(agent)} account was removed.`);
+  /** Throws once the account is gone or going. */
+  require(agent: AgentId, id: AccountId): void {
+    if (!this.has(agent, id)) throw removed(agent);
+    this.#requireExisting(agent, id);
+  }
+
+  #requireExisting(agent: AgentId, id: AccountId): void {
+    if (!this.exists(agent, id) || this.#removing.has(`${agent}:${id}`)) throw removed(agent);
   }
 
   #put(agent: AgentId, id: AccountId, change: { name?: string; who?: string }): void {
@@ -157,6 +199,20 @@ export class AccountStore {
       )
       .run(agent, id, change.name ?? null, change.who ?? null, Date.now());
   }
+}
+
+const removed = (agent: AgentId) =>
+  new WorkspaceError(`That ${agentName(agent)} account was removed.`);
+
+/** A shared setting can carry a credential of its own, and the account would run as someone else. */
+async function refuseConflict(agent: AgentId, folder: string, home: AccountHome): Promise<void> {
+  const file = join(folder, home.conflict.file);
+  const text = await readFile(file, 'utf8').catch(() => '');
+  const setting = home.conflict.find(text);
+  if (setting === undefined) return;
+  throw new WorkspaceError(
+    `${setting} in ${await realpath(file)} would win over this account’s sign-in. Remove it there to use more than one ${agentName(agent)} account.`,
+  );
 }
 
 /** Again before every launch, for what the developer has added to the default home since. */

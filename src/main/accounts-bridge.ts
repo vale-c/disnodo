@@ -50,6 +50,8 @@ interface AccountsBridgeOptions {
   readonly environment: () => Promise<NodeJS.ProcessEnv>;
   /** The account may now be someone else, or gone. */
   readonly onIdentityChanged: (agent: AgentId, account: AccountId) => void;
+  /** Once nothing else runs the account's CLI. */
+  readonly settled: (agent: AgentId, account: AccountId) => Promise<void>;
 }
 
 /** Read through a call: it changes while `runSignIn` waits. */
@@ -60,7 +62,7 @@ async function stopIfCancelled({ cancelled, run }: Attempt): Promise<void> {
 /** Returns what stops a sign-in and the checks still running. */
 export function registerAccountsBridge(
   router: IpcRouter,
-  { accounts, terminals, environment, onIdentityChanged }: AccountsBridgeOptions,
+  { accounts, terminals, environment, onIdentityChanged, settled }: AccountsBridgeOptions,
 ): () => Promise<void> {
   let current: Attempt | undefined;
   const changed = coalesce(30, () => {
@@ -70,13 +72,9 @@ export function registerAccountsBridge(
 
   const using = (agent: AgentId, id: AccountId) =>
     terminals
-      .list()
-      .filter(
-        (session) =>
-          session.status.kind === 'running' &&
-          session.agent === agent &&
-          (session.account ?? defaultAccount) === id,
-      ).length;
+      .living()
+      .filter((session) => session.agent === agent && (session.account ?? defaultAccount) === id)
+      .length;
   const sessions = (count: number) =>
     count === 1 ? '1 running session' : `${count} running sessions`;
   const labelOf = (agent: AgentId, id: AccountId) =>
@@ -109,9 +107,17 @@ export function registerAccountsBridge(
     current = undefined;
   };
 
-  const forget = async (agent: AgentId, id: AccountId) => {
-    const { env } = await accounts.launch(agent, id, await environment());
+  const cleanups = new Set<Promise<void>>();
+  /** Tracked, so a quit waits for it. */
+  const forget = (agent: AgentId, id: AccountId) => {
+    const cleanup = remove(agent, id).finally(() => cleanups.delete(cleanup));
+    cleanups.add(cleanup);
+    return cleanup;
+  };
+  const remove = async (agent: AgentId, id: AccountId) => {
+    const env = accounts.environment(agent, id, await environment());
     await accounts.remove(agent, id, async () => {
+      await Promise.all([checks.settled(agent, id), settled(agent, id)]);
       await signOut(agent, env);
     });
     checks.forget(agent, id);
@@ -127,7 +133,7 @@ export function registerAccountsBridge(
     };
     let succeeded = false;
     try {
-      const { env } = await accounts.launch(agent, account, await environment());
+      const { env } = await accounts.prepare(agent, account, await environment());
       if (!attempt.cancelled) {
         attempt.run = await startSignIn(agent, env, ({ text, ...rest }) => {
           show({ output: text, ...rest });
@@ -139,7 +145,8 @@ export function registerAccountsBridge(
         // Whatever it left behind, such as a local server, must not outlive it.
         await attempt.run.stop();
         const status = await checks.again(agent, account);
-        succeeded = code === 0 && status.kind !== 'signed-out';
+        succeeded = code === 0 && status.kind !== 'signed-out' && !attempt.cancelled;
+        if (succeeded) accounts.keep(agent, account);
         onIdentityChanged(agent, account);
       }
     } catch (error) {
@@ -205,15 +212,18 @@ export function registerAccountsBridge(
       requireIdle();
       if (id !== null) {
         const running = using(agent, id);
-        const there = checks.known(agent, id)?.status?.kind === 'signed-in';
+        const status = checks.known(agent, id)?.status?.kind;
+        const there = status === 'signed-in';
         const shared = id === defaultAccount;
         if (
-          (running > 0 || there) &&
+          (running > 0 || status !== 'signed-out') &&
           !(await confirm(
             contents,
             `Sign in to ${agentName(agent)} again?`,
             [
-              there && `The new sign-in replaces ${labelOf(agent, id)}.`,
+              there
+                ? `The new sign-in replaces ${labelOf(agent, id)}.`
+                : status !== 'signed-out' && 'The new sign-in replaces the one it may have now.',
               shared && `${command(agent)} uses it everywhere on this computer.`,
               running > 0 && `${sessions(running)} will use the new sign-in too.`,
             ],
@@ -300,8 +310,11 @@ export function registerAccountsBridge(
     }),
   );
 
+  for (const { agent, id } of accounts.pending()) void forget(agent, id).catch(() => undefined);
+
   return async () => {
     await cancel().catch(() => undefined);
+    await Promise.allSettled(cleanups);
     await checks.stop();
   };
 }

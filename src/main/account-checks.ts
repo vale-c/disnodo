@@ -53,6 +53,11 @@ export class AccountChecks {
     return this.#check(agent, id);
   }
 
+  /** Once no check of the account is under way. */
+  async settled(agent: AgentId, id: AccountId): Promise<void> {
+    await this.#running.get(keyOf(agent, id));
+  }
+
   async stop(): Promise<void> {
     this.#shutdown.abort();
     await Promise.allSettled(this.#running.values());
@@ -75,7 +80,7 @@ export class AccountChecks {
     const read = this.#read(agent, id).then((status) => {
       this.#running.delete(key);
       if (this.#shutdown.signal.aborted) return status;
-      if (this.#accounts.has(agent, id)) {
+      if (this.#accounts.exists(agent, id)) {
         this.#known.set(key, { status, checking: false, checkedAt: Date.now() });
         if (status.kind === 'signed-in') this.#accounts.identify(agent, id, status.who);
       } else {
@@ -90,7 +95,7 @@ export class AccountChecks {
 
   async #read(agent: AgentId, id: AccountId): Promise<AccountStatus> {
     try {
-      const { env } = await this.#accounts.launch(agent, id, await this.#environment());
+      const { env } = await this.#accounts.prepare(agent, id, await this.#environment());
       return await readAccountStatus(agent, env, this.#shutdown.signal);
     } catch (error) {
       return { kind: 'unknown', reason: error instanceof Error ? error.message : String(error) };
