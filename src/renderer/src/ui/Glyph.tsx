@@ -35,6 +35,19 @@ export function Glyph({ state, label }: GlyphProps) {
   );
 }
 
+const frames = 8;
+
+/** One of two threads that cross while work runs: eight frames of 12px, side by side. */
+function thread(side: 1 | -1): string {
+  let path = '';
+  for (let frame = 0; frame < frames; frame++)
+    for (let x = 0; x < 12; x++) {
+      const turn = (x / 16 + (frame + 1) / frames) * Math.PI * 2;
+      path += `M${frame * 12 + x} ${Math.round(4.5 + side * 4 * Math.sin(turn))}h1v3h-1z`;
+    }
+  return path;
+}
+
 const diamond = {
   x: 2.9,
   y: 2.9,
@@ -47,10 +60,10 @@ const diamond = {
 const shapes: Record<GlyphState, React.ReactNode> = {
   live: <circle cx="6" cy="6" r="3" />,
   active: (
-    <>
-      <circle cx="6" cy="6" r="3" />
-      <circle className={styles.halo} cx="6" cy="6" r="5.25" />
-    </>
+    <g className={styles.threads} shapeRendering="crispEdges">
+      <path className={styles.behind} d={thread(-1)} />
+      <path d={thread(1)} />
+    </g>
   ),
   attention: <rect x="2.6" y="2.6" width="6.8" height="6.8" rx="1" transform="rotate(45 6 6)" />,
   success: <path className={styles.stroke} d="M2.75 6.25 5 8.5l4.25-5" />,

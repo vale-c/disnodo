@@ -143,7 +143,7 @@
 
 .meta {
   display: flex;
-  flex: 0 2 auto;
+  flex: 0 1 auto;
   align-items: center;
   gap: var(--space-1);
   min-width: 0;
@@ -169,6 +169,15 @@
 
 .changes [data-kind='deleted'] {
   color: color-mix(in oklch, var(--state-danger) 80%, var(--text-tertiary));
+}
+
+/* The selected row's tint takes contrast away. */
+.item[data-active] .changes [data-kind='added'] {
+  color: color-mix(in oklch, var(--state-success) 75%, var(--text-primary));
+}
+
+.item[data-active] .changes [data-kind='deleted'] {
+  color: color-mix(in oklch, var(--state-danger) 75%, var(--text-primary));
 }
 
 /* :where keeps the states below strong enough to override this. */
@@ -222,7 +231,8 @@
 }
 
 .fact {
-  flex: 1 1 auto;
+  /* Gives way before the marks and counts beside it. */
+  flex: 1 1 0;
   min-width: 0;
   overflow: hidden;
   color: var(--text-tertiary);
@@ -271,8 +281,27 @@
   flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* A name that is cut off fades. One that fits has nothing to scroll, so its timeline never runs.
+   Not the shorthand: the bundler would fold the timeline into it, which Chromium rejects. */
+span.itemTitle {
+  animation-name: fade;
+  animation-timeline: scroll(self inline);
+}
+
+@keyframes fade {
+  from,
+  to {
+    mask: linear-gradient(90deg, #000 calc(100% - 24px), transparent);
+  }
+}
+
+.itemButton[data-needs='blocked'] .itemTitle,
+.itemButton[data-needs='ready'] .itemTitle {
+  color: var(--text-primary);
+  font-weight: 550;
 }
 
 .itemStatus {

@@ -31,17 +31,32 @@
   color: var(--text-tertiary);
 }
 
-.halo,
+/* Stepped, like a terminal's own spinner. Without motion the first frame stays, threads crossed. */
+.threads {
+  animation: cross 1s steps(8) infinite;
+}
+
+.behind {
+  opacity: 0.35;
+}
+
+@keyframes cross {
+  to {
+    transform: translateX(-96px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .threads {
+    animation: none;
+  }
+}
+
 .ring,
 .outline,
 .stroke {
   fill: none;
   stroke: currentColor;
-}
-
-.halo {
-  stroke-width: 1;
-  opacity: 0.45;
 }
 
 .ring,
