@@ -9,7 +9,7 @@ Disnodo is a desktop app for working with coding agents. Each task gets its own 
 
 Agent CLIs are good at writing code. The work around them, such as keeping parallel changes apart, starting each branch's app, checking the result and sending feedback, still happens across terminals, editors and browser tabs. Disnodo keeps that loop in one place and leaves the agents as they are.
 
-![Disnodo’s new-task composer for an audio project, with a draft about waveform scrubbing and the Orrery artwork below it.](.github/readme/hero.png)
+![Disnodo’s new-task composer for an audio project, with a draft about waveform scrubbing and a braid of threads below it, one bright thread for each open task.](.github/readme/hero.png)
 
 ## What it does
 

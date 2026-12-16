@@ -1,22 +1,49 @@
-import type { TaskArtwork } from '@shared/task-artwork';
+import type { Artwork } from '@shared/artwork';
 import { fragmentSource, vertexSource } from './ambient-shader';
 
-type Scene = Exclude<TaskArtwork, 'off'>;
+/** Everything the drawing depends on besides its size and the pointer. */
+export interface Look extends Artwork {
+  readonly form: Exclude<Artwork['form'], 'off'>;
+  /** Its name sets the pattern, so a project keeps its own. */
+  readonly project: string;
+  /** Bright threads. The first is the task being started. */
+  readonly tasks: number;
+  readonly ink: string;
+  readonly accent: string;
+  /** Six, in the order of the colour wheel. */
+  readonly hues: readonly string[];
+}
+
 type Rgb = readonly [number, number, number];
 const frameInterval = 1000 / 30;
+const layDuration = 900;
+const maxDots = 1_000_000;
+
+const forms = ['silk', 'braid', 'fan', 'drift'] as const;
+const colours = ['quiet', 'tasks', 'vivid'] as const;
+/** A dot's side in CSS pixels. */
+const dotSizes = { smooth: 1, fine: 1, dots: 2, bold: 3 } as const;
+const depths = { off: 0, subtle: 0.5, deep: 1.4 } as const;
+
+function seedOf(name: string): number {
+  let hash = 2166136261;
+  for (let index = 0; index < name.length; index++)
+    hash = Math.imul(hash ^ name.charCodeAt(index), 16777619);
+  return ((hash >>> 0) % 9973) / 9973;
+}
 
 function rgb(hex: string): Rgb {
   const value = Number.parseInt(hex.slice(1), 16);
   return [(value >> 16) / 255, ((value >> 8) & 255) / 255, (value & 255) / 255];
 }
 
-function compile(gl: WebGL2RenderingContext, scene: Scene): WebGLProgram | undefined {
+function compile(gl: WebGL2RenderingContext): WebGLProgram | undefined {
   // The driver can return null on context loss, despite the DOM type.
   const program = gl.createProgram() as WebGLProgram | null;
   if (!program) return;
   for (const [type, source] of [
     [gl.VERTEX_SHADER, vertexSource],
-    [gl.FRAGMENT_SHADER, fragmentSource(scene)],
+    [gl.FRAGMENT_SHADER, fragmentSource],
   ] as const) {
     const shader = gl.createShader(type);
     if (!shader) {
@@ -34,9 +61,9 @@ function compile(gl: WebGL2RenderingContext, scene: Scene): WebGLProgram | undef
   gl.deleteProgram(program);
 }
 
-function measure(canvas: HTMLCanvasElement, clearing: HTMLElement, preview: boolean) {
+function measure(canvas: HTMLCanvasElement, clearing: HTMLElement, size: number) {
   const box = canvas.getBoundingClientRect();
-  const dot = Math.max(preview ? 1 : 2, box.width / 720, box.height / 480);
+  const dot = Math.max(size, Math.sqrt((box.width * box.height) / maxDots));
   const width = Math.max(1, Math.round(box.width / dot));
   const height = Math.max(1, Math.round(box.height / dot));
   const form = clearing.getBoundingClientRect();
@@ -45,6 +72,7 @@ function measure(canvas: HTMLCanvasElement, clearing: HTMLElement, preview: bool
   const y = height / Math.max(1, box.height);
   return {
     box,
+    dot,
     width,
     height,
     bounds: [
@@ -56,12 +84,7 @@ function measure(canvas: HTMLCanvasElement, clearing: HTMLElement, preview: bool
   };
 }
 
-export function mountArtwork(
-  canvas: HTMLCanvasElement,
-  clearing: HTMLElement,
-  scene: Scene,
-  preview: boolean,
-) {
+export function mountArtwork(canvas: HTMLCanvasElement, clearing: HTMLElement, preview: boolean) {
   const gl = canvas.getContext('webgl2', { antialias: false, depth: false });
   const pane = canvas.parentElement;
   if (!gl || !pane) return;
@@ -77,7 +100,9 @@ export function mountArtwork(
   let y = 0;
   let goalX = 0;
   let goalY = 0;
-  let colors: { ink: Rgb; accent: Rgb } | undefined;
+  let look: Look | undefined;
+  let laidFrom: number | undefined;
+  let laid = 0;
 
   const request = () => {
     if (!frame && locations && !document.hidden) frame = requestAnimationFrame(draw);
@@ -102,19 +127,25 @@ export function mountArtwork(
 
   function draw(now: number) {
     frame = 0;
-    if (!gl || !locations || !colors) return;
+    if (!gl || !locations || !look) return;
     const elapsed = previous === undefined ? frameInterval : now - previous;
     if (!dirty && elapsed < frameInterval - 2 && !motion.matches && document.hasFocus()) {
       request();
       return;
     }
-    const canMove = !preview && !motion.matches && document.hasFocus();
+    const canMove = look.depth !== 'off' && !motion.matches && document.hasFocus();
     const step = 1 - Math.exp(-Math.min(elapsed, 50) / 62);
     const nextX = canMove ? ease(x, goalX, step) : 0;
     const nextY = canMove ? ease(y, goalY, step) : 0;
-    if (dirty || x !== nextX || y !== nextY) {
-      geometry ??= measure(canvas, clearing, preview);
-      const { width, height, bounds } = geometry;
+    const wasLaid = laid;
+    if (motion.matches) laid = 1;
+    else if (laid < 1) {
+      laidFrom ??= now;
+      laid = Math.min(1, (now - laidFrom) / layDuration);
+    }
+    if (dirty || laid !== wasLaid || x !== nextX || y !== nextY) {
+      geometry ??= measure(canvas, clearing, dotSizes[look.texture]);
+      const { dot, width, height, bounds } = geometry;
       if (canvas.width !== width || canvas.height !== height) {
         canvas.width = width;
         canvas.height = height;
@@ -123,20 +154,29 @@ export function mountArtwork(
       gl.uniform2f(locations.size, width, height);
       gl.uniform2f(locations.tilt, nextX, nextY);
       gl.uniform4f(locations.clearing, ...bounds);
-      gl.uniform3f(locations.ink, ...colors.ink);
-      gl.uniform3f(locations.accent, ...colors.accent);
+      gl.uniform3f(locations.ink, ...rgb(look.ink));
+      gl.uniform3f(locations.accent, ...rgb(look.accent));
+      gl.uniform3fv(locations.hues, look.hues.flatMap(rgb));
+      gl.uniform1f(locations.seed, seedOf(look.project));
+      gl.uniform1f(locations.depth, depths[look.depth]);
+      gl.uniform1f(locations.grown, 1 - (1 - laid) ** 3);
+      gl.uniform1f(locations.grain, (preview ? 1 : 2) / dot);
+      gl.uniform1i(locations.form, forms.indexOf(look.form));
+      gl.uniform1i(locations.colour, colours.indexOf(look.colour));
+      gl.uniform1i(locations.even, Number(look.texture === 'smooth'));
+      gl.uniform1i(locations.tasks, look.tasks);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       dirty = false;
       x = nextX;
       y = nextY;
     }
-    const settling = canMove && (x !== goalX || y !== goalY);
+    const settling = laid < 1 || (canMove && (x !== goalX || y !== goalY));
     previous = settling ? now : undefined;
     if (settling) request();
   }
 
   const initialize = () => {
-    program = compile(gl, scene);
+    program = compile(gl);
     if (!program) return;
     gl.useProgram(program);
     gl.viewport(0, 0, canvas.width, canvas.height);
@@ -184,20 +224,22 @@ export function mountArtwork(
   canvas.addEventListener('webglcontextlost', onLost);
   canvas.addEventListener('webglcontextrestored', initialize);
   document.addEventListener('visibilitychange', onVisibility);
-  if (!preview) {
-    pane.addEventListener('pointermove', onMove);
-    pane.addEventListener('pointerleave', reset);
-    window.addEventListener('resize', measureAgain);
-    window.addEventListener('blur', reset);
-    motion.addEventListener('change', onMotion);
-  }
+  pane.addEventListener('pointermove', onMove);
+  pane.addEventListener('pointerleave', reset);
+  window.addEventListener('resize', measureAgain);
+  window.addEventListener('blur', reset);
+  motion.addEventListener('change', onMotion);
   initialize();
 
   return {
-    setColors(ink: string, accent: string) {
-      colors = { ink: rgb(ink), accent: rgb(accent) };
-      dirty = true;
-      request();
+    /** Lays the threads again when the pattern is another one. */
+    show(next: Look) {
+      if (look?.form !== next.form || look.project !== next.project) {
+        laid = 0;
+        laidFrom = undefined;
+      }
+      look = next;
+      measureAgain();
     },
     dispose() {
       cancelAnimationFrame(frame);
@@ -205,28 +247,40 @@ export function mountArtwork(
       canvas.removeEventListener('webglcontextlost', onLost);
       canvas.removeEventListener('webglcontextrestored', initialize);
       document.removeEventListener('visibilitychange', onVisibility);
-      if (!preview) {
-        pane.removeEventListener('pointermove', onMove);
-        pane.removeEventListener('pointerleave', reset);
-        window.removeEventListener('resize', measureAgain);
-        window.removeEventListener('blur', reset);
-        motion.removeEventListener('change', onMotion);
-      }
+      pane.removeEventListener('pointermove', onMove);
+      pane.removeEventListener('pointerleave', reset);
+      window.removeEventListener('resize', measureAgain);
+      window.removeEventListener('blur', reset);
+      motion.removeEventListener('change', onMotion);
       if (program) {
         gl.useProgram(null);
         gl.deleteProgram(program);
         gl.clear(gl.COLOR_BUFFER_BIT);
       }
+      // The browser allows few contexts and takes back the oldest, which could be a visible one.
+      setTimeout(() => {
+        if (!canvas.isConnected) gl.getExtension('WEBGL_lose_context')?.loseContext();
+      });
     },
   };
 }
 
 function uniforms(gl: WebGL2RenderingContext, program: WebGLProgram) {
+  const at = (name: string) => gl.getUniformLocation(program, name);
   return {
-    size: gl.getUniformLocation(program, 'size'),
-    tilt: gl.getUniformLocation(program, 'tilt'),
-    clearing: gl.getUniformLocation(program, 'clearing'),
-    ink: gl.getUniformLocation(program, 'ink'),
-    accent: gl.getUniformLocation(program, 'accent'),
+    size: at('size'),
+    tilt: at('tilt'),
+    clearing: at('clearing'),
+    ink: at('ink'),
+    accent: at('accent'),
+    hues: at('hues'),
+    seed: at('seed'),
+    depth: at('depth'),
+    grown: at('grown'),
+    grain: at('grain'),
+    form: at('form'),
+    colour: at('colour'),
+    even: at('even'),
+    tasks: at('tasks'),
   };
 }

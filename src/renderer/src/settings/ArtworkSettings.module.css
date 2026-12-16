@@ -1,0 +1,121 @@
+.preview {
+  position: relative;
+  height: 220px;
+  margin-bottom: var(--space-2, 8px);
+  overflow: hidden;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--surface-work);
+}
+
+.composer {
+  position: relative;
+  width: min(220px, 72%);
+  margin: 15px auto 0;
+}
+
+.heading {
+  width: 40px;
+  height: 4px;
+  margin-bottom: 5px;
+  border-radius: 2px;
+  background: var(--text-tertiary);
+  opacity: 0.6;
+}
+
+.input {
+  position: relative;
+  height: 26px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface-raised);
+}
+
+.input span {
+  position: absolute;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--border-strong);
+}
+
+.input span:first-child {
+  top: 6px;
+  left: 7px;
+  width: 32%;
+}
+
+.input span:last-child {
+  right: 6px;
+  bottom: 5px;
+  width: 16px;
+  background: var(--accent);
+  opacity: 0.5;
+}
+
+.surprise {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+}
+
+.surprise svg {
+  width: 14px;
+  height: 14px;
+}
+
+.forms {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+}
+
+.form {
+  display: grid;
+  gap: var(--space-1);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-secondary);
+  font: inherit;
+  text-align: center;
+}
+
+.form:hover,
+.form[data-checked] {
+  color: var(--text-primary);
+}
+
+.form:focus-visible {
+  outline: none;
+}
+
+.picture {
+  position: relative;
+  display: block;
+  height: 72px;
+  overflow: hidden;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--surface-work);
+}
+
+.form:hover .picture {
+  border-color: var(--border-strong);
+}
+
+.form[data-checked] .picture {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.form:focus-visible .picture {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+.top {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 2px;
+}

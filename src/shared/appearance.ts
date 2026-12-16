@@ -1,6 +1,6 @@
 import { isFontName, monoFonts, uiFonts } from './appearance-fonts';
 import { parseThemeLibrary, type ColourScheme, type InstalledTheme } from './theme-file';
-import { taskArtworks, type TaskArtwork } from './task-artwork';
+import { defaultArtwork, parseArtwork, type Artwork } from './artwork';
 import {
   accentNames,
   densities,
@@ -17,7 +17,7 @@ export interface Appearance {
   readonly themeLibrary: readonly InstalledTheme[];
   readonly accent: Accent;
   readonly density: Density;
-  readonly taskArtwork: TaskArtwork;
+  readonly artwork: Artwork;
   readonly uiFont: string;
   /** In pixels; every other size follows it. */
   readonly uiSize: number;
@@ -32,7 +32,7 @@ export const defaultAppearance: Appearance = {
   themeLibrary: [],
   accent: 'theme',
   density: 'cozy',
-  taskArtwork: 'unravel',
+  artwork: defaultArtwork,
   uiFont: uiFonts[0].name,
   uiSize: 13,
   monoFont: monoFonts[0].name,
@@ -74,11 +74,9 @@ export function parseAppearance(value: unknown): Appearance {
       (candidate): candidate is Density => densities.includes(candidate as Density),
       defaultAppearance.density,
     ),
-    taskArtwork: pick(
-      'taskArtwork',
-      (candidate): candidate is TaskArtwork =>
-        taskArtworks.some((artwork) => artwork === candidate),
-      defaultAppearance.taskArtwork,
+    // Before threads there were three drawings and an off. Only the off carries over.
+    artwork: parseArtwork(
+      stored['artwork'] ?? (stored['taskArtwork'] === 'off' ? { form: 'off' } : undefined),
     ),
     uiFont: pick('uiFont', isFontName, defaultAppearance.uiFont),
     uiSize: pick(

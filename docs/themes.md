@@ -58,7 +58,7 @@ Each file describes one light or dark palette. Disnodo reads VS Code's `name`, `
 | Surface | Colour keys and behaviour |
 | --- | --- |
 | Interface | `editor.background`, `editor.foreground` (or `foreground`), `sideBar.background` (or `editorWidget.background`), `descriptionForeground`, `editorLineNumber.foreground`, `panel.border`, `sideBar.border`, `editorGroup.border` |
-| Accent and artwork | The first readable accent from `focusBorder`, `button.background`, `textLink.foreground` and `editorCursor.foreground`. The new-task artwork uses the active foreground and accent. The user's accent setting changes controls, focus, selections, caret and artwork. |
+| Accent and artwork | The first readable accent from `focusBorder`, `button.background`, `textLink.foreground` and `editorCursor.foreground`. The new-task artwork uses the active foreground and accent, and the blue, magenta, red, orange, green and cyan of the theme. The user's accent setting changes controls, focus, selections, caret and artwork. |
 | Terminal | `terminal.background`, `terminal.foreground`, `terminalCursor.foreground`, `terminal.selectionBackground` (or `editor.selectionBackground`), and the sixteen `terminal.ansi*` keys from `terminal.ansiBlack` to `terminal.ansiBrightWhite` |
 | Diffs and status | Added and removed hues come from `gitDecoration.addedResourceForeground` and `gitDecoration.deletedResourceForeground`, with editor gutter and ANSI fallbacks. Disnodo derives subtle row tints from them. Accent changes leave these hues and terminal ANSI colours intact. |
 | Code | Diffs use inline TextMate rules for foreground and font styles. The file editor maps common scopes such as keywords, strings, comments and functions to its native syntax tags. |
