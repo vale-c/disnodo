@@ -5,14 +5,14 @@
   padding: 0;
   overflow: hidden;
   border: 1px solid var(--border-strong);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-panel);
   background: var(--surface-raised);
   color: var(--text-primary);
   box-shadow: var(--shadow-popover);
 }
 
 .dialog::backdrop {
-  background: oklch(0.2 0.01 260 / 0.18);
+  background: var(--backdrop);
 }
 
 .panel {
@@ -62,7 +62,7 @@
   flex: 1;
   min-height: 0;
   margin: 0;
-  padding: var(--space-1);
+  padding: 6px;
   overflow-y: auto;
   list-style: none;
 }

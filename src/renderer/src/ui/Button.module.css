@@ -54,7 +54,7 @@
 .button[data-variant='danger'] {
   border-color: var(--state-danger);
   background: var(--state-danger);
-  color: oklch(1 0 0);
+  color: var(--on-danger);
   font-weight: 550;
 }
 

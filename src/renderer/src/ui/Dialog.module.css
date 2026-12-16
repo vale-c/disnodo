@@ -1,11 +1,7 @@
 .backdrop {
   position: fixed;
   inset: 0;
-  background: oklch(0.2 0.01 260 / 0.18);
-}
-
-:global(:root[data-scheme='dark']) .backdrop {
-  background: oklch(0 0 0 / 0.45);
+  background: var(--backdrop);
 }
 
 /* No enter or exit transition: with one, Base UI kept Settings open after an agent install. */
@@ -14,7 +10,7 @@
   left: 50%;
   display: flex;
   border: 1px solid var(--border-strong);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-panel);
   background: var(--surface-raised);
   color: var(--text-primary);
   box-shadow: var(--shadow-popover);

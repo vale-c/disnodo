@@ -35,14 +35,7 @@ export function paintPalette(
   ] as const) {
     set(`palette-${key}`, palette[key]);
   }
-  const onAccent = dark ? palette.bg : '#ffffff';
   set('accent', palette.accent);
-  set(
-    'on-accent',
-    contrast(palette.accent, onAccent) >= 4.5
-      ? onAccent
-      : readableColour(onAccent, [palette.accent]),
-  );
   for (const key of Object.keys(codeScopes) as (keyof SyntaxColours)[]) {
     const variable = `--syntax-${key}`;
     const colour = syntaxColours?.[key];
@@ -71,6 +64,11 @@ export function paintPalette(
   set('state-activity', palette.blue);
   set('state-success', palette.green);
   set('state-danger', palette.red);
+  const onDanger = dark ? palette.bg : '#ffffff';
+  set(
+    'on-danger',
+    contrast(palette.red, onDanger) >= 4.5 ? onDanger : readableColour(onDanger, [palette.red]),
+  );
   set(
     'shadow-panel',
     dark

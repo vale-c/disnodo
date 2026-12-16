@@ -8,7 +8,7 @@
   max-width: 260px;
   padding: var(--space-1);
   border: 1px solid var(--border-strong);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-lg);
   background: var(--surface-raised);
   box-shadow: var(--shadow-popover);
   color: var(--text-secondary);
@@ -22,7 +22,7 @@
   height: 28px;
   padding: 0 var(--space-3);
   overflow: hidden;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-md);
   outline: none;
   cursor: default;
   text-overflow: ellipsis;
