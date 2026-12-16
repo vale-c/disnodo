@@ -4,7 +4,7 @@ Disnodo is calm, compact and responsive for daily use. Use the tokens in `src/re
 
 ## Attention
 
-- Activity, attention, verification and lifecycle stay distinct, each in a fixed place in a row. Activity is what runs. Attention is what needs judgment. Verification is evidence. Lifecycle is active or archived. A row's size never depends on its state.
+- Activity, attention, verification and lifecycle stay distinct, each in a fixed place in a row. Activity is what runs. Attention is what needs judgment. Verification is evidence. Lifecycle is active or archived. An active task's row always has room for two lines, so a background event never moves the rows below it.
 - Attention has two levels. Blocked means that an agent waits on you. Ready means that something is there to look at. Only the agent that Disnodo started speaks for a terminal. Silence is not completion, idle is not verified and viewing is not approving. Unknown stays visibly unknown.
 - **Next** goes to blocked requests first, then to ready ones in order of arrival. A background event never steals focus, reorders work, changes the task on screen or resizes the terminal being typed in. Optional desktop notifications and completion sounds leave focus where it is.
 - News is news once. A finished turn or an error clears when its terminal is seen in a focused window. A blocking request stays until the agent moves on.
