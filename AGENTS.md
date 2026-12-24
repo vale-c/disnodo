@@ -10,6 +10,6 @@ Work like a pragmatic solo founder. Be ambitious about functionality, UX and pol
 - Show a visual change with light and dark screenshots taken through `launchApp`, never of your own desktop or state. Commit them under `.github/<topic>-review/` in the PR, link them in its description by that commit's SHA, and remove them in a later commit of the same PR so master's tree stays clean.
 - Split a file over its line limit by responsibility. Don't compress it to fit. A file listed in `eslint-max-lines-baseline.json` may only shrink. After it shrinks, run `node scripts/max-lines-baseline.mjs` to lower its entry.
 - Use strict TypeScript, idiomatic React and Node, and pnpm.
-- Open one PR per slice, and rebase-merge it once local checks pass. Fix clashes with master forward. Once the repository is public, CI checks pull requests and master on Linux; the full suite and macOS run on demand. Version tags on master trigger the release workflow, which prepares a draft.
+- Open one PR per slice, and rebase-merge it once local checks pass. Fix clashes with master forward. CI checks pull requests and master on Linux; the full suite and macOS run on demand. Version tags on master trigger the release workflow, which prepares a draft.
 - Use `--force-with-lease` only on a PR's own branch. Never force-push or rewrite master. A published release tag is final.
 - Never discard work, expose secrets, bypass security controls, publish a release or run real authenticated agents in tests without explicit consent.
