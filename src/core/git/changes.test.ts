@@ -1,9 +1,9 @@
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
 import { gitEnv } from '../environment/fixture';
-import { discardFile, workspaceChanges } from './changes';
+import { changeSummary, discardFile, workspaceChanges } from './changes';
 import { git } from './git';
 
 let root: string;
@@ -47,6 +47,47 @@ it('shows commits, uncommitted edits, renames and new files since the branch lef
   expect(changes.patch).toContain('rename to new.txt');
   expect(changes.patch).not.toContain('main-only');
   expect(changes.patch).not.toContain('secret');
+});
+
+it('counts the lines of new files as Git does', async () => {
+  root = await mkdtemp(join(tmpdir(), 'disnodo-lines-'));
+  const run = (...args: string[]) => git(args, { cwd: root, env: gitEnv });
+  await run('init', '-q', '-b', 'main');
+  await writeFile(join(root, '.gitattributes'), '*.lock -diff\n*.forced diff\n');
+  await run('add', '-A');
+  await run('commit', '-qm', 'start');
+  const contents = {
+    '-dash': 'a\nb\n',
+    'a b\n.txt': 'a\n',
+    binary: 'a\0b\n',
+    crlf: 'a\r\nb\r',
+    'deps.lock': 'a\nb\n',
+    empty: '',
+    'late-nul': `${'a'.repeat(8100)}\0\n`,
+    long: 'line\n'.repeat(50_000),
+    'nul.forced': 'a\0b\n',
+    unended: 'a\nb',
+  };
+  for (const [name, text] of Object.entries(contents)) await writeFile(join(root, name), text);
+  await symlink('unended', join(root, 'link'));
+  await symlink('missing', join(root, 'broken-link'));
+  await mkdir(join(root, 'nested'));
+  await git(['init', '-q'], { cwd: join(root, 'nested'), env: gitEnv });
+
+  const options = { cwd: root, base: 'main', fallback: 'HEAD', env: gitEnv };
+  const { files } = await workspaceChanges(options);
+  const counted = Object.fromEntries(files.map((file) => [file.path, file.additions]));
+  expect(counted).toMatchObject({ long: 50_000, link: 1, binary: null, 'deps.lock': null });
+  const summary = await changeSummary(options);
+
+  // Git's own counts, once it tracks the same files.
+  await rm(join(root, 'nested'), { recursive: true });
+  await run('add', '-A');
+  const tracked = await workspaceChanges(options);
+  expect(tracked.files.length).toBeGreaterThan(10);
+  for (const { path, additions } of tracked.files)
+    expect([path, counted[path]]).toEqual([path, additions]);
+  expect(summary.additions).toBe(tracked.additions);
 });
 
 it('discards one file back to the merge-base and leaves every other change alone', async () => {

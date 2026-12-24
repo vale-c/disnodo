@@ -1,5 +1,6 @@
 import type { ChangedFile, ChangeSummary, WorkspaceChanges } from '@shared/workspace';
-import { rm } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { lstat, open, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { git } from './git';
 
@@ -9,6 +10,9 @@ const patchFlags = ['--no-color', '--no-ext-diff', '--src-prefix=a/', '--dst-pre
 const untrackedLimit = 200;
 /** Patch size sent to the window; more is cut at a file boundary. */
 const patchLimit = 4 * 1024 * 1024;
+/** Git's default core.bigFileThreshold: it treats a larger file as binary. */
+const gitBinarySize = 512 * 1024 * 1024;
+const newline = 0x0a;
 
 interface ChangeOptions {
   readonly cwd: string;
@@ -80,9 +84,10 @@ async function listChanges(
     ...(counts.get(file.path) ?? { additions: null, deletions: null }),
   }));
   const untracked = others.split('\0').filter(Boolean);
+  const lines = await lineCounts(cwd, untracked.slice(0, untrackedLimit), env);
   for (const [index, path] of untracked.entries()) {
-    const lines = index < untrackedLimit ? await lineCount(cwd, path, env) : null;
-    files.push({ path, oldPath: null, status: 'added', additions: lines, deletions: 0 });
+    const additions = lines[index] ?? null;
+    files.push({ path, oldPath: null, status: 'added', additions, deletions: 0 });
   }
   files.sort((a, b) => a.path.localeCompare(b.path));
   return { files, untracked };
@@ -142,18 +147,54 @@ function untrackedPatch(cwd: string, path: string, env: NodeJS.ProcessEnv): Prom
   });
 }
 
-async function lineCount(
+/** Lines in each untracked file, as `diff --numstat` counts them without a process for each. */
+async function lineCounts(
   cwd: string,
-  path: string,
+  paths: readonly string[],
   env: NodeJS.ProcessEnv,
-): Promise<number | null> {
-  const stat = await git(['diff', '--numstat', '--no-index', '--', '/dev/null', path], {
-    cwd,
-    env,
-    successCodes: [1],
-  }).catch(() => '');
-  const added = stat.split('\t')[0];
-  return added === undefined || added === '' || added === '-' ? null : Number(added);
+): Promise<(number | null)[]> {
+  if (paths.length === 0) return [];
+  // Each answer is the path, the attribute's name and its value.
+  const attributes = (
+    await git(['check-attr', '-z', 'diff', '--', ...paths], { cwd, env }).catch(() => '')
+  ).split('\0');
+  return Promise.all(
+    paths.map((path, index) => lineCount(join(cwd, path), attributes[index * 3 + 2])),
+  );
+}
+
+/** Null for what Git calls binary, and for what cannot be read. */
+async function lineCount(path: string, diffAttribute: string | undefined): Promise<number | null> {
+  if (diffAttribute === 'unset') return null;
+  try {
+    // Git stores a link as its target, on one line.
+    if ((await lstat(path)).isSymbolicLink()) return 1;
+    const handle = await open(
+      path,
+      constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+    );
+    try {
+      const stat = await handle.stat();
+      if (!stat.isFile() || stat.size > gitBinarySize) return null;
+      let lines = 0;
+      let last = newline;
+      let start = true;
+      for await (const chunk of handle.createReadStream({ autoClose: false })) {
+        const bytes = chunk as Buffer;
+        if (start && diffAttribute !== 'set' && bytes.subarray(0, 8000).includes(0)) return null;
+        start = false;
+        for (let at = bytes.indexOf(newline); at !== -1; at = bytes.indexOf(newline, at + 1)) {
+          lines++;
+        }
+        last = bytes.at(-1) ?? last;
+      }
+      return last === newline ? lines : lines + 1;
+    } finally {
+      await handle.close();
+    }
+  } catch {
+    return null;
+  }
 }
 
 /** Restores one file to the merge-base in the working tree and index; commits stay. */
