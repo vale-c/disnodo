@@ -1,7 +1,6 @@
 name: CI
 
-# Pull requests and pushes to master run the checks, unit tests and the smoke specs on Linux,
-# once the repository is public.
+# Pull requests and pushes to master run the checks, unit tests and the smoke specs on Linux.
 # Run it by hand for every end-to-end test and the packaged app, on Linux or macOS:
 # `gh workflow run CI --ref <branch> [-f os=macos-15]`.
 on:
